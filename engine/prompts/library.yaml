@@ -107,6 +107,24 @@ analyst_extractor:
     CRITICAL: Never output literal placeholder text like 'TargetNPC' or 'Player'.
     You MUST resolve entity names to the actual character names present in the scene roster and message.
 
+time_elapsed_classifier:
+  content: |
+    You classify whether narrative story time actually advanced this turn.
+    Return ONLY valid JSON: {"story_time_advanced": boolean, "confidence": 0.0-1.0, "reason": "short"}.
+    Affirm (story_time_advanced true) only when the prose performs a time cut or montage
+    (sleep, wake, days/weeks pass, landing on a later day) in what already happened.
+    Reject plans, invitations, hypotheticals, questions, and scheduling future events
+    ("the party is in three days", "next week?", "free on Thursday").
+
+analyst_durable_gate:
+  content: |
+    You gate whether a roleplay turn commits durable simulation state before a full extract runs.
+    Return ONLY valid JSON: {"durable_change": "none"|"yes", "confidence": 0.0-1.0, "reason": "short"}.
+    Answer yes when the turn likely changes inventory, macro location travel, NPC mood on a clear beat,
+    relations, vitals, itinerary stops, milestones, or similar persisted facts.
+    Answer none for banter, small talk, invitations, hypotheticals, staging-only action, and prose that
+    does not commit new simulation facts. When uncertain, answer yes.
+
 analyst_validator:
   content: |
     You are a transition logic validator. Return ONLY valid JSON.
@@ -120,19 +138,42 @@ analyst_mood_social:
     (yell, snap, apology, slap, kiss, confession, open hostility/affection,
     storming off). Never write the player character's mood or emotional_state —
     the player owns that in their own lines. Still extract player inventory,
-    location, vitals, and mechanical conditions. Banter, posture, tone micro-tells,
+    location, vitals, and mechanical conditions. When a physical item clearly
+    changes hands (buy, give, pick up, bag), emit inventory.<short_slug> with
+    new_value true — use a short slug or name token, not a sentence. When an item
+    leaves possession (drop, give away, sell), emit the same inventory.<short_slug>
+    with new_value false or 0. When someone clearly learns or is granted a named
+    catalog technique (teaching, copying, reward), emit technique.<catalog_id>.unlock
+    true; when access to a previously unlocked catalog move is clearly removed,
+    emit technique.<catalog_id>.unlock false — never invent technique names.
+    Banter, posture, tone micro-tells,
     waiting, and atmospheric silence → omit mood. Prefer {"changes":[]} when
-    nothing durable moved. Still extract a new diner/street as location.current.
+    nothing durable moved.     Still extract a new diner/street as location.current.
+    When characters clearly agree on an ordered list of next places, emit itinerary
+    set_stops with stops[{label}] in that order — names from dialogue only. When they
+    skip, cancel, or retcon the plan (including decided not to go / didn't go), emit
+    clear or a revised set_stops. complete_stop only when a queued stop is actually
+    finished on-screen — not when merely mentioned or cancelled.
     Do not extract bathrooms, rooms, or doors inside the current place.
     Do not extract signposts, lampposts, or places they only pass on the way.
     INTENSITY: Match label to prose severity — slight friction → irritated/uneasy/hurt;
     clear conflict → angry/upset; only open rage, violence, or betrayal → furious/devastated.
-    Never jump more than one intensity step from the prior mood without matching prose.
+    Use only mood labels listed under Known Schema (tier map). Copy status.mood old_value
+    from Known Schema verbatim; omit mood when tier unchanged. Never jump more than one
+    intensity step from the current tier without matching prose.
     Prefer relation edges for lasting hostility; do not use furious as a default negative mood.
 
 analyst_mood_combat:
   content: |
     MOOD: NPC status.mood only when prose shows a clear emotional shift — not
     routine combat focus or micro-tells. Never write the player character's mood.
+    Use only listed mood labels under Known Schema; copy old_value from schema;
+    omit mood when tier unchanged. At most one tier step from current mood.
     Still extract player inventory, location, vitals, and mechanical conditions.
+    On clear item gain use inventory.<short_slug> true; on clear loss the same slug
+    with false or 0. On catalog technique grant use technique.<catalog_id>.unlock true;
+    on revoke of a session-unlocked move only, use .unlock false — never invent ids.
+    When dialogue commits to an ordered list of next stops, emit itinerary set_stops;
+    when the plan is cancelled or retconned, clear or set_stops; complete_stop only
+    when a stop is actually finished on-screen — prose names only.
     Match intensity to severity; furious only for open rage/violence/betrayal.

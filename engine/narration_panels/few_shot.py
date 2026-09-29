@@ -104,6 +104,34 @@ def _roster_name_keys(roster: Optional[List[dict]]) -> set[str]:
     return keys
 
 
+_WHERES_MEMBER_RE = re.compile(
+    r"(?i)^\s*where(?:'s|'s| is)\s+(.+?)\s*\??\s*$"
+)
+
+
+def _name_matches_roster(token: str, roster: Optional[List[dict]]) -> bool:
+    t = str(token or "").strip().lower()
+    if not t:
+        return False
+    keys = _roster_name_keys(roster)
+    if t in keys:
+        return True
+    return any(t in k or k in t for k in keys)
+
+
+def _example_presumes_roster_member_missing(
+    example_input: str,
+    roster: Optional[List[dict]],
+) -> bool:
+    """World vignettes like \"Where's Scott?\" must not apply when Scott is in the live cast."""
+    if not roster:
+        return False
+    m = _WHERES_MEMBER_RE.match(str(example_input or "").strip())
+    if not m:
+        return False
+    return _name_matches_roster(m.group(1), roster)
+
+
 def _dialogue_speakers_fit_roster(
     doc: Dict[str, Any],
     roster: Optional[List[dict]],
@@ -168,6 +196,9 @@ def narration_few_shot_from_world(
     inp = str(example.get("input") or "").strip()
     out_prose = str(example.get("output") or "").strip()
     if not inp or not out_prose:
+        return _generic()
+
+    if _example_presumes_roster_member_missing(inp, roster):
         return _generic()
 
     doc = prose_example_to_narration_document(out_prose, roster=roster)

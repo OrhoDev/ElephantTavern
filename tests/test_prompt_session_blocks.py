@@ -8,24 +8,20 @@ from engine.context import (
 from engine.context.prompt_blocks import should_surface_time
 
 
-def test_chrono_block_omitted_when_time_not_salient():
+def test_chrono_block_always_when_enabled():
     ctx = {
         "chrono": {"enabled": True, "day": 2, "minutes": 90, "start_weekday": 0},
     }
-    assert _chrono_prompt_block(ctx, "Where's Scott?", "") == ""
-    assert _chrono_prompt_block(ctx, "hello", "") == ""
-
-
-def test_chrono_block_when_time_is_salient():
-    ctx = {
-        "chrono": {"enabled": True, "day": 2, "minutes": 90, "start_weekday": 0},
-    }
-    block = _chrono_prompt_block(ctx, "What time is it?", "")
-    assert "<world_time>" in block
-    assert "Day: 2" in block
-    assert "Monday" in block
-    assert "01:30" in block
-    assert "salient" in block.lower()
+    for user_line in ("Where's Scott?", "hello", "What time is it?"):
+        block = _chrono_prompt_block(ctx, user_line, "")
+        assert "<world_time>" in block
+        assert "Day: 2" in block
+        assert "Monday" in block
+        assert "01:30 AM" in block
+    salient = _chrono_prompt_block(ctx, "What time is it?", "")
+    assert "asked about time" in salient.lower()
+    mundane = _chrono_prompt_block(ctx, "hello", "")
+    assert "Do not contradict this clock" in mundane
 
 
 def test_should_surface_time_ignores_broad_false_positives():

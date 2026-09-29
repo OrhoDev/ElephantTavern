@@ -231,6 +231,37 @@ def _split_critical_tail(critical_tail: str, cap: int, marker: str) -> str:
         left = max(0, left - max(0, over - cut_right))
 
 
+_TURN_FRAME_MARKER = "<turn_frame>"
+
+
+def split_narrator_prompt_at_turn_frame(full: str) -> tuple[str, str, dict]:
+    """
+    Split capped narrator user prompt into cacheable prefix and volatile tail.
+
+    Volatile tail starts at ``<turn_frame>`` (regen nonce / avoid drafts live there).
+    If the marker is missing, the entire string is volatile (prefix cache disabled).
+    """
+    text = str(full or "")
+    debug: Dict[str, Any] = {
+        "marker": _TURN_FRAME_MARKER,
+        "found": False,
+        "stable_chars": 0,
+        "volatile_chars": len(text),
+    }
+    idx = text.find(_TURN_FRAME_MARKER)
+    if idx < 0:
+        return "", text, {**debug, "reason": "marker_missing"}
+    stable = text[:idx]
+    volatile = text[idx:]
+    debug.update(
+        found=True,
+        stable_chars=len(stable),
+        volatile_chars=len(volatile),
+        reason="ok",
+    )
+    return stable, volatile, debug
+
+
 def hard_cap_prompt(
     prompt: str,
     max_chars: int,

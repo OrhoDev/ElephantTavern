@@ -1,0 +1,53 @@
+"""Enriched episodic retrieval plan (narration + turn anchors)."""
+
+from engine.context.prompt_assemble import _build_turn_retrieval_plan
+from engine.context.prompt_blocks import history_window_turn_numbers
+from engine.session_itinerary import set_session_itinerary
+from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+
+def test_memory_query_anchors_on_last_narration_not_stale_scene():
+    ctx = {
+        "scene": "Hardware store",
+        "history": [
+            ingest_player_turn("Where are we going?"),
+            ingest_narrator_turn("Kim mentions the second-hand shop on Bloor."),
+        ],
+    }
+    plan = _build_turn_retrieval_plan(
+        ctx,
+        "Where are we going again?",
+        "",
+        [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+    )
+    mq = plan["memory_query"].lower()
+    assert "bloor" in mq or "second-hand" in mq
+    assert not mq.startswith("hardware store")
+    assert plan["recall_query"] != plan["memory_query"]
+    assert "kim pine" in plan["recall_query"].lower()
+
+
+def test_memory_query_does_not_inject_itinerary_stops():
+    ctx = {
+        "scene": "Truck",
+        "history": [],
+    }
+    set_session_itinerary(ctx, [{"label": "Hardware store"}, {"label": "Diner"}])
+    plan = _build_turn_retrieval_plan(
+        ctx,
+        "Where are we going to the place we agreed on next?",
+        "",
+        [{"name": "Kim Pine"}],
+    )
+    mq = plan["memory_query"].lower()
+    assert "hardware store" not in mq
+    assert "diner" not in mq.split("place we agreed")[-1] if "diner" in mq else True
+
+
+def test_history_window_turn_20_five_beats():
+    hist = []
+    for _ in range(5):
+        hist.append(ingest_player_turn("x"))
+        hist.append(ingest_narrator_turn("y"))
+    ctx = {"turn_count": 20, "max_his_size": 10, "history": hist}
+    assert history_window_turn_numbers(ctx) == [16, 17, 18, 19, 20]

@@ -12,6 +12,8 @@ from engine.context.prompt_blocks import (
     chrono_prompt_block as _chrono_prompt_block,
     global_inventory_prompt_block as _global_inventory_prompt_block,
     history_window_turn_numbers,
+    strip_injectable_history_overlap,
+    _visible_history_beat_count,
     narration_length_hint as _narration_length_hint,
     session_atmosphere_block as _session_atmosphere_block,
 )
@@ -56,6 +58,13 @@ from engine.session_store import (
 )
 
 
+def _clip_retrieval_fragment(text: str, max_chars: int = 360) -> str:
+    blob = re.sub(r"\s+", " ", str(text or "").strip())
+    if len(blob) <= max_chars:
+        return blob
+    return blob[: max_chars - 3].rstrip() + "..."
+
+
 def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: str, active_sorted: list, parsed_intent=None) -> dict:
     """
     Build one normalized retrieval plan shared by all retrieval lanes.
@@ -74,8 +83,34 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
 
         intent_extras = extract_intent_retrieval_tokens(parsed_intent)
     primary_query = " ".join(part for part in [user_text, npc_text, *intent_extras] if part).strip()
-    recall_query = primary_query
-    memory_query = primary_query
+
+    scene_label = str(context.get("scene") or "").strip()
+    try:
+        from engine.location_context import scene_display_from_context
+
+        scene_label = scene_display_from_context(context) or scene_label
+    except Exception:
+        pass
+
+    scene_label = _clip_retrieval_fragment(scene_label, 120)
+
+    last_narr = _last_narrator_narration_string(context.get("history") or [])
+    pending = context.get("_pending_turn")
+    if isinstance(pending, dict):
+        pending_narr = str(pending.get("narration") or "").strip()
+        if pending_narr:
+            last_narr = pending_narr
+    last_narr = _clip_retrieval_fragment(last_narr, 360)
+
+    # Episodic query: recent prose + this turn only. Scene and travel plans live in
+    # session_snapshot / analyst state — not duplicated here (avoids stale plan pins).
+    memory_parts = [p for p in [last_narr, user_text, npc_text] if p]
+    memory_query = " ".join(memory_parts).strip()
+    recall_query = " ".join(
+        part
+        for part in [user_text, npc_text, roster_names, scene_label, *intent_extras]
+        if part
+    ).strip()
     nce_extras = [t for t in [user_text, npc_text, roster_names, *intent_extras] if t]
     return {
         "primary_query": primary_query,
@@ -110,6 +145,12 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         _pb_last = now
 
     state = context["state_manager"]
+    try:
+        from engine.memory.policy import refresh_memory_embeddings_flag
+
+        refresh_memory_embeddings_flag(context, getattr(state, "config", None))
+    except Exception:
+        pass
     active = context["characters"]
     active_sorted = _sort_scene_characters(active)
     te = context.get("token_economy") or {}
@@ -123,8 +164,15 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         try:
             from engine.prompt_budget import WaterfallSettings, allocate, measure_tier1_for_waterfall
 
-            hist_cap = int(getattr(_budget, "waterfall_tier1_history_chars", 2000) or 2000)
-            hist_turns = min(int(context.get("max_his_size", 5) or 5), 4)
+            hist_cap = int(
+                te.get("waterfall_tier1_history_chars")
+                or getattr(_budget, "waterfall_tier1_history_chars", 2000)
+                or 2000
+            )
+            try:
+                hist_turns = max(1, int(context.get("max_his_size", 10) or 10) // 2)
+            except (TypeError, ValueError):
+                hist_turns = int(te.get("max_history_turns") or 5)
             tier1_chars = measure_tier1_for_waterfall(
                 [context.get("scene"), user_input, npc_decisions],
                 context.get("history") or [],
@@ -152,40 +200,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     turn_count = context.get("turn_count", 0)
     scene_social_map = _build_scene_social_map(context)
     item_catalog = getattr(state, "items_catalog", None) or {}
-    for c in active_sorted:
-        ensure_state_inventory(c, item_catalog)
-    char_names = [c.get("name") for c in active_sorted if c.get("name")]
-    name_to_eid = (
-        get_entity_ids_by_names(char_names, world_id=world_id_from_context(context))
-        if char_names
-        else {}
-    )
-    eid_list = list(name_to_eid.values())
-    char_attrs_by_eid = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
-    char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
-    try:
-        parent_map = get_location_parent_map(world_id=world_id_from_context(context))
-    except ValueError:
-        parent_map = {}
-    session_snapshot_text = build_session_snapshot_text(
-        context.get("scene", ""),
-        active_sorted,
-        char_locations,
-        parent_map,
-    )
-    char_text = "\n\n".join(
-        [
-            _char_to_narrator_block(
-                c,
-                turn_count,
-                context,
-                force_pruned=force_pruned,
-                entity_attrs=char_attrs_by_eid.get(name_to_eid.get(c.get("name"))),
-            )
-            for c in active_sorted
-        ]
-    )
-    _pb_tick("profiles_ms")
     parsed_intent = context.get("_parsed_intent")
     retrieval_plan = _build_turn_retrieval_plan(
         context, user_input, npc_decisions, active_sorted, parsed_intent=parsed_intent
@@ -333,9 +347,16 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
 
+        _injectable = strip_injectable_history_overlap(_injectable, context)
+
     if _injectable:
+        try:
+            _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1200)
+        except (TypeError, ValueError):
+            _snippet_cap = 1200
+        _snippet_cap = max(220, _snippet_cap)
         _epi_lines = [
-            f"- Turn {turn_no}: {neutralize_prompt_markup(_injectable[turn_no]['content'][:220])}"
+            f"- Turn {turn_no}: {neutralize_prompt_markup(_injectable[turn_no]['content'][:_snippet_cap])}"
             for turn_no in sorted(_injectable.keys())
         ]
         memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
@@ -401,8 +422,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     recall_block = ""
     recall_limit = int(te.get("recall_top_k") or 3)
-    # Gate session recall: only fill gaps when injectable episodic is thin.
-    if _mem_session and recall_limit > 0 and len(_injectable) < 2:
+    _visible_history_beats = _visible_history_beat_count(context)
+    # Gate session recall: only when episodic is empty and short history tail.
+    if (
+        _mem_session
+        and recall_limit > 0
+        and len(_injectable) < 1
+        and _visible_history_beats < 3
+    ):
         from engine.memory.retrieval import recall_hits_for_prompt
         # Look up on the prompts barrel so runtime's patch bridge still applies.
         from engine.context.prompts import search_session_turns
@@ -427,7 +454,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             if not snippet:
                 continue
             hay = re.sub(r"[\[\]]", "", snippet).lower()
-            if user_needle and len(user_needle) >= 12 and user_needle[:80] in hay:
+            if (
+                user_needle
+                and len(user_needle) >= 20
+                and user_needle[:80] in hay
+            ):
                 continue
             filtered_hits.append(row)
         recall_hits = filtered_hits
@@ -628,6 +659,16 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         if getattr(_nce_result, "world_block", "").strip():
             world_text = _nce_result.world_block.strip()
         immediate_lore_text = str(getattr(_nce_result, "immediate_block", "") or "").strip()
+        if immediate_lore_text and (world_text or "").strip():
+            _wt = re.sub(r"\s+", " ", world_text.strip())
+            _il = re.sub(r"\s+", " ", immediate_lore_text.strip())
+            if (
+                _il in _wt
+                or _wt in _il
+                or (_il[:120] and _wt.startswith(_il[: min(len(_il), 120)]))
+                or (_wt[:120] and _il.startswith(_wt[: min(len(_wt), 120)]))
+            ):
+                immediate_lore_text = ""
         context["nce_active"] = list(getattr(_nce_result, "next_active", []) or [])
     elif "_last_nce_debug" not in context:
         context["_last_nce_debug"] = {"path": "nce", "reason": "engine_unavailable"}
@@ -692,11 +733,14 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         "no catalog ids, and do not invent what technique they meant to use."
     )
     npc_dialogue_rule = (
+        # Turn-frame reinforcement when solo_scene is detected; kernel also has an "alone" rule in library.yaml.
         "1. SOLO SCENE: no quoted dialogue; third-person only. Do not invent speaking NPCs.\n"
         if solo_scene
         else (
             "1. NPC lines respond to <user_action>, <scene_social_map>, and psychology — enemies stay in character.\n"
             "1b. Match cadence from <voice_reference> when present; write NEW lines (samples are guides, not a teleprompter).\n"
+            "1c. Audibility: NPCs hear only <player_dialogue>. Do not quote, answer, or push back on "
+            "<player_thought>, <player_narration>, or non-dialogue beats unless the player also said it aloud.\n"
         )
     )
 
@@ -746,6 +790,42 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         user=user_cn,
         world=world_name,
     )
+    _omit_voice_in_profiles = bool((voice_reference_block or "").strip())
+    for c in active_sorted:
+        ensure_state_inventory(c, item_catalog)
+    char_names = [c.get("name") for c in active_sorted if c.get("name")]
+    name_to_eid = (
+        get_entity_ids_by_names(char_names, world_id=world_id_from_context(context))
+        if char_names
+        else {}
+    )
+    eid_list = list(name_to_eid.values())
+    char_attrs_by_eid = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
+    char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
+    try:
+        parent_map = get_location_parent_map(world_id=world_id_from_context(context))
+    except ValueError:
+        parent_map = {}
+    session_snapshot_text = build_session_snapshot_text(
+        context.get("scene", ""),
+        active_sorted,
+        char_locations,
+        parent_map,
+    )
+    char_text = "\n\n".join(
+        [
+            _char_to_narrator_block(
+                c,
+                turn_count,
+                context,
+                force_pruned=force_pruned,
+                entity_attrs=char_attrs_by_eid.get(name_to_eid.get(c.get("name"))),
+                omit_voice_examples=_omit_voice_in_profiles,
+            )
+            for c in active_sorted
+        ]
+    )
+    _pb_tick("profiles_ms")
 
     # Prefer card voice samples over dialogue-bank ensemble when both would dump.
     ensemble_block = ""
@@ -937,7 +1017,14 @@ user_character={user_cn}
         else ""
         )
 
-    deterministic_state = _build_deterministic_state_block(context)
+    _slim_entity_state = (
+        int(turn_count or 0) > 0
+        and dpr_mode == "social"
+        and not context.get("combat_active")
+    )
+    deterministic_state = _build_deterministic_state_block(
+        context, slim_for_narrator=_slim_entity_state
+    )
     active_relations = _build_active_relations_block(context)
 
     from engine.referenced_entities import build_referenced_entities_block
@@ -978,6 +1065,45 @@ user_character={user_cn}
     else:
         output_start_line = "Start immediately with story prose — no XML tags."
 
+    _regen_active = regen_nonce is not None and str(regen_nonce).strip()
+    _compact_social_turn_frame = (
+        dpr_mode == "social"
+        and not context.get("combat_active")
+        and not _use_dramatic_protocol(context)
+        and not solo_scene
+        and not is_continuation_turn(context)
+        and not _regen_active
+        and not (npc_decisions or "").strip()
+    )
+    if _compact_social_turn_frame:
+        turn_frame_header = (
+            f"{act_speak_line}\n"
+            f"FORBIDDEN TO ACT/SPEAK: {user_cn}\n"
+        )
+        turn_frame_rules = (
+            f"{player_directive_rule}{encounter_rule}{opening_guidance_rule}{time_cut_directive}"
+            "1. Match <voice_reference>; honor <scene_social_map> and <user_action>.\n"
+            f"2. Style: {style_hint}. {length_hint}\n"
+            f"{output_start_line}\n"
+        )
+    else:
+        turn_frame_header = (
+            f"{act_speak_line}\n"
+            f"FORBIDDEN TO ACT/SPEAK: {user_cn}\n"
+            f"0. PLAYER COMMIT: kernel LAW 1 — <user_action> is already committed; "
+            f"narrate NPC reaction, environment, and consequences only (never write as {user_cn}).\n\n"
+        )
+        turn_frame_rules = (
+            f"{player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}"
+            f"{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}"
+            f"{npc_dialogue_rule}{decision_rule}{prose_variety_rule}"
+            f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"
+            "3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).\n"
+            f"4. Style: {style_hint}. {length_hint}\n"
+            f"{kinetic_directive}"
+            f"{output_start_line}\n"
+        )
+
     known_secrets_text = narrator_secret_lines(context)
     known_secrets_block = (
         f"<known_secrets>\n{known_secrets_text}\n</known_secrets>\n"
@@ -991,7 +1117,7 @@ user_character={user_cn}
         "No additional technique constraints this turn.",
     }
     if logic_body and logic_body not in _logic_filler:
-        logic_constraints_block = f"<logic_constraints>\n{mechanics_block}\n</logic_constraints>\n"
+        logic_constraints_block = f"<logic_constraints>\n{logic_body}\n</logic_constraints>\n"
     else:
         logic_constraints_block = ""
 
@@ -1033,24 +1159,30 @@ rp_style={rp_style}
 {voice_reference_block}{resolved_block}{ensemble_block}
 
 {solo_scene_block}[DIRECTIVE: RESOLVE STATE]
-{act_speak_line}
-FORBIDDEN TO ACT/SPEAK: {user_cn}
-0. PLAYER COMMIT: kernel LAW 1 — <user_action> is already committed; narrate NPC reaction, environment, and consequences only (never write as {user_cn}).
-
-{player_directive_rule}{encounter_rule}{critical_directive}{opening_guidance_rule}{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}{npc_dialogue_rule}{decision_rule}{prose_variety_rule}{intent_follow_rule if (npc_decisions and not solo_scene) else ''}
-3. Gear lock: Inventory/Appearance props only (no invented carried items; history loses to Inventory).
-4. Style: {style_hint}. {length_hint}
-{kinetic_directive}
-{output_start_line}
-</turn_frame>
+{turn_frame_header}{turn_frame_rules}</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt
 
     prompt_cap = max(
         1,
-        int(getattr(_budget, "prompt_total_max_chars", 24000) or 24000),
+        int(
+            (context.get("token_economy") or {}).get("prompt_total_max_chars")
+            or getattr(_budget, "prompt_total_max_chars", 24000)
+            or 24000
+        ),
     )
     final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
+    from engine.prompt_budget import split_narrator_prompt_at_turn_frame
+
+    stable_part, volatile_part, split_dbg = split_narrator_prompt_at_turn_frame(final_prompt)
+    context["_narrator_prompt_parts"] = {
+        "stable": stable_part,
+        "volatile": volatile_part,
+        "stable_chars": split_dbg.get("stable_chars", 0),
+        "volatile_chars": split_dbg.get("volatile_chars", 0),
+        "split": split_dbg,
+    }
+    hard_cap_debug["prompt_split"] = split_dbg
     hard_cap_debug["estimated_tokens"] = estimate_tokens(final_prompt)
     # System prompt is uncapped (separate request field); report size for hygiene.
     system_text = str(context.get("system") or "")
@@ -1060,6 +1192,12 @@ FORBIDDEN TO ACT/SPEAK: {user_cn}
     if pack_dbg:
         hard_cap_debug["context_pack"] = pack_dbg
     context["_last_prompt_budget_debug"] = hard_cap_debug
+    try:
+        from engine.prompt_memory_inspect import attach_prompt_memory_debug
+
+        attach_prompt_memory_debug(context, assembled_prompt=final_prompt)
+    except Exception:
+        pass
     if waterfall is not None:
         waterfall_debug = dict(context.get("_last_waterfall_debug") or {})
         waterfall_debug["final_prompt"] = dict(hard_cap_debug)

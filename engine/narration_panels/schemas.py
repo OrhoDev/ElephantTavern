@@ -41,9 +41,22 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
     dialogue_item_schema: Dict[str, Any] = {
         "type": "object",
         "properties": {
-            "id": {"type": "string", "pattern": "^D[0-9]+$"},
-            "speaker": {"type": "string", "enum": speaker_enum},
-            "text": {"type": "string"},
+            "id": {
+                "type": "string",
+                "pattern": "^D[0-9]+$",
+                "description": "Must match a [[Dn:Speaker]] token in narration (D1, D2, … in order).",
+            },
+            "speaker": {
+                "type": "string",
+                "enum": speaker_enum,
+                "description": "Roster NPC name (or Narrator); never the player character.",
+            },
+            "text": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": r'^(?![\u201c\u00ab"]).+',
+                "description": "Spoken words only — no surrounding quotes and no Name: prefix.",
+            },
         },
         "required": ["id", "speaker", "text"],
         "additionalProperties": False,
@@ -52,9 +65,18 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
     return {
         "type": "object",
         "properties": {
-            "narration": {"type": "string", "minLength": 200},
+            "narration": {
+                "type": "string",
+                "minLength": 200,
+                "description": (
+                    "Descriptive prose only. Where an NPC speaks, insert [[Dn:Speaker]] "
+                    "in place of the line. Never use Kim Pine: \"…\" screenplay lines or "
+                    "bare quoted/unquoted speech in this field."
+                ),
+            },
             "dialogue": {
                 "type": "array",
+                "description": "One row per [[Dn:Speaker]] marker in narration, same order as D1, D2, …",
                 "items": dialogue_item_schema,
             },
         },
@@ -207,14 +229,27 @@ def validate_narration_document(
     doc: Any,
     *,
     active_roster: Optional[List[dict]] = None,
+    normalize_legacy: bool = True,
 ) -> tuple[Optional[Dict[str, Any]], Optional[str]]:
     """Validate a narrator document; invalid dialogue rows are dropped, not fatal.
 
     Dropped rows (and their now-dangling markers) are listed under
     ``dropped_dialogue`` so callers can surface them in diagnostics.
+
+    When ``normalize_legacy`` is true, legacy ``Speaker: \"…\"`` lines embedded in
+    ``narration`` are hoisted into ``dialogue`` rows before validation.
     """
     if not isinstance(doc, dict):
         return None, "document is not an object"
+    if normalize_legacy:
+        from engine.narration_panels.normalize_document import (
+            narration_contains_legacy_dialogue_lines,
+            normalize_structured_narration_document,
+        )
+
+        raw_narration = str(doc.get("narration") or "")
+        if narration_contains_legacy_dialogue_lines(raw_narration) or MARKER_RE.search(raw_narration):
+            doc = normalize_structured_narration_document(doc, active_roster=active_roster)
     narration = doc.get("narration")
     if not isinstance(narration, str) or not narration.strip():
         return None, "narration must be a non-empty string"
@@ -237,6 +272,16 @@ def validate_narration_document(
     narration = strip_markers_for_ids(narration, dangling).strip()
     if not MARKER_RE.sub("", narration).strip() and not out_dialogue:
         return None, "narration must be a non-empty string"
+
+    marker_ids = {f"D{m.group(1)}" for m in MARKER_RE.finditer(narration)}
+    orphan_markers = marker_ids - kept_ids
+    if orphan_markers:
+        narration = strip_markers_for_ids(narration, orphan_markers).strip()
+
+    from engine.narration_panels.normalize_document import narration_contains_legacy_dialogue_lines
+
+    if narration_contains_legacy_dialogue_lines(narration):
+        return None, 'narration must not contain Speaker: "…" lines; use [[Dn:Speaker]] markers'
 
     out: Dict[str, Any] = {"narration": narration, "dialogue": out_dialogue}
     if dropped:

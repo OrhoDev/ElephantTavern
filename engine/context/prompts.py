@@ -33,7 +33,6 @@ from engine.relationship_context import (  # noqa: F401
 from engine.session_store import (  # noqa: F401
     recent_bad_feedback_notes,
     recent_good_feedback_excerpts,
-    search_session_turns,
 )
 from engine.context.prompt_blocks import (  # noqa: F401
     _build_active_relations_block,

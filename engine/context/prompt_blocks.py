@@ -69,6 +69,7 @@ def _char_to_narrator_block(
     context=None,
     force_pruned: bool = False,
     entity_attrs: dict | None = None,
+    omit_voice_examples: bool = False,
 ):
     from engine.context.runtime import is_session_player, user_character_label_for_prompt
     from engine.combat_state import format_vitals_line
@@ -201,7 +202,7 @@ def _char_to_narrator_block(
             lines.append(f"**Base Techniques:** {base_techniques}")
         if unlocked_techniques != 'none':
             lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
-        if example_block_full and not is_npc_profile:
+        if example_block_full and not is_npc_profile and not omit_voice_examples:
             lines.append(example_block_full)
         return "\n".join(lines)
     else:
@@ -240,9 +241,9 @@ def _char_to_narrator_block(
                 psych = psych[:417].rstrip() + "…"
             lines.append(f"**Psychology:** {psych}")
         if not is_npc_profile:
-            if use_full_example and example_block_full:
+            if not omit_voice_examples and use_full_example and example_block_full:
                 lines.append(example_block_full)
-            elif example_block_pruned:
+            elif not omit_voice_examples and example_block_pruned:
                 lines.append(example_block_pruned)
         return "\n".join(lines)
 
@@ -268,17 +269,62 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
     return any(_names_match_fuzzy(name, str(c.get("name") or "")) for c in scene_chars if isinstance(c, dict))
 
 
+def _visible_history_beat_count(context: dict) -> int:
+    """Story beats represented in the rolling ``history`` tail (player rows, capped)."""
+    history = context.get("history") or []
+    if not history:
+        return 0
+    from engine.turn_history import ROLE_PLAYER, history_entry_role
+
+    beats = sum(
+        1
+        for i, entry in enumerate(history)
+        if history_entry_role(entry, index=i) == ROLE_PLAYER
+    )
+    if beats <= 0:
+        beats = max(1, (len(history) + 1) // 2)
+    te = context.get("token_economy") if isinstance(context.get("token_economy"), dict) else {}
+    pack = te.get("_context_pack") if isinstance(te.get("_context_pack"), dict) else {}
+    try:
+        cap = int(pack.get("history_turns") or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    if cap <= 0:
+        try:
+            cap = max(1, int(context.get("max_his_size") or 5) // 2)
+        except (TypeError, ValueError):
+            cap = 1
+    return min(beats, cap)
+
+
 def history_window_turn_numbers(context: dict) -> list[int]:
     """Turn numbers already quoted in `<history>`; memory lanes must not repeat them."""
     try:
         current_turn = int(context.get("turn_count") or 0)
     except (TypeError, ValueError):
         return []
-    hist_n = min(len(context.get("history") or []), max(1, int(context.get("max_his_size") or 5)))
-    if current_turn <= 0 or hist_n <= 0:
+    beats = _visible_history_beat_count(context)
+    if current_turn <= 0 or beats <= 0:
         return []
-    cutoff = max(0, current_turn - hist_n)
-    return list(range(cutoff + 1, current_turn + 1))
+    first_visible = max(1, current_turn - beats + 1)
+    return list(range(first_visible, current_turn + 1))
+
+
+def strip_injectable_history_overlap(
+    injectable: dict,
+    context: dict,
+) -> dict:
+    """Remove episodic rows for turns already present in `<history>`."""
+    if not injectable:
+        return {}
+    excluded = set(history_window_turn_numbers(context))
+    if not excluded:
+        return dict(injectable)
+    return {
+        int(turn_no): row
+        for turn_no, row in injectable.items()
+        if int(turn_no) not in excluded
+    }
 
 
 def _live_relation_label(row: dict) -> str:
@@ -393,7 +439,12 @@ def _build_scene_social_map(context: dict) -> str:
 
     if not lines:
         return "No established relationships in scene data - infer hostility from psychology, goals, and world lore."
-    return "\n".join(lines)
+    body = "\n".join(lines)
+    if len(body) > _SCENE_SOCIAL_MAP_MAX_CHARS:
+        from engine.context.prompt_system import _clamp_plain_text
+
+        body = _clamp_plain_text(body, _SCENE_SOCIAL_MAP_MAX_CHARS)
+    return body
 
 
 def _character_scene_stance_line(character: dict, context: dict) -> str:
@@ -426,7 +477,11 @@ def _character_scene_stance_line(character: dict, context: dict) -> str:
 _SUPPRESSED_ATTR_CATEGORIES = frozenset({"profile", "legacy", "world", "procedural_rule"})
 
 
-def _build_deterministic_state_block(context) -> str:
+_OFFSCENE_RELATION_MAX_LINES = 12
+_SCENE_SOCIAL_MAP_MAX_CHARS = 1400
+
+
+def _build_deterministic_state_block(context, *, slim_for_narrator: bool = False) -> str:
     """Bulk-fetch active character attributes from the DB for the prompt state block."""
     from engine.context.runtime import is_session_player
 
@@ -474,6 +529,8 @@ def _build_deterministic_state_block(context) -> str:
             prefix = key.split(".", 1)[0] if "." in key else "misc"
             if prefix in _SUPPRESSED_ATTR_CATEGORIES:
                 continue
+            if slim_for_narrator and prefix == "status":
+                continue
             short_key = key.split(".", 1)[1] if "." in key else key
             categories.setdefault(prefix, {})[short_key] = val
 
@@ -496,7 +553,7 @@ def _build_deterministic_state_block(context) -> str:
             agenda_str = f"Agenda [{label}]: {a['goal']}{block_txt}"
             attr_str += f" | {agenda_str}"
 
-        if get_entity_voice:
+        if get_entity_voice and not slim_for_narrator:
             voice = get_entity_voice(eid)
             if voice:
                 voice_str = f"Voice [Verbosity={voice.get('verbosity')}, Formality={voice.get('formality')}, Directness={voice.get('directness')}]"
@@ -526,6 +583,7 @@ def _build_active_relations_block(context) -> str:
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
 
     lines = []
+    scored: list[tuple[float, str]] = []
     for r in rels:
         sub = str(r.get("subject") or "").strip()
         obj = str(r.get("object") or "").strip()
@@ -538,10 +596,23 @@ def _build_active_relations_block(context) -> str:
         memo = str(r.get("memo") or "").strip()
         if memo:
             line += f" — {memo}"
-        lines.append(line)
+        try:
+            strength = float(r.get("strength") or 0)
+        except (TypeError, ValueError):
+            strength = 0.0
+        scored.append((strength, line))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    lines = [line for _, line in scored]
 
     if not lines:
         return "No off-scene relations tracked."
+
+    omitted = 0
+    if len(lines) > _OFFSCENE_RELATION_MAX_LINES:
+        omitted = len(lines) - _OFFSCENE_RELATION_MAX_LINES
+        lines = lines[:_OFFSCENE_RELATION_MAX_LINES]
+        lines.append(f"[… {omitted} more off-scene relations omitted …]")
 
     return "\n".join(lines)
 
@@ -633,17 +704,9 @@ def format_clock(minutes: int) -> str:
 
 
 def get_fuzzy_time_string(time_minutes: int) -> str:
-    m = int(time_minutes) % (24 * 60)
-    if m < 300:
-        return "Late Night"
-    elif m < 720:
-        return "Morning"
-    elif m < 1020:
-        return "Afternoon"
-    elif m < 1200:
-        return "Evening"
-    else:
-        return "Night"
+    from engine.chrono_bands import band_for_minutes
+
+    return band_for_minutes(time_minutes)
 
 
 def normalize_chrono_pace(ch) -> dict:
@@ -694,16 +757,14 @@ def should_surface_time(user_input: str, npc_decisions: str = "", narration: str
 
 
 def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
-    """In-world clock for the narrator only when time is actually salient.
+    """In-world clock for the narrator whenever chrono tracking is enabled.
 
-    Chrono only moves when the player skips, uses /time or /pass, or opts into
-    a per-turn rate in session customization. We avoid feeding ``Clock: HH:MM``
-    into social prose prompts (models otherwise narrate the dial).
+    Chrono only advances when the player skips, uses /time or /pass, or opts into
+    a per-turn rate in session customization. The block is small; always inject it
+    so narration does not invent contradictory times (e.g. \"midnight\" on a Morning sim).
     """
     ch = context.get("chrono") or {}
     if not ch.get("enabled", False):
-        return ""
-    if not should_surface_time(user_input, npc_decisions, ""):
         return ""
     day = max(1, int(ch.get("day", 1)))
     minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
@@ -711,9 +772,14 @@ def chrono_prompt_block(context, user_input: str, npc_decisions: str) -> str:
     dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
     fuzzy_band = get_fuzzy_time_string(minutes)
     formatted_time = format_clock(minutes)
+    salient = should_surface_time(user_input, npc_decisions, "")
+    salient_line = (
+        "The player asked about time or scheduling — answer using this clock if relevant.\n"
+        if salient
+        else "Do not contradict this clock; avoid naming specific hours (midnight, noon, o'clock) unless they match this band.\n"
+    )
     return f"""<world_time>
 Day: {day} ({dow})
 Current Time: {fuzzy_band} (Approximately {formatted_time})
-Time is salient this turn — use the clock only if it changes a decision or answer; do not inventory clock hands as filler.
-</world_time>
+{salient_line}</world_time>
 """

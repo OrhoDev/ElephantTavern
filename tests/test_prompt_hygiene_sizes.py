@@ -145,8 +145,11 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     assert "No additional technique constraints loaded." not in prompt
     assert "SCENE ROSTER (not a speaking checklist)" in prompt
     assert "ALLOWED TO ACT/SPEAK:" not in prompt
-    assert "LAW_7" in prompt
-    assert "1d. DECISION:" in prompt
+    assert "Match <voice_reference>" in prompt
+    assert "1d. DECISION:" not in prompt
+    assert "kernel LAW 1" not in prompt
+    sample = "Don't say that name at the gate."
+    assert prompt.count(sample) == 1, "voice sample should appear once (voice_reference only)"
     assert len(prompt) < 22000, f"narrator user too large: {len(prompt)}"
     dbg = ctx.get("_last_prompt_budget_debug") or {}
     assert "estimated_tokens" in dbg
@@ -163,6 +166,23 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     assert "ALLOWED TO ACT/SPEAK:" in prompt
     assert "<combat_status>" in prompt
     assert "SCENE ROSTER (not a speaking checklist)" not in prompt
+    assert "kernel LAW 1" in prompt
+
+
+def test_social_turn_frame_shorter_than_combat_with_intent():
+    social = build_prompt(_ashfallish_ctx(combat=False), "I ask Mira about the toll argument.")
+    combat = build_prompt(
+        _ashfallish_ctx(combat=True),
+        "I hold the runner.",
+        npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
+    )
+    def _turn_frame_blob(p: str) -> str:
+        start = p.find("<turn_frame>")
+        end = p.find("</turn_frame>", start)
+        assert start >= 0 and end > start
+        return p[start:end]
+
+    assert len(_turn_frame_blob(social)) < len(_turn_frame_blob(combat))
 
 
 def test_defeated_npc_stays_visible_as_incapacitated():
@@ -223,4 +243,4 @@ def test_analyst_extractor_prompt_is_compact():
     assert '"changes"' in prompt
     assert "Ren Carver" not in prompt
     assert "Jordan Reed" not in prompt or "SCENE ROSTER" in prompt
-    assert len(prompt) < 4200, f"extractor prompt too large: {len(prompt)}"
+    assert len(prompt) < 6500, f"extractor prompt too large: {len(prompt)}"

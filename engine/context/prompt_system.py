@@ -55,18 +55,35 @@ def sanitize_token_economy(raw) -> dict:
 
 def apply_token_budget(context: dict) -> None:
     """Apply DB token-budget caps to context before prompt assembly."""
+    te = context.get("token_economy") or {}
+    te.setdefault("always_pruned_character_profiles", True)
+    context["token_economy"] = te
+
     budget = _load_budget()
     if budget is None:
         return
 
-    te = context.get("token_economy") or {}
+    try:
+        hist_turns = int(budget.history_turns or 10)
+    except (TypeError, ValueError):
+        hist_turns = 10
+    row_cap = max(2, hist_turns * 2)
+    context["max_his_size"] = row_cap
+    te["max_history_turns"] = hist_turns
+    hist = context.get("history")
+    if isinstance(hist, list) and len(hist) > row_cap:
+        context["history"] = hist[-row_cap:]
 
-    current_max = context.get("max_his_size", 5)
-    if budget.history_turns < current_max:
-        context["max_his_size"] = budget.history_turns
-        hist = context.get("history")
-        if isinstance(hist, list) and len(hist) > budget.history_turns * 2:
-            context["history"] = hist[-(budget.history_turns * 2):]
+    try:
+        snippet_cap = int(getattr(budget, "episodic_snippet_max_chars", 1200) or 1200)
+    except (TypeError, ValueError):
+        snippet_cap = 1200
+    te["episodic_snippet_max_chars"] = max(220, snippet_cap)
+
+    if budget.prompt_total_max_chars:
+        te["prompt_total_max_chars"] = int(budget.prompt_total_max_chars)
+    if budget.waterfall_tier1_history_chars:
+        te["waterfall_tier1_history_chars"] = int(budget.waterfall_tier1_history_chars)
 
     chars = context.get("characters")
     if isinstance(chars, list) and len(chars) > budget.max_active_entities:
@@ -84,6 +101,8 @@ def apply_token_budget(context: dict) -> None:
 
     if not budget.inject_inactive_memos:
         context["_budget_suppress_inactive_memos"] = True
+
+    context["token_economy"] = te
 
 
 def resolve_token_economy(config: dict, init_preset: Optional[str] = None) -> dict:
@@ -155,8 +174,9 @@ def _output_contract_narration(markers=None, *, structured: bool = False) -> str
     if structured:
         return f"""<output_contract>
 Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
-- narration: the story prose. Where an NPC speaks, write the marker [[D<n>:<Speaker>]] in place of the spoken words (D1, D2, ... in order).
-- dialogue: one row per marker, {{"id": "D<n>", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes>"}}.
+- narration: descriptive prose only. Every NPC spoken line is replaced by exactly one marker [[D<n>:<Speaker>]] (D1, D2, … in story order). No spoken words in narration except markers.
+- dialogue: one row per marker — {{"id": "D<n>", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
+FORBIDDEN inside narration: screenplay lines like Kim Pine: "Hello."; standalone "quoted speech"; unquoted banter lines that belong in dialogue[].
 Example: "narration": "Mira sets the cup down. [[D1:Mira]] She does not wait for an answer." with "dialogue": [{{"id": "D1", "speaker": "Mira", "text": "You're late."}}]
 Speakers are NPCs from <active_entities> or Narrator — never the player.
 Inside narration: {thought} {action} No labels, headers, markup, or meta commentary.
@@ -427,6 +447,26 @@ def get_analyst_validator_system_prompt() -> str:
     )
 
 
+def get_time_elapsed_classifier_system_prompt() -> str:
+    return get_prompt_library_section(
+        "time_elapsed_classifier",
+        default=(
+            "You classify whether narrative story time actually advanced this turn. "
+            "Return ONLY valid JSON with story_time_advanced, confidence, and reason."
+        ),
+    )
+
+
+def get_analyst_durable_gate_system_prompt() -> str:
+    return get_prompt_library_section(
+        "analyst_durable_gate",
+        default=(
+            "You gate durable simulation state for this turn. "
+            "Return ONLY valid JSON with durable_change (none|yes), confidence, and reason."
+        ),
+    )
+
+
 def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     """Opening guidance (tone/stakes/approach) — not the physical location. Turn 0 only."""
     if int(turn_count or 0) > 0:
@@ -438,7 +478,7 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
         "<starting_scenario>\n"
         "This opening was already shown to the player as the session start. "
         "Continue from that situation; do not reprint or re-stage it.\n"
-        "Honor CURRENT LOCATION in <session_snapshot>; do not relocate the scene unless the player moves.\n"
+        "Honor CURRENT LOCATION in <session_snapshot> for continuity; if the beat clearly takes place elsewhere, write that setting consistently in narration—Python and the analyst sync durable scene state from your prose (no separate location field).\n"
         f"{text}\n"
         "</starting_scenario>\n\n"
     )
