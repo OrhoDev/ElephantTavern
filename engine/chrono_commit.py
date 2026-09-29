@@ -306,7 +306,9 @@ def commit_time_skip_via_plan(
     )
     if not plan:
         return None
-    return commit_chrono_advance(
+    from engine.chrono.commit import apply_chrono_plan
+
+    return apply_chrono_plan(
         context,
         plan,
         source=source,
