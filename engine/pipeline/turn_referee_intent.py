@@ -120,16 +120,6 @@ class RefereeStages:
             val_prompt = ""
             v_p, v_c = 0, 0
             world_rules_str = "{}"
-        else:
-            raw_verdict = ""
-            val_prompt = ""
-            v_p, v_c = 0, 0
-            world_rules_str = tc.referee_world_rules_str
-            if world_rules_str is None:
-                world_rules_str = _build_referee_world_context(
-                    tc.state, tc.context["scene"], tc.user_input
-                )
-                tc.referee_world_rules_str = world_rules_str
         tc.context["system"] = prepend_style_reference(
             compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), tc.context, te),
             tc.context.get("style_sample") or "",
@@ -139,7 +129,7 @@ class RefereeStages:
             "command_mode": False,
             "user_input": tc.user_input,
             "tier": tc.tier,
-            "validation_verdict": tc.verdict if skip_ref else "",
+            "validation_verdict": tc.verdict,
             "validation_prompt": "",
             "referee_hard_rules_block": hard_rules_block if hard_rules_block else None,
             "validation_raw_response": raw_verdict if skip_ref else "",
@@ -186,73 +176,20 @@ class RefereeStages:
             ),
         }
 
-    async def _referee_llm_only(self) -> None:
-        """Referee LLM call only (after _prep_validation_context)."""
-        tc = self.tc
-        t0 = time.monotonic()
-        world_rules_str = tc.diagnostics.get("_referee_world_rules_str") or ""
-        hard_rules_block = tc.diagnostics.get("_referee_hard_rules_block") or ""
-        val_prompt = compose_validate_prompt(
-            tc.user_input,
-            world_rules_str,
-            tc.context["scene"],
-            tc.user_tech_summary,
-            user_character_label_for_prompt(tc.context),
-            hard_rules_block,
-        )
-        from engine.model_context import fit_task_user_prompt, task_completion_tokens
-
-        val_prompt, fit_dbg = fit_task_user_prompt(
-            val_prompt, "referee", system_text=REF_VALIDATE_SYSTEM
-        )
-        tc.diagnostics["referee_prompt_pack"] = fit_dbg
-        raw_verdict, v_p, v_c, _ = await llm_ask(
-            "referee",
-            val_prompt,
-            system=REF_VALIDATE_SYSTEM,
-            routing_config=tc.routing_config,
-            temperature=0.0,
-            max_tokens=task_completion_tokens("referee"),
-        )
-        tc.diagnostics["referee_llm_ms"] = int((time.monotonic() - t0) * 1000)
-        stor, rv = parse_referee_verdict(raw_verdict)
-        if stor == UNVERIFIED_VERDICT:
-            stor, rv = self._resolve_unverified_referee(hard_rules_block)
-        tc.verdict = stor
-        tc.rule_violation = rv
-        tc.turn_p_tokens += v_p
-        tc.turn_c_tokens += v_c
-        tc.diagnostics["validation_verdict"] = tc.verdict
-        tc.diagnostics["validation_prompt"] = val_prompt
-        tc.diagnostics["validation_raw_response"] = raw_verdict
-        tc.diagnostics["validation_tokens"] = {"prompt": v_p, "completion": v_c}
-
     async def _stage_parallel_referee_intent(self) -> None:
-        """Run referee and intent LLM calls in parallel when both are needed."""
+        """Run NPC intent LLM when needed (pre-narration referee LLM removed)."""
         tc = self.tc
-        skip_ref = bool((tc.diagnostics.get("referee_skip") or {}).get("skipped"))
         skip_intent, intent_reason = _should_skip_intent(tc)
         tc.diagnostics["intent_skip"] = {"skipped": skip_intent, "reason": intent_reason}
 
-        tasks: list = []
-        if not skip_ref:
-            tasks.append(self._referee_llm_only())
-        else:
-            llm_debug.record_stage_skip("referee", (tc.diagnostics.get("referee_skip") or {}).get("reason", "skipped"))
         if not skip_intent:
-            tasks.append(self._stage_llm_decision())
-        elif skip_intent:
+            await self._stage_llm_decision()
+        else:
             llm_debug.record_stage_skip("intent", intent_reason)
-
-        if tasks:
-            await asyncio.gather(*tasks)
-
-        if not skip_ref and "INVALID" in (tc.verdict or "").upper():
-            tc.npc_decisions = ""
-            tc.parsed_decisions = {}
-            tc.npc_decisions_raw = ""
-            tc.diagnostics["npc_decisions_raw"] = ""
-            tc.diagnostics["npc_decisions_parsed"] = {}
+        llm_debug.record_stage_skip(
+            "referee",
+            (tc.diagnostics.get("referee_skip") or {}).get("reason", "narrator_enforced"),
+        )
 
     async def _stage_llm_decision(self):
         tc = self.tc

@@ -45,21 +45,18 @@ def test_social_turn_skips_referee_when_no_rule_is_triggered():
     skip_ref, ref_reason = _should_skip_referee(tc, "")
     skip_intent, intent_reason = _should_skip_intent(tc)
     assert skip_ref is True
-    assert ref_reason == "dpr_social_mode"
+    assert ref_reason == "narrator_enforced"
     assert skip_intent is True
     assert intent_reason == "dpr_social_mode"
 
 
-def test_social_turn_still_runs_referee_for_a_triggered_rule():
-    """
-    Social mode is a cost gate, not a rules exemption. The relevance gate upstream has
-    already decided this action touches a hard rule, so the referee must run.
-    """
+def test_social_turn_still_skips_referee_llm_with_triggered_rule():
+    """Hard rules enforce via narrator; pre-narration referee LLM removed."""
     tc = _tc("Hey Kim, want to go to Costco?")
     assert tc.diagnostics["dpr"]["mode"] == "social"
     skip_ref, ref_reason = _should_skip_referee(tc, "No flying.")
-    assert skip_ref is False
-    assert ref_reason == "hard_rule_triggered"
+    assert skip_ref is True
+    assert ref_reason == "narrator_enforced"
 
 
 def test_talking_about_fighting_stays_social_without_combat_active():
@@ -75,8 +72,8 @@ def test_kinetic_input_forces_combat_before_analyst_flags_it():
     assert tc.diagnostics["dpr"]["mode"] == "combat"
     assert tc.diagnostics["dpr"]["kinetic_input"] is True
     skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
-    assert skip_ref is False
-    assert reason != "dpr_social_mode"
+    assert skip_ref is True
+    assert reason == "narrator_enforced"
 
 
 def test_threat_in_dialogue_stays_social():
@@ -138,11 +135,11 @@ def test_named_technique_forces_combat_mode():
     assert dpr["is_combat_move"] is True
 
 
-def test_combat_referee_runs_when_hard_rules_present():
+def test_combat_referee_llm_removed_even_with_hard_rules():
     tc = _tc("Kim attacks.", combat_active=True)
     skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
-    assert skip_ref is False
-    assert reason == "hard_rule_triggered"
+    assert skip_ref is True
+    assert reason == "narrator_enforced"
 
 
 def test_analyst_not_skipped_by_dpr_mode_without_opt_in():

@@ -304,6 +304,8 @@ class NarrationStages:
 
             if structured_narration_enabled(tc.context):
                 kw.update(narrator_structured_kwargs(tc.context.get("characters") or []))
+            if te.get("enable_prefix_cache") is not None:
+                kw["enable_prefix_cache"] = bool(te.get("enable_prefix_cache"))
             return kw
 
         if "INVALID" in tc.verdict.upper():
@@ -453,13 +455,12 @@ class NarrationStages:
             "prompt": tc.context["total_prompt_tokens"],
             "completion": tc.context["total_completion_tokens"],
         }
-        if tc.status and tc.status.startswith("{"):
-            try:
-                _cache_tel = json.loads(tc.status)
-                if _cache_tel.get("cache_creation_tokens") or _cache_tel.get("cache_read_tokens"):
-                    tc.diagnostics["cache_telemetry"] = _cache_tel
-            except Exception:
-                pass
+        if tc.status:
+            from engine.prompt_prefix_cache import parse_cache_status
+
+            _cache_tel = parse_cache_status(tc.status)
+            if _cache_tel:
+                tc.diagnostics["cache_telemetry"] = _cache_tel
 
         tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
         if tc.narration_document:
@@ -540,8 +541,20 @@ class NarrationStages:
                         tc.context["scene"] = canonical
                         tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {canonical}"})
 
-        tc.context["turn_count"] += 1
-        tc.diagnostics["turn_count_after"] = tc.context["turn_count"]
+        from engine.turn_numbering import apply_turn_count_after_narration
+
+        turn_log = None
+        try:
+            from api.state import GAME_SESSION
+
+            turn_log = GAME_SESSION.get("turn_log")
+        except ImportError:
+            pass
+        tc.diagnostics["turn_count_after"] = apply_turn_count_after_narration(
+            tc.context,
+            sampling=tc.sampling if isinstance(tc.sampling, dict) else None,
+            turn_log=turn_log if isinstance(turn_log, list) else None,
+        )
 
         from engine.vitals_apply import is_allowed_narrator_ghost
 

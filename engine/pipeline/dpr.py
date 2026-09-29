@@ -209,17 +209,72 @@ def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
     return dpr
 
 
+def _applied_ops_signal_combat(
+    applied_ops: Optional[List[Dict[str, Any]]],
+    context: Dict[str, Any],
+) -> bool:
+    """True when committed ops imply ongoing or renewed combat (mirror _derive_combat_active)."""
+    from engine.ese_apply import (
+        _is_combat_milestone,
+        _is_hostile_relation,
+        _vitals_signals_combat,
+    )
+
+    for op in list(applied_ops or []):
+        op_type = op.get("type")
+        if op_type == "combat_state" and bool(op.get("combat_active")):
+            return True
+        if op_type == "vitals_delta" and _vitals_signals_combat(op, context):
+            return True
+        if op_type == "milestone" and _is_combat_milestone(str(op.get("content") or "")):
+            return True
+        if op_type == "relation" and _is_hostile_relation(op):
+            return True
+    return False
+
+
+def turn_peaceful_for_combat_sync(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    is_combat_move: bool = False,
+    applied_ops: Optional[List[Dict[str, Any]]] = None,
+    context: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """True when this turn's evidence is non-combat for sticky ``combat_active`` sync."""
+    _ = narration  # reserved; kinetic check is player-action-only today
+    ctx = context or {}
+    if not str(user_input or "").strip() and not str(narration or "").strip():
+        return False
+    if is_combat_move or _looks_like_active_combat(user_input):
+        return False
+    if _applied_ops_signal_combat(applied_ops, ctx):
+        return False
+    return True
+
+
 def sync_combat_active_after_analyst(
     context: Dict[str, Any],
     applied_ops: Optional[List[Dict[str, Any]]] = None,
+    *,
+    user_input: str = "",
+    narration: str = "",
+    is_combat_move: bool = False,
 ) -> Optional[bool]:
-    """Update sticky ``combat_active`` from DPR mode and committed extract ops (not LLM combat_state)."""
+    """Update sticky ``combat_active`` from committed extract ops and turn evidence."""
     from engine.ese_apply import _derive_combat_active
 
-    social_mode = str(context.get("_dpr_mode") or "").strip().lower() == "social"
+    social_mode = turn_peaceful_for_combat_sync(
+        user_input=user_input,
+        narration=narration,
+        is_combat_move=is_combat_move,
+        applied_ops=applied_ops,
+        context=context,
+    )
     write = _derive_combat_active(list(applied_ops or []), context, social_mode=social_mode)
     if write is not None:
         context["combat_active"] = bool(write)
+        context["_dpr_mode"] = "combat" if write else "social"
     return write
 
 
@@ -228,24 +283,29 @@ def _should_skip_analyst(
     *,
     fast_path_eligible: bool = False,
     material_change: bool = True,
+    continuation_turn: bool = False,
+    command_mode: bool = False,
 ) -> tuple[bool, str]:
     """
     Decide whether to run the analyst.
 
-    The analyst remains on by default for material turns. Stable social turns
-    (no material-state signal) skip so we reuse last committed attrs/moods.
-    The cheap fast-path heuristic becomes an extra gate only when
-    ``systems.analyst_fast_path`` is explicitly enabled. ``systems.analyst_strict``
-    keeps the analyst on even if other gates would skip.
+    Relationship-heavy dialogue still runs extract by default. Skip only when
+    analyst is off, fast_path is explicitly enabled, or the turn is a
+    continuation or mechanical command. ``material_change`` is diagnostic-only
+    (see ``analyst_material`` on the turn). ``systems.analyst_strict`` keeps the
+    analyst on even if other gates would skip.
     """
     if (systems or {}).get("analyst_strict"):
         return False, "analyst_strict"
     if (systems or {}).get("analyst") is False:
         return True, "systems_analyst_off"
+    if continuation_turn:
+        return True, "continuation_turn"
+    if command_mode:
+        return True, "command_mode"
     if (systems or {}).get("analyst_fast_path") is True and fast_path_eligible:
         return True, "opt_in_fast_path"
-    if not material_change:
-        return True, "no_material_change"
+    _ = material_change  # observability only; not a skip gate
     return False, "analyst_enabled"
 
 
@@ -253,41 +313,9 @@ def _should_skip_referee(
     tc: "TurnContextState",
     hard_rules_block: str,
 ) -> tuple[bool, str]:
-    from engine.continuation import is_continuation_turn
-
-    if is_continuation_turn(tc.context):
-        return True, "continuation_turn"
-    systems = tc.context.get("systems") or {}
-    if systems.get("rules_validation") is False:
-        return True, "systems_rules_validation_off"
-
-    if (hard_rules_block or "").strip():
-        # A rule the action plausibly touches outranks every cost gate below, including
-        # social mode and token-economy skip. Skipping here is how hard rules stop being
-        # hard on the most common turn type.
-        return False, "hard_rule_triggered"
-
-    te = tc.context.get("token_economy") or {}
-    if te.get("skip_validation_llm"):
-        return True, "token_economy_skip"
-
-    dpr = tc.diagnostics.get("dpr") or {}
-    if dpr.get("mode") == "social":
-        return True, "dpr_social_mode"
-
-    import engine.pipeline as _pipeline_pkg
-
-    # Only reachable once the cheap gates above have passed; the result is
-    # cached so the referee prompt does not rebuild it. Look up through the
-    # package so tests that patch engine.pipeline._build_referee_world_context
-    # still skip the real NCE builder.
-    world_rules_str = _pipeline_pkg._build_referee_world_context(
-        tc.state, tc.context["scene"], tc.user_input
-    )
-    tc.referee_world_rules_str = world_rules_str
-    if not (world_rules_str or "").strip() or world_rules_str.strip() == "{}":
-        return True, "no_rules_defined"
-    return False, "rules_present"
+    """Pre-narration referee LLM removed; hard rules enforced via narrator + analyst."""
+    _ = tc, hard_rules_block
+    return True, "narrator_enforced"
 
 
 def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:

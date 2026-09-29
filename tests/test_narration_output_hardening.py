@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from unittest.mock import patch
 
 from engine.narration_panels.repair import (
@@ -283,8 +284,48 @@ def test_system_contract_matches_structured_mode():
     structured = compile_system_prompt("tier3", "Jack Doyle", context={})
     assert "[[D<n>:<Speaker>]]" in structured
     assert '"dialogue"' in structured
+    assert "FORBIDDEN inside narration" in structured
     assert "Wrap spoken dialogue" not in structured
 
     legacy = compile_system_prompt("tier3", "Jack Doyle", context={"narration_structured_output": False})
     assert "[[D" not in legacy.split("<output_contract>")[1]
     assert "Write natural, flowing prose." in legacy
+
+
+GARAGE_ROSTER = ROSTER + [{"name": "Scott Pilgrim"}]
+
+MIXED_LEGACY_NARRATION = (
+    "Kim stares at the open suitcase, her face a mask of practiced annoyance as she heaves a sigh "
+    "and clambers over a stray amp cord. She doesn't offer a thank-you, but the way she shoves her "
+    "drumsticks into her back pocket before sliding into the passenger seat tells Jack everything "
+    "he needs to know about her stance on his logistical meddling.\n\n"
+    'Kim Pine: "Don\'t get used to me being easy to manage."\n\n'
+    "Scott, you heard the man. Get in before he decides to leave us here to rot in the garage.\n\n"
+    'Scott Pilgrim: "Nobody\'s rotting, Kim. We\'re just... taking a minute."\n\n'
+    "Yeah, yeah, I'm going. Just let me grab my bass."
+)
+
+
+def test_normalize_hoists_mixed_legacy_dialogue_in_narration_field():
+    doc = {"narration": MIXED_LEGACY_NARRATION, "dialogue": []}
+    validated, err = validate_narration_document(doc, active_roster=GARAGE_ROSTER)
+    assert err is None, err
+    assert len(validated["dialogue"]) == 4
+    assert "Kim Pine:" not in validated["narration"]
+    assert "Scott Pilgrim:" not in validated["narration"]
+    segs = splice_narration_and_dialogue(validated["narration"], validated["dialogue"])
+    dialogue = [s for s in segs if s["type"] == "dialogue"]
+    assert len(dialogue) == 2
+    assert dialogue[0]["speaker"] == "Kim Pine"
+    assert "Don't get used" in dialogue[0]["text"]
+    assert "Scott, you heard" in dialogue[0]["text"]
+    assert dialogue[1]["speaker"] == "Scott Pilgrim"
+    assert "Nobody's rotting" in dialogue[1]["text"]
+    assert "grab my bass" in dialogue[1]["text"]
+
+
+def test_schema_dialogue_text_rejects_wrapping_quotes():
+    schema = build_narration_schema(GARAGE_ROSTER)
+    pattern = schema["properties"]["dialogue"]["items"]["properties"]["text"]["pattern"]
+    assert re.fullmatch(pattern, "Hello there.") is not None
+    assert re.fullmatch(pattern, '"Hello there."') is None

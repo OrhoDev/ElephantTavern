@@ -215,6 +215,33 @@ def test_narration_few_shot_prefer_generic_ignores_world_vignette():
     assert "Late. Again." not in shot["output"]
 
 
+def test_narration_few_shot_rejects_wheres_scott_when_scott_on_roster():
+    from engine.narration_panels.few_shot import narration_few_shot_from_world
+
+    example = {
+        "input": "Where's Scott?",
+        "output": (
+            "<narration>\nKim keeps tuning without looking up.\n\n"
+            'Kim Pine: "Late. Again."\n\n'
+            'Stephen Stills: "If he ghosts the gig I\'m replacing him with a chair."\n'
+            "</narration>"
+        ),
+    }
+    shot = narration_few_shot_from_world(
+        example,
+        roster=[
+            {"name": "Scott Pilgrim"},
+            {"name": "Kim Pine"},
+            {"name": "Stephen Stills"},
+            {"name": "Jack Doyle", "is_player": True},
+        ],
+        allow_generic_fallback=True,
+    )
+    assert shot is not None
+    assert shot.pop("_source") == "generic"
+    assert "Where's Scott?" not in shot["input"]
+
+
 def test_narration_few_shot_rejects_off_roster_speakers():
     from engine.narration_panels.few_shot import narration_few_shot_from_world
 
