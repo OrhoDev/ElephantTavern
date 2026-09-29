@@ -26,9 +26,30 @@ def test_sync_combat_active_clears_on_social_banter():
         "combat_active": True,
         "_dpr_mode": "social",
     }
-    cleared = sync_combat_active_after_analyst(ctx, [])
+    cleared = sync_combat_active_after_analyst(
+        ctx,
+        [],
+        user_input="How much does membership cost?",
+        narration="Kim shrugs and quotes a price.",
+    )
     assert cleared is False
     assert ctx["combat_active"] is False
+
+
+def test_sync_combat_active_clears_when_dpr_mode_still_combat():
+    ctx = {
+        "combat_active": True,
+        "_dpr_mode": "combat",
+    }
+    cleared = sync_combat_active_after_analyst(
+        ctx,
+        [],
+        user_input="How much does membership cost?",
+        narration="Kim shrugs and quotes a price.",
+    )
+    assert cleared is False
+    assert ctx["combat_active"] is False
+    assert ctx["_dpr_mode"] == "social"
 
 
 def test_apply_ese_ops_combat_state_still_commits_flag():
@@ -66,8 +87,35 @@ def test_run_extractor_prompt_omits_python_owned_types():
     low = prompt.lower()
     assert "\n- spawn_entity" not in low and "use spawn_entity" not in low
     assert "combat_state" not in low
-    assert "time_skip" not in low
+    assert "python applies" in low or "time_skip" in low
     assert "despawn_entity" in low
+
+
+def test_run_extractor_dynamic_schema_includes_entity_enum():
+    captured = {}
+
+    def fake_ask(prompt, system="", **kw):
+        captured["schema"] = kw.get("json_schema") or {}
+        return '{"changes": []}', 0, 0, ""
+
+    from engine.analyst_schema_context import AnalystSchemaContext
+
+    ctx = AnalystSchemaContext(
+        db_state={"Kim Pine": {"status.mood": "guarded"}},
+        scene_roster=["Kim Pine"],
+    )
+    run_extractor(
+        "Kim listens.",
+        '{"Kim Pine": {"status.mood": "guarded"}}',
+        fake_ask,
+        roster=["Kim Pine"],
+        schema_context=ctx,
+        extraction_mode="social",
+    )
+    schema = captured.get("schema") or {}
+    any_of = schema.get("properties", {}).get("changes", {}).get("items", {}).get("anyOf") or []
+    attr = next(r for r in any_of if r.get("properties", {}).get("type", {}).get("const") == "attribute")
+    assert attr["properties"]["entity"].get("enum") == ["Kim Pine"]
 
 
 def test_mood_extract_does_not_require_spawn_entity():

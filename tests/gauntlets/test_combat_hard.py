@@ -181,7 +181,9 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
 
 
 def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
-    ctx = ashfall_mini_context()
+    ctx = ashfall_mini_context(
+        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["kim_pine"])],
+    )
     ctx["combat_active"] = True
     first = run_turn(
         ctx,
@@ -211,7 +213,9 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
 
 
 def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
-    ctx = ashfall_mini_context()
+    ctx = ashfall_mini_context(
+        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["kim_pine"])],
+    )
     result = run_turn(
         ctx,
         "*Kim and I walk to the Gatehouse.*",

@@ -84,6 +84,9 @@ _TYPE_ALIASES = {
     "time_skip": "time_skip",
     "time skip": "time_skip",
     "timeskip": "time_skip",
+    "itinerary": "itinerary",
+    "travel plan": "itinerary",
+    "set_stops": "itinerary",
 }
 
 
@@ -109,6 +112,14 @@ def _infer_change_type(item: dict) -> Optional[str]:
         raw = str(item.get("type") or "").strip().lower()
         if raw in {"spawn_entity", "despawn_entity"}:
             return raw
+    if item.get("action") in {"set_stops", "complete_stop", "clear"} and item.get("type") in {
+        "itinerary",
+        "",
+        None,
+    }:
+        return "itinerary"
+    if str(item.get("type") or "").strip().lower() == "itinerary":
+        return "itinerary"
     if item.get("entity") or item.get("entity_name") or item.get("attribute") or item.get("key"):
         return "attribute"
     return None
@@ -216,6 +227,16 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             norm["minutes_passed"] = int(mins or 0)
         except (TypeError, ValueError):
             norm["minutes_passed"] = 0
+    elif canonical == "itinerary":
+        norm["action"] = str(norm.get("action") or "").strip().lower()
+        stops = norm.get("stops")
+        if isinstance(stops, dict):
+            norm["stops"] = [stops]
+        elif stops is None:
+            norm["stops"] = []
+        sid = norm.get("stop_id") or norm.get("id")
+        if sid is not None:
+            norm["stop_id"] = str(sid).strip().lower()
 
     if norm.get("confidence") is None:
         norm["confidence"] = 1.0
@@ -301,8 +322,9 @@ class DespawnEntityChange(BaseModel):
 
 class TimeSkipChange(BaseModel):
     type: Literal['time_skip']
-    minutes_passed: int
+    minutes_passed: int = 0
     confidence: float
+    evidence: Optional[str] = None
 
 
 ExtractionChange = Union[

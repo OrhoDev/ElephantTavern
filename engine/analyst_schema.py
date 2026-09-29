@@ -7,10 +7,15 @@ survive OpenAI-style strict additionalProperties.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+import copy
+from typing import Any, Dict, List, Optional
+
+from engine.analyst_attributes import MAX_ATTRIBUTE_CHANGES_PER_TURN
 
 ANALYST_EXTRACTION_SCHEMA_NAME = "analyst_extraction"
 ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"
+
+EXTRACTION_CHANGES_MAX_ITEMS = MAX_ATTRIBUTE_CHANGES_PER_TURN
 
 # Types the extractor LLM may emit. Python-authored ESE (occupancy, /spawn, clock,
 # replay) still uses combat_state, spawn_entity, and time_skip via apply_ese_ops.
@@ -22,7 +27,14 @@ _CHANGE_TYPES: List[str] = [
     "lore_invalidate",
     "vitals_delta",
     "despawn_entity",
+    "itinerary",
+    "time_skip",
 ]
+
+SOCIAL_EXTRACTION_TYPES: List[str] = [t for t in _CHANGE_TYPES if t != "vitals_delta"]
+COMBAT_EXTRACTION_TYPES: List[str] = list(_CHANGE_TYPES)
+
+_CHANGE_FRAGMENT_BY_TYPE: Dict[str, Dict[str, Any]] = {}
 
 _ATTRIBUTE_CHANGE: Dict[str, Any] = {
     "type": "object",
@@ -146,34 +158,85 @@ _TIME_SKIP_CHANGE: Dict[str, Any] = {
     "type": "object",
     "properties": {
         "type": {"type": "string", "const": "time_skip"},
-        "minutes_passed": {"type": "integer"},
         "confidence": {"type": "number"},
+        "evidence": {"type": ["string", "null"]},
+        "elapsed": {
+            "type": "string",
+            "enum": ["next_phase", "overnight", "multi_day"],
+        },
     },
-    "required": ["type", "minutes_passed", "confidence"],
+    "required": ["type", "confidence"],
     "additionalProperties": False,
 }
 
-ANALYST_EXTRACTION_SCHEMA: Dict[str, Any] = {
+_ITINERARY_STOP: Dict[str, Any] = {
     "type": "object",
     "properties": {
-        "changes": {
-            "type": "array",
-            "items": {
-                "anyOf": [
-                    _ATTRIBUTE_CHANGE,
-                    _RELATION_CHANGE,
-                    _MILESTONE_CHANGE,
-                    _COMPLETE_AGENDA_CHANGE,
-                    _LORE_INVALIDATE_CHANGE,
-                    _VITALS_DELTA_CHANGE,
-                    _DESPAWN_ENTITY_CHANGE,
-                ]
-            },
-        }
+        "id": {"type": "string"},
+        "label": {"type": "string"},
     },
-    "required": ["changes"],
+    "required": ["label"],
     "additionalProperties": False,
 }
+
+_ITINERARY_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "itinerary"},
+        "action": {"type": "string", "enum": ["set_stops", "complete_stop", "clear"]},
+        "stops": {"type": "array", "items": _ITINERARY_STOP},
+        "stop_id": {"type": "string"},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "action", "confidence"],
+    "additionalProperties": False,
+}
+
+
+def _register_change_fragments() -> None:
+    global _CHANGE_FRAGMENT_BY_TYPE
+    _CHANGE_FRAGMENT_BY_TYPE = {
+        "attribute": _ATTRIBUTE_CHANGE,
+        "relation": _RELATION_CHANGE,
+        "milestone": _MILESTONE_CHANGE,
+        "complete_agenda": _COMPLETE_AGENDA_CHANGE,
+        "lore_invalidate": _LORE_INVALIDATE_CHANGE,
+        "vitals_delta": _VITALS_DELTA_CHANGE,
+        "despawn_entity": _DESPAWN_ENTITY_CHANGE,
+        "itinerary": _ITINERARY_CHANGE,
+        "time_skip": _TIME_SKIP_CHANGE,
+    }
+
+
+_register_change_fragments()
+
+
+def extraction_types_for_mode(mode: str) -> List[str]:
+    m = str(mode or "combat").strip().lower()
+    if m == "social":
+        return list(SOCIAL_EXTRACTION_TYPES)
+    return list(COMBAT_EXTRACTION_TYPES)
+
+
+def build_extraction_schema(mode: str = "combat") -> Dict[str, Any]:
+    """Mode-split anyOf; cap_extractions still authoritative at parse time."""
+    types = extraction_types_for_mode(mode)
+    any_of = [copy.deepcopy(_CHANGE_FRAGMENT_BY_TYPE[t]) for t in types if t in _CHANGE_FRAGMENT_BY_TYPE]
+    return {
+        "type": "object",
+        "properties": {
+            "changes": {
+                "type": "array",
+                "maxItems": EXTRACTION_CHANGES_MAX_ITEMS,
+                "items": {"anyOf": any_of},
+            }
+        },
+        "required": ["changes"],
+        "additionalProperties": False,
+    }
+
+
+ANALYST_EXTRACTION_SCHEMA: Dict[str, Any] = build_extraction_schema("combat")
 
 ANALYST_VALIDATOR_SCHEMA: Dict[str, Any] = {
     "type": "object",
@@ -204,9 +267,14 @@ def analyst_extraction_change_types() -> List[str]:
     return list(_CHANGE_TYPES)
 
 
-def analyst_structured_kwargs() -> Dict[str, Any]:
+def analyst_structured_kwargs(
+    *,
+    extraction_mode: str = "combat",
+    schema: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    json_schema = schema if schema is not None else build_extraction_schema(extraction_mode)
     return {
-        "json_schema": ANALYST_EXTRACTION_SCHEMA,
+        "json_schema": json_schema,
         "json_schema_name": ANALYST_EXTRACTION_SCHEMA_NAME,
         "json_schema_strict": False,
     }

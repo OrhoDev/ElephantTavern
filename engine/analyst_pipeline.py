@@ -5,6 +5,7 @@ from engine.analyst_attributes import (
     inventory_precondition_conflict,
     is_allowed_analyst_attribute,
     is_location_value_sane,
+    prepare_mood_attribute_extraction,
     snap_inventory_key,
 )
 from engine.analyst_extract import (
@@ -17,21 +18,19 @@ from engine.analyst_despawn import maybe_inject_scene_despawn
 from engine.analyst_time_skip import (
     _explicit_time_skip_already_applied,
     maybe_inject_explicit_time_skip,
+    prepare_time_skip_gate_for_analyst_phase,
+    time_skip_op_matches_applied,
 )
 from engine.analyst_validate import (
     PLAYER_MOOD_OWNED_FLAG,
-    _apply_physical_validator_bypass,
     _attribute_is_restated,
     _build_dm_firewall,
     _firewall_blocks,
     _firewall_blocks_extra_character,
     _is_player_owned_mood,
     _location_extract_is_interior,
-    _physical_validator_bypass,
     _player_location_ungrounded,
-    _skip_validator_llm,
     _spawn_is_scheduled,
-    run_bulk_validator_detailed,
 )
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
@@ -55,8 +54,6 @@ def execute_analyst_pipeline(
     from engine.memory_store import resolve_memory_event_id
     from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
     from engine.analyst import get_entity_id_by_name, resolve_entity_attributes_for_context
-
-    validator_fn = classifier_ask_fn if classifier_ask_fn is not None else ask_fn
 
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
@@ -151,29 +148,58 @@ def execute_analyst_pipeline(
             active_agenda_rows = []
             agenda_allowlist = set()
 
+    db_state_json = json.dumps(db_state)
+    extraction_mode = str(context.get("_dpr_mode") or "combat").strip().lower()
+    from engine.analyst_schema_context import AnalystSchemaContext
+
+    schema_context = AnalystSchemaContext.from_pipeline_inputs(
+        relevant_db_state_json=db_state_json,
+        roster=chars,
+        world_roster=world_roster,
+        witnesses=turn_witnesses,
+        scene_objects=scene_objects,
+        agenda_allowlist=agenda_allowlist,
+        context=context,
+    )
+
     extract_debug: Dict[str, Any] = {}
+
     try:
         extractions = run_extractor(
             message,
-            json.dumps(db_state),
+            db_state_json,
             ask_fn,
             roster=chars,
             witnesses=turn_witnesses,
             intent_plan=intent_plan,
-            extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
+            extraction_mode=extraction_mode,
             world_roster=world_roster,
             scene_objects=scene_objects,
             extract_debug=extract_debug,
             active_agendas=active_agenda_rows,
+            schema_context=schema_context,
+            user_input=str(context.get("_turn_user_input") or ""),
+            narration=str(context.get("_turn_narration") or ""),
+            extract_context=context,
         )
     except Exception as ex:
         print(f"[analyst] extractor failed: {ex}")
         extractions = []
         extract_debug["parse"] = "error"
+    context["_analyst_extract_ran"] = True
     extractions = filter_extractions_by_witnesses(
         extractions, turn_witnesses, exempt_entities=scene_objects
     )
-    extractions = maybe_inject_explicit_time_skip(message, extractions, context)
+    prepare_time_skip_gate_for_analyst_phase(context)
+    extractions = maybe_inject_explicit_time_skip(
+        message,
+        extractions,
+        context,
+        user_input=context.get("_turn_user_input"),
+        narration=context.get("_turn_narration"),
+        classifier_ask_fn=classifier_ask_fn,
+    )
+    context["_last_analyst_extractions"] = list(extractions or [])
     extractions = maybe_inject_scene_despawn(message, extractions, context)
 
     # Keep at most one combat_state; prefer highest confidence.
@@ -197,11 +223,13 @@ def execute_analyst_pipeline(
                 "status": "error",
                 "reason": "invalid_json",
                 "classification": classification,
+                "extract_debug": extract_debug,
             }
         return {
             "status": "skipped",
             "reason": "Extractor returned no durable changes.",
             "classification": classification,
+            "extract_debug": extract_debug,
         }
 
     from engine.context import get_active_character
@@ -213,147 +241,12 @@ def execute_analyst_pipeline(
     results = []
     vitals_applied: Dict[str, set] = {}
 
-    social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
-    te = context.get("token_economy") if isinstance(context.get("token_economy"), dict) else {}
-
-    def _dedupe_combat_state(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        cs = [e for e in rows if e.get("type") == "combat_state"]
-        if len(cs) <= 1:
-            return rows
-        cs.sort(key=lambda x: float(x.get("confidence") or 0), reverse=True)
-        keep = cs[0]
-        out = [e for e in rows if e.get("type") != "combat_state"]
-        out.insert(0, keep)
-        return out
-
-    def _build_validation_targets(rows: List[Dict[str, Any]]):
-        bypassed: set[int] = set()
-        targets: List[tuple[int, Dict[str, Any]]] = []
-        for idx, ext in enumerate(rows):
-            ext_type = ext.get("type", "attribute")
-            if ext_type in {
-                "milestone",
-                "complete_agenda",
-                "lore_invalidate",
-                "combat_state",
-                "spawn_entity",
-                "despawn_entity",
-            }:
-                continue
-            if _is_player_owned_mood(ext, context):
-                rows[idx]["flag"] = PLAYER_MOOD_OWNED_FLAG
-                continue
-            if _physical_validator_bypass(ext):
-                bypassed.add(idx)
-                _apply_physical_validator_bypass(rows[idx])
-                continue
-            if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
-                continue
-            targets.append((idx, ext))
-        return bypassed, targets
-
-    bypassed_indices, validation_targets = _build_validation_targets(extractions)
-    validation_detailed = (
-        run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
-        if validation_targets
-        else {}
-    )
-    validation_map = {
-        idx: str(row.get("status") or "ambiguous") for idx, row in validation_detailed.items()
-    }
-
-    max_retries = int(te.get("analyst_validate_max_retries") or 1) if te.get("analyst_validate_retry") else 0
-    max_retries = max(0, min(max_retries, 3))
     validate_retry_info: Dict[str, Any] = {"attempted": False, "retry_count": 0}
-    
-    retry_count = 0
-    accumulated_feedback = []
-    
-    while retry_count < max_retries and validation_targets:
-        contradicted = [
-            (idx, ext, validation_detailed.get(idx) or {})
-            for idx, ext in validation_targets
-            if str((validation_detailed.get(idx) or {}).get("status") or "") == "contradiction"
-        ]
-        if not contradicted:
-            break
-            
-        retry_count += 1
-        validate_retry_info["attempted"] = True
-        if "first_contradiction_count" not in validate_retry_info:
-            validate_retry_info["first_contradiction_count"] = len(contradicted)
-            validate_retry_info["triggered_by"] = ["contradiction"]
-            
-        feedback_lines = [f"Attempt {retry_count} failures:"]
-        for idx, ext, detail in contradicted[:8]:
-            reason = str(detail.get("reason") or "").strip() or "contradiction"
-            feedback_lines.append(
-                f"- type={ext.get('type')} entity={ext.get('entity') or ext.get('subject') or '?'}: {reason}"
-            )
-        accumulated_feedback.extend(feedback_lines)
-        
-        retry_feedback = "Rejected extractions (do not repeat these):\n" + "\n".join(accumulated_feedback)
-        
-        extractions = run_extractor(
-            message,
-            json.dumps(db_state),
-            ask_fn,
-            roster=chars,
-            witnesses=turn_witnesses,
-            intent_plan=intent_plan,
-            extraction_mode=str(context.get("_dpr_mode") or "combat").strip().lower(),
-            world_roster=world_roster,
-            scene_objects=scene_objects,
-            retry_feedback=retry_feedback,
-            active_agendas=active_agenda_rows,
-        )
-        extractions = filter_extractions_by_witnesses(
-            extractions, turn_witnesses, exempt_entities=scene_objects
-        )
-        extractions = _dedupe_combat_state(extractions)
-        
-        if not extractions:
-            validate_retry_info["final_validated_count"] = 0
-            validate_retry_info["empty_after_retry"] = True
-            break
-            
-        classification["state_relevant"] = True
-        bypassed_indices, validation_targets = _build_validation_targets(extractions)
-        validation_detailed = (
-            run_bulk_validator_detailed(validation_targets, db_state, validator_fn)
-            if validation_targets
-            else {}
-        )
-        validation_map = {
-            idx: str(row.get("status") or "ambiguous")
-            for idx, row in validation_detailed.items()
-        }
-        
-    if validate_retry_info["attempted"]:
-        validate_retry_info["retry_count"] = retry_count
-        if not validate_retry_info.get("empty_after_retry"):
-            validate_retry_info["final_validated_count"] = len(validation_targets)
-        else:
-            return {
-                "status": "skipped",
-                "reason": "Extractor returned no durable changes after validate retry.",
-                "classification": {
-                    "state_relevant": False,
-                    "confidence": 0.95,
-                    "categories": [],
-                    "source": "extractor",
-                },
-                "validate_retry": validate_retry_info,
-            }
-
-    default_validation = "ambiguous"
 
     def validation_status_for(idx: int, ext: Dict[str, Any]) -> str:
-        if idx in bypassed_indices or _physical_validator_bypass(ext):
-            return "clean"
-        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
-            return "clean"
-        return validation_map.get(idx, default_validation)
+        """Python commit gates below are authoritative; no bulk-validator LLM."""
+        _ = idx, ext
+        return "clean"
 
     def validate_extraction(ext, idx: int):
         ext_type = ext.get("type", "attribute")
@@ -479,6 +372,26 @@ def execute_analyst_pipeline(
                 if not persist_changes:
                     ext["flag"] = "sandbox_only"
                 results.append(ext)
+            return None
+
+        if ext_type == "itinerary":
+            from engine.session_itinerary import validate_itinerary_change
+
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            err = validate_itinerary_change(ext)
+            if err:
+                ext["committed"] = False
+                ext["flag"] = err
+                results.append(ext)
+                return None
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
             return None
 
         if ext_type == "complete_agenda":
@@ -654,10 +567,18 @@ def execute_analyst_pipeline(
                 ext["flag"] = "invalid_time_skip"
                 results.append(ext)
                 return None
-            if _explicit_time_skip_already_applied(context):
-                # Live turn already advanced the clock; keep extract for ledger notes only.
+            if _explicit_time_skip_already_applied(context) and time_skip_op_matches_applied(
+                context, ext
+            ):
                 ext["committed"] = False
                 ext["flag"] = "already_applied_inline"
+                results.append(ext)
+                return None
+            from engine.session_locks import is_time_locked
+
+            if is_time_locked(context):
+                ext["committed"] = False
+                ext["flag"] = "time_locked"
                 results.append(ext)
                 return None
             if confidence < 0.60:
@@ -711,6 +632,8 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
+            prepare_mood_attribute_extraction(ext, entity_state)
+
             if _attribute_is_restated(ext, entity_state):
                 ext["committed"] = False
                 ext["flag"] = "attr_restated"
@@ -718,13 +641,27 @@ def execute_analyst_pipeline(
                 return None
 
             if str(ext.get("attribute") or "").strip() == "location.current":
+                from engine.session_locks import is_location_locked
+
+                if is_location_locked(context):
+                    ext["committed"] = False
+                    ext["flag"] = "location_locked"
+                    results.append(ext)
+                    return None
                 try:
                     move_turn = int(context.get("_explicit_location_move_turn"))
                     turn_no = int(context.get("turn_count") or 0)
                 except (TypeError, ValueError):
                     move_turn = None
                     turn_no = -1
-                if move_turn is not None and move_turn == turn_no:
+                from engine.location_context import same_location_label
+
+                new_loc = str(ext.get("new_value") or "").strip()
+                if (
+                    move_turn is not None
+                    and move_turn == turn_no
+                    and same_location_label(context.get("scene"), new_loc)
+                ):
                     ext["committed"] = False
                     ext["flag"] = "scene_already_committed"
                     results.append(ext)
@@ -789,6 +726,7 @@ def execute_analyst_pipeline(
     for idx, ext in enumerate(extractions):
         validate_extraction(ext, idx)
 
+    social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
     committed_ops = [ext for ext in results if ext.get("committed")]
     ese_out = apply_ese_ops(
         committed_ops,
@@ -812,18 +750,11 @@ def execute_analyst_pipeline(
         "ese_ledger": ese_out,
         "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
         "validation_bypass": {
-            "physical_count": len(bypassed_indices),
-            "validator_called": bool(validation_targets),
-            "validated_count": len(validation_targets),
-            "validator_parse": (
-                "invalid_json"
-                if validation_targets
-                and all(
-                    str(validation_map.get(idx) or "") == "error"
-                    for idx, _ in validation_targets
-                )
-                else "ok"
-            ),
+            "physical_count": 0,
+            "validator_called": False,
+            "validated_count": 0,
+            "validator_parse": "python",
         },
         "validate_retry": validate_retry_info,
+        "extract_debug": extract_debug,
     }

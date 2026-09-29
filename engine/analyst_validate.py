@@ -3,6 +3,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from engine.analyst_attributes import (
     is_mood_attribute,
+    mood_same_tier,
     requires_validator_llm,
 )
 from engine.context.runtime import (
@@ -16,11 +17,31 @@ from engine.analyst_types import (
 )
 
 
-def _skip_validator_llm(ext: Dict[str, Any], dm_firewall: Optional[set], *, social_mode: bool = False) -> bool:
+def _skip_validator_llm(
+    ext: Dict[str, Any],
+    dm_firewall: Optional[set],
+    *,
+    social_mode: bool = False,
+    schema_dynamic: bool = False,
+) -> bool:
     """Skip per-extraction validator LLM when already confident (same rule as world Play)."""
     _ = dm_firewall
     if _physical_validator_bypass(ext):
         return True
+    if schema_dynamic and social_mode:
+        et = str(ext.get("type") or "").strip().lower()
+        if et == "vitals_delta":
+            try:
+                return float(ext.get("confidence") or 0) >= 0.75
+            except (TypeError, ValueError):
+                return False
+        if et == "attribute":
+            attr = str(ext.get("attribute") or "").strip().lower()
+            if attr.startswith(("status.mood", "inventory.", "location.")):
+                try:
+                    return float(ext.get("confidence") or 0) >= 0.75
+                except (TypeError, ValueError):
+                    return False
     if requires_validator_llm(ext):
         return False
     threshold = 0.75 if social_mode else 0.88
@@ -65,6 +86,8 @@ def _attribute_is_restated(ext: Dict[str, Any], entity_state: Dict[str, Any]) ->
         from engine.location_context import same_location_label
 
         return same_location_label(cur, new_val)
+    if is_mood_attribute(key):
+        return mood_same_tier(cur, new_val)
     return str(cur).strip().lower() == str(new_val).strip().lower()
 
 
@@ -119,6 +142,10 @@ def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
         if attribute_name == "location.current":
             return True
         if attribute_name.startswith("inventory."):
+            return True
+        from engine.analyst_attributes import is_technique_unlock_key
+
+        if is_technique_unlock_key(attribute_name):
             return True
         if is_mood_attribute(attribute_name):
             return True

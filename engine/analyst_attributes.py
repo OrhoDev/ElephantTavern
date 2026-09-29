@@ -31,6 +31,13 @@ MOOD_TIER_BY_LABEL: dict[str, int] = {
     "relaxed": 0,
     "steady": 0,
     "fine": 0,
+    "softened": 0,
+    "warm": 0,
+    "tender": 0,
+    "fond": 0,
+    "amused": 0,
+    "affectionate": 0,
+    "playful": 0,
     "uneasy": 1,
     "wary": 1,
     "irritated": 1,
@@ -67,6 +74,21 @@ MOOD_TIER_BY_LABEL: dict[str, int] = {
     "rage": 3,
 }
 
+# Stored canonical spelling (aliases map here for stable SQLite values).
+MOOD_ALIAS_TO_CANONICAL: dict[str, str] = {
+    "annoyed": "irritated",
+    "frustrated": "irritated",
+    "uneasy": "irritated",
+    "pissed": "angry",
+    "mad": "angry",
+    "upset": "angry",
+    "enraged": "furious",
+    "livid": "furious",
+    "neutral": "calm",
+    "fine": "calm",
+    "steady": "calm",
+}
+
 _MOOD_CANONICAL_FOR_TIER = {
     0: "calm",
     1: "irritated",
@@ -84,6 +106,7 @@ MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
 MAX_COMPLETE_AGENDA_CHANGES_PER_TURN = 2
+MAX_ITINERARY_CHANGES_PER_TURN = 2
 MAX_VITALS_DELTAS_PER_TURN = 2
 MAX_SPAWN_ENTITIES_PER_TURN = 3
 MAX_DESPAWN_ENTITIES_PER_TURN = 3
@@ -111,6 +134,12 @@ def is_technique_level_key(key: str) -> bool:
     return len(parts) == 3 and parts[0] == "technique" and parts[2] == "level" and bool(parts[1])
 
 
+def is_technique_unlock_key(key: str) -> bool:
+    """technique.<technique_id>.unlock"""
+    parts = str(key or "").strip().split(".")
+    return len(parts) == 3 and parts[0] == "technique" and parts[2] == "unlock" and bool(parts[1])
+
+
 def is_allowed_analyst_attribute(key: str) -> bool:
     """Keys the post-turn analyst may extract and persist."""
     k = str(key or "").strip()
@@ -119,6 +148,8 @@ def is_allowed_analyst_attribute(key: str) -> bool:
     if k in ALLOWED_EXACT_KEYS:
         return True
     if is_technique_level_key(k):
+        return True
+    if is_technique_unlock_key(k):
         return True
     if k.startswith("vitals."):
         return False
@@ -152,43 +183,160 @@ def mood_tier(value: Any) -> Optional[int]:
     label = str(value or "").strip().lower()
     if not label:
         return None
+    canon = MOOD_ALIAS_TO_CANONICAL.get(label, label)
+    if canon in MOOD_TIER_BY_LABEL:
+        return MOOD_TIER_BY_LABEL[canon]
     if label in MOOD_TIER_BY_LABEL:
         return MOOD_TIER_BY_LABEL[label]
-    # Phrase containment for model variants ("quietly furious", "mildly annoyed").
     for known, tier in sorted(MOOD_TIER_BY_LABEL.items(), key=lambda kv: -len(kv[0])):
         if known in label:
             return tier
     return None
 
 
+def _canonical_mood_spelling(label: str) -> str:
+    low = str(label or "").strip().lower()
+    if not low:
+        return ""
+    return MOOD_ALIAS_TO_CANONICAL.get(low, low)
+
+
+def _snap_unknown_mood_label(raw: str) -> tuple[str, int]:
+    """Coarse bucket for labels not in the map; snap to tier canonical."""
+    low = str(raw or "").strip().lower()
+    if any(w in low for w in ("furious", "rage", "murder", "enraged", "livid", "homicidal")):
+        return _MOOD_CANONICAL_FOR_TIER[3], 3
+    if any(w in low for w in ("angry", "outraged", "bitter", "humiliated", "ashamed")):
+        return _MOOD_CANONICAL_FOR_TIER[2], 2
+    if any(
+        w in low
+        for w in ("soft", "warm", "tender", "fond", "sweet", "glad", "happy", "amused", "playful")
+    ):
+        return "softened", 0
+    if any(w in low for w in ("irrit", "annoy", "wary", "tense", "sad", "hurt", "awkward")):
+        return _MOOD_CANONICAL_FOR_TIER[1], 1
+    return _MOOD_CANONICAL_FOR_TIER[0], 0
+
+
+def normalize_mood_label(raw: Any) -> tuple[str, int, List[str]]:
+    """Map extractor text to canonical label, tier, and optional flags."""
+    flags: List[str] = []
+    label = str(raw or "").strip().lower()
+    if not label:
+        return "", 0, flags
+
+    if label in MOOD_ALIAS_TO_CANONICAL:
+        canon = MOOD_ALIAS_TO_CANONICAL[label]
+        tier = MOOD_TIER_BY_LABEL.get(canon, 0)
+        return canon, tier, flags
+
+    if label in MOOD_TIER_BY_LABEL:
+        return _canonical_mood_spelling(label), MOOD_TIER_BY_LABEL[label], flags
+
+    tier = mood_tier(label)
+    if tier is not None:
+        for known, known_tier in sorted(MOOD_TIER_BY_LABEL.items(), key=lambda kv: -len(kv[0])):
+            if known in label and known_tier == tier:
+                return _canonical_mood_spelling(known), tier, flags
+        return _MOOD_CANONICAL_FOR_TIER.get(tier, "calm"), tier, flags
+
+    canon, tier = _snap_unknown_mood_label(label)
+    flags.append("mood_label_snapped")
+    return canon, tier, flags
+
+
+def mood_same_tier(left: Any, right: Any) -> bool:
+    """True when two mood values normalize to the same intensity tier."""
+    if not str(left or "").strip() and not str(right or "").strip():
+        return True
+    _, tier_l, _ = normalize_mood_label(left)
+    _, tier_r, _ = normalize_mood_label(right)
+    return tier_l == tier_r
+
+
+def mood_labels_for_tier(tier: int) -> List[str]:
+    """Distinct canonical spellings per tier for extractor prompts."""
+    return sorted(
+        {
+            _canonical_mood_spelling(name)
+            for name, t in MOOD_TIER_BY_LABEL.items()
+            if t == tier
+        }
+    )
+
+
+def mood_map_prompt_lines() -> str:
+    """Compact allowed mood vocabulary for the extractor prompt."""
+    lines = ["MOOD LABELS (use only these; Python applies baseline from Known Schema):"]
+    for tier in (0, 1, 2, 3):
+        labels = mood_labels_for_tier(tier)
+        if labels:
+            lines.append(f"  tier {tier}: {', '.join(labels)}")
+    lines.append("  Omit status.mood when tier unchanged. At most one tier step from current mood.")
+    return "\n".join(lines)
+
+
+def fill_attribute_baselines(
+    changes: List[Dict[str, Any]],
+    db_state: Dict[str, Any],
+) -> None:
+    """Set old_value / _db_old_value from Known Schema (model need not emit them)."""
+    if not isinstance(db_state, dict):
+        return
+    for row in changes:
+        if str(row.get("type") or "").strip().lower() != "attribute":
+            continue
+        ent = str(row.get("entity") or "").strip()
+        key = str(row.get("attribute") or "").strip()
+        if not ent or not key:
+            continue
+        attrs = db_state.get(ent)
+        if not isinstance(attrs, dict):
+            continue
+        baseline = attrs.get(key)
+        if row.get("old_value") is None:
+            row["old_value"] = baseline
+        row["_db_old_value"] = baseline
+
+
+def prepare_mood_attribute_extraction(
+    ext: Dict[str, Any],
+    entity_state: Dict[str, Any],
+) -> None:
+    """Snap DB baseline and normalize proposed mood label on the extraction row."""
+    key = str(ext.get("attribute") or "").strip()
+    if not is_mood_attribute(key):
+        return
+    db_val = entity_state.get(key) if isinstance(entity_state, dict) else None
+    ext["old_value"] = db_val
+    ext["_db_old_value"] = db_val
+    canon, tier, norm_flags = normalize_mood_label(ext.get("new_value"))
+    if canon:
+        ext["new_value"] = canon
+    ext["mood_tier"] = tier
+    for flag in norm_flags:
+        if flag and not ext.get("flag"):
+            ext["flag"] = flag
+
+
 def clamp_mood_transition(
     new_value: Any,
     old_value: Any = None,
 ) -> tuple[Any, Optional[str]]:
-    """Clamp mood intensity so slight negatives cannot leap to extreme labels.
-
-    Returns ``(value, flag)`` where flag is set when the label was softened.
-    Unknown free-text that does not match a known tier is left unchanged.
-    """
-    raw = str(new_value or "").strip()
-    if not raw:
+    """Clamp mood intensity so labels cannot leap more than one tier from prior."""
+    new_canon, new_tier, _ = normalize_mood_label(new_value)
+    if not new_canon:
         return new_value, None
 
-    new_tier = mood_tier(raw)
-    if new_tier is None:
-        return raw, None
-
-    old_tier = mood_tier(old_value)
+    if str(old_value or "").strip():
+        _, old_tier, _ = normalize_mood_label(old_value)
+    else:
+        old_tier = 0
     if old_tier is None:
-        # Fresh / blank prior mood — treat as calm baseline.
         old_tier = 0
 
     if new_tier - old_tier <= MAX_MOOD_TIER_JUMP:
-        # Normalize known synonyms to a stable spelling when possible.
-        canon = raw.lower()
-        if canon in MOOD_TIER_BY_LABEL:
-            return canon, None
-        return raw, None
+        return new_canon, None
 
     capped = old_tier + MAX_MOOD_TIER_JUMP
     return _MOOD_CANONICAL_FOR_TIER.get(capped, "irritated"), "mood_intensity_clamped"
@@ -310,6 +458,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     )
     milestones = [c for c in changes if c.get("type") == "milestone"]
     complete_agendas = [c for c in changes if c.get("type") == "complete_agenda"]
+    itineraries = [c for c in changes if c.get("type") == "itinerary"]
     lore_invalidates = [c for c in changes if c.get("type") == "lore_invalidate"]
     vitals = sorted(
         [c for c in changes if c.get("type") == "vitals_delta"],
@@ -343,6 +492,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out.extend(spawns[:MAX_SPAWN_ENTITIES_PER_TURN])
     out.extend(despawns[:MAX_DESPAWN_ENTITIES_PER_TURN])
     out.extend(complete_agendas[:MAX_COMPLETE_AGENDA_CHANGES_PER_TURN])
+    out.extend(itineraries[:MAX_ITINERARY_CHANGES_PER_TURN])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(lore_invalidates[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])

@@ -11,6 +11,7 @@ from engine.analyst_attributes import (
     clamp_mood_transition,
     is_allowed_analyst_attribute,
     is_mood_attribute,
+    normalize_mood_label,
 )
 from engine.memory_store import (
     bulk_set_attributes,
@@ -97,6 +98,12 @@ def _ese_work_context(context: Dict[str, Any]) -> Dict[str, Any]:
     work["characters"] = copy.deepcopy(context.get("characters") or [])
     if SECRET_DISCOVERIES_KEY in context:
         work[SECRET_DISCOVERIES_KEY] = copy.deepcopy(context.get(SECRET_DISCOVERIES_KEY))
+    if isinstance(context.get("session_items"), list):
+        work["session_items"] = copy.deepcopy(context.get("session_items"))
+    if isinstance(context.get("session_locations"), list):
+        work["session_locations"] = copy.deepcopy(context.get("session_locations"))
+    if isinstance(context.get("session_itinerary"), list):
+        work["session_itinerary"] = copy.deepcopy(context.get("session_itinerary"))
     return work
 
 
@@ -117,6 +124,12 @@ def _publish_ese_work(live: Dict[str, Any], work: Dict[str, Any]) -> None:
         live["_turn_witnesses"] = copy.deepcopy(work.get("_turn_witnesses"))
     if SECRET_DISCOVERIES_KEY in work:
         live[SECRET_DISCOVERIES_KEY] = copy.deepcopy(work.get(SECRET_DISCOVERIES_KEY))
+    if isinstance(work.get("session_items"), list):
+        live["session_items"] = copy.deepcopy(work.get("session_items"))
+    if isinstance(work.get("session_locations"), list):
+        live["session_locations"] = copy.deepcopy(work.get("session_locations"))
+    if isinstance(work.get("session_itinerary"), list):
+        live["session_itinerary"] = copy.deepcopy(work.get("session_itinerary"))
 
 
 def _resolve_session_entity_id(
@@ -224,11 +237,12 @@ def _apply_inventory_attribute(
     attribute: str,
     context: Dict[str, Any],
     turn_events: Optional[List[Dict[str, Any]]],
+    *,
+    turn_number: int = 0,
 ) -> bool:
     """Route an analyst ``inventory.<id>`` flag into the live inventory.
 
-    Returns False when no authored catalog item matches, so the caller can drop
-    the change instead of recording possession of an item that does not exist.
+    Returns False when no catalog/session item matches and emergent mint is off.
     """
     from engine.context import get_active_character
     from engine.inventory import (
@@ -237,23 +251,58 @@ def _apply_inventory_attribute(
         remove_item,
         resolve_catalog_item_key,
     )
+    from engine.session_items import (
+        effective_items_catalog,
+        inventory_emergent_enabled,
+        item_transfer_material_hint,
+        register_session_item,
+    )
 
     token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
     if not token:
         return False
 
-    sm = context.get("state_manager")
-    catalog = getattr(sm, "items_catalog", None) or {}
-    if not catalog:
-        return False
+    catalog = effective_items_catalog(context)
     item_id = resolve_catalog_item_key(catalog, token)
-    if not item_id:
-        return False
-    change["item_id"] = item_id
 
     target = get_active_character(context, str(change.get("entity") or ""))
+    if target:
+        current = item_qty(target, item_id) if item_id else item_qty(target, token)
+    else:
+        current = 0
+
+    wanted = _possession_target_qty(change.get("new_value"), current if item_id else 0)
+
+    if not item_id:
+        sm = context.get("state_manager")
+        base = getattr(sm, "items_catalog", None) or {}
+        if isinstance(base, dict) and resolve_catalog_item_key(base, token):
+            item_id = resolve_catalog_item_key(base, token)
+        elif wanted <= 0:
+            return False
+        elif not inventory_emergent_enabled(context):
+            return False
+        elif not item_transfer_material_hint(context):
+            change["flag"] = "item_not_material"
+            return False
+        else:
+            row = register_session_item(context, token, turn_number=turn_number)
+            if not row:
+                return False
+            catalog = effective_items_catalog(context)
+            item_id = str(row.get("id") or "")
+            change["item_id"] = item_id
+            change["session_minted"] = True
+            if target:
+                current = item_qty(target, item_id)
+                wanted = _possession_target_qty(change.get("new_value"), current)
+    else:
+        change["item_id"] = item_id
+
+    if not item_id:
+        return False
+
     if not target:
-        # Off-scene character: keep the durable possession flag, no live stack.
         return True
 
     current = item_qty(target, item_id)
@@ -273,6 +322,127 @@ def _apply_inventory_attribute(
         text = f"{who} no longer carries {label}."
     if turn_events is not None:
         turn_events.append({"type": "system", "text": text})
+    return True
+
+
+def _resolve_catalog_technique_id(context: Dict[str, Any], token: str) -> Optional[str]:
+    from engine.technique_mechanics import lookup_technique_entry
+
+    sm = context.get("state_manager")
+    catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+    entry = lookup_technique_entry(token, catalog if isinstance(catalog, dict) else None)
+    if not entry:
+        return None
+    tid = str(entry.get("id") or token).strip()
+    return tid or None
+
+
+def _character_known_techniques(char: Dict[str, Any]) -> set:
+    known = set()
+    for t in char.get("base_techniques") or []:
+        s = str(t or "").strip()
+        if s:
+            known.add(s.lower())
+    st = char.get("state") or {}
+    for t in st.get("unlocked_techniques") or []:
+        s = str(t or "").strip()
+        if s:
+            known.add(s.lower())
+    return known
+
+
+def _character_base_techniques(char: Dict[str, Any]) -> set:
+    out = set()
+    for t in char.get("base_techniques") or []:
+        s = str(t or "").strip().lower()
+        if s:
+            out.add(s)
+    return out
+
+
+def _technique_unlock_is_revoke(new_value: Any) -> bool:
+    if new_value is None:
+        return False
+    if isinstance(new_value, bool):
+        return not new_value
+    if isinstance(new_value, (int, float)):
+        return int(new_value) <= 0
+    text = str(new_value or "").strip().lower()
+    return text in ("false", "no", "none", "null", "gone", "lost", "dropped", "0", "")
+
+
+def _apply_technique_unlock_attribute(
+    change: Dict[str, Any],
+    attribute: str,
+    context: Dict[str, Any],
+    turn_events: Optional[List[Dict[str, Any]]],
+) -> bool:
+    from engine.analyst_attributes import is_technique_unlock_key
+    from engine.context import get_active_character
+
+    if not is_technique_unlock_key(attribute):
+        return True
+
+    systems = context.get("systems") or {}
+    if not systems.get("techniques", True):
+        change["flag"] = "techniques_disabled"
+        return False
+
+    parts = attribute.split(".")
+    token = parts[1].strip() if len(parts) >= 2 else ""
+    if not token:
+        return False
+
+    revoke = _technique_unlock_is_revoke(change.get("new_value"))
+    if not revoke and not change.get("new_value") and change.get("new_value") is not False:
+        return True
+
+    tech_id = _resolve_catalog_technique_id(context, token)
+    if not tech_id:
+        return False
+
+    target = get_active_character(context, str(change.get("entity") or ""))
+    if not target:
+        change["technique_id"] = tech_id
+        return True
+
+    from engine.catalog_patches import technique_label_for_prompt
+
+    sm = context.get("state_manager")
+    catalog = getattr(sm, "techniques_catalog", None) if sm is not None else None
+    label = technique_label_for_prompt(tech_id, catalog if isinstance(catalog, dict) else None)
+    who = str(target.get("name") or change.get("entity") or "Someone")
+    st = target.setdefault("state", {})
+    unlocked = [str(u).strip() for u in (st.get("unlocked_techniques") or []) if str(u).strip()]
+    tech_low = tech_id.lower()
+    base = _character_base_techniques(target)
+
+    if revoke:
+        in_unlocked = any(u.lower() == tech_low for u in unlocked)
+        if in_unlocked:
+            st["unlocked_techniques"] = [u for u in unlocked if u.lower() != tech_low]
+            change["technique_id"] = tech_id
+            if turn_events is not None:
+                turn_events.append(
+                    {"type": "system", "text": f"{who} no longer has {label} unlocked."}
+                )
+            return True
+        if tech_low in base:
+            change["flag"] = "technique_base_loadout"
+            return True
+        change["flag"] = "technique_not_unlocked"
+        return True
+
+    known = _character_known_techniques(target)
+    if tech_low in known:
+        change["flag"] = "technique_already_known"
+        return True
+
+    unlocked.append(tech_id)
+    st["unlocked_techniques"] = unlocked
+    change["technique_id"] = tech_id
+    if turn_events is not None:
+        turn_events.append({"type": "system", "text": f"{who} learned {label}."})
     return True
 
 
@@ -298,11 +468,11 @@ def _sync_scene_to_player_location(
     entity_name: Any,
     new_location: str,
 ) -> None:
-    """Follow the session player's move with the scene and present roster.
+    """Follow the session player's move with the scene.
 
     Only the player drags the scene: an NPC walking out must not relocate it.
-    Companions still on the live roster move with the camera — Cast presence
-    and ``location.current`` must not disagree.
+    Scene commit stamps the session player's ``location.current`` only;
+    companions on the scene roster need analyst ``location.current`` or despawn.
     """
     name = str(entity_name or "").strip()
     if not name:
@@ -317,7 +487,17 @@ def _sync_scene_to_player_location(
 
     if same_location_label(context.get("scene"), new_location):
         return
-    commit_scene_move(context, new_location)
+    info = commit_scene_move(context, new_location)
+    if not info:
+        return
+    context["_scene_commit_source"] = "analyst"
+    from engine.presence.travel import on_scene_committed
+
+    on_scene_committed(
+        context,
+        previous=str(info.get("previous") or ""),
+        source="analyst",
+    )
 
 
 def apply_ese_ops(
@@ -399,14 +579,44 @@ def apply_ese_ops(
                     change["committed"] = False
                     change["flag"] = "player_mood_owned"
                     continue
+                db_old = change.get("_db_old_value")
+                if db_old is None:
+                    db_old = change.get("old_value")
                 clamped, clamp_flag = clamp_mood_transition(
                     change.get("new_value"),
-                    change.get("old_value"),
+                    db_old,
                 )
                 change["new_value"] = clamped
                 if clamp_flag:
                     change["intensity_clamp"] = clamp_flag
+                canon_new, _, _ = normalize_mood_label(clamped)
+                canon_db, _, _ = normalize_mood_label(db_old)
+                if canon_new and canon_db and canon_new == canon_db:
+                    change["committed"] = False
+                    change["flag"] = "mood_unchanged"
+                    continue
+            from engine.analyst_attributes import is_technique_unlock_key
+
+            if is_technique_unlock_key(attribute):
+                if not _apply_technique_unlock_attribute(change, attribute, context, turn_events):
+                    change["committed"] = False
+                    if not change.get("flag"):
+                        change["flag"] = "technique_not_in_catalog"
+                    continue
+                if change.get("flag") in (
+                    "technique_already_known",
+                    "technique_base_loadout",
+                    "technique_not_unlocked",
+                ):
+                    change["committed"] = False
+                    continue
             if attribute == "location.current":
+                from engine.session_locks import is_location_locked
+
+                if is_location_locked(context):
+                    change["committed"] = False
+                    change["flag"] = "location_locked"
+                    continue
                 loc = str(change.get("new_value") or "").strip()
                 if loc:
                     try:
@@ -427,10 +637,10 @@ def apply_ese_ops(
                 # Session travel may be an unauthored diner/bathroom. Occupancy still
                 # only matches the world catalog; HUD scene follows the player.
             if attribute.lower().startswith("inventory.") and not _apply_inventory_attribute(
-                change, attribute, context, turn_events
+                change, attribute, context, turn_events, turn_number=turn_no
             ):
                 change["committed"] = False
-                change["flag"] = "item_not_in_catalog"
+                change.setdefault("flag", "item_not_in_catalog")
                 continue
             eid = change.get("_entity_id") or change.get("entity_id")
             if not eid:
@@ -494,6 +704,17 @@ def apply_ese_ops(
         if op_type == "milestone":
             content = str(change.get("content") or "").strip()
             if not content:
+                continue
+            applied_ops.append(change)
+            continue
+
+        if op_type == "itinerary":
+            from engine.session_itinerary import apply_itinerary_change
+
+            if not apply_itinerary_change(context, change):
+                change["committed"] = False
+                if not change.get("flag"):
+                    change["flag"] = "itinerary_rejected"
                 continue
             applied_ops.append(change)
             continue
@@ -562,7 +783,12 @@ def apply_ese_ops(
 
         if op_type == "time_skip":
             from engine.analyst import commit_time_skip
+            from engine.session_locks import is_time_locked
 
+            if is_time_locked(context):
+                change["committed"] = False
+                change["flag"] = "time_locked"
+                continue
             info = commit_time_skip(
                 context,
                 change.get("minutes_passed") or 0,
@@ -570,6 +796,8 @@ def apply_ese_ops(
                 target_clock_minutes=change.get("target_clock_minutes"),
                 label=str(change.get("label") or ""),
                 source=str(change.get("source") or "ese"),
+                tier=change.get("tier") or "B",
+                elapsed=change.get("elapsed"),
             )
             if info:
                 applied_ops.append(change)

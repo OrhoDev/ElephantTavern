@@ -140,27 +140,31 @@ class CombatStages:
             tc.diagnostics["encounter_departed"] = {"error": str(ex)}
 
         try:
-            from engine.location_context import apply_explicit_location_move
+            from engine.location_context import apply_tier_a_location_move
+            from engine.presence.travel import append_occupancy_turn_events
 
-            loc_info = apply_explicit_location_move(
-                tc.context, user_input=tc.user_input, narration=""
+            loc_info = apply_tier_a_location_move(
+                tc.context, user_input=tc.user_input
             )
             if loc_info:
                 tc.diagnostics["explicit_location_move"] = loc_info
                 tc.turn_events.append(
                     {"type": "system", "text": f"Location: {loc_info.get('label')}"}
                 )
+                fin = loc_info.get("finalize") or {}
+                tc.diagnostics["encounter"] = fin.get("encounter") or tc.diagnostics.get("encounter")
+                append_occupancy_turn_events(tc.turn_events, fin)
         except Exception as ex:
             tc.diagnostics["explicit_location_move"] = {"error": str(ex)}
 
         try:
-            outcome = try_schedule_encounter(tc.context)
+            from engine.combat_state.encounter import try_schedule_encounter
+            from engine.presence.travel import append_occupancy_turn_events
+
+            if not (tc.diagnostics.get("explicit_location_move") or {}).get("label"):
+                outcome = try_schedule_encounter(tc.context)
+                tc.diagnostics["encounter"] = outcome
+                append_occupancy_turn_events(tc.turn_events, outcome)
         except Exception as exc:
             logger.warning("[encounter] occupancy check failed: %s", exc)
-            return
-        tc.diagnostics["encounter"] = outcome
-        for name in outcome.get("departed") or []:
-            tc.turn_events.append({"type": "system", "text": f"{name} stays behind."})
-        for name in (outcome.get("names") or []) if outcome.get("applied") else []:
-            tc.turn_events.append({"type": "system", "text": f"{name} is here."})
 

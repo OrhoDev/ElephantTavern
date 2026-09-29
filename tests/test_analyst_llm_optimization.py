@@ -24,13 +24,31 @@ def test_opt_in_fast_path_skips_before_extractor():
     assert reason == "opt_in_fast_path"
 
 
-def test_stable_turn_skips_analyst_without_material_change():
+def test_stable_social_turn_still_runs_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         material_change=False,
     )
+    assert skip is False
+    assert reason == "analyst_enabled"
+
+
+def test_continuation_turn_skips_analyst():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        continuation_turn=True,
+    )
     assert skip is True
-    assert reason == "no_material_change"
+    assert reason == "continuation_turn"
+
+
+def test_command_mode_skips_analyst():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        command_mode=True,
+    )
+    assert skip is True
+    assert reason == "command_mode"
 
 
 def test_strict_keeps_analyst_on_despite_stable_turn():
@@ -232,7 +250,7 @@ def test_analyst_one_extractor_plus_one_bulk_validator():
     }
     out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
-    assert calls == ["extract", "validate"]
+    assert calls == ["extract"]
 
 
 def test_player_mood_is_dropped_npc_mood_commits():

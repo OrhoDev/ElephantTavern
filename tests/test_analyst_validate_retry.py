@@ -45,50 +45,24 @@ def _run(ask_fn, te):
         )
 
 
-def test_analyst_validate_retry_once_on_contradiction():
+def test_analyst_does_not_reextract_on_validate_retry_flag():
     calls = []
 
     def ask_fn(prompt, system="", **kw):
         text = str(prompt or "")
-        if "CORRECTIVE RETRY" in text or "Rejected extractions" in text:
-            calls.append("extractor_retry")
-            return (
-                '{"changes": [{"type": "attribute", "entity": "Maki", "attribute": "status.mood",'
-                ' "old_value": "calm", "new_value": "wary", "confidence": 0.7}]}',
-                0,
-                0,
-                "",
-            )
         if "Extract durable" in text or "TYPE FIELD" in text:
             calls.append("extractor")
             return (_mood_change(0.7), 0, 0, "")
-        calls.append("validator")
-        if calls.count("validator") == 1:
-            return (
-                '{"validations": [{"id": 0, "status": "contradiction", "reason": "mood unsupported"}]}',
-                0,
-                0,
-                "",
-            )
-        return (
-            '{"validations": [{"id": 0, "status": "clean", "reason": "mood shift supported"}]}',
-            0,
-            0,
-            "",
-        )
+        calls.append("other")
+        return '{"validations": []}', 0, 0, ""
 
     out = _run(ask_fn, {"analyst_validate_retry": True})
-
     assert out.get("status") == "success"
-    retry = out.get("validate_retry") or {}
-    assert retry.get("attempted") is True
-    assert retry.get("first_contradiction_count") == 1
-    assert calls.count("extractor") == 1
-    assert calls.count("extractor_retry") == 1
-    assert calls.count("validator") == 2
+    assert (out.get("validate_retry") or {}).get("attempted") is False
+    assert calls == ["extractor"]
 
 
-def test_analyst_no_retry_when_flag_off():
+def test_analyst_no_validator_call():
     calls = []
 
     def ask_fn(prompt, system="", **kw):
@@ -97,18 +71,8 @@ def test_analyst_no_retry_when_flag_off():
             calls.append("extractor")
             return (_mood_change(0.7), 0, 0, "")
         calls.append("validator")
-        return (
-            '{"validations": [{"id": 0, "status": "contradiction", "reason": "mood unsupported"}]}',
-            0,
-            0,
-            "",
-        )
+        return '{"validations": [{"id": 0, "status": "contradiction"}]}', 0, 0, ""
 
     out = _run(ask_fn, {})
-
-    assert (out.get("validate_retry") or {}).get("attempted") is False
-    assert calls.count("extractor") == 1
-    assert calls.count("validator") == 1
-    exts = out.get("extractions") or []
-    contradicted = [e for e in exts if e.get("flag") == "contradiction"]
-    assert contradicted
+    assert calls == ["extractor"]
+    assert not any(e.get("flag") == "contradiction" for e in (out.get("extractions") or []) if e.get("attribute") == "status.mood" and e.get("committed"))

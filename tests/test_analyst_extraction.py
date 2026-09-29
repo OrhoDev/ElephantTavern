@@ -84,6 +84,14 @@ def test_keeps_valid_items_and_drops_invalid_ones():
     assert parsed[0]["entity"] == "Maki"
 
 
+def test_skip_validator_llm_dynamic_schema_social_mood():
+    high = {"type": "attribute", "attribute": "status.mood", "confidence": 0.8}
+    assert _skip_validator_llm(high, None, social_mode=True, schema_dynamic=True) is True
+    semantic = {"type": "attribute", "attribute": "knowledge.rumor", "confidence": 0.5}
+    assert _skip_validator_llm(semantic, None, social_mode=True, schema_dynamic=True) is False
+    assert _skip_validator_llm({**semantic, "confidence": 0.9}, None, social_mode=True, schema_dynamic=True) is True
+
+
 def test_skip_validator_llm_character_dm_uses_world_thresholds():
     # Character DM is not a prose-only skip; same confidence rule as world Play.
     assert _skip_validator_llm({"confidence": 0.5}, {"player"}) is False
