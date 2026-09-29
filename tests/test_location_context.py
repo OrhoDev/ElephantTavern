@@ -202,6 +202,7 @@ def test_extract_enter_burger_joint_from_player_action():
 def test_apply_explicit_location_move_sets_scene_and_player_current():
     context = {
         "scene": "Jack and Kim's apartment",
+        "user_character": "Jack Doyle",
         "player_character_id": "jack",
         "characters": [
             {
@@ -296,6 +297,7 @@ def test_house_is_a_site_rooms_are_not():
 def test_commit_scene_move_noops_when_already_there():
     context = {
         "scene": "Burger joint",
+        "user_character": "Jack",
         "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
     }
     assert commit_scene_move(context, "Burger joint") is None
@@ -431,6 +433,7 @@ def test_signpost_phrase_still_finds_real_destination():
 def _gate_ctx(**overrides):
     ctx = {
         "scene": "Second Cup",
+        "user_character": "Jack",
         "characters": [{"name": "Jack", "location": {"current": "Second Cup"}}],
         "state_manager": SimpleNamespace(
             locations=[

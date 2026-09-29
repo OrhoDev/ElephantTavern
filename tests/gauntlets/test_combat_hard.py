@@ -135,6 +135,10 @@ async def _multi_actor_llm(task, *args, **kwargs):
     return ("", 0, 0, "ok")
 
 
+@pytest.mark.skip(
+    reason="Pre-narration referee LLM removed (dpr._should_skip_referee); "
+    "hard rules are narrator-enforced. Re-scope as post-combat-math code gate test."
+)
 def test_dual_charge_referee_invalid_restores_player_and_npc():
     ctx = ashfall_mini_context(
         characters=_fight_cast(),

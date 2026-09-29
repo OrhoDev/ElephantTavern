@@ -19,12 +19,24 @@ def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
 
     from engine.context import get_active_character, is_session_player
 
-    player_name = str(context.get("user_character") or "").strip()
-    if not player_name:
+    player = None
+    for key in ("user_character", "player_character_id", "persona_id"):
+        token = str(context.get(key) or "").strip()
+        if not token:
+            continue
+        candidate = get_active_character(context, token)
+        if candidate and is_session_player(candidate, context):
+            player = candidate
+            break
+    if not player:
+        for row in context.get("characters") or []:
+            if isinstance(row, dict) and is_session_player(row, context):
+                player = row
+                break
+    if not player:
         return
-    player = get_active_character(context, player_name)
-    if not player or not is_session_player(player, context):
-        return
+
+    player_name = str(player.get("name") or context.get("user_character") or "").strip()
 
     loc = player.get("location")
     if isinstance(loc, dict):

@@ -43,6 +43,9 @@ def is_session_player(character: Optional[dict], context: Optional[dict] = None)
     pid = str(ctx.get("persona_id") or "").strip()
     if pid and character_matches_user_token(character, pid):
         return True
+    pcid = str(ctx.get("player_character_id") or "").strip()
+    if pcid and character_matches_user_token(character, pcid):
+        return True
     return False
 
 
