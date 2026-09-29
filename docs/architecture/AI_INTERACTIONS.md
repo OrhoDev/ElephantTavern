@@ -97,13 +97,14 @@ given one in order to be charged.
 ### 2b. Occupancy encounters
 
 Python applies unambiguous *site* travel (`enter the burger joint`, `walk into`,
-`head to`, `head out to`, `trek to`, `leave for`, `run to`, `flee to`, `sprint to`, `make for`) through `commit_scene_move` (`engine/location_context.py`)
-to live `context["scene"]` and the active roster's `location.current` *before* occupancy.
+`head to`, `get to the venue`, `park at`, `arrive at`, …) through `commit_scene_move` (`engine/location_context.py`)
+to live `context["scene"]` and the **session player's** `location.current` *before* occupancy.
 Travel verbs only **detect** a move. Python commits a destination only when it is an
 authored catalog / session node, an allowlisted interior room, an allowlisted venue
-or dwelling (`diner`, `street`, `apartment`, `house`, …), or a short proper-noun site
-(1–3 tokens, no preposition). Clauses and atmosphere NPs (`a long moment`,
-`go to drown out the sound of…`) do not become `scene`. `register_session_location`
+or dwelling (`diner`, `street`, `venue`, `club`, `apartment`, `house`, …), or a short
+proper-noun site name. First visit registers on `context["session_locations"]` (same
+idea as session items/techniques unlocking during play). Clauses and atmosphere NPs
+(`a long moment`, idioms like `head in rebellion`) do not become `scene`. `register_session_location`
 must succeed or `commit_scene_move` is a no-op. The same writer serves `/location`.
 Bathrooms, doors, booths, and hallways of the
 current place are **not** transfers (`should_skip_location_transfer`). Habitable
@@ -113,21 +114,21 @@ rooms (kitchen, bedroom, office, living room) **do** update `scene` / the HUD
 fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (diners, sidewalks, alleys) are registered on `context["session_locations"]` —
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
-only injects catalogued occupants, and on a site change also **drops** authored
-locals of the old site (companions not authored there stay). In post-turn sync, explicit
-time skip and `apply_explicit_location_move` (encounter included) run **before** analyst
-extract so live `scene` and roster locations are stamped first. Redundant player/party
-`location.current` on the same turn is dropped (`scene_already_committed`). After narration, the pipeline calls the same
-travel extract again with the narrator blob so a site move that exists only in prose still
-hits the HUD. The analyst may propose the same labels as `location.current`; Python
-drops bathroom/door/hallway extracts (`location_interior`). Habitable rooms
-(kitchen, bedroom, office) apply. If the extract is the session player
-and names a new site, `_sync_scene_to_player_location` calls `commit_scene_move` so
-`scene` and present-roster `location.current` move together. ESE publish copies
-companion `location` through `_merge_character_state`. NPC `location.current`
-never moves the scene. Cast HUD overlays a leftover other-site onto the live scene
-for present members; interior room labels of the current site stay.
-`engine/combat_state/encounter.py::try_schedule_encounter` then runs after preflight and before any
+only injects catalogued occupants, and on a site change **drops only NPCs added by
+occupancy inject** at the departed site (co-travelers on the live roster stay).
+**Tier-A player-input regex** (`apply_tier_a_location_move`) may commit scene pre-narration
+(for `<encounter>`) and as fallback when analyst is skipped; when analyst is deferred it
+also runs once on player+narration after the narrator if pre-turn regex did not fire.
+**Primary:** analyst player `location.current` from the full turn message; `_sync_scene_to_player_location`
+calls `commit_scene_move` then `presence.on_scene_committed` (same as legacy
+`finalize_site_transfer`) once. Post-turn sync does **not**
+run regex travel on narration before analyst. Redundant same-label `location.current`
+on the same turn is dropped (`scene_already_committed`). After inline analyst (or when
+analyst is skipped), **safety net** `try_narrator_scene_safety_net` may infer outdoor/indoor
+scene when extract commits no location. Deferred analyst evaluates location/time on the
+full turn in the background worker.
+`engine/presence/occupancy.py::try_schedule_encounter` (shim:
+`engine/combat_state/encounter.py`) then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
 the site is the root of the `locations.json` parent tree (a leaf with no parent is
 its own site; sibling rooms share the parent). Belonging walks that tree, so a
@@ -138,10 +139,13 @@ that as an `<encounter>` block plus rule `0b` in the user turn frame (never the
 cached system prompt), telling the narrator to write an arrival that is already true
 and to introduce nobody else. The flag is cleared in `_stage_post_turn_sync`.
 
-Code decides both who and whether: `combat_active` blocks arrivals, a cooldown paces
-them, at most two arrive per change, and `systems.encounters` can turn the whole
-mechanism off (default off for Character DM). Combat and cooldown still drop authored
-locals of the old site. Walking Kitchen → Living Room is
+Code decides both who and whether: `combat_active` blocks arrivals, cooldown via
+`systems.encounter_cooldown_turns`, cap via `systems.encounter_max_arrivals`,
+optional per-character `encounter_chance` (deterministic roll; default 1), and
+`systems.encounters` can turn the whole
+mechanism off (default off for Character DM). Diagnostics may include `eligible`,
+`rolled_in`, `rolled_out`, and reason `chance_miss`. Combat and cooldown still drop
+occupancy-injected locals of the old site. Walking Kitchen → Living Room is
 `same_site` and does not spawn. There is no room-adjacency graph.
 `_encounter_last_location` is stamped when an arrival is applied, when the skip
 reason is `same_site`, or when there are `no_authored_occupants`. Combat and
@@ -166,19 +170,17 @@ Current behavior:
 
 See `engine/pipeline/dpr.py` (`resolve_dpr`, `_should_skip_referee`, `_should_skip_intent`).
 
-### 4. Referee and NPC intent
+### 4. NPC intent (referee LLM removed)
 
-Eligible calls run concurrently through `_stage_parallel_referee_intent`.
+Pre-narration **`task=referee` is not called.** Hard rules still compile triggers,
+gate on player wording, and inject into the **narrator** prompt (`hard_rules_narrator_block`).
+Mechanical blocks use combat math and `code_referee` before narration.
 
-The referee receives:
+Eligible **NPC intent** runs through `_stage_parallel_referee_intent` when combat DPR
+has two or more acting NPCs (`_should_skip_intent`). Social DPR skips intent.
 
-- Player action.
-- Authored `world.json` prose (`StateManager.world_rules`) as baseline.
-- Scene.
-- Available player techniques.
-- Optional hard rules from `hard_rules.json` (synced to SQLite) plus
-  character-scoped Rules API rows. Ashfall ships none; the LLM hard-rule
-  block is empty until the user adds rules.
+Legacy referee prompt fields (world_rules NCE slice for referee-only context) are
+not built on the turn path.
 
 Expected output is `VALID`, `INVALID_RULE`, or `INVALID_MECHANIC`. Hard-rule
 violations block the turn; mechanical invalidity is preserved for downstream
@@ -235,7 +237,7 @@ The prompt includes:
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- Scene, atmosphere, chronology (only when time is salient), inventory, and session snapshot.
+- Scene, atmosphere, chronology (`<world_time>` whenever chrono is enabled), inventory, and session snapshot.
 - Permission-gated techniques.
 - NCE lore.
 - Episodic memory and session recall.
@@ -304,7 +306,9 @@ The narrator receives a roster-aware JSON Schema built by
 3. Otherwise streams provider output through an incremental marker/dialogue parser.
 4. Parses and repairs the final raw response (code fences, prose preamble and
    trailing junk around the JSON object are ignored).
-5. Validates the local document. Dialogue rows are validated one by one: a
+5. Validates the local document. Legacy ``Speaker: \"…\"`` lines wrongly pasted
+   into ``narration`` are hoisted into ``dialogue`` rows with ``[[Dn:Speaker]]``
+   markers before validation. Dialogue rows are validated one by one: a
    near-miss speaker is remapped onto a unique roster name ("Julie" ->
    "Julie Powers"); an off-roster or malformed row is dropped together with its
    marker and listed under `diagnostics.narration_structured.dropped_dialogue`.
@@ -350,16 +354,23 @@ Legacy prose/XML/beats parsing remains as compatibility fallback.
 After valid narration, the pipeline advances state and prepares analyst work.
 Default HTTP play queues a deferred payload: the API appends/autosaves the
 provisional turn and launches a daemon worker. `systems.analyst_strict` (Deploy:
-Strict state commit) instead runs the analyst inline before the turn returns,
-with `analyst_validate_retry` on and the fast / material gates off. Extraction
-still happens after narration, not as a pre-apply schema loop.
+Strict state commit) instead runs the analyst inline before the turn returns.
+Extraction still happens after narration, not as a pre-apply schema loop.
+
+The extractor uses a mode-split JSON Schema with dynamic enums when roster and
+Known Schema exist. Python fills attribute baselines and commits rows
+(allowlists, mood tiers, inventory snap, witness and DM firewalls,
+restated-attribute drops). There is no bulk-validator LLM and no pre-extract
+durable gate.
 
 Before extract, `_should_skip_analyst` may skip the call so last committed
 attrs/moods are reused: `systems.analyst` off; opt-in `analyst_fast_path` on a
-short action-free line; or no material-state signal (`no_material_change`) when
-the turn lacks combat, spawn, ghost commands, resolved DO/BEAT intent, impact
-events, or travel/place-shift language (leave/arrive/enter, walk into a new
-site). Everyday nouns that are the current venue or a room inside it
+short action-free line; continuation turns; or mechanical command turns
+(`command_mode`). The material-state regex (`analyst_material` on the turn) is
+**observability only** — stable social dialogue still runs extract unless one of
+those skip gates applies. Material signals (combat, spawn, ghost commands,
+resolved DO/BEAT intent, impact events, travel/place-shift language) remain
+documented for diagnostics, not for skipping. Everyday nouns that are the current venue or a room inside it
 (booth, diner, bathroom, door mentioned while already at the burger joint) are **not**
 material; they used to force an analyst round-trip on every social beat.
 Eating collocations ("took a bite", "gave him a look") and "agreed" are also
@@ -368,27 +379,48 @@ not material and must not skip the clock. Diagnostics record
 `analyst_material` (`hit` / `reason`).
 Social extractor prompts require NPC `status.mood` only on clear emotional beats;
 player mood is dropped (`player_mood_owned`) — the player owns inner state in
-their own lines. Banter should return `{"changes":[]}`. Significant time jumps are **not**
-extracted by the analyst: Python commits them through `apply_explicit_time_skip_to_context`
-and `commit_time_skip` (`engine/analyst_time_skip.py`) on post-turn sync, `/pass`, and
-ESE replay rows. `/time` and `/clock` set an absolute clock through `commit_clock_set`
-(no skip marker). Both writers mirror the result into SQLite `world_clock`.
-Elapsed language advances **live** `chrono` in post-turn sync before the
-HTTP response returns, so the HUD does not wait on deferred extract. When the blob
-also names a weekday and/or clock ("until Thursday", "until past 1 AM",
+their own lines. Banter should return `{"changes":[]}`. Elapsed story time: **Tier-A player-input regex**
+(`apply_tier_a_time_skip_to_context`) may commit before analyst inline when the skip
+language is only in the player line. **Primary:** analyst phase on the full turn
+(player + narration) via `time_skip` ESE rows and `maybe_inject_explicit_time_skip`.
+**Tier B** ambiguous phrases get a regex minute estimate (diagnostics only); the analyst extract may emit
+`time_skip` with **`elapsed`**: `next_phase` (one HUD band step) or `overnight` (next calendar Morning).
+Python ignores regex minutes for Tier-B commits. **`chrono.time_pressure`** (integer meter) gates the narrow
+Python montage heuristic when analyst is skipped; analyst affirmation bypasses pressure but still respects band caps.
+When extract omits `time_skip`
+after analyst ran, the clock does not advance (fail closed). When analyst is skipped,
+tier B may commit only via narrow Python montage heuristics or tier-A inject. The separate
+**elapsed-time classifier** LLM is not used on the play path. Post-turn sync does **not**
+run regex time tripwires on narration before analyst. `/pass`, `/time`, `/clock`, and ESE replay unchanged.
+**Tier A** patterns (montage spend-week/weekend, `until it's finally <weekday>`,
+guarded `until` clock landings, spend-day with sleep/wake cues) auto-commit without
+analyst. `/time`
+and `/clock` set an absolute clock through `commit_clock_set` (no skip marker). Both
+writers mirror the result into SQLite `world_clock`.
+Elapsed language advances **live** `chrono` in post-turn sync before the HTTP response
+returns when Tier A or affirmed Tier B commits, so the HUD does not wait on deferred
+extract. When the blob also names a weekday and/or clock ("until Thursday", "until past 1 AM",
 "seven o'clock", "seven-oh-two", "Thursday evening"), Python lands on that
 weekday and/or clock and sets `chrono.minutes`. "Until past 1 AM" from Evening
 is a clock landing (forward to 01:00, Late Night) and does **not** wait on the
-deferred analyst. Chat projects a time-of-day band (Morning / Evening / Night) from that value, not a running `HH:MM` watch. The clock does **not** creep by a few minutes each turn;
+deferred analyst. Chat projects a fuzzy time-of-day band from `engine/chrono_bands.py`
+(Late Night, Dawn, Morning, Midday, Afternoon, Dusk, Evening, Night), not a running
+`HH:MM` watch. **Advance phase** in the Look wing (`POST /api/session/play_prefs`
+`advance_chrono_phase`) is a manual host control—same class as `/time`; it does not
+run through the analyst. The clock does **not** creep by a few minutes each turn;
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
 unless the player opts into a rate (`chrono.tick_opt_in`). Players move time
-with skip language, `/time`, `/pass`, or that
+with skip language, `/time`, `/pass`, Advance phase, or that
 opt-in per-turn rate. The narrator prompt
 includes a TIME CUTS hint so prose does not linger after sleep or departure,
 and does not invent a clock skip. The same
-marker prevents the deferred analyst from applying the skip twice. When inline sync
-missed a skip, `maybe_inject_explicit_time_skip` may still inject for the deferred
-extract path (no-op if already applied).
+marker prevents the deferred analyst from applying the skip twice. `maybe_inject_explicit_time_skip`
+scopes regex to the **current turn** only (not `<recent_history>`); it may inject a
+`time_skip` op for deferred ESE when inline sync did not commit but the gate would
+(no-op if already applied). Optional session pins (`session_prefs.lock_time`,
+`session_prefs.lock_location`) block automatic skips, travel language, and analyst
+`time_skip` / `location.current` (`time_locked` / `location_locked` flags). They do
+**not** block `/time`, `/pass`, `/location`, Look panel edits, or God scene writes.
 
 The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 `persist_changes=False` (RAM on the snapshot only; no `create_entity` minting).
@@ -416,11 +448,20 @@ branch, and regenerate bump `analyst_generation`. `persist_changes=False` is not
 live state: it still mutates the snapshot. Treating it as “no writes” without the
 identity gate would not close rewind/regen races.
 
-The analyst receives:
+The analyst receives (ingest message, not the narrator prompt):
 
-- Player input.
-- Final narration.
-- NPC-intent plan.
+| Signal | Narrator prompt | Analyst ingest |
+|--------|-----------------|----------------|
+| Turn history | `<history>` (large) | Tail `<recent_history>` (~3 turns) |
+| Location/time frame | `<session_snapshot>` | `<canonical_frame>` (scene, chrono, roster `location.current`; omitted when session pins block auto writers) |
+| Memory RRF | Full `<memory_context>` episodic block | Same rank-fused lane as narrator (`retrieve_memory_context`: BM25 + semantic RRF), assembled as `<analyst_episodic>` with canonical turn quotes — not narrator diagnostics echo |
+| This turn | Full user frame | Player + Intent + Narrator lines |
+| Budget | ~24k user chars | Task ceiling 8000 (`fit_task_user_prompt`; frame + turn lines preserved) |
+
+Legacy call sites without `context` still send the three-line message only.
+
+Also wired into extract (via roster/schema blocks, not duplicated narrator prompt):
+
 - Scene/world roster and witnesses.
 - Existing scoped database attributes.
 
@@ -428,8 +469,11 @@ It proposes typed changes such as vitals (residual injury only), attributes,
 relations, milestones, lore, agenda completion, and walk-away `despawn_entity`.
 Python resolves entities, applies confidence/allowlist rules, validates changes,
 and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
-clock skips, and sticky `combat_active` (DPR + post-analyst `_derive_combat_active`)
-are Python-owned and are not in the extractor JSON schema.
+clock skips, and sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
+`_derive_combat_active` using turn evidence, not frozen `_dpr_mode`) are
+Python-owned and are not in the extractor JSON schema. Post-narration combat sync
+runs on every turn (including deferred analyst); `engine/context/session_hygiene.py`
+reconciles stuck flags on session load and at turn end.
 `run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
 (`engine/analyst_schema.py`, `json_schema_strict=False`) on the same provider path
 as narrator/intent. Schema-shaped JSON is still a **proposal**:
@@ -442,10 +486,24 @@ The analyst is a judge and a witness, not an author. Its remit is soft state (mo
 relations, knowledge, milestones) plus residual vitals and confirming walk-aways
 (`despawn_entity`). Concretely:
 
-- `inventory.<item_id>` is applied by `add_item` / `remove_item` against the session
-  item catalog. An unresolvable id is dropped along with its SQLite flag
-  (`flag: item_not_in_catalog`); it never mints a live stack. An **empty** catalog
-  also drops the change — invented possession flags are not kept.
+- `inventory.<item_id>` is applied by `add_item` / `remove_item` against the
+  effective item catalog (Studio `items_catalog` plus session-only rows in
+  `context["session_items"]`). Studio ids resolve first. When
+  `systems.inventory_emergent` is true (default; requires inventory), an
+  unresolvable id on a **gain** with a material transfer beat can mint a
+  session-only item (`session-*` id) — never `worlds/*/items.json`. When
+  emergent is off or the turn lacks transfer material, the change is dropped
+  (`item_not_in_catalog` / `item_not_material`). An **empty** Studio catalog
+  still allows session mint when emergent is on. A **loss** uses the same
+  `inventory.<item_id>` with `new_value` false/0 when the id resolves (catalog or
+  session row); no mint on remove. Manual `/take` applies the same stack rules.
+- `technique.<catalog_id>.unlock` with true appends to `state.unlocked_techniques`
+  when the id exists in `techniques_catalog` and `systems.techniques` is on.
+  With false, Python removes the id from **unlocked_techniques** only (never
+  `base_techniques` on the card; `technique_base_loadout` / `technique_not_unlocked`
+  when revoke does not apply). Unknown ids are dropped (`technique_not_in_catalog`);
+  technique **definitions** are never minted at runtime. `technique.<id>.level`
+  remains SQLite progression overlay only.
 - `condition_applied` / `condition_removed` are applied by `apply_status_to_character`
   and `remove_status_from_character`, so effects carry authored mechanics. An
   unauthored effect is dropped and reported in `unapplied_kinds`. Soft
@@ -453,9 +511,15 @@ relations, knowledge, milestones) plus residual vitals and confirming walk-aways
   `status.mood` / `status.emotional_state` are NPC-only. Python drops mood writes
   on the session player (`flag: player_mood_owned`); the player expresses inner
   state in their own lines. Inventory, location, vitals, and mechanical
-  `status.condition` still apply to the player. NPC moods are free-text but
-  intensity-clamped (`clamp_mood_transition`): known labels sit on a 0–3 tier
-  ladder, and a single turn may rise by at most one tier from the prior mood.
+  `status.condition` still apply to the player. NPC moods use a fixed tier map
+  (`MOOD_TIER_BY_LABEL` in `engine/analyst_attributes.py`): labels normalize to
+  canonical spellings, unknown text snaps to the nearest tier (`mood_label_snapped`),
+  and pipeline validation sets `old_value` from SQLite/RAM (not the model guess).
+  Same-tier proposals (including aliases like annoyed vs irritated) are no-ops
+  (`attr_restated`). Intensity-clamped (`clamp_mood_transition`) from that DB
+  baseline: known labels sit on a 0–3 tier ladder, and a single turn may rise by
+  at most one tier from the stored mood. Extractor Known Schema lists current mood
+  values with tier and the allowed label vocabulary.
   Mood-only extracts skip the bulk validator LLM (same bypass path as vitals,
   inventory, and location); tier clamp and material gates remain in Python.
   Extractor/validator prompts live in `engine/prompts/library.yaml`
@@ -616,8 +680,27 @@ memory-isolation constraints still apply on the relevant paths.
 ESE is not episodic retrieval. It applies analyst-extracted state and writes the
 ledger; the narrator does not query ESE for memory.
 
+**Session itinerary** (`context["session_itinerary"]`, persisted in the save document)
+is authoritative queued travel, **written only by the Analyst** (`itinerary`:
+`set_stops`, `complete_stop`, `clear`). The narrator does **not** receive
+`<session_itinerary>` or hard-coded “answer with the next stop” rules; it follows
+`<history>`, `<session_snapshot>`, and live prose. Analyst ingest still includes an
+`Itinerary:` line in `<canonical_frame>` so plans can be updated when dialogue
+cancels or retcons them. Scene moves via `commit_scene_move` do **not** auto-complete
+itinerary stops — use Analyst `complete_stop` when a stop is actually finished.
+
 Set `memory_retrieval_mode: legacy_fill` (world config or token economy) to restore
-BM25-first fill. Retrieved episodic text remains untrusted prompt data.
+BM25-first fill. Retrieved episodic text remains untrusted prompt data. Each hit is
+pasted **raw** up to `episodic_snippet_max_chars` from the Models token budget (default
+1200), not a paraphrase or rolling summary.
+
+**Short-term continuity (no session brief):** The narrator’s recent beats are the raw
+`<history>` block (player + narrator rows for the last `history_turns` from token budget,
+stored as `max_his_size = history_turns × 2` rows). Episodic RRF adds older turns as
+capped raw excerpts. Caps come from Models settings; `engine/model_context.py` only
+**clamps down** on small context windows (≤8192). There is no rolling session brief,
+summarizer lane in the narrator prompt, or Analyst turn-picker that scans the full
+campaign log—offline FTS/vector pointer lookup stays the discovery path for older beats.
 
 Do not replace FTS with vectors. Exact names, IDs, item terms, and chronology still
 benefit from lexical retrieval. A later comparison can add a bounded reranker on top
@@ -625,7 +708,8 @@ of RRF if labeled fixtures plateau.
 
 ### Session recall
 
-When injectable episodic retrieval is thin (< 2 hits), `search_session_turns`
+When injectable episodic retrieval is empty and the visible history tail is short
+(fewer than three beats), `search_session_turns`
 (`engine/session_store.py`) runs a cheap FTS5 OR over distinctive tokens of the
 **current player/NPC line only** — not scene, roster, or live history, which are
 already in the narrator prompt. Hits whose `turn_no` falls inside the visible
@@ -634,6 +718,22 @@ does not echo what the model already has. If FTS returns nothing, a LIKE fallbac
 runs only on a token of length ≥ 5; short pronouns (`You`, `The`) must not match
 every prior turn. This is not ESE and not an LLM search. Empty recall is preferred
 to stuffing already-in-context details.
+
+**Single-source narrator context (assembly):**
+
+- **Voice:** Card example lines live in `<voice_reference>` only; pruned
+  `<active_entities>` profiles omit duplicate example dialogue when that block is present.
+- **Entity state:** On social DPR (non-combat), block `[2]` drops `status.*` and per-entity
+  Voice verbosity lines already covered by profiles / voice reference; combat and dramatic
+  turns keep the full block.
+- **Memory vs history:** Episodic injectable turns must not repeat turn numbers already
+  in `<history>`; if nothing remains, `<memory_context>` is omitted.
+- **Relations:** Off-scene relation memos are capped; in-scene edges stay in
+  `<scene_social_map>` with a character budget.
+- **Turn frame:** Social turns use a compact directive tail; combat / intent / regen /
+  continuation keep the full rule set.
+- **NCE:** When NCE `world_block` replaces baseline world prose, redundant
+  `<immediate_lore>` prefixes are skipped.
 
 ### Referenced entities
 
@@ -661,7 +761,9 @@ totals, and a user-message ceiling that leaves room for system + completion. Ref
 lore, intent psychology, and analyst examples shrink the same way. Caps never
 go to zero to “save context.” There are no off/moderate/aggressive prompt presets;
 legacy `system_runtime.token_economy` preset strings are ignored. Large API windows
-keep the global 24k-char narrator budget.
+honor the saved Models token budget (`history_turns`, `prompt_total_max_chars`,
+`waterfall_tier1_history_chars`, `episodic_snippet_max_chars`); packing only shrinks
+those caps when the primary model window is ≤8192.
 
 Ollama `num_ctx` is requested per call from packed prompt size, snapped to 2k/4k/8k/16k
 buckets, and clamped to the model’s usable window (not a hardcoded 4096).
@@ -676,14 +778,65 @@ outrank `<history>`. Residual: `turn_frame_split` and a final `[:cap]` can still
 mid-tag. Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
+After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
+`<turn_frame>`: everything before the marker is the **stable prefix** (simulation,
+relations, history); the marker and tail are **volatile** (regen nonce, avoid-draft
+lines, current user action). The assembled string returned to callers is unchanged
+(`stable + volatile`). Parts are stored on `context["_narrator_prompt_parts"]` for
+the router.
+
+On `task=narrator`, `engine/llm_router` re-splits after `fit_prompt_for_hop`, then
+passes `prompt_stable` / `prompt_volatile` to providers when
+`token_economy.enable_prefix_cache` is true (default). **Regenerate** freezes
+simulation via `pre_context`, so stable prefix matches across regens; **seed**,
+temperature, and penalties still change completions. Prefix cache is not semantic
+response reuse.
+
+| Provider | Behavior |
+|----------|----------|
+| **Gemini** | `CachedContent` for system + stable user text; generate with volatile only. Skips when stable est. tokens &lt; ~2048 or when few_shot is set. |
+| **Anthropic** | Ephemeral `cache_control` on system and stable user block; volatile user block uncached. |
+| **OpenAI / compat** | Stable+volatile order in one user message (prefix-cache friendly); `cache_read_tokens` in status when exposed. |
+| **Groq / Ollama** | Concat only; extra kwargs ignored. |
+
+Telemetry: provider `status` JSON (`cache_creation_tokens`, `cache_read_tokens`,
+`cached_content_tokens`, `prefix_cache_skipped`, …) merges into turn
+`diagnostics.cache_telemetry`.
+
 Remaining improvements:
 
-- Track provider cache-read/cache-write tokens and time-to-first-token.
-- Version system prompts, schemas, and examples.
+- Track time-to-first-token alongside cache tokens.
+- Version system prompts, schemas, and examples (fingerprint already includes prompt library mtime).
 
 Prompt caching across OpenAI, Anthropic, Gemini, and local vLLM-style runtimes depends
 on stable prefixes. Keep stable instructions, schemas, tools, and examples first;
 place state, retrieval, timestamps, request IDs, and user action last.
+
+### Stateless LLM calls vs simulation memory
+
+Play routing (`engine/llm_router`, provider modules such as `engine/engine_gemini.py`)
+sends **one fresh completion per stage** with a compiled **system** string plus a single
+**user** blob (`build_prompt` in `engine/context/prompt_assemble.py`). That blob embeds
+`<history>` as tagged text; it is not a provider-native multi-turn `messages[]` thread
+that grows automatically with each API call.
+
+Implications:
+
+- A large provider context window is **headroom for one request**, not automatic recall.
+  The engine still caps the assembled narrator user message (~24k chars on large routes)
+  and keeps rolling history, episodic RRF, and dynamic state in competition for that
+  budget (`engine/model_context.py`, `engine/prompt_budget.py`).
+- **Prefix / context caching** (Gemini cached content, Anthropic prompt cache, OpenAI
+  prefix cache) reduces cost and latency for **identical stable prefixes**; it does not
+  inject facts the pipeline did not assemble.
+- **OpenAI Responses / Conversations** (`previous_response_id`, server-stored items) can
+  shift transcript management to OpenAI only; this project’s multi-vendor fallback chains
+  stay **client-assembled** so simulation truth remains in Python/SQLite, not vendor
+  conversation storage.
+
+Durable play facts (scene, inventory, relations, **session itinerary**) belong in
+deterministic state and Analyst apply (`engine/ese_apply.py`). Episodic retrieval remains
+untrusted hint text, not authority over itinerary or location.
 
 ## Structured output assessment
 
@@ -713,52 +866,29 @@ Python responsibilities.
 
 ## Referee assessment
 
-The referee is asked three questions and only one of them needs a model.
+**No pre-narration referee LLM.** Play uses Python gates only before narration:
 
-**Deterministic, in Python.** Technique permission, technique requirements, cooldown, and
-energy are enforced by `_stage_combat_math` before any referee call. Those gates only fire
-once an action matches a known technique, so `engine/code_referee.py` covers the case they
-miss: a character who cannot act at all attempting a non-technique action. It reuses the
-status catalog's own `block_techniques` mechanic rather than inventing a second notion of
-"cannot act", runs on every turn, honours `systems.rules_validation`, and returns a
-hard-rule-shaped payload so the block renders through `_build_rule_blocked_turn` before
-narration and before any state mutation.
+**Deterministic, in Python.** Technique permission, requirements, cooldown, and energy
+(`_stage_combat_math`). `code_referee.py` blocks characters who cannot act; honours
+`systems.rules_validation`; renders via `_build_rule_blocked_turn`.
 
-**Relevance-gated, in Python.** Each natural-language hard rule is compiled once at
-authoring time into a trigger vocabulary (`engine/rule_compiler.py`), persisted on the
-`rules` row. On the turn path, `collect_hard_rules` fetches the scene's rules,
-`select_triggered_rules` keeps only those whose vocabulary appears in the action, and
-`format_hard_rules_block` renders just those into the prompt. Diagnostics record the
-active/triggered/uncompiled counts under `hard_rule_gate`.
+**Hard rules, narrator + analyst.** Trigger vocabulary (`rule_compiler.py`) still
+narrows which rules are salient; the full active set is injected for the narrator.
+Violations are not blocked as `INVALID_RULE` before narration — authors rely on narrator
+compliance and post-turn analyst state.
 
-The gate is fail-safe by construction: an uncompiled rule always matches, compilation
-falls back to the rule's own content words when no provider is reachable, and editing a
-rule drops its stale triggers. It may only ever narrow the referee's work for rules it has
-actually read.
-
-**Interpreted, by the model.** Whether a triggered rule is genuinely violated, and whether
-a named ability exists in no catalog at all. `_should_skip_referee` treats a triggered
-rule as outranking every cost gate including DPR social mode **and** an explicit
-`token_economy.skip_validation_llm` flag (not set by the engine; packing never
-skips the referee). A social turn with no triggered rule still skips. Residual: a compiled trigger miss (no vocabulary hit)
-still skips, so uncatalogued named abilities need the LLM referee when it runs.
-
-An unusable referee response no longer reads as a pass. `parse_referee_verdict` returns
-`UNVERIFIED_VERDICT` for empty output, router failure markers, **and unrecognized
-first lines** (garbage such as `"Looks fine"`).
-`TurnPipeline._resolve_unverified_referee` decides policy: block the turn when the world
-has active hard rules, otherwise continue and record `referee_unverified` in diagnostics.
+Rule compile at authoring defaults to **lexical triggers**; pass `use_model=True` to
+`compile_rule_text` when synonym expansion is desired.
 
 The three rule layers in play today:
 
-- Authored `world.json` prose: always-on narrator/referee baseline, not a retrieval hit.
+- Authored `world.json` prose: narrator baseline, not a retrieval hit.
 - Deterministic Python: technique gates and `code_referee` (cannot-act).
-- Optional hard rules from `hard_rules.json` (synced to SQLite) and
-  character-scoped Rules API rows: compiled triggers, LLM-interpreted only when they fire.
+- Optional hard rules from `hard_rules.json` and Rules API rows: compiled triggers;
+  enforcement via narrator prompt and analyst, not pre-narration `INVALID_RULE`.
 
 Do not make every social turn expensive merely to compensate for an imprecise gate.
-Instead, run cheap deterministic relevance checks and require fail-closed behavior
-for applicable hard rules.
+Instead, run cheap deterministic relevance checks on hard-rule triggers.
 
 ## Analyst and state quality
 

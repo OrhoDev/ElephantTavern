@@ -96,6 +96,12 @@ export and for seeding roster `location.current` on a new play session.
 - `turns_fts`: FTS5 projection of turn content.
 - `narration_feedback`: world-scoped feedback records.
 
+`POST /api/load` hydrates the full in-memory `GAME_SESSION["turn_log"]` from
+`save_sessions.turn_log_json`. The HTTP response sends only the latest window of
+turn bodies plus `turn_log_pagination` and lightweight `turn_index` rows from
+`session_turns`. Older bodies load via `POST /api/session/turn_slice` while the
+session stays active.
+
 Saving a session updates the document and normalized turn rows on one connection and
 commit. The mirrored `sessions` row and FTS repair logic exist for migration
 compatibility.
@@ -200,8 +206,10 @@ fusion. FTS/BM25 is unchanged. Token-budget waterfall fields
 (`prompt_total_max_chars` and the dialogue/history/technique/NCE/memory shares)
 are user-visible on Settings → Models. Retrieval also drops episodic rows with
 `turn_number` greater than the live `turn_count` at prompt build. That hides the
-in-progress beat: console `TURN #N` is post-increment, retrieval runs at `N-1`,
-and a regenerate reseeds that pre-increment count.
+in-progress beat: the HUD **turn counter** is the index of the latest **story beat**
+(player message or Continue, plus narrator reply); regenerate reuses that index;
+slash commands do not append a beat. Retrieval runs before the counter advances on
+the beat being narrated; a regenerate reseeds that pre-increment count.
 
 ## Live context mechanics
 
@@ -275,6 +283,11 @@ merge into live. Rewind/purge drops the orphaned rows; the worker does not auto-
 the committed transaction. The next `/api/turn` waits for the worker to go idle
 before `TurnPipeline.run`, so a successful merge is visible as `combat_active` on
 the following turn. Identity is also checked before the extractor LLM.
+
+**Session hygiene (`engine/context/session_hygiene.py`).** On `/api/load` and at
+end-of-turn post-sync, Python may clear stuck `combat_active` and ephemeral turn
+keys (`_combat_technique_turn`, etc.) on live `context` only. It does not rewrite
+SQLite ESE rows or replay checkpoints.
 
 ## Checkpoints and replay
 
@@ -421,11 +434,16 @@ Current sources of concurrent mutation include:
 `api/state.py` admits one session mutation at a time. Play routes use the
 non-blocking form of `acquire_session_mutation` and raise `SessionBusyError` (HTTP 409).
 Rejecting rather than queueing is deliberate: a queued second turn would have been
-composed against state the player never saw. `/api/turn` and regenerate **await
-deferred-analyst idle first**, then take the guard. Waiting under the lock deadlocks
-the worker, which needs a short blocking acquire (`deferred analyst`, 30s) for
-persist/merge/diagnostics/autosave after the unlocked LLM call. If idle wait times out,
-the route bumps `analyst_generation` and returns 409 without starting the turn. God
+composed against state the player never saw. `/api/turn` and regenerate **invalidate**
+an in-flight deferred analyst (`bump_analyst_generation` when the worker gate is
+held) and proceed without the former 180s idle wait or 409 timeout. Timeline rewind,
+branch, and load still use `await_idle_analyst` where the session lock requires a
+quiet worker. The deferred worker coalesces overload: at most one pending job slot;
+superseded turn numbers may never receive a durable `ese_ledger` until the latest
+catch-up job finishes. Replay and checkpoints still rely on Python-committed
+pre-analyst state plus the newest successful Analyst merge. Waiting under the mutation
+lock deadlocks the worker, which needs a short blocking acquire (`deferred analyst`, 30s) for
+persist/merge/diagnostics/autosave after the unlocked LLM call. God
 Mode, character patch, play prefs, and latest-turn prose edit skip that idle wait:
 they apply in Python under the guard and bump generation when they change live
 simulation or the latest turn's stored text. The

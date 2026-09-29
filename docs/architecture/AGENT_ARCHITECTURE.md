@@ -191,10 +191,10 @@ long enough to copy prompt strings, then releases before the LLM call — it doe
 not wait on the deferred analyst and does not write `GAME_SESSION`. `POST /api/god/edit`, character patch, latest-turn prose edit, and play prefs
 apply in Python under the mutation lock. They do **not** wait for deferred-analyst
 idle; simulation writes bump `analyst_generation` so an in-flight extract cannot
-overwrite the player's edit. Turn and
-regenerate **await deferred-analyst idle
-before** taking the mutation lock so the worker can acquire a short publish window
-for live merge. Draft select does **not** wait on that worker: it loads the stored
+overwrite the player's edit. **`POST /api/turn`** awaits deferred-analyst idle
+before taking the mutation lock so the worker can acquire a short publish window
+for live merge. **Regenerate** bumps stale deferred work and waits briefly for the
+mutation lock only (see step 14). Draft select does **not** wait on that worker: it loads the stored
 draft slot (snapshot + `ese_ledger`) under the mutation lock (brief wait only if
 the worker is inside its SQLite publish). A wait timeout on turn/regen returns HTTP
 409 and bumps `analyst_generation` instead of starting the turn. Timeline ops also
@@ -238,8 +238,8 @@ The authoritative stage order is `TurnPipeline.run` in
 5. Run occupancy (`_stage_occupancy_encounter`): drop authored locals of the old
    site on a real site change, then inject new-site occupants unless `combat_active`
    or `_dpr_mode == combat`. Combat/cooldown paths still drop; they do not stamp last-seen.
-6. Prepare remaining validation and retrieval context (hard-rule gate, referee skip).
-7. Run eligible referee and NPC-intent calls concurrently.
+6. Prepare validation context (hard-rule trigger gate, narrator hard-rules block; no referee LLM).
+7. Run eligible NPC-intent call when combat multi-NPC; referee LLM removed.
 8. Block an explicit rule violation.
 9. Build the narrator prompt and request structured narration.
 10. Parse, repair, validate, and splice narration/dialogue panels.
@@ -257,9 +257,12 @@ The authoritative stage order is `TurnPipeline.run` in
     onto that draft's slot and skips live SQLite. The worker runs
     the LLM on the snapshot with no lock, then takes `acquire_session_mutation`
     (`deferred analyst`) for persist/merge/diagnostics/autosave and re-checks identity
-    under that lock. Merge includes inventory and `scene`. The next `/api/turn` or
-    regenerate **waits for that worker to go idle before taking the mutation lock**;
-    timeout is HTTP 409 plus a generation bump, not a fail-open start. Draft select,
+    under that lock. Merge includes inventory and `scene`. The next `/api/turn`
+    **waits for that worker to go idle** before taking the mutation lock (timeout
+    HTTP 409 plus generation bump). **`POST /api/turn/regenerate`** bumps stale
+    deferred work and **waits up to a few seconds for the mutation lock only** (not
+    full analyst idle) so regen can proceed while extract still runs; 409 after
+    timeout or if another mutation holds the lock for the whole window. Draft select,
     God Mode, character patch, play prefs, and latest-turn prose edit do not wait.
     Rewind/load
     still bump generation and cancel merge; they do not wait for a write into a
@@ -333,8 +336,19 @@ RAG blob:
   `[3] ACTIVE RELATIONS` carries only edges with an off-scene endpoint.
 
 Episodic memory, session recall, and intent witnessed memory all exclude the turns
-already quoted in `<history>` (`history_window_turn_numbers`), so the model never
-receives the same beat twice.
+already quoted in `<history>` (`history_window_turn_numbers` counts **player beats**
+in the rolling tail, capped by context-pack `history_turns` — not raw `max_his_size`
+entry rows), so the model never receives the same beat twice. Mid-session turns
+outside that tail remain episodic-eligible (no “dead zone” between history and SQLite).
+
+Each turn’s BM25/semantic query uses an enriched **`memory_query`** (scene display,
+last narrator line, current player text) and a broader **`recall_query`** (roster +
+scene + player) so `memory_broaden_once` can re-retrieve when the first pass is empty.
+Session recall still fills only when injectable episodic hits are thin.
+
+`build_prompt` re-probes the embedder once per turn when `memory_embeddings_enabled`
+was false at load (e.g. Gemini 429) so the Ollama/auto fallback chain can enable
+vector writes for new turns without restarting the session.
 
 This separation is a strength. Episodic retrieval fuses FTS/BM25 and in-file
 sqlite-vec ranks (RRF); it is not NCE and not ESE. Relation graph retrieval is
@@ -381,13 +395,12 @@ condition — and Python decides whether that resolves against authored content:
   (`engine/location_context.py::register_session_location`). Travel language commits
   only catalog/session nodes, allowlisted rooms/venues/dwellings, or a short
   proper-noun site; clauses and atmosphere NPs do not become `scene`.
-  `/location` writes the live scene through `commit_scene_move` (roster
-  `location.current` included). Rooms, doors, and bathrooms of the current site
+  `/location` writes the live scene through `commit_scene_move`, stamping the
+  session player's `location.current` only. Other scene-roster members are not
+  relocated automatically; use analyst `location.current` or `despawn_entity`.
+  Rooms, doors, and bathrooms of the current site
   are not transfers. Analyst `location.current` on the session player follows
-  `scene` via that same writer, so companions still on the live roster are
-  stamped with the new site. Cast HUD overlays leftover other-site
-  `location.current` (card home, prior cafe) onto the live scene for present
-  members. Authored catalog names still win. This does not write
+  `scene` via that same writer. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
 - `spawn_entity` is applied by occupancy, `/spawn`, or replay — not the extractor.
   Analyst `despawn_entity` confirms walk-aways when occupancy did not drop someone.
@@ -395,8 +408,8 @@ condition — and Python decides whether that resolves against authored content:
 
 ### Occupancy encounters
 
-`engine/combat_state/encounter.py`
-decides who is present before the narrator writes anything.
+`engine/presence/` (barrel: `engine.presence`; shims: `engine/combat_state/encounter.py`,
+`engine/scene_roster.py`) decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
 parent tree in `locations.json`, plus any session-invented venues. A leaf with no
 parent (Crossing Gate, or a diner the analyst named this session) is its own site. Rooms that share a parent (Kitchen / Living Room under an apartment) are the
@@ -404,24 +417,31 @@ same site, so walking between them is not an arrival. A character whose
 whereabouts is a child room still belongs at the parent, and someone placed on the
 parent still belongs inside a child room.
 
-On a site change, authored locals of the *departed* site are removed from the
-active roster (companions whose authored home is another site stay; the session
-player is never dropped). Off-scene world-roster characters who belong at the
-new site are added, and a `pending_encounter` note asks the narrator to write
+World roster fields: `location` (checked first), `home_location`, optional
+`encounter_chance` in `[0,1]` (default `1`), optional `encounter_priority` (higher
+wins when capped). Live `location.current` from analyst/memory overrides authored
+home for eligibility when off the scene roster.
+
+On a site change, **occupancy-injected** locals of the *departed* site are removed
+from the active roster (deploy cast and `/spawn` entries stay until despawn; the
+session player is never dropped). Off-scene world-roster characters who belong at the
+new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
 occupant, nothing happens. There is no adjacency graph and no walking simulation.
 
-Pacing is code-side: no arrival while `combat_active`, at most
-`MAX_OCCUPANTS_PER_ARRIVAL` per change, and a `ENCOUNTER_COOLDOWN_TURNS` gap between
-arrivals. Combat and cooldown still drop authored locals of the old site; they only
-block inject. Last-seen is stamped only on applied arrivals, `no_authored_occupants`, or
-`same_site` — not when combat or cooldown blocked. The `systems.encounters` flag gates
+Pacing is code-side: no arrival while `combat_active`, cap via
+`systems.encounter_max_arrivals` (default 2), cooldown via
+`systems.encounter_cooldown_turns` (default 8). Combat and cooldown still drop
+occupancy locals of the old site; they only block inject. Last-seen is stamped on
+applied arrivals, `no_authored_occupants`, `chance_miss`, or `same_site` — not when
+combat or cooldown blocked. The `systems.encounters` flag gates
 the feature and is off for Character DM (the one-character roster is the difference
 from world Play, not a lighter memory/story mode).
 `/encounter` forces the check for debugging but still refuses to invent anyone.
 Relation- or agenda-driven barge-ins ("push" arrivals) are deliberately not
 implemented. Location authoring lives in Studio's World editor (Structured
-locations), including the parent field occupancy uses. Those editors are always
+locations), including the parent field occupancy uses. Character Studio panel
+**Presence and encounters** sets `home_location` / chance fields. Those editors are always
 available; empty is valid.
 
 ### Secrets with audiences

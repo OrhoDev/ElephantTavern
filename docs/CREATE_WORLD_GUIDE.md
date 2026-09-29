@@ -762,6 +762,17 @@ Studio bulk edit is **JSON only** (matches files on disk). No YAML in the author
 | Broken portraits | Upload in Studio; avoid dead CDN placeholders |
 | World play vs Character DM | Same engine; DM is a one-character sandbox (occupancy off, memory isolated to that chat) |
 
+### Locals and occupancy (world play)
+
+| Field | Purpose |
+|-------|---------|
+| `home_location` | Structured location name; NPC can auto-arrive when you enter that **site** (if off scene roster) |
+| `location` | Optional; checked before `home_location` for the same belonging rule |
+| `encounter_chance` | Optional 0–1; default 1 (always inject when eligible). Lower values skip some visits |
+| `encounter_priority` | Optional integer; higher priority when `encounter_max_arrivals` caps how many arrive |
+
+Session **Systems → Encounters** must be on. Scene roster = who is **here**; travel updates the **player** location only unless analyst moves others.
+
 ---
 
 ## Ship checklist

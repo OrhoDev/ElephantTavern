@@ -98,6 +98,7 @@ same witness rule:
 | B RRF | Both lists | One row per `(session_id, turn_number)` | Same |
 | Witnessed (intent) | BM25 + vec, NPC in witnesses | Expanded turn | Turn row lists the NPC (`[]` nobody, NULL public) |
 | Session recall | `turns_fts` / `session_turns` | Same `events` turn quote when present | `scene_public_turn_numbers` on the turn row |
+| Analyst extract | Same RRF as B | Canonical `type=turn` quote | Scene-public witness on turn row (same as narrator episodic) |
 | M / R | Technique/item catalog | Catalog blurbs only | Not episodic |
 | Relations memo | `relations.memo` | Social map / active relations | Live session edges |
 

@@ -80,7 +80,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Look panel** (left strip) | Scene, clock, weather, chapters, narration length, bar colors, layout, and sound — things that change this chat as you edit them |
 | **Narration panels** | The narrator's output, broken into scene / dialogue / action panels |
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
-| **Turn counter** | Turns elapsed this session |
+| **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
 | **Music mood** | The tag the narrator set in `<music_mood>` — `downtime`, `combat`, `social`, etc. |
 | **Turn status strip** | Lightweight line above input: memories recalled, NCE lore loaded, world state updated |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
@@ -103,6 +103,8 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | Command | Effect |
 |---------|--------|
 | `/spawn "<Character Name>"` | Add a character to the scene (use display name) |
+| `/remove "<Character>"` | Remove a character from the **scene roster** (not from the world) |
+| `/encounter [hint]` | Debug: run occupancy inject for this site (authored locals only) |
 | `/give "<Character>" "<Item ID or name>"` | Add an item to a character's inventory |
 | `/take "<Character>" "<Item>"` | Remove an item from inventory |
 | `/inv` or `/inventory` | Show your inventory |
@@ -117,7 +119,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/damage <amount> "<Character>"` | Subtract HP (amount first, then name) |
 | `/heal <amount> "<Character>"` | Restore HP |
 | `/condition "<Character>" "<condition text>"` | Apply a status condition |
-| `/remove "<Character>" "<condition>"` | Remove a condition |
+| `/remove "<Character>" "<condition>"` | Remove a status condition (see `/condition`) |
 | `/dead "<Character>"` | Mark character as dead (permanently removed) |
 
 **Scene & timing:**
@@ -128,6 +130,8 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/scene "<New scene>"` | Narrate a new location description |
 | `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
 | `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
+| `/lock time` or `/lock location` | Pin the clock or scene against automatic narration/analyst updates |
+| `/unlock time` or `/unlock location` | Release a pin |
 | `/day <day name or number>` | Set day of week or date |
 | `/weather "<condition>"` | Set weather condition |
 | `/chapter "<Title>"` | Mark a chapter break in the session |
@@ -152,11 +156,13 @@ Sometimes you want the scene to advance **without** your character acting. The *
 
 **When to use:** After a dramatic NPC action or dialogue, you might want to let the scene unfold naturally—reactions, follow-up dialogue, physical beats—without typing a placeholder like "I wait." Click **Continue** to advance the narration.
 
-**How it works:** Continuation is a full engine turn with no player action. The narrator continues from the last beat, the turn counter advances, and the analyst still runs. Use it when you want the scene to keep moving without typing "I wait."
+**How it works:** Continuation is a full story beat with no player action. The narrator continues from the last beat, the turn counter advances by one, and the analyst still runs. Use it when you want the scene to keep moving without typing "I wait."
 
 **Availability:** Only appears when the last turn has narration to build from. If the screen is blank or loading, the button is disabled.
 
-To skip time, type it (`the next morning`, `two hours later`) or use `/pass 8h` / `/time`. Python owns the clock; the narrator is told not to invent a morning or a dream unless you skip in your own words.
+To skip time, type it (`the next morning`, `two hours later`) or use `/pass 8h` / `/time`. Python owns the clock (montage phrases commit immediately; vague “N days later” may need a quick classifier check); the narrator is told not to invent a morning or a dream unless you skip in your own words.
+
+**Time-of-day phases:** The HUD shows a fuzzy band (Late Night, Dawn, Morning, Midday, Afternoon, Dusk, Evening, Night)—not a ticking watch. Next to the time **lock** pin, **Advance phase** (double-chevron) moves to the next band when a scene should feel later without typing a command. From **Night**, that rolls to the **next calendar day** at **Morning**. Use **`/pass`** for longer skips (hours or days). **Lock time** blocks automatic story skips only; manual phase advance, `/time`, and `/pass` still work.
 
 ---
 
@@ -204,7 +210,7 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 |---------|--------|
 | **Scene description** | How the opening scene is narrated (name or custom text) |
 | **Chapter length** | How many turns before an auto-chapter-break (`/chapter` breaks manually) |
-| **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, or an opt-in minutes-per-turn rate |
+| **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
 | **Narration length** | Brief / normal / vivid for this session |
@@ -239,9 +245,15 @@ If any check fails, you receive an `ACCESS DENIED` error before a turn is consum
 
 ## 6. Inventory
 
-Items are tracked per character in their `state.inventory` list. The narrator respects the **Gear Lock rule**: it may only use props listed in the character's **Inventory** and **Appearance**. Invented items are a bug to report.
+Items are tracked per character in their `state.inventory` list. The narrator respects the **Gear Lock rule**: it may only use props listed in the character's **Inventory** and **Appearance** in the prompt.
 
-Add items with `/give "<Character>" "<Item>"` or by authoring the character's starting inventory in the Studio. Remove items with `/take "<Character>" "<Item>"`.
+**Studio first:** Analyst possession changes apply only when the item exists in the world's Studio item catalog, unless **Emergent items** is enabled in Deploy → Systems (on by default when Inventory is on). Then a clear buy/give/pick-up beat can mint a **session-only** prop (saved in the session, not written to `items.json`). Turn off Emergent items for strict catalog-only runs.
+
+Add items with `/give "<Character>" "<Item>"` or by authoring the character's starting inventory in the Studio. Remove items with `/take "<Character>" "<Item>"`, or let the Analyst emit the same `inventory.<slug>` with false/0 when prose shows a drop or give-away (resolved catalog or session props only).
+
+**Techniques:** Move definitions live in Studio; characters start with `base_techniques` on their card. Analyst `technique.<catalog_id>.unlock` **true** adds a catalog move to `unlocked_techniques`; **false** removes it from that session list only (never strips card loadout). It never invents new technique names at runtime.
+
+**Travel plans:** When you and an NPC agree on an ordered list of next stops, the **Analyst** can persist that queue (`session_itinerary`). The narrator is not given hard rules about the queue — it follows recent `<history>` and `<session_snapshot>`. When plans change in dialogue (cancelled, skipped, “we’re not going”), the Analyst should emit `clear` or a new `set_stops`; `complete_stop` is for stops actually finished on-screen, not auto-guessed from scene moves.
 
 ---
 
