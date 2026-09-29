@@ -29,6 +29,7 @@ from engine.presence.roster import (
     remove_entity_from_active_scene,
     resolve_world_entity_key,
 )
+from engine.presence.commit import after_scene_commit
 from engine.presence.travel import (
     append_occupancy_turn_events,
     on_scene_committed,
@@ -41,6 +42,7 @@ __all__ = [
     "ENCOUNTER_COOLDOWN_TURNS",
     "MAX_OCCUPANTS_PER_ARRIVAL",
     "add_entity_to_active_scene",
+    "after_scene_commit",
     "append_occupancy_turn_events",
     "clear_pending_encounter",
     "drop_locals_before_site_transfer",

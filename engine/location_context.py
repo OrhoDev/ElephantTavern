@@ -907,6 +907,8 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
     Registers a session node, sets ``context['scene']``, and stamps the
     session player's ``location.current`` only. Returns move info or None
     when the scene already matches. Does not interpret travel verbs.
+    Occupancy (drop/inject) is always ``after_scene_commit`` from callers —
+    not from this function.
     """
     if not isinstance(context, dict):
         return None
@@ -979,9 +981,9 @@ def apply_tier_a_location_move(
         return info
     context["_scene_commit_source"] = "regex_tier_a"
     if run_encounter:
-        from engine.presence.travel import on_scene_committed
+        from engine.presence import after_scene_commit
 
-        fin = on_scene_committed(
+        fin = after_scene_commit(
             context,
             previous=str(info.get("previous") or ""),
             source="regex_tier_a",
@@ -1076,9 +1078,9 @@ def try_narrator_scene_safety_net(
     if not info:
         return None
     context["_scene_commit_source"] = "safety_net"
-    from engine.presence.travel import on_scene_committed
+    from engine.presence import after_scene_commit
 
-    fin = on_scene_committed(
+    fin = after_scene_commit(
         context,
         previous=str(info.get("previous") or previous),
         source="safety_net",

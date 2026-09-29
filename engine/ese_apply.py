@@ -491,9 +491,9 @@ def _sync_scene_to_player_location(
     if not info:
         return
     context["_scene_commit_source"] = "analyst"
-    from engine.presence.travel import on_scene_committed
+    from engine.presence import after_scene_commit
 
-    on_scene_committed(
+    after_scene_commit(
         context,
         previous=str(info.get("previous") or ""),
         source="analyst",
