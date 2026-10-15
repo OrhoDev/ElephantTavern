@@ -178,7 +178,7 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
     ctx["combat_active"] = True
     first = run_turn(
         ctx,
-        "*I run to the Gatehouse.*",
+        "*Kim and I run to the Gatehouse.*",
         wrap_narration("You run to the Gatehouse, still fighting.", mood="combat"),
     )
     assert "error" not in first
@@ -315,17 +315,15 @@ def test_hp_authority_analyst_wins_over_ghost_prose_does_not():
         first = run_turn(
             ctx,
             "I punch Rook.",
-            wrap_narration(
-                "The hit lands. [SYS_COMMAND: /damage 20 rook]",
-                mood="combat",
-            ),
+            wrap_narration("The hit lands.", mood="combat"),
         )
 
     assert "error" not in first
     rook_char = char_by(ctx, "rook")
-    assert int(rook_char["state"]["stats"]["hp"]) == start_hp - 15
-    ghosts = (first.get("diagnostics") or {}).get("ghost_fallback_applied") or []
-    assert not any("/damage 20" in str(c) for c in ghosts)
+    # Python combat vitals (minor) + analyst medium vitals_delta in mock.
+    assert int(rook_char["state"]["stats"]["hp"]) == start_hp - 20
+    py = (first.get("diagnostics") or {}).get("python_vitals") or {}
+    assert py.get("applied")
 
     after = int(rook_char["state"]["stats"]["hp"])
 

@@ -28,6 +28,15 @@ class CombatStages:
             cmd_events = []
             handle_command(raw, tc.context, cmd_events)
             panels = list(cmd_events) if cmd_events else [{"type": "system", "text": "Command executed (no output)."}]
+            tc.diagnostics["command_mode"] = True
+            tc.diagnostics["command_input"] = raw
+            tc.diagnostics["llm_stages"] = {
+                "referee": False,
+                "intent": False,
+                "narrator": False,
+                "analyst": False,
+            }
+            tc.diagnostics["command_panels"] = panels
             tc.result = {
                 "scene": tc.context["scene"],
                 "panels": panels,
@@ -39,6 +48,8 @@ class CombatStages:
                     "command_mode": True,
                     "command_input": raw,
                     "turn_count_before": tc.context.get("turn_count", 0),
+                    "llm_stages": tc.diagnostics["llm_stages"],
+                    "command_panels": panels,
                 },
             }
             tc.early_exit = True
@@ -129,12 +140,24 @@ class CombatStages:
         from engine.secrets import tick_secret_reveals
 
         tick_secret_reveals(tc.context)
+        from engine.continuation import is_continuation_turn
+
+        systems = tc.context.get("systems") if isinstance(tc.context, dict) else None
+        analyst_likely = (
+            isinstance(systems, dict)
+            and systems.get("analyst") is not False
+            and not is_continuation_turn(tc.context)
+            and not bool(tc.diagnostics.get("command_mode"))
+        )
+        # Scene moves wait for the analyst. Closed-form travel runs only when
+        # that stage will not run (off, continuation, or a command turn).
         result = run_travel_occupancy_cycle(
             tc.context,
             user_input=tc.user_input,
-            early_drop_locals=True,
-            run_tier_a=True,
+            early_drop_locals=not analyst_likely,
+            run_tier_a=not analyst_likely,
             encounter_if_no_move=True,
+            durable_tier_a=True,
         )
         apply_travel_result_to_turn(tc, result)
 

@@ -14,7 +14,7 @@ def test_normalize_combat_state():
     assert norm["combat_active"] is True
 
 
-def test_dpr_kinetic_commits_combat_active_without_analyst_extract():
+def test_dpr_unnamed_attack_leaves_combat_active_false_without_extract():
     tc = TurnContextState(
         user_input="I punch him in the jaw.",
         context={
@@ -25,7 +25,34 @@ def test_dpr_kinetic_commits_combat_active_without_analyst_extract():
         is_combat=False,
     )
     _apply_dpr_to_context(tc)
-    assert tc.context["combat_active"] is True
+    assert tc.context.get("combat_active") is not True
+
+
+def test_milestone_fight_text_does_not_derive_combat_active():
+    from engine.ese_apply import _derive_combat_active
+
+    applied = [
+        {
+            "type": "milestone",
+            "content": "The brawl spills into the street.",
+            "committed": True,
+        }
+    ]
+    assert _derive_combat_active(applied, {"characters": []}, social_mode=False) is None
+
+
+def test_hostile_predicate_without_valence_does_not_derive_combat():
+    from engine.ese_apply import _derive_combat_active
+
+    applied = [
+        {
+            "type": "relation",
+            "predicate": "hostile_toward",
+            "object": "Jack",
+            "committed": True,
+        }
+    ]
+    assert _derive_combat_active(applied, {"characters": []}, social_mode=False) is None
 
 
 def test_ese_apply_commits_combat_state_for_replay_path():

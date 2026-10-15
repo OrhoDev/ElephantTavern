@@ -64,7 +64,6 @@ _MATERIAL_STATE_RE = re.compile(
     r"the\s+week\s+(?:passes|passed|goes\s+by|drags|melts|blurs)"
     r")\b"
     r"|/(?:damage|heal|spawn|pass)\b"
-    r"|\[SYS_COMMAND"
     r")"
 )
 
@@ -82,23 +81,48 @@ def _turn_has_material_state_signal(
     dpr = diag.get("dpr") if isinstance(diag.get("dpr"), dict) else {}
     if str(dpr.get("mode") or "").lower() == "combat" or bool(ctx.get("combat_active")):
         return True, "combat_mode"
-    if bool(dpr.get("is_combat_move") or dpr.get("kinetic_input")):
+    if bool(dpr.get("is_combat_move")):
         return True, "combat_input"
     if ctx.get("_turn_allowed_spawns"):
         return True, "allowed_spawns"
-    ghosts = diag.get("pending_ghost_commands")
-    if isinstance(ghosts, list) and any(str(g or "").strip() for g in ghosts):
-        return True, "ghost_commands"
     intent = str(diag.get("npc_decisions") or "").strip()
     if intent and re.search(r"\b(?:DO|BEAT|AT)\b", intent):
         return True, "resolved_npc_actions"
-    blob = f"{user_input or ''}\n{narration or ''}"
+    user = str(user_input or "")
+    narr = str(narration or "")
+    blob = f"{user}\n{narr}"
+    material_user = bool(_MATERIAL_STATE_RE.search(user))
+    material_narr = bool(_MATERIAL_STATE_RE.search(narr))
+    place_user = False
+    place_narr = False
+    try:
+        from engine.location import turn_establishes_place
+
+        place_user = bool(turn_establishes_place(user, ctx))
+        place_narr = bool(turn_establishes_place(narr, ctx))
+    except Exception:
+        pass
+
+    def _player_only_cue_without_narration_grounding() -> bool:
+        from engine.narration_quality import narration_ok_for_analyst
+
+        if material_narr or place_narr:
+            return False
+        if not material_user and not place_user:
+            return False
+        ok, _ = narration_ok_for_analyst(ctx, final_output=narr)
+        return not ok
+
     if _MATERIAL_STATE_RE.search(blob):
+        if _player_only_cue_without_narration_grounding():
+            return False, "material_cue_uncorroborated"
         return True, "material_cue"
     try:
         from engine.location import turn_establishes_place
 
         if turn_establishes_place(blob, ctx):
+            if _player_only_cue_without_narration_grounding():
+                return False, "material_cue_uncorroborated"
             return True, "place_shift"
     except Exception:
         pass
@@ -126,82 +150,30 @@ def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
-_KINETIC_VERB_RE = re.compile(
-    r"\b("
-    r"punch(?:es|ed|ing)?|sucker[- ]punch(?:es|ed|ing)?|jab(?:s|bed|bing)?|uppercut(?:s|ting)?"
-    r"|kick(?:s|ed|ing)?|stomp(?:s|ed|ing)?|knee(?:s|d|ing)?|headbutt(?:s|ed|ing)?"
-    r"|strike(?:s|ing)?|struck|hit(?:s|ting)?|smack(?:s|ed|ing)?|clobber(?:s|ed|ing)?"
-    r"|pummel(?:s|led|ling|ed|ing)?|batter(?:s|ed|ing)?|bludgeon(?:s|ed|ing)?"
-    r"|stab(?:s|bed|bing)?|slash(?:es|ed|ing)?|slice(?:s|d|ing)?|hack(?:s|ed|ing)?"
-    r"|impale(?:s|d|ing)?|skewer(?:s|ed|ing)?|cleave(?:s|d|ing)?|gut(?:s|ted|ting)?"
-    r"|shoot(?:s|ing)?|shot|open(?:s|ed)? fire|pistol[- ]whip(?:s|ped|ping)?"
-    r"|lunge(?:s|d|ing)?|tackle(?:s|d|ing)?|grapple(?:s|d|ing)?|wrestle(?:s|d|ing)?"
-    r"|shove(?:s|d|ing)?|choke(?:s|d|ing)?|strangle(?:s|d|ing)?|throttle(?:s|d|ing)?"
-    r"|bite(?:s|ing)?|bit|claw(?:s|ed|ing)?|maul(?:s|ed|ing)?|hurl(?:s|ed|ing)?"
-    r"|parry(?:ing)?|parries|parried|block(?:s|ed|ing)? (?:the|his|her|their|it)"
-    r"|dodge(?:s|d|ing)?|disarm(?:s|ed|ing)?|knock(?:s|ed|ing)? (?:him|her|them|it) (?:out|down|back)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-# "I drive my elbow into his ribs" — the verb alone is harmless, the payload is not.
-_KINETIC_PAYLOAD_RE = re.compile(
-    r"\b(drive|drives|drove|driving|dig|digs|dug|ram|rams|rammed|slam|slams|slammed"
-    r"|smash|smashes|smashed|sink|sinks|sank|bury|buries|buried|plant|plants|planted|swing|swings|swung)\b"
-    r"[^.!?]{0,40}"
-    r"\b(elbow|knee|fist|fists|head|shoulder|boot|heel|blade|knife|sword|dagger|axe|spear|bat|claws?|teeth)\b",
-    re.IGNORECASE,
-)
-
-# Hypotheticals, threats and reminiscence describe violence without doing it.
-_COMBAT_HEDGE_RE = re.compile(
-    r"\b(could|would|should|might|may|if|unless|maybe|perhaps|almost|nearly"
-    r"|instead of|rather than|wants? to|wanted to|about to|going to|plans? to|planned to"
-    r"|thinking about|threatens?|threatened|threatening|imagine[sd]?|pretend(?:s|ed)?"
-    r"|remember(?:s|ed|ing)?|used to|last time|back when|dreamt|dreamed)\b",
-    re.IGNORECASE,
-)
-
-
-def _looks_like_active_combat(user_input: str) -> bool:
-    """True when the player's own line is a kinetic act, not talk about one."""
-    text = str(user_input or "")
-    if not text.strip():
-        return False
-    # Spoken lines are talk; only the surrounding action counts.
-    text = re.sub(r"[\"\u201c\u00ab][^\"\u201d\u00bb]*[\"\u201d\u00bb]", " ", text)
-    text = text.replace("*", " ")
-    if not text.strip() or _COMBAT_HEDGE_RE.search(text):
-        return False
-    return bool(_KINETIC_VERB_RE.search(text) or _KINETIC_PAYLOAD_RE.search(text))
-
-
 def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
     """
-    Social mode: no sticky combat flag, no named technique, no kinetic act.
-    Combat mode: sticky ``combat_active`` OR a named technique OR kinetic player input.
-    Sticky flag is set this turn in ``_apply_dpr_to_context`` when technique/kinetic
-    fire; cleared after narration via ``sync_combat_active_after_analyst`` on social
-    turns with no combat vitals/hostile relations.
+    Social mode: no sticky combat flag and no named technique.
+    Combat mode: sticky ``combat_active`` OR a named catalog technique.
+    Sticky flag is set this turn in ``_apply_dpr_to_context`` for techniques;
+    cleared after narration via ``sync_combat_active_after_analyst`` when analyst
+    ops do not sustain combat.
     """
     npc_count = len(_active_npc_roster(tc.context))
     combat_active = bool(tc.context.get("combat_active"))
     is_named_technique = bool(tc.is_combat)
-    kinetic = _looks_like_active_combat(tc.user_input)
-    mode = "combat" if (combat_active or is_named_technique or kinetic) else "social"
+    mode = "combat" if (combat_active or is_named_technique) else "social"
     return {
         "mode": mode,
         "tier": "tier2" if mode == "combat" else "tier3",
         "npc_count": npc_count,
         "is_combat_move": is_named_technique,
         "combat_active": combat_active,
-        "kinetic_input": kinetic,
     }
 
 
 def _apply_dpr_to_context(tc: "TurnContextState") -> Dict[str, Any]:
     dpr = resolve_dpr(tc)
-    if dpr.get("is_combat_move") or dpr.get("kinetic_input"):
+    if dpr.get("is_combat_move"):
         tc.context["combat_active"] = True
         dpr["combat_active"] = True
     tc.diagnostics["dpr"] = dpr
@@ -214,11 +186,7 @@ def _applied_ops_signal_combat(
     context: Dict[str, Any],
 ) -> bool:
     """True when committed ops imply ongoing or renewed combat (mirror _derive_combat_active)."""
-    from engine.ese_apply import (
-        _is_combat_milestone,
-        _is_hostile_relation,
-        _vitals_signals_combat,
-    )
+    from engine.ese_apply import _hostile_relation_valence, _vitals_signals_combat
 
     for op in list(applied_ops or []):
         op_type = op.get("type")
@@ -226,9 +194,7 @@ def _applied_ops_signal_combat(
             return True
         if op_type == "vitals_delta" and _vitals_signals_combat(op, context):
             return True
-        if op_type == "milestone" and _is_combat_milestone(str(op.get("content") or "")):
-            return True
-        if op_type == "relation" and _is_hostile_relation(op):
+        if op_type == "relation" and _hostile_relation_valence(op):
             return True
     return False
 
@@ -246,7 +212,7 @@ def turn_peaceful_for_combat_sync(
     ctx = context or {}
     if not str(user_input or "").strip() and not str(narration or "").strip():
         return False
-    if is_combat_move or _looks_like_active_combat(user_input):
+    if is_combat_move:
         return False
     if _applied_ops_signal_combat(applied_ops, ctx):
         return False

@@ -67,13 +67,12 @@ def test_talking_about_fighting_stays_social_without_combat_active():
     assert reason == "dpr_social_mode"
 
 
-def test_kinetic_input_forces_combat_before_analyst_flags_it():
+def test_kinetic_input_stays_social_until_analyst_or_sticky_combat():
     tc = _tc("I drive my elbow into his ribs.")
-    assert tc.diagnostics["dpr"]["mode"] == "combat"
-    assert tc.diagnostics["dpr"]["kinetic_input"] is True
-    skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
-    assert skip_ref is True
-    assert reason == "narrator_enforced"
+    assert tc.diagnostics["dpr"]["mode"] == "social"
+    skip_intent, reason = _should_skip_intent(tc)
+    assert skip_intent is True
+    assert reason == "dpr_social_mode"
 
 
 def test_threat_in_dialogue_stays_social():
