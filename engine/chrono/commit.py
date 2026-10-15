@@ -10,8 +10,14 @@ from engine.chrono.bands import (
     advance_phase,
     band_index_for_minutes,
     clamp_minutes,
+    lookup_chrono_band,
 )
-from engine.chrono.plan import _WEEKDAY_NAMES, _days_until_weekday, resolve_chrono_advance_plan
+from engine.chrono.plan import (
+    _WEEKDAY_NAMES,
+    _days_until_weekday_on_calendar_day,
+    resolve_analyst_time_skip_plan,
+    resolve_chrono_advance_plan,
+)
 
 TIME_PRESSURE_HEURISTIC_MIN = 3
 TIME_PRESSURE_MAX = 10
@@ -77,10 +83,25 @@ def commit_chrono_advance(
     elif kind == "land_morning":
         day = day + 1
         minutes = clamp_minutes(morning.anchor_minute)
+    elif kind == "land_band":
+        band = lookup_chrono_band(str(plan.get("band_id") or ""))
+        if band is None:
+            return None
+        day_delta = max(0, int(plan.get("day_delta") or 0))
+        day = day + day_delta
+        anchor = clamp_minutes(band.anchor_minute)
+        if day_delta == 0 and anchor <= minutes:
+            day += 1
+        minutes = anchor
     elif kind == "land_weekday":
+        day += max(0, int(plan.get("day_delta") or 0))
         wd = str(plan.get("weekday") or "").strip().lower()
         if wd in _WEEKDAY_NAMES:
-            day = day + _days_until_weekday(wd, context)
+            ch_wd = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
+            start_wd = int(ch_wd.get("start_weekday") or 0) % 7
+            day = day + _days_until_weekday_on_calendar_day(
+                wd, start_weekday=start_wd, calendar_day=day
+            )
         clock_target = plan.get("target_clock_minutes")
         if clock_target is not None:
             try:
@@ -131,6 +152,7 @@ def commit_chrono_advance(
     except (TypeError, ValueError):
         diag_mins = 0
 
+    band_idx = band_index_for_minutes(minutes)
     marker = {
         "minutes_passed": diag_mins,
         "turn": int(context.get("turn_count") or 0),
@@ -138,8 +160,10 @@ def commit_chrono_advance(
         "weekday": plan.get("weekday"),
         "target_clock_minutes": ch.get("minutes"),
         "label": str(plan.get("label") or ""),
-        "band": band_index_for_minutes(minutes),
-        "band_label": CHRONO_BANDS[band_index_for_minutes(minutes)].label,
+        "band": band_idx,
+        "band_id": plan.get("band_id") or CHRONO_BANDS[band_idx].id,
+        "band_label": CHRONO_BANDS[band_idx].label,
+        "day_delta": plan.get("day_delta"),
         "plan_kind": kind,
         "elapsed": plan.get("elapsed"),
     }
@@ -167,6 +191,20 @@ def apply_chrono_plan(
         source=source,
         diagnostic_minutes=diagnostic_minutes,
     )
+
+
+def commit_time_skip_from_analyst(
+    context: Dict[str, Any],
+    change: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Commit analyst time_skip from band + day_delta (+ optional weekday)."""
+    if not isinstance(context, dict) or not isinstance(change, dict):
+        return None
+    plan = resolve_analyst_time_skip_plan(change, context)
+    if not plan:
+        return None
+    source = str(change.get("source") or plan.get("source") or "analyst_extract")
+    return apply_chrono_plan(context, plan, source=source, diagnostic_minutes=0)
 
 
 def commit_time_skip_via_plan(

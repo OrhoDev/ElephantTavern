@@ -63,7 +63,7 @@ def test_commit_time_skip_via_plan_tier_b():
     assert band_index_for_minutes(ctx["chrono"]["minutes"]) > band_index_for_minutes(9 * 60)
 
 
-def test_montage_heuristic_requires_pressure():
+def test_montage_heuristic_does_not_commit():
     from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = _ctx(time_pressure=0)
@@ -85,4 +85,5 @@ def test_montage_heuristic_requires_pressure():
         apply_commit=True,
         analyst_affirmed=None,
     )
-    assert out2 and out2.get("committed")
+    assert out2 and not out2.get("committed")
+    assert ctx["chrono"]["day"] == 1

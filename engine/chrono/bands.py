@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 DAY_MINUTES = 24 * 60
 
@@ -17,6 +17,17 @@ class ChronoBand:
 
 
 # Ordered from midnight forward. Keep in sync with frontend/src/utils/chronoBand.js
+CHRONO_BAND_IDS: Tuple[str, ...] = (
+    "late_night",
+    "dawn",
+    "morning",
+    "midday",
+    "afternoon",
+    "dusk",
+    "evening",
+    "night",
+)
+
 CHRONO_BANDS: Tuple[ChronoBand, ...] = (
     ChronoBand("late_night", "Late Night", 0, 0),
     ChronoBand("dawn", "Dawn", 300, 330),
@@ -51,6 +62,19 @@ def band_index_for_minutes(minutes: int) -> int:
 
 def band_for_minutes(minutes: int) -> str:
     return CHRONO_BANDS[band_index_for_minutes(minutes)].label
+
+
+def lookup_chrono_band(spec: str) -> Optional[ChronoBand]:
+    """Resolve band id or label (case-insensitive) to a canonical band."""
+    raw = str(spec or "").strip().lower().replace(" ", "_")
+    if not raw:
+        return None
+    for band in CHRONO_BANDS:
+        if band.id == raw:
+            return band
+        if band.label.lower().replace(" ", "_") == raw:
+            return band
+    return None
 
 
 def advance_phase(day: int, minutes: int) -> Tuple[int, int]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from engine.chrono.bands import DAY_MINUTES, clamp_minutes
+from engine.chrono.bands import DAY_MINUTES, clamp_minutes, lookup_chrono_band
 
 _WEEKDAY_NAMES = (
     "sunday",
@@ -160,4 +160,56 @@ def resolve_chrono_advance_plan(
         "label": label,
         "source": source,
         "tier": tier or "A",
+    }
+
+
+def _days_until_weekday_on_calendar_day(
+    target_name: str,
+    *,
+    start_weekday: int,
+    calendar_day: int,
+) -> int:
+    target = _WEEKDAY_NAMES.index(str(target_name or "").strip().lower())
+    current = (int(start_weekday) % 7 + max(1, int(calendar_day)) - 1) % 7
+    days_ahead = (target - current) % 7
+    if days_ahead == 0:
+        days_ahead = 7
+    return days_ahead
+
+
+def resolve_analyst_time_skip_plan(
+    change: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Build a chrono plan from analyst time_skip (band + optional day_delta / weekday)."""
+    if not isinstance(change, dict):
+        return None
+    band = lookup_chrono_band(str(change.get("band") or ""))
+    if band is None:
+        return None
+    try:
+        day_delta = max(0, int(change.get("day_delta") or 0))
+    except (TypeError, ValueError):
+        day_delta = 0
+    weekday = str(change.get("weekday") or "").strip().lower()
+    label = str(change.get("evidence") or change.get("label") or band.label).strip()
+    source = str(change.get("source") or "analyst_extract")
+
+    if weekday and weekday in _WEEKDAY_NAMES:
+        return {
+            "kind": "land_weekday",
+            "weekday": weekday,
+            "target_clock_minutes": clamp_minutes(band.anchor_minute),
+            "band_id": band.id,
+            "day_delta": day_delta,
+            "label": label or weekday.capitalize(),
+            "source": source,
+        }
+
+    return {
+        "kind": "land_band",
+        "band_id": band.id,
+        "day_delta": day_delta,
+        "label": label or band.label,
+        "source": source,
     }
