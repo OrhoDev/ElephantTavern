@@ -1,5 +1,6 @@
-"""Tests for pragmatic ESE dispatcher and deferred ghost ordering."""
+"""Tests for pragmatic ESE dispatcher."""
 
+import json
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -7,7 +8,6 @@ from engine.context import create_context
 from engine.ese_apply import (
     _derive_combat_active,
     apply_ese_ops,
-    apply_ghost_commands_after_analyst,
 )
 from engine.state_manager import StateManager
 from engine.vitals_apply import should_skip_ghost_command
@@ -315,7 +315,7 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertFalse(changes[0]["committed"])
-        self.assertEqual(changes[0]["flag"], "item_not_in_catalog")
+        self.assertEqual(changes[0]["flag"], "item_not_material")
         self.assertEqual(self.maki["state"].get("inventory") or [], [])
         mock_bulk.assert_not_called()
 
@@ -336,7 +336,7 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertFalse(changes[0]["committed"])
-        self.assertEqual(changes[0]["flag"], "item_not_in_catalog")
+        self.assertEqual(changes[0]["flag"], "item_not_material")
         mock_bulk.assert_not_called()
 
     @patch("engine.ese_apply.log_event")
@@ -617,67 +617,41 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         self.assertTrue(_derive_combat_active(applied, self.context, social_mode=False))
 
-
-class TestGhostAfterAnalyst(unittest.TestCase):
-    def test_skip_ghost_when_analyst_applied_hp(self):
+class TestGhostDedupeHelpers(unittest.TestCase):
+    def test_skip_ghost_helper_when_hp_committed(self):
         vitals = {"maki zenin": {"hp"}}
         self.assertTrue(should_skip_ghost_command("/damage 20 maki", vitals))
 
-    def test_apply_ghost_commands_after_analyst_dedupes(self):
-        sm = StateManager(world_name="standalone")
-        maki = _char()
-        ctx = create_context(
-            state_manager=sm,
-            characters=[maki],
-            user_character="maki",
-            scene="Training grounds",
-            mode="api",
-        )
-        vitals = {"maki zenin": {"hp"}}
-        with patch("engine.chat.handle_command") as mock_cmd:
-            applied, _ = apply_ghost_commands_after_analyst(
-                ["/damage 20 maki", "/stat ce -5 maki"],
-                ctx,
-                vitals,
-            )
-        self.assertEqual(applied, [])
-        mock_cmd.assert_not_called()
 
-    def test_heal_ghost_applies_when_analyst_did_not_touch_hp(self):
-        sm = StateManager(world_name="standalone")
-        maki = _char()
-        ctx = create_context(
-            state_manager=sm,
-            characters=[maki],
-            user_character="maki",
-            scene="Training grounds",
-            mode="api",
-        )
-        with patch("engine.chat.handle_command") as mock_cmd:
-            applied, _ = apply_ghost_commands_after_analyst(
-                ["/heal 10 maki", "/spawn ghost"],
-                ctx,
-                {},
-            )
-        self.assertEqual(applied, ["/heal 10 maki"])
-        mock_cmd.assert_called_once()
-
-
-class TestDeferredGhostOrdering(unittest.TestCase):
+class TestDeferredAnalystPythonVitals(unittest.TestCase):
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_deferred_path_queues_ghost_commands(self, mock_llm):
-        mock_llm.return_value = (
-            "<narration>Hit! [SYS_COMMAND: /damage 20 maki]</narration>",
-            10,
-            10,
-            "ok",
+    def test_deferred_path_applies_python_vitals_before_queue(self, mock_llm):
+        pad = " ".join(["The scene holds."] * 18)
+        body = json.dumps(
+            {
+                "narration": f"The punch connects. {pad}",
+                "dialogue": [],
+                "music_mood": "combat",
+            }
         )
+        mock_llm.return_value = (body, 10, 10, "ok")
         sm = StateManager(world_name="standalone")
+        player = {
+            "name": "Jack Doyle",
+            "character_id": "jack",
+            "type": "persona",
+            "is_player": True,
+            "state": {
+                "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
+                "cooldowns": {},
+                "conditions": [],
+            },
+        }
         maki = _char()
         ctx = create_context(
             state_manager=sm,
-            characters=[maki],
-            user_character="maki",
+            characters=[player, maki],
+            user_character="jack",
             scene="Training grounds",
             mode="api",
         )
@@ -686,6 +660,7 @@ class TestDeferredGhostOrdering(unittest.TestCase):
             "memory": True,
             "analyst": True,
             "npc_intent": False,
+            "techniques": True,
         }
         ctx["memory_session_id"] = "sess_test"
 
@@ -694,7 +669,7 @@ class TestDeferredGhostOrdering(unittest.TestCase):
         initial_hp = maki["state"]["stats"]["hp"]
 
         async def _run():
-            pipeline = TurnPipeline("attack", ctx, defer_analyst=True)
+            pipeline = TurnPipeline("I punch Maki.", ctx, defer_analyst=True)
             return await pipeline.run()
 
         import asyncio
@@ -702,7 +677,8 @@ class TestDeferredGhostOrdering(unittest.TestCase):
         result = asyncio.run(_run())
         diag = (result or {}).get("diagnostics") or {}
         payload = diag.get("_deferred_analyst_payload") or {}
-        self.assertIn("pending_ghost_commands", payload)
-        self.assertTrue(any("/damage" in c for c in payload["pending_ghost_commands"]))
-        self.assertEqual(initial_hp, maki["state"]["stats"]["hp"])
+        self.assertIn("message", payload)
+        self.assertNotIn("pending_ghost_commands", payload)
+        self.assertLess(maki["state"]["stats"]["hp"], initial_hp)
+        self.assertTrue((diag.get("python_vitals") or {}).get("applied"))
         self.assertEqual(diag.get("ghost_fallback_applied"), [])

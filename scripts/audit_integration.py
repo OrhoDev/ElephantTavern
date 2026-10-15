@@ -822,7 +822,6 @@ def beat_deferred_analyst_stale_turn() -> BeatResult:
         "turn": 3,
         "message": "User: I punch Mira.\nNarrator: The blow lands.",
         "intent_plan": "",
-        "pending_ghost_commands": [],
         "active_draft_index": 0,
         "run_sandbox_only": False,
         "is_character_dm": False,

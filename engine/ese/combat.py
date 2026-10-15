@@ -37,12 +37,14 @@ def _norm_condition(val: Any) -> Optional[str]:
     return s
 
 
-def _is_hostile_relation(change: Dict[str, Any]) -> bool:
+def _hostile_relation_valence(change: Dict[str, Any]) -> bool:
     valence = str(change.get("valence") or "").strip().lower()
-    if valence in _HOSTILE_VALENCES:
-        return True
-    pred = str(change.get("predicate") or "").strip().lower()
-    return any(frag in pred for frag in _HOSTILE_PREDICATE_FRAGMENTS)
+    return valence in _HOSTILE_VALENCES
+
+
+def _is_hostile_relation(change: Dict[str, Any]) -> bool:
+    """Backward-compatible alias; valence only (no predicate substring hints)."""
+    return _hostile_relation_valence(change)
 
 
 def _is_combat_milestone(content: str) -> bool:

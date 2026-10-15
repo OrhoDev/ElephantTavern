@@ -1,4 +1,8 @@
-"""Compatibility shim — patches and imports target ``engine.ese_apply``."""
+"""SHIM → ``engine.ese`` / ``engine.ese.apply``.
+
+Kept import path: ``engine.ese_apply`` (tests and patches often target this).
+Do not add new behavior here — edit the canonical ``engine.ese`` package.
+"""
 
 from engine.memory_store import (
     bulk_set_attributes,
@@ -12,16 +16,15 @@ from engine.memory_store import (
 from engine.ese.apply import apply_ese_ops
 from engine.ese.combat import (
     _derive_combat_active,
+    _hostile_relation_valence,
     _is_combat_milestone,
     _is_hostile_relation,
     _vitals_signals_combat,
 )
-from engine.ese.ghost import apply_ghost_commands_after_analyst
 from engine.ese.persist import persist_applied_ese_ops
 
 __all__ = [
     "apply_ese_ops",
-    "apply_ghost_commands_after_analyst",
     "persist_applied_ese_ops",
     "_derive_combat_active",
     "_is_combat_milestone",

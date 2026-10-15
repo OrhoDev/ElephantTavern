@@ -22,6 +22,35 @@ from engine.ese.attributes import (
 from engine.ese.combat import _derive_combat_active
 from engine.ese.work import _ese_work_context, _publish_ese_work
 
+
+def _finalize_player_site_cast(
+    context: Dict[str, Any],
+    applied_ops: List[Dict[str, Any]],
+) -> List[str]:
+    """Clear the cast after the analyst batch so companion location ops can keep them."""
+    if int(context.get("_ese_apply_depth") or 0) != 1:
+        return []
+    batch = context.pop("_player_site_travel_batch", None)
+    if not isinstance(batch, dict):
+        return []
+    from engine.presence.occupancy import sync_cast_on_player_site_change
+
+    return sync_cast_on_player_site_change(
+        context,
+        previous=str(batch.get("previous") or ""),
+        new_label=str(batch.get("new") or context.get("scene") or ""),
+        applied_ops=applied_ops,
+        user_input=str(context.get("_turn_user_input") or ""),
+    )
+
+
+def _release_ese_apply_depth(context: Dict[str, Any], base_depth: int) -> None:
+    context["_ese_apply_depth"] = base_depth
+    if base_depth <= 0:
+        context.pop("_ese_apply_depth", None)
+        context.pop("_player_site_travel_batch", None)
+
+
 def apply_ese_ops(
     changes: List[Dict[str, Any]],
     context: Dict[str, Any],
@@ -46,7 +75,44 @@ def apply_ese_ops(
     use_copy = bool(persist_changes and session_id)
     if use_copy:
         context = _ese_work_context(live_context)
+    base_depth = int(context.get("_ese_apply_depth") or 0)
+    context["_ese_apply_depth"] = base_depth + 1
+    try:
+        return _apply_ese_ops_unlocked(
+            changes,
+            context,
+            turn_events,
+            session_id=session_id,
+            turn_number=turn_number,
+            persist_changes=persist_changes,
+            char_entities=char_entities,
+            turn_witnesses=turn_witnesses,
+            social_mode=social_mode,
+            replay_mode=replay_mode,
+            live_context=live_context,
+            use_copy=use_copy,
+        )
+    finally:
+        _release_ese_apply_depth(context, base_depth)
 
+
+def _apply_ese_ops_unlocked(
+    changes: List[Dict[str, Any]],
+    context: Dict[str, Any],
+    turn_events: Optional[List[Dict[str, Any]]] = None,
+    *,
+    session_id: Optional[int] = None,
+    turn_number: Optional[int] = None,
+    persist_changes: bool = True,
+    char_entities: Optional[Dict[int, str]] = None,
+    turn_witnesses: Optional[List[str]] = None,
+    social_mode: bool = False,
+    replay_mode: bool = False,
+    live_context: Optional[Dict[str, Any]] = None,
+    use_copy: bool = False,
+) -> Dict[str, Any]:
+    if live_context is None:
+        live_context = context
 
     from engine.context import get_active_character
 
@@ -194,15 +260,14 @@ def apply_ese_ops(
                 }
             )
             if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
+                from engine.location.resolve import scene_committed_this_turn
                 from engine.presence.boundary import apply_player_location_follow
 
-                apply_player_location_follow(
-                    context, change.get("entity"), new_val.strip()
-                )
-            if attribute.lower().startswith("knowledge."):
-                from engine.secrets import record_knowledge_discovery
-
-                record_knowledge_discovery(context, attribute, change.get("entity"))
+                if not scene_committed_this_turn(context):
+                    apply_player_location_follow(
+                        context, change.get("entity"), new_val.strip()
+                    )
+            change["_entity_id"] = eid
             applied_ops.append(change)
             continue
 
@@ -308,32 +373,23 @@ def apply_ese_ops(
             continue
 
         if op_type == "time_skip":
-            from engine.analyst import commit_time_skip
+            from engine.chrono.commit import commit_time_skip_from_analyst
             from engine.session_locks import is_time_locked
 
             if is_time_locked(context):
                 change["committed"] = False
                 change["flag"] = "time_locked"
                 continue
-            info = commit_time_skip(
-                context,
-                change.get("minutes_passed") or 0,
-                weekday=change.get("weekday"),
-                target_clock_minutes=change.get("target_clock_minutes"),
-                label=str(change.get("label") or ""),
-                source=str(change.get("source") or "ese"),
-                tier=change.get("tier") or "B",
-                elapsed=change.get("elapsed"),
-            )
+            info = commit_time_skip_from_analyst(context, change)
             if info:
                 applied_ops.append(change)
             else:
                 change["committed"] = False
-                try:
-                    mins = int(change.get("minutes_passed") or 0)
-                except (TypeError, ValueError):
-                    mins = 0
-                change["flag"] = "already_applied_inline" if mins > 0 else "invalid_time_skip"
+                change["flag"] = (
+                    "already_applied_inline"
+                    if context.get("_explicit_time_skip_applied")
+                    else "invalid_time_skip"
+                )
             continue
 
         if op_type == "despawn_entity":
@@ -363,6 +419,9 @@ def apply_ese_ops(
         "attribute_count": len(attr_batch),
         "relation_count": len(rel_batch),
     }
+    left = _finalize_player_site_cast(context, applied_ops)
+    if left:
+        ese_out["cast_left_behind"] = left
 
     if use_copy and (applied_ops or combat_write is not None):
         import engine.ese_apply as ese

@@ -17,6 +17,43 @@ def _isolate_db(tmp_path, monkeypatch):
     ensure_schema()
 
 
+def _patch_deferred_analyst_pipeline(monkeypatch, fn_or_outcome):
+    """Patch deferred worker analyst extract (pipeline + inline executor)."""
+    if callable(fn_or_outcome):
+
+        def _outcome(*args, **kwargs):
+            return fn_or_outcome(*args, **kwargs)
+    else:
+
+        def _outcome(*args, **kwargs):
+            return fn_or_outcome
+
+    monkeypatch.setattr("engine.analyst.pipeline.execute_analyst_pipeline", _outcome)
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _outcome)
+    import engine.analyst as analyst_pkg
+
+    analyst_pkg._CACHE.pop("execute_analyst_pipeline", None)
+
+    class _ImmediateFuture:
+        def __init__(self, value):
+            self._value = value
+
+        def result(self, timeout=None):
+            return self._value
+
+    class _ImmediatePool:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def submit(self, fn, *args, **kwargs):
+            return _ImmediateFuture(_outcome(*args, **kwargs))
+
+        def shutdown(self, *args, **kwargs):
+            pass
+
+    monkeypatch.setattr("concurrent.futures.ThreadPoolExecutor", _ImmediatePool)
+
+
 def _counts(session_id: int) -> dict:
     conn = _connect()
     try:
@@ -225,8 +262,8 @@ def test_deferred_persist_failure_leaves_live_roster_unchanged(monkeypatch):
         raise RuntimeError("persist exploded")
 
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _boom)
-    monkeypatch.setattr(
-        "engine.analyst.execute_analyst_pipeline",
+    _patch_deferred_analyst_pipeline(
+        monkeypatch,
         lambda *a, **k: {
             "extractions": [],
             "ese_ledger": {
@@ -235,11 +272,6 @@ def test_deferred_persist_failure_leaves_live_roster_unchanged(monkeypatch):
             "vitals_applied": {},
         },
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _capturing_thread_class(threads))
     snap = dict(live_ctx)
@@ -289,8 +321,8 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
         "merge_character_roster_from_snapshot",
         lambda *a, **k: merged.append("merge") or False,
     )
-    monkeypatch.setattr(
-        "engine.analyst.execute_analyst_pipeline",
+    _patch_deferred_analyst_pipeline(
+        monkeypatch,
         lambda *a, **k: {
             "extractions": [],
             "ese_ledger": {
@@ -305,11 +337,6 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
             "vitals_applied": {},
         },
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     from engine.ese_apply import persist_applied_ese_ops as real_persist
 
     wrote = []

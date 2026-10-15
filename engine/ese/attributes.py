@@ -29,7 +29,8 @@ def _apply_inventory_attribute(
 ) -> bool:
     """Route an analyst ``inventory.<id>`` flag into the live inventory.
 
-    Returns False when no catalog/session item matches and emergent mint is off.
+    Returns False when the id is not already in the catalog or session rows.
+    Unknown ids are not minted from transfer verbs.
     """
     from engine.context import get_active_character
     from engine.inventory import (
@@ -38,12 +39,7 @@ def _apply_inventory_attribute(
         remove_item,
         resolve_catalog_item_key,
     )
-    from engine.session_items import (
-        effective_items_catalog,
-        inventory_emergent_enabled,
-        item_transfer_material_hint,
-        register_session_item,
-    )
+    from engine.session_items import effective_items_catalog
 
     token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
     if not token:
@@ -67,22 +63,9 @@ def _apply_inventory_attribute(
             item_id = resolve_catalog_item_key(base, token)
         elif wanted <= 0:
             return False
-        elif not inventory_emergent_enabled(context):
-            return False
-        elif not item_transfer_material_hint(context):
+        else:
             change["flag"] = "item_not_material"
             return False
-        else:
-            row = register_session_item(context, token, turn_number=turn_number)
-            if not row:
-                return False
-            catalog = effective_items_catalog(context)
-            item_id = str(row.get("id") or "")
-            change["item_id"] = item_id
-            change["session_minted"] = True
-            if target:
-                current = item_qty(target, item_id)
-                wanted = _possession_target_qty(change.get("new_value"), current)
     else:
         change["item_id"] = item_id
 
