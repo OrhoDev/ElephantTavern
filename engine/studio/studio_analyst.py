@@ -320,8 +320,14 @@ def run_character_analyst(
     }
 
     schema_fmt = ", ".join(schema_fields) if schema_fields else "(none)"
-    system_a = """You are a character extraction system for a roleplay engine.
-Return JSON only, no markdown fences, no commentary."""
+    from engine.context.prompt_system import get_prose_craft_authoring_prompt
+
+    craft = get_prose_craft_authoring_prompt().strip()
+    system_a = (
+        "You are a character extraction system for a roleplay engine.\n"
+        "Return JSON only, no markdown fences, no commentary.\n\n"
+        f"{craft}"
+    )
 
     user_a = f'''Given this character description:
 "{(seed or "")[:14000]}"
@@ -350,9 +356,12 @@ Grounding rules:
 - Only include suggested_relationships when relationships are explicitly stated in the seed.
 - Only include example_dialogue when sample dialogue is explicitly present in the seed.
 - If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
-- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.'''
+- For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.
+- When writing first_message or example_dialogue, follow PROSE CRAFT above.'''
 
-    system_b = "Extract character fields as JSON only. Be concise."
+    system_b = (
+        "Extract character fields as JSON only. Be concise.\n\n" + craft
+    )
     user_b = user_a[:8000]
 
     from engine.studio.character_analyst_schema import (
@@ -851,9 +860,15 @@ def run_world_analyst(seed: str, world_id: str, *, api_key_override: Optional[st
 
     preset_keys = ", ".join(PRESET_LORE_SECTION_KEYS)
 
-    system = """You are a world-building extraction system for a tabletop / narrative RPG engine.
-Return JSON only, no markdown fences, no commentary.
-Infer simulation tone from prose even when not stated explicitly."""
+    from engine.context.prompt_system import get_prose_craft_authoring_prompt
+
+    craft = get_prose_craft_authoring_prompt().strip()
+    system = (
+        "You are a world-building extraction system for a tabletop / narrative RPG engine.\n"
+        "Return JSON only, no markdown fences, no commentary.\n"
+        "Infer simulation tone from prose even when not stated explicitly.\n\n"
+        f"{craft}"
+    )
 
     user = f'''Given this world description:
 "{(seed or "")[:14000]}"
@@ -918,6 +933,7 @@ Extract a full world package. Return JSON only:
 
 Rules:
 - world_draft: INFER everything - suggested_world_name, directive, narrator voice, terminology labels, stat names, ability_tiers, and forbidden_words from tone even when the prose never names them explicitly. forbidden_words: genre clichés that break the tone (e.g. "magic", "mana" in a video-game-logic modern city).
+- When writing system_directive or narrator_style, follow PROSE CRAFT: no antithesis crutches, no deadpan-punchline / short-panel coaching that trains staccato zingers, no em-dash stacking instructions.
 - lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys - fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
 - Do NOT return lore_chunks; use lore_sections only.
 - suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.

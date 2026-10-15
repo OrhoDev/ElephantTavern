@@ -344,6 +344,7 @@ def _load_game_unlocked(req: LoadRequest):
 
     sync_turn_count_from_turn_log(context, GAME_SESSION["turn_log"])
     GAME_SESSION["session_id"] = req.session_id
+    context["session_id"] = str(req.session_id)
     GAME_SESSION["session_label"] = meta.get("label", "")
     GAME_SESSION["latest_turn_runtime"] = None
     if GAME_SESSION["turn_log"]:
@@ -353,6 +354,19 @@ def _load_game_unlocked(req: LoadRequest):
     loaded_inf = context.get("inference")
     GAME_SESSION["inference"] = dict(loaded_inf) if isinstance(loaded_inf, dict) else {}
     sync_ui_prefs_into_context()
+    # Restore last narrated turn for /good|/bad after reload (snapshot is not persisted).
+    try:
+        from engine.session_store import latest_narrated_session_turn
+
+        _fb_row = latest_narrated_session_turn(str(req.session_id))
+        if _fb_row and str(_fb_row.get("narration_text") or "").strip():
+            context["_feedback_snapshot"] = {
+                "user_input": _fb_row.get("user_input") or "",
+                "narration_text": _fb_row.get("narration_text") or "",
+                "turn_no": _fb_row.get("turn_no"),
+            }
+    except Exception as ex:
+        print(f"[session] feedback snapshot restore skipped: {ex}")
 
     from engine.context.session_hygiene import reconcile_simulation_hygiene
 

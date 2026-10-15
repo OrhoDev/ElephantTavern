@@ -150,11 +150,6 @@ def test_deferred_analyst_rewind_composes_identity_tokens_and_skips_ese(monkeypa
             "vitals_applied": {"a": ["hp"]},
         },
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     snap = dict(live_ctx)

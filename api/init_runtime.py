@@ -19,7 +19,7 @@ CLIENT_TURN_SLICE_MAX = 50
 
 # Turn log hygiene (keep in sync when adding new paths):
 # - Client load/window/slice + portrait strip: _sanitize_turn_entry_for_client here
-# - Durable saves: play_runtime.sanitize_turn_log_for_persistence
+# - Durable saves: play_runtime.sanitize_turn_log_for_persistence (keeps recent _runtime)
 # - Live RAM between turns: play_runtime.prune_live_turn_log_runtime
 
 _ensure_runtime_user_character = ensure_runtime_user_character

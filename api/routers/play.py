@@ -201,6 +201,7 @@ class TurnRegenerateRequest(BaseModel):
 class TurnPatchLatestRequest(BaseModel):
     user_input: Optional[str] = None
     panels: Optional[List[Dict[str, Any]]] = None
+    narration_text: Optional[str] = None
     turn: Optional[int] = None
 
 
@@ -503,34 +504,6 @@ async def regenerate_turn(req: TurnRegenerateRequest):
             release_session_mutation()
 
 
-def _prior_draft_avoid_snippets(latest_entry: dict, *, max_chars: int = 420) -> list[str]:
-    """Excerpt of the most recent draft only — each regen warns against the last take."""
-    drafts = latest_entry.get("drafts")
-    if not isinstance(drafts, list) or not drafts:
-        return []
-    draft = drafts[-1]
-    if not isinstance(draft, dict):
-        return []
-    text = str(draft.get("narration_text") or "").strip()
-    if not text:
-        panels = draft.get("panels")
-        if isinstance(panels, list):
-            bits = []
-            for panel in panels:
-                if not isinstance(panel, dict):
-                    continue
-                ptext = str(panel.get("text") or "").strip()
-                if ptext:
-                    bits.append(ptext)
-            text = " ".join(bits).strip()
-    if not text:
-        return []
-    text = " ".join(text.split())
-    if len(text) > max_chars:
-        text = text[: max_chars - 1].rstrip() + "…"
-    return [text]
-
-
 def _prepare_regenerate(req: TurnRegenerateRequest):
     """Validate + seed a regenerate run. Returns (user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt)."""
     turn_log = GAME_SESSION.get("turn_log") or []
@@ -551,6 +524,12 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
 
     sync_ui_prefs_into_context()
     base_ctx = deepcopy_context(seed_context)
+    # Customization is session-scoped: do not resurrect stale Look prefs from pre_context.
+    from api.routers.session_prefs import overlay_session_scoped_prefs
+
+    live_for_prefs = GAME_SESSION.get("context")
+    if isinstance(live_for_prefs, dict):
+        overlay_session_scoped_prefs(live_for_prefs, base_ctx)
     ui_inference = GAME_SESSION.get("inference")
     if isinstance(ui_inference, dict):
         merged_inf = dict(base_ctx.get("inference") or {})
@@ -605,7 +584,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
         except (TypeError, ValueError):
             return default
 
-    base_nar = _f("narration_temperature", 0.35)
+    base_nar = _f("narration_temperature", 0.75)
     base_dec = _f("decision_temperature", 0.15)
     base_fail = _f("failure_temperature", 0.25)
     base_top_p = inf.get("top_p")
@@ -618,7 +597,9 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
     runtime["regen_attempt"] = regen_attempt
     # Stronger than normal turns: seed alone is not enough when the prompt is identical.
-    nar_temp = min(1.15, max(0.85, base_nar + random.uniform(0.25, 0.45)))
+    from engine.narration_pacing import clamp_narration_temperature
+
+    nar_temp = clamp_narration_temperature(base_nar + random.uniform(0.05, 0.12))
     dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
     fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
     if top_p_f is not None:
@@ -626,9 +607,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     else:
         top_p_adj = random.uniform(0.9, 0.98)
 
-    avoid_drafts = _prior_draft_avoid_snippets(latest_entry)
-    if avoid_drafts:
-        base_ctx["_regen_avoid_drafts"] = avoid_drafts
+    base_ctx.pop("_regen_avoid_drafts", None)
 
     inf_out = base_ctx.setdefault("inference", {})
     inf_out["seed"] = regen_seed
@@ -799,6 +778,21 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     return StreamingResponse(_event_stream(), media_type="application/x-ndjson")
 
 
+@router.get("/turn/latest")
+def get_latest_turn() -> Dict[str, Any]:
+    """Public snapshot of the latest turn log row (all draft slots, active fields synced)."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if not turn_log:
+        raise HTTPException(status_code=400, detail="No turns yet")
+    latest_entry = turn_log[-1]
+    sid = GAME_SESSION.get("session_id")
+    payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
+    payload["pending_analyst"] = analyst_pending_for_live()
+    return payload
+
+
 @router.post("/turn/patch_latest")
 def patch_latest_turn(body: TurnPatchLatestRequest):
     """Edit a stored turn.
@@ -822,8 +816,8 @@ def patch_latest_turn(body: TurnPatchLatestRequest):
 def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    if body.user_input is None and body.panels is None:
-        raise HTTPException(status_code=400, detail="Provide user_input and/or panels")
+    if body.user_input is None and body.panels is None and body.narration_text is None:
+        raise HTTPException(status_code=400, detail="Provide user_input, narration_text, and/or panels")
     turn_log = GAME_SESSION.get("turn_log") or []
     if not turn_log:
         raise HTTPException(status_code=400, detail="No turn to patch")
@@ -869,6 +863,11 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
     if body.user_input is not None:
         target_entry["user_input"] = str(body.user_input).strip()
 
+    if body.narration_text is not None:
+        blob = str(body.narration_text).strip()
+        active_draft["narration_text"] = blob
+        active_draft["panels"] = []
+
     if body.panels is not None:
         blob = _assistant_plain_from_panels(body.panels)
         active_draft["panels"] = copy.deepcopy(body.panels)
@@ -883,7 +882,7 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
         if isinstance(runtime, dict):
             if body.user_input is not None:
                 runtime["user_input"] = str(body.user_input).strip()
-            target_entry["_runtime"] = copy.deepcopy(runtime)
+            target_entry["_runtime"] = _clone_runtime_dict(runtime)
             GAME_SESSION["latest_turn_runtime"] = runtime
 
         ctx = GAME_SESSION.get("context")
@@ -891,14 +890,18 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
             hist = ctx.get("history")
             if isinstance(hist, list) and hist:
                 ui_line = str(target_entry.get("user_input") or "").strip()
-                if body.panels is not None:
-                    blob = _assistant_plain_from_panels(body.panels)
+                assistant_blob = None
+                if body.narration_text is not None:
+                    assistant_blob = str(body.narration_text).strip()
+                elif body.panels is not None:
+                    assistant_blob = _assistant_plain_from_panels(body.panels)
+                if assistant_blob is not None:
                     if len(hist) >= 2:
                         if body.user_input is not None:
                             hist[-2] = ui_line
-                        hist[-1] = blob
+                        hist[-1] = assistant_blob
                     elif len(hist) == 1:
-                        hist[-1] = blob
+                        hist[-1] = assistant_blob
                 elif body.user_input is not None and len(hist) >= 2:
                     hist[-2] = ui_line
 
@@ -958,9 +961,15 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     GAME_SESSION["turn_log"] = turn_log
     latest_entry["_runtime"] = _clone_runtime_dict(runtime)
     gen = current_analyst_generation()
+    # Keep Look / pacing / style prefs on the save, not on whichever draft take is active.
+    from api.routers.session_prefs import overlay_session_scoped_prefs
+
+    prefs_source = GAME_SESSION.get("context")
     set_game_session_context(deepcopy_context(draft_contexts[idx]))
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):
+        if isinstance(prefs_source, dict):
+            overlay_session_scoped_prefs(prefs_source, live)
         live["_analyst_generation"] = gen
 
     active_draft = drafts[idx] if isinstance(drafts[idx], dict) else {}

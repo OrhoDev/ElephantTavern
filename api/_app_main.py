@@ -12,6 +12,14 @@ from engine.keys import load_keys
 ensure_data_layout()
 load_keys()
 
+try:
+    from engine.dev_cursor_llm import cursor_dev_status_line
+    import logging as _logging
+
+    _logging.getLogger(__name__).info("[startup] %s", cursor_dev_status_line())
+except Exception:
+    pass
+
 from api.app import create_app
 from api.state import GAME_SESSION, GLOBAL_STATUS  # noqa: F401
 from api.routers.studio import StudioWorldSaveBody  # noqa: F401

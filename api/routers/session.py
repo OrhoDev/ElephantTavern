@@ -35,6 +35,7 @@ from api.routers.session_prefs import (
 from api.routers.session_timeline import (
     TimelineTurnBody,
     _timeline_apply_to_active,
+    anchor_slot_context,
     merge_snapshot_into_context,
 )
 from api.state import (
@@ -64,7 +65,6 @@ from engine.session_store import (
 from engine.timeline_ops import (
     branch_label,
     find_anchor_entry,
-    post_turn_snapshot_from_entry,
     truncate_turn_log,
     validate_rewind_target,
 )
@@ -234,6 +234,12 @@ def session_live() -> Dict[str, Any]:
             "deferred_state_merged": turn_diagnostics.get("deferred_state_merged"),
             "explicit_time_skip": turn_diagnostics.get("explicit_time_skip"),
             "encounter": turn_diagnostics.get("encounter"),
+            "location_resolve": turn_diagnostics.get("location_resolve"),
+            "explicit_location_move": turn_diagnostics.get("explicit_location_move"),
+            "narrator_scene_update": turn_diagnostics.get("narrator_scene_update"),
+            "dpr": turn_diagnostics.get("dpr"),
+            "analyst_material": turn_diagnostics.get("analyst_material"),
+            "analyst_skip": turn_diagnostics.get("analyst_skip"),
             "npc_technique_rejections": turn_diagnostics.get("npc_technique_rejections"),
         },
         "pending_analyst": bool(worker_busy),
@@ -347,6 +353,14 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
             )
         )
         _apply_play_prefs_patch(ctx, body)
+        # Presentation prefs are save-scoped: keep draft snapshots (and regen seeds) in sync.
+        from api.routers.session_prefs import propagate_session_scoped_prefs_to_drafts
+
+        turn_log = GAME_SESSION.get("turn_log") or []
+        propagate_session_scoped_prefs_to_drafts(ctx, turn_log)
+        runtime = (turn_log[-1].get("_runtime") if turn_log else None)
+        if isinstance(runtime, dict):
+            GAME_SESSION["latest_turn_runtime"] = runtime
         if sim:
             bump_analyst_generation()
             try:
@@ -484,7 +498,7 @@ def branch_session(body: TimelineTurnBody):
     anchor = find_anchor_entry(raw_log, max_turn)
     if not anchor:
         raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
-    snap = post_turn_snapshot_from_entry(anchor)
+    snap = anchor_slot_context(anchor)
     if not snap:
         # Legacy saves without per-turn checkpoints — history-only fork (degraded NCE rewind).
         snap = None

@@ -165,30 +165,67 @@ def _strip_prompt_dumps(obj: Any) -> None:
 
 
 def sanitize_turn_log_for_persistence(turn_log: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
-    """Drop prompt dumps and rewind snapshots from the durable turn log.
+    """Drop prompt dumps from the durable turn log; keep per-draft runtime snapshots.
 
-    Player-visible diagnostics summaries (retrieval, waterfall, analyst_pipeline)
-    stay. ``_runtime`` is reconstructed from the live session on load.
+    Recent turns still carrying ``_runtime`` in live RAM (see ``prune_live_turn_log_runtime``)
+    are written to disk so load/regen/draft-select can restore slots without guessing
+    from live context alone.
     """
     sanitized: list[Dict[str, Any]] = []
     for entry in turn_log or []:
         if not isinstance(entry, dict):
             continue
         row = copy.deepcopy(entry)
-        row.pop("_runtime", None)
+        runtime = row.pop("_runtime", None)
+        if isinstance(runtime, dict) and runtime:
+            row["_runtime"] = _sanitize_runtime_for_persistence(runtime)
         _strip_prompt_dumps(row)
         sanitized.append(row)
     return sanitized
+
+
+def _sanitize_runtime_for_persistence(runtime: Dict[str, Any]) -> Dict[str, Any]:
+    """Disk-safe runtime blob (no state_manager handles, no prompt dumps)."""
+    if not isinstance(runtime, dict):
+        return {}
+    out = _clone_runtime_dict(runtime)
+    _strip_prompt_dumps(out)
+    pre = out.get("pre_context")
+    if isinstance(pre, dict):
+        _strip_prompt_dumps(pre)
+    for ctx in out.get("draft_contexts") or []:
+        if isinstance(ctx, dict):
+            _strip_prompt_dumps(ctx)
+    return out
+
+
+def _flush_latest_runtime_to_turn_log() -> None:
+    """Mirror ``latest_turn_runtime`` onto the latest turn_log row before autosave."""
+    log = GAME_SESSION.get("turn_log") or []
+    if not log:
+        return
+    runtime = GAME_SESSION.get("latest_turn_runtime")
+    if not isinstance(runtime, dict):
+        return
+    latest = log[-1]
+    if not isinstance(latest, dict):
+        return
+    try:
+        if int(latest.get("turn") or 0) != int(runtime.get("turn") or -1):
+            return
+    except (TypeError, ValueError):
+        return
+    latest["_runtime"] = _clone_runtime_dict(runtime)
 
 
 _sanitize_turn_log_for_persistence = sanitize_turn_log_for_persistence
 
 
 def prune_live_turn_log_runtime(turn_log: Any, *, keep_last: Optional[int] = None) -> None:
-    """Drop in-RAM rewind snapshots from older live turn_log entries.
+    """Drop in-RAM ``_runtime`` from older turn_log entries before autosave.
 
-    Durable saves already omit ``_runtime``. Live RAM still needs recent
-    snapshots for regen and rewind; older entries degrade to history-only.
+    The latest ``keep_last`` rows keep snapshots for regen; autosave persists those
+    blobs on disk. Older rows rely on ``drafts[i]`` fields + coerce rebuild.
     """
     if not isinstance(turn_log, list):
         return
@@ -234,6 +271,49 @@ def _runtime_is_usable(runtime: Dict[str, Any]) -> bool:
         if not isinstance(c, dict) or not _context_has_valid_state_manager(c):
             return False
     return True
+
+
+_DRAFT_RUNTIME_OVERLAY_FIELDS = (
+    "characters",
+    "scene",
+    "world_state",
+    "global_inventory",
+    "chrono",
+    "music_mood",
+    "turn_count",
+    "event_log",
+)
+
+
+def _rebuild_draft_context_from_entry(
+    draft: Optional[Dict[str, Any]],
+    *,
+    pre_context: Dict[str, Any],
+    fallback_ctx: Dict[str, Any],
+    stored_runtime_ctx: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Rebuild one draft slot when ``_runtime`` was pruned or state managers are stale.
+
+    Never clone the *active* live context into every draft index — that erases
+    per-take roster/scene stored on ``drafts[i]`` and ``draft_contexts[i]``.
+    """
+    if isinstance(stored_runtime_ctx, dict) and stored_runtime_ctx:
+        base = _context_for_runtime_snapshot(stored_runtime_ctx)
+    elif isinstance(pre_context, dict) and pre_context:
+        base = _context_for_runtime_snapshot(pre_context)
+    else:
+        base = _context_for_runtime_snapshot(fallback_ctx)
+    snap = copy.deepcopy(base)
+    if not isinstance(draft, dict):
+        return snap
+    for key in _DRAFT_RUNTIME_OVERLAY_FIELDS:
+        if key not in draft:
+            continue
+        val = draft.get(key)
+        if val is None:
+            continue
+        snap[key] = copy.deepcopy(val)
+    return snap
 
 
 def coerce_latest_runtime(latest_entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -292,11 +372,30 @@ def coerce_latest_runtime(latest_entry: Dict[str, Any]) -> Optional[Dict[str, An
         runtime_user_input = CONTINUATION_SENTINEL
     else:
         runtime_user_input = str(latest_entry.get("user_input") or "")
+    old_dcs: List[Any] = []
+    if isinstance(entry_runtime, dict) and isinstance(entry_runtime.get("draft_contexts"), list):
+        old_dcs = entry_runtime["draft_contexts"]
+    pre_ctx = pre_seed if isinstance(pre_seed, dict) else {}
+    rebuilt_dcs: List[Dict[str, Any]] = []
+    for i, draft in enumerate(drafts):
+        stored = old_dcs[i] if i < len(old_dcs) and isinstance(old_dcs[i], dict) else None
+        rebuilt_dcs.append(
+            _rebuild_draft_context_from_entry(
+                draft if isinstance(draft, dict) else None,
+                pre_context=pre_ctx,
+                fallback_ctx=current_ctx,
+                stored_runtime_ctx=stored,
+            )
+        )
+    rebuilt_dcs = [
+        _rehydrate_runtime_context(dc) if isinstance(dc, dict) else dc
+        for dc in rebuilt_dcs
+    ]
     fallback = _build_runtime_snapshot(
         turn_no=latest_turn_no,
         user_input=runtime_user_input,
-        pre_context=pre_seed if isinstance(pre_seed, dict) else {},
-        draft_contexts=[_context_for_runtime_snapshot(current_ctx) for _ in range(len(drafts))],
+        pre_context=pre_ctx,
+        draft_contexts=rebuilt_dcs,
         degraded=True,
     )
     latest_entry["_runtime"] = _clone_runtime_dict(fallback)
@@ -364,6 +463,7 @@ def autosave_game_session_turn_log() -> Optional[str]:
         return None
     try:
         log = GAME_SESSION.get("turn_log") or []
+        _flush_latest_runtime_to_turn_log()
         prune_live_turn_log_runtime(log)
         sid = save_session(
             ctx,
@@ -373,6 +473,8 @@ def autosave_game_session_turn_log() -> Optional[str]:
         )
         if not GAME_SESSION.get("session_id"):
             GAME_SESSION["session_id"] = sid
+        if sid and isinstance(ctx, dict):
+            ctx["session_id"] = sid
         return sid
     except Exception as ex:
         record_persist_failure("autosave", ctx.get("turn_count") if isinstance(ctx, dict) else 0, ex, ctx)
@@ -587,6 +689,10 @@ def _store_post_analyst_draft_context(
     latest["_runtime"] = _clone_runtime_dict(runtime)
     GAME_SESSION["latest_turn_runtime"] = runtime
     _sync_turn_entry_active_fields(latest)
+    try:
+        autosave_game_session_turn_log()
+    except Exception as ex:
+        record_persist_failure("draft_slot_autosave", turn_no, ex, live_ctx)
 
 
 def _draft_committed_player_location(analyst_out: Dict[str, Any], live_ctx: Dict[str, Any]) -> bool:
@@ -704,33 +810,40 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             return False
         return str(live_ctx.get("memory_session_id") or "") == launch_memory_sid
 
-    def _identity_allows_slot_write(live_ctx: Any) -> bool:
+    def _identity_allows_draft_slot(live_ctx: Any) -> bool:
         """True when this job may still fill ``drafts[launch_draft_index]``.
 
-        Draft select does not bump generation, so a switched-away extract can
-        land on its own slot. Regen/rewind/new-turn still abort the job.
+        Per-draft snapshots must survive draft select and regen on the same turn:
+        live ``_regen_nonce`` / analyst generation track the *active* take, not
+        every in-flight worker. Only session swap, turn advance, or a missing
+        draft slot aborts the slot write.
         """
         if not _still_same_session(live_ctx):
             return False
-        if current_analyst_generation() != launch_generation:
-            return False
         if int(live_ctx.get("turn_count") or 0) != int(turn_no):
             return False
-        if str(live_ctx.get("_regen_nonce") or "") != launch_regen_nonce:
-            return False
         turn_log = GAME_SESSION.get("turn_log") or []
-        if turn_log:
-            latest = turn_log[-1]
-            if int(latest.get("turn") or 0) != int(turn_no):
+        if not turn_log:
+            return False
+        latest = turn_log[-1]
+        if int(latest.get("turn") or 0) != int(turn_no):
+            return False
+        drafts = latest.get("drafts")
+        if isinstance(drafts, list) and drafts:
+            if not (0 <= launch_draft_index < len(drafts)):
                 return False
-            drafts = latest.get("drafts")
-            if isinstance(drafts, list) and drafts:
-                if not (0 <= launch_draft_index < len(drafts)):
-                    return False
         return True
 
+    def _identity_allows_slot_write(live_ctx: Any) -> bool:
+        return _identity_allows_draft_slot(live_ctx)
+
     def _identity_allows_commit(live_ctx: Any) -> bool:
-        if not _identity_allows_slot_write(live_ctx):
+        """Live RAM + SQLite merge only when the player is still on this draft take."""
+        if not _identity_allows_draft_slot(live_ctx):
+            return False
+        if current_analyst_generation() != launch_generation:
+            return False
+        if str(live_ctx.get("_regen_nonce") or "") != launch_regen_nonce:
             return False
         turn_log = GAME_SESSION.get("turn_log") or []
         if turn_log:
@@ -787,7 +900,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
         try:
             from engine.analyst import execute_analyst_pipeline
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
-            from engine.ese_apply import apply_ghost_commands_after_analyst, persist_applied_ese_ops
+            from engine.ese_apply import persist_applied_ese_ops
             from engine.memory.replay import purge_session_memory_at_turn, purge_session_memory_after_turn
             from engine.memory_store import (
                 ensure_memory_event_id,
@@ -805,8 +918,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             memory_sid = str(deferred_payload.get("memory_session_id") or "").strip()
             run_sandbox_only = bool(deferred_payload.get("run_sandbox_only"))
             is_character_dm = bool(deferred_payload.get("is_character_dm"))
-            ghost_commands = list(deferred_payload.get("pending_ghost_commands") or [])
-
             analyst_usage: Dict[str, Any] = {}
             _routed_ask_fn = make_analyst_ask_fns(routing_cfg, usage=analyst_usage)
             _classifier_ask_fn = make_classifier_ask_fns(routing_cfg, usage=analyst_usage)
@@ -847,15 +958,11 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             analyst_out["analyst_tokens"] = analyst_usage
 
             vitals_map: Dict[str, set] = {}
-            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
+            for ent, kinds in (context_snapshot.get("_turn_vitals_committed") or {}).items():
                 vitals_map[str(ent).strip().lower()] = set(kinds)
-            ghost_applied, vitals_map = apply_ghost_commands_after_analyst(
-                ghost_commands,
-                context_snapshot,
-                vitals_map,
-            )
+            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
+                vitals_map.setdefault(str(ent).strip().lower(), set()).update(kinds)
             analyst_out = dict(analyst_out)
-            analyst_out["ghost_fallback_applied"] = ghost_applied
             analyst_out["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
             from engine.pipeline.dpr import sync_combat_active_after_analyst
 
@@ -867,29 +974,86 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 is_combat_move=bool(deferred_payload.get("is_combat_move")),
             )
             from engine.location import (
+                apply_resolved_turn_scene_move,
                 extractions_committed_location,
-                try_narrator_scene_safety_net,
+                finalize_soft_travel_as_durable,
+                player_location_label_from_extractions,
+                resolve_turn_scene_move,
+                scene_committed_this_turn,
             )
 
             narrator_scene_sync = None
-            if not extractions_committed_location(analyst_out.get("extractions")):
-                narrator_scene_sync = try_narrator_scene_safety_net(
-                    context_snapshot,
-                    user_input=str(deferred_payload.get("user_input") or ""),
-                    narration=str(deferred_payload.get("narration") or ""),
-                    analyst_committed_location=False,
-                )
+            from engine.analyst.pipeline import analyst_commit_failed
+            from engine.analyst.time_skip import apply_closed_form_time_fallback
+            from engine.session_items import maybe_mint_player_line_transfer
+
+            deferred_user = str(deferred_payload.get("user_input") or "")
+            travel_fallback = analyst_commit_failed(analyst_out)
+            if extractions_committed_location(analyst_out.get("extractions")):
+                context_snapshot.pop("_soft_travel_label", None)
+                if not scene_committed_this_turn(context_snapshot):
+                    try:
+                        context_snapshot["_explicit_location_move_turn"] = int(
+                            context_snapshot.get("turn_count") or 0
+                        )
+                    except (TypeError, ValueError):
+                        pass
+            elif travel_fallback:
+                soft_fin = finalize_soft_travel_as_durable(context_snapshot)
+                if soft_fin:
+                    analyst_out["soft_travel_finalize"] = soft_fin
+                elif not scene_committed_this_turn(context_snapshot):
+                    analyst_loc = player_location_label_from_extractions(
+                        context_snapshot,
+                        analyst_out.get("extractions"),
+                        committed_only=True,
+                    )
+                    resolved = resolve_turn_scene_move(
+                        context_snapshot,
+                        user_input=deferred_user,
+                        narration=str(deferred_payload.get("narration") or ""),
+                        analyst_player_label=analyst_loc,
+                        allow_travel_regex=True,
+                    )
+                    narrator_scene_sync = apply_resolved_turn_scene_move(
+                        context_snapshot, resolved
+                    )
+                    analyst_out["location_resolve"] = resolved
+            else:
+                context_snapshot.pop("_soft_travel_label", None)
+                if not scene_committed_this_turn(context_snapshot):
+                    analyst_loc = player_location_label_from_extractions(
+                        context_snapshot,
+                        analyst_out.get("extractions"),
+                        committed_only=True,
+                    )
+                    resolved = resolve_turn_scene_move(
+                        context_snapshot,
+                        user_input=deferred_user,
+                        narration=str(deferred_payload.get("narration") or ""),
+                        analyst_player_label=analyst_loc,
+                    )
+                    narrator_scene_sync = apply_resolved_turn_scene_move(
+                        context_snapshot, resolved
+                    )
+                    analyst_out["location_resolve"] = resolved
+            if travel_fallback:
+                time_fb = apply_closed_form_time_fallback(context_snapshot, deferred_user)
+                if time_fb:
+                    analyst_out["time_fallback"] = time_fb
+                item_fb = maybe_mint_player_line_transfer(context_snapshot, deferred_user)
+                if item_fb:
+                    analyst_out["item_fallback"] = item_fb
             # Roster merge copies snapshot scene onto live. When this draft did not
             # commit location, keep the pipeline seed (pre-turn / regen baseline), not
             # a stale label left on the worker snapshot from another draft's analyst.
-            if not extractions_committed_location(analyst_out.get("extractions")):
-                safety_applied = bool(
-                    narrator_scene_sync
-                    and narrator_scene_sync.get("source") == "safety_net"
-                    and not narrator_scene_sync.get("skipped")
-                )
-                if not safety_applied and pipeline_scene:
-                    context_snapshot["scene"] = pipeline_scene
+            if (
+                not extractions_committed_location(analyst_out.get("extractions"))
+                and not scene_committed_this_turn(context_snapshot)
+                and not analyst_out.get("soft_travel_finalize")
+                and pipeline_scene
+            ):
+                context_snapshot["scene"] = pipeline_scene
             sandbox_out = None
             persist_ok = False
             latest_diag: Optional[Dict[str, Any]] = None
@@ -994,14 +1158,9 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                             sync_world_clock_from_chrono(live_ctx)
                         except Exception:
                             pass
-                        try:
-                            autosave_game_session_turn_log()
-                        except Exception as ex:
-                            record_persist_failure("deferred_autosave", turn_no, ex, live_ctx)
 
                 latest_diag = {
                     "analyst_pipeline": analyst_out,
-                    "ghost_fallback_applied": ghost_applied,
                     "vitals_applied": analyst_out.get("vitals_applied") or {},
                 }
                 if narrator_scene_sync:
@@ -1037,11 +1196,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                             latest = turn_log[-1]
                             if int(latest.get("turn") or 0) == int(turn_no):
                                 latest["diagnostics"] = latest_diag
-                    else:
-                        try:
-                            autosave_game_session_turn_log()
-                        except Exception as ex:
-                            record_persist_failure("deferred_slot_autosave", turn_no, ex, context_snapshot)
             finally:
                 release_session_mutation()
 
@@ -1056,6 +1210,14 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 _emit_deferred_console()
                 mark_analyst_idle(job_id)
                 refresh_pins_frozen_on_context(GAME_SESSION.get("context"))
+                try:
+                    live_steer = GAME_SESSION.get("context")
+                    if isinstance(live_steer, dict) and live_steer.get("style_steering_refresh_queued"):
+                        from engine.style_steering import schedule_style_steering_refresh
+
+                        schedule_style_steering_refresh(live_steer)
+                except Exception:
+                    pass
                 pending = take_coalesced_analyst()
                 if pending:
                     launch_deferred_analyst(

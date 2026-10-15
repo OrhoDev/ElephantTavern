@@ -19,11 +19,9 @@ from engine.memory.identity import ensure_memory_event_id
 from engine.memory_store import get_db_connection
 from engine.state_manager import StateManager
 from engine.witness_utils import event_is_witnessed_by
+from tests.narrator_stub import stub_narrator_body, stub_narrator_return
 
-NARRATION = (
-    "<narration>The beat lands.</narration>"
-    "<music_mood>downtime</music_mood>"
-)
+NARRATION = stub_narrator_body("The beat lands.")
 
 LOCATIONS = [
     {"id": "second-cup", "name": "Second Cup", "parent": ""},
@@ -231,7 +229,8 @@ def char_by(ctx, name):
 
 
 def wrap_narration(text: str, *, mood: str = "downtime") -> str:
-    return f"<narration>{text}</narration><music_mood>{mood}</music_mood>"
+    _ = mood  # legacy kwarg; mood is engine-derived on the turn payload
+    return stub_narrator_body(text)
 
 
 @contextmanager

@@ -1,11 +1,19 @@
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import copy
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel
 
 from engine.chapter_prefs import chapter_names_from_prefs, set_chapter_name
 from engine.message_format import normalize_prose_format
+from engine.narration_pacing import (
+    CAST_TIERS,
+    PROSE_TIERS,
+    resolve_cast_tier,
+    resolve_prose_tier,
+    response_length_for_prose_tier,
+)
 
 
 def _scene_display(ctx: Optional[Dict[str, Any]]) -> str:
@@ -20,16 +28,85 @@ def _scene_display(ctx: Optional[Dict[str, Any]]) -> str:
 
 def _default_session_prefs() -> Dict[str, Any]:
     return {
-        "chapters_enabled": False,
+        "chapters_enabled": True,
         "chapter_turns": 20,
         "chapter_names": {},
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
+        "narration_cast": "focused",
         "prose_format": "asterisk",
         "lock_time": False,
         "lock_location": False,
+        "style_steering_enabled": True,
+        "inherit_world_style_steering": True,
+        "style_steering_refresh_threshold": 3,
     }
+
+
+# Customization / presentation prefs live on the save, not on a single draft take.
+# Draft snapshots still carry a copy for persistence, but live switches re-apply these.
+SESSION_SCOPED_PREF_KEYS = frozenset({
+    "chapters_enabled",
+    "chapter_turns",
+    "chapter_names",
+    "weather",
+    "temp",
+    "narration_verbosity",
+    "narration_cast",
+    "prose_format",
+    "hp_color",
+    "energy_color",
+    "lock_time",
+    "lock_location",
+    "style_steering_enabled",
+    "inherit_world_style_steering",
+    "style_steering_refresh_threshold",
+})
+
+
+def overlay_session_scoped_prefs(source_ctx: Optional[Dict[str, Any]], target_ctx: Dict[str, Any]) -> None:
+    """Copy save-scoped customization prefs from ``source_ctx`` onto ``target_ctx``."""
+    if not isinstance(target_ctx, dict):
+        return
+    src_sp = (source_ctx or {}).get("session_prefs") if isinstance(source_ctx, dict) else None
+    if not isinstance(src_sp, dict):
+        return
+    dst_sp = target_ctx.get("session_prefs")
+    if not isinstance(dst_sp, dict):
+        dst_sp = _default_session_prefs()
+        target_ctx["session_prefs"] = dst_sp
+    for key in SESSION_SCOPED_PREF_KEYS:
+        if key in src_sp:
+            dst_sp[key] = copy.deepcopy(src_sp[key])
+    # Keep derived prose length in sync with verbosity when present.
+    if "narration_verbosity" in src_sp:
+        tier = resolve_prose_tier({"session_prefs": dst_sp})
+        target_ctx["response_length"] = response_length_for_prose_tier(tier)
+
+
+def propagate_session_scoped_prefs_to_drafts(
+    live_ctx: Dict[str, Any],
+    turn_log: Optional[List[Any]] = None,
+) -> None:
+    """Rewrite session-scoped prefs onto latest-turn draft snapshots so selects stay consistent."""
+    log = turn_log if isinstance(turn_log, list) else None
+    if not log:
+        return
+    latest = log[-1] if log else None
+    if not isinstance(latest, dict):
+        return
+    runtime = latest.get("_runtime")
+    if not isinstance(runtime, dict):
+        return
+    pre = runtime.get("pre_context")
+    if isinstance(pre, dict):
+        overlay_session_scoped_prefs(live_ctx, pre)
+    dcs = runtime.get("draft_contexts")
+    if isinstance(dcs, list):
+        for snap in dcs:
+            if isinstance(snap, dict):
+                overlay_session_scoped_prefs(live_ctx, snap)
 
 
 class InferencePrefsBody(BaseModel):
@@ -60,13 +137,31 @@ class SessionPlayPrefsBody(BaseModel):
     weather: Optional[str] = None
     temp: Optional[str] = None
     narration_verbosity: Optional[str] = None
+    narration_cast: Optional[str] = None
     prose_format: Optional[str] = None
     hp_color: Optional[str] = None
     energy_color: Optional[str] = None
     lock_time: Optional[bool] = None
     lock_location: Optional[bool] = None
+    style_steering_enabled: Optional[bool] = None
+    inherit_world_style_steering: Optional[bool] = None
+    style_steering_refresh_threshold: Optional[int] = None
     advance_chrono_phase: Optional[bool] = None
     token_economy_preset: Optional[str] = None  # ignored; kept so old clients do not 422
+
+
+def _style_pending(ctx: Dict[str, Any]) -> int:
+    try:
+        from engine.style_steering import pending_feedback_count
+
+        return int(pending_feedback_count(ctx))
+    except Exception:
+        return 0
+
+
+def _style_refreshed_at(ctx: Dict[str, Any]) -> str:
+    cache = ctx.get("style_steering_cache") if isinstance(ctx.get("style_steering_cache"), dict) else {}
+    return str(cache.get("refreshed_at") or "")
 
 
 def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -89,13 +184,19 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "chapter_names": chapter_names_from_prefs(sp),
         "weather": str(sp.get("weather") or ""),
         "temp": str(sp.get("temp") or ""),
-        "narration_verbosity": str(sp.get("narration_verbosity") or "normal"),
+        "narration_verbosity": resolve_prose_tier({"session_prefs": sp, "response_length": ctx.get("response_length")}),
+        "narration_cast": resolve_cast_tier({"session_prefs": sp}),
         "prose_format": normalize_prose_format(sp.get("prose_format")),
         "response_length": str(ctx.get("response_length") or "medium"),
         "hp_color": str(sp.get("hp_color") or ""),
         "energy_color": str(sp.get("energy_color") or ""),
         "lock_time": bool(sp.get("lock_time")),
         "lock_location": bool(sp.get("lock_location")),
+        "style_steering_enabled": sp.get("style_steering_enabled", True) is not False,
+        "inherit_world_style_steering": sp.get("inherit_world_style_steering", True) is not False,
+        "style_steering_refresh_threshold": max(1, min(10, int(sp.get("style_steering_refresh_threshold") or 3))),
+        "style_steering_pending": _style_pending(ctx),
+        "style_steering_refreshed_at": _style_refreshed_at(ctx),
     }
 
 
@@ -135,9 +236,13 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         sp["temp"] = str(body.temp).strip()[:40]
     if body.narration_verbosity is not None:
         v = str(body.narration_verbosity).strip().lower()
-        if v in {"brief", "normal", "vivid"}:
+        if v in PROSE_TIERS:
             sp["narration_verbosity"] = v
-            ctx["response_length"] = {"brief": "short", "normal": "medium", "vivid": "long"}.get(v, "medium")
+            ctx["response_length"] = response_length_for_prose_tier(v)
+    if body.narration_cast is not None:
+        c = str(body.narration_cast).strip().lower()
+        if c in CAST_TIERS:
+            sp["narration_cast"] = c
     if body.prose_format is not None:
         sp["prose_format"] = normalize_prose_format(body.prose_format)
     if body.hp_color is not None:
@@ -148,6 +253,14 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         sp["lock_time"] = bool(body.lock_time)
     if body.lock_location is not None:
         sp["lock_location"] = bool(body.lock_location)
+    if body.style_steering_enabled is not None:
+        sp["style_steering_enabled"] = bool(body.style_steering_enabled)
+    if body.inherit_world_style_steering is not None:
+        sp["inherit_world_style_steering"] = bool(body.inherit_world_style_steering)
+    if body.style_steering_refresh_threshold is not None:
+        sp["style_steering_refresh_threshold"] = max(
+            1, min(10, int(body.style_steering_refresh_threshold))
+        )
     if body.advance_chrono_phase:
         from engine.chrono_bands import advance_phase, band_for_minutes
 

@@ -16,7 +16,12 @@ from api.init_runtime import (
     sanitize_session_scene,
 )
 from api.play_runtime import _autosave_game_session_turn_log
-from api.routers.session_prefs import _default_session_prefs, _scene_display
+from api.routers.session_prefs import (
+    SessionPlayPrefsBody,
+    _apply_play_prefs_patch,
+    _default_session_prefs,
+    _scene_display,
+)
 from api.state import GAME_SESSION, set_game_session_context, sync_ui_prefs_into_context
 from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs
 from engine.context import create_context, ensure_user_character_label
@@ -52,7 +57,7 @@ class InitRequest(BaseModel):
     token_economy_preset: Optional[str] = None  # ignored; packing sizes prompts per model
     rp_style: Optional[str] = "balanced"
     use_inventory: Optional[bool] = None
-    systems: Optional[Dict[str, bool]] = None
+    systems: Optional[Dict[str, Any]] = None
     play_profile: Optional[str] = None  # adaptive (legacy: casual | simulation)
     persona_only: Optional[bool] = None
     persona_id: Optional[str] = None
@@ -61,6 +66,11 @@ class InitRequest(BaseModel):
     chat_mode: Optional[str] = None
     target_character_id: Optional[str] = None
     target_world_id: Optional[str] = None
+    start_day: Optional[int] = None
+    start_clock_minutes: Optional[int] = None
+    start_weekday: Optional[int] = None
+    weather: Optional[str] = None
+    temp: Optional[str] = None
 
 
 def _normalize_rp_style(raw: Optional[str]) -> str:
@@ -270,7 +280,27 @@ def run_init_game(req: InitRequest):
         # Opting into a chapter title at launch enables the feature.
         sp["chapters_enabled"] = True
     else:
-        sp.setdefault("chapters_enabled", False)
+        sp.setdefault("chapters_enabled", True)
+    if any(
+        v is not None
+        for v in (
+            req.start_day,
+            req.start_clock_minutes,
+            req.start_weekday,
+            req.weather,
+            req.temp,
+        )
+    ):
+        _apply_play_prefs_patch(
+            GAME_SESSION["context"],
+            SessionPlayPrefsBody(
+                day=req.start_day,
+                minutes=req.start_clock_minutes,
+                start_weekday=req.start_weekday,
+                weather=req.weather,
+                temp=req.temp,
+            ),
+        )
     if standalone_mode:
         GAME_SESSION["context"]["standalone"] = True
         GAME_SESSION["context"]["standalone_world_context"] = (
@@ -414,6 +444,7 @@ def run_init_game(req: InitRequest):
             if init_sid:
                 GAME_SESSION["session_id"] = init_sid
                 ctx_init = GAME_SESSION["context"]
+                ctx_init["session_id"] = init_sid
                 ctx_init["memory_session_id"] = init_sid
                 from engine.memory_store import ensure_memory_event_id
                 from engine.memory.replay import seed_event_sourced_session

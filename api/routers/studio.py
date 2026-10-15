@@ -950,17 +950,11 @@ def studio_world_save_lore(body: StudioWorldJsonLayerBody):
 
 @router.post("/world/examples")
 def studio_world_save_examples(body: StudioWorldJsonLayerBody):
-    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_examples, world_exists
-
-    w = body.world_id.strip().lower()
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
-    try:
-        save_examples(w, body.data)
-    except ValueError as ex:
-        raise HTTPException(status_code=400, detail=str(ex)) from ex
-    mark_studio_dirty_if_active(GAME_SESSION, w)
-    return {"status": "saved"}
+    """Retired: tier-keyed narrator examples are no longer used at runtime."""
+    raise HTTPException(
+        status_code=410,
+        detail="examples.json authoring is retired; use world narrator orders and character voice fields.",
+    )
 
 
 @router.post("/world/track/upload")

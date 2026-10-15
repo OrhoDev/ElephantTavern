@@ -72,7 +72,7 @@ def ensure_standalone_world() -> None:
             },
         }
         write_json_atomic(cfg, minimal)
-    for name in ("world.json", "techniques.json", "items.json", "examples.json"):
+    for name in ("world.json", "techniques.json", "items.json"):
         p = d / name
         if not p.exists():
             if name == "world.json":
@@ -279,7 +279,6 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
         "world_lore": load_world_lore_bundle(world_id),
-        "examples": load_examples(world_id),
         "dialogue_exchanges": load_dialogue_exchanges(world_id),
         "universe": load_universe_file(world_id),
         "locations": load_locations(world_id),

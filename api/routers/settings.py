@@ -13,8 +13,22 @@ router = APIRouter(tags=["settings"])
 
 @router.get("/api_status")
 def get_api_status():
-    """Returns the current status of the AI API (Groq)."""
-    return GLOBAL_STATUS
+    """Returns the current status of the AI API (Groq) and optional Cursor dev quota."""
+    out = dict(GLOBAL_STATUS)
+    try:
+        from engine.cursor_dev_usage import snapshot
+
+        out["cursor_dev"] = snapshot()
+    except Exception:
+        pass
+    return out
+
+
+@router.get("/cursor_dev/quota")
+def get_cursor_dev_quota():
+    from engine.cursor_dev_usage import snapshot
+
+    return snapshot()
 
 
 @router.post("/admin/backfill-embeddings")
@@ -73,14 +87,25 @@ def _normalize_and_validate_model_assignments(task: str, raw_assignments: Any) -
         if not (0.0 <= temperature <= 2.0):
             raise ValueError(f"Assignment #{i + 1}: temperature must be between 0.0 and 2.0")
 
-        out.append(
-            {
-                "provider": provider,
-                "model": model,
-                "max_tokens": max_tokens,
-                "temperature": temperature,
-            }
+        from engine.model_config import normalize_or_model_route
+
+        route = normalize_or_model_route(
+            raw.get("or_model_route"),
+            primary=model,
+            provider=provider,
         )
+        if route and route[0] != model:
+            model = route[0]
+
+        row: Dict[str, Any] = {
+            "provider": provider,
+            "model": model,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+        }
+        if route:
+            row["or_model_route"] = route
+        out.append(row)
 
     if task == "embedder":
         if len(out) != 1:
@@ -94,6 +119,21 @@ def _normalize_and_validate_model_assignments(task: str, raw_assignments: Any) -
             raise ValueError("Embedder task must use temperature=0.0")
 
     return out
+
+@router.get("/settings/models/catalog")
+async def get_model_catalog_route(
+    provider: str = "",
+    refresh: int = 0,
+):
+    """Live provider model list for settings UI (uses server API keys; no secrets in response)."""
+    from engine.model_catalog import fetch_model_catalog
+
+    prov = str(provider or "").strip().lower()
+    if not prov:
+        return JSONResponse({"error": "provider query parameter is required"}, status_code=400)
+    payload = await fetch_model_catalog(prov, refresh=bool(refresh))
+    return payload
+
 
 @router.get("/settings/models")
 def get_model_settings():
@@ -109,6 +149,7 @@ def get_model_settings():
                         "model": a.model,
                         "max_tokens": a.max_tokens,
                         "temperature": a.temperature,
+                        "or_model_route": list(a.or_model_route or []),
                     }
                     for a in chain.assignments
                 ]

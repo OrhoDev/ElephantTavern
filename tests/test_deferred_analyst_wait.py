@@ -97,10 +97,6 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
         }
 
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
 
@@ -171,10 +167,6 @@ def test_coalesce_launch_while_worker_busy_chains_latest(monkeypatch):
         }
 
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
@@ -259,10 +251,6 @@ def test_deferred_publish_holds_the_mutation_guard(monkeypatch):
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}},
-    )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
     )
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
 
@@ -358,6 +346,66 @@ def test_select_turn_draft_route_does_not_wait_analyst_idle(monkeypatch):
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)
         mark_analyst_idle()
+
+
+def test_patch_latest_clones_runtime_without_state_manager_handles(monkeypatch):
+    import threading
+
+    from api.routers.play import TurnPatchLatestRequest, patch_latest_turn
+    from api.state import mark_analyst_idle
+
+    class _FakeStateManager:
+        world_name = "scott_pilgrim"
+        _lock = threading.RLock()
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live = {
+        "scene": "Hall",
+        "turn_count": 5,
+        "characters": [],
+        "history": ["hi", "There."],
+        "state_manager": _FakeStateManager(),
+    }
+    runtime_ctx = dict(live)
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-patch-clone"
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "user_input": "hi",
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "panels": [{"type": "narration", "text": "There."}],
+                    "narration_text": "There.",
+                    "diagnostics": {},
+                }
+            ],
+            "_runtime": {
+                "turn": 5,
+                "user_input": "hi",
+                "pre_context": runtime_ctx,
+                "draft_contexts": [runtime_ctx],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+    monkeypatch.setattr("api.play_runtime.autosave_game_session_turn_log", lambda: "save-patch-clone")
+    monkeypatch.setattr(
+        "api.routers.play._coerce_latest_runtime",
+        lambda _entry: GAME_SESSION["latest_turn_runtime"],
+    )
+    payload = patch_latest_turn(
+        TurnPatchLatestRequest(panels=[{"type": "narration", "text": "Edited prose."}])
+    )
+    stored = GAME_SESSION["turn_log"][-1]["_runtime"]
+    assert "state_manager" not in (stored.get("pre_context") or {})
+    assert "Edited prose." in str((payload.get("drafts") or [{}])[0].get("narration_text") or "")
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
 
 
 def test_patch_latest_does_not_wait_and_bumps_on_latest(monkeypatch):
