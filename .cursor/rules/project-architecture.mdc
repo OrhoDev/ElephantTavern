@@ -5,6 +5,7 @@ alwaysApply: true
 
 # ElephantTavern architecture
 
+Read `AGENTS.md` then `docs/architecture/MODULE_MAP.md` for navigation.
 Read `docs/architecture/AGENT_ARCHITECTURE.md` before architectural work.
 For database or AI changes, also read the corresponding document beside it.
 
@@ -25,4 +26,4 @@ For database or AI changes, also read the corresponding document beside it.
 
 Canonical entry points: `api/_app_main.py`, `api/app.py`, `api/routers/play.py`,
 `api/play_runtime.py`, `engine/pipeline/turn.py` (`engine.pipeline` public barrel),
-and `engine/context/prompts.py` (`engine.context.runtime` aggregator).
+and `engine/context/prompts/` (`engine.context.runtime` aggregator).
