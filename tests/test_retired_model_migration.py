@@ -20,6 +20,18 @@ def test_normalize_retired_groq_and_gemini_models():
     assert normalize_chat_model_id("gemini", "gemini-2.0-flash-lite") == "gemini-3.5-flash-lite"
     assert normalize_chat_model_id("gemini", "gemini-3.6-flash") == "gemini-3.5-flash"
     assert normalize_chat_model_id("gemini", "gemini-3.5-flash") == "gemini-3.5-flash"
+    assert (
+        normalize_chat_model_id("openrouter", "meta-llama/llama-3.3-70b-instruct:free")
+        == "google/gemma-4-31b-it:free"
+    )
+    assert (
+        normalize_chat_model_id("openrouter", "meta-llama/llama-3.1-8b-instruct:free")
+        == "google/gemma-4-26b-a4b-it:free"
+    )
+    assert (
+        normalize_chat_model_id("openrouter", "openrouter/free")
+        == "google/gemma-4-31b-it:free"
+    )
 
 
 def test_narrator_default_has_gemini_storytelling_not_groq_utility():
@@ -31,10 +43,16 @@ def test_narrator_default_has_gemini_storytelling_not_groq_utility():
 
 
 def test_chain_detects_groq_utility_creative():
-    weak = FallbackChain([
-        ModelAssignment("anthropic", "claude-sonnet-4-6", 1000, 0.8),
+    primary_weak = FallbackChain([
+        ModelAssignment("groq", "openai/gpt-oss-20b", 1000, 0.8),
+        ModelAssignment("gemini", "gemini-3.5-flash", 1000, 0.8),
+    ])
+    assert _chain_uses_groq_utility_creative(primary_weak) is True
+    # Groq utility as a later fallback must not force a DEFAULT_ROUTING wipe.
+    fallback_only = FallbackChain([
+        ModelAssignment("openrouter", "google/gemma-4-31b-it:free", 1000, 0.8),
         ModelAssignment("groq", "openai/gpt-oss-20b", 1000, 0.8),
     ])
-    assert _chain_uses_groq_utility_creative(weak) is True
+    assert _chain_uses_groq_utility_creative(fallback_only) is False
     strong = DEFAULT_ROUTING["narrator"]
     assert _chain_uses_groq_utility_creative(strong) is False

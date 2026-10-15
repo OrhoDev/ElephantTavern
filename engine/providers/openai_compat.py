@@ -20,6 +20,52 @@ logger = logging.getLogger(__name__)
 TEMPERATURE = 0.5
 
 
+def _apply_provider_sampling_params(
+    params: dict,
+    *,
+    provider: str,
+    frequency_penalty: float | None = None,
+    presence_penalty: float | None = None,
+    repetition_penalty: float | None = None,
+) -> None:
+    """OpenRouter uses repetition_penalty; other OpenAI-compat hosts use frequency_penalty."""
+    prov = str(provider or "").strip().lower()
+    if prov == "openrouter":
+        if repetition_penalty is not None:
+            params["repetition_penalty"] = float(repetition_penalty)
+        elif frequency_penalty is not None:
+            params["repetition_penalty"] = float(frequency_penalty)
+        if presence_penalty is not None:
+            params["presence_penalty"] = float(presence_penalty)
+        return
+    if frequency_penalty is not None:
+        params["frequency_penalty"] = float(frequency_penalty)
+    if presence_penalty is not None:
+        params["presence_penalty"] = float(presence_penalty)
+
+
+def _apply_openrouter_route(
+    params: dict,
+    *,
+    provider: str,
+    model_id: str,
+    or_model_route: object = None,
+) -> None:
+    if str(provider or "").strip().lower() != "openrouter":
+        return
+    from engine.model_config import normalize_or_model_route, openrouter_models_payload
+
+    route = normalize_or_model_route(
+        or_model_route if or_model_route is not None else [],
+        primary=model_id,
+        provider=provider,
+    )
+    if not route and model_id:
+        route = [model_id]
+    extra = openrouter_models_payload(route)
+    params.update(extra)
+
+
 def _resolve_key(provider: str, api_key: str = "") -> tuple[Optional[object], str]:
     spec = get_openai_compat_provider(provider)
     if not spec:
@@ -89,6 +135,7 @@ def ask(
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
     model_id = (model or "").strip() or spec.default_model
+    or_model_route = kwargs.pop("or_model_route", None)
     prompt_stable = kwargs.pop("prompt_stable", None)
     prompt_volatile = kwargs.pop("prompt_volatile", None)
     enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
@@ -109,10 +156,21 @@ def ask(
         params["top_p"] = float(top_p)
     if seed is not None:
         params["seed"] = int(seed)
-    if frequency_penalty is not None:
-        params["frequency_penalty"] = float(frequency_penalty)
-    if presence_penalty is not None:
-        params["presence_penalty"] = float(presence_penalty)
+    rep_pen = kwargs.pop("repetition_penalty", None)
+    _apply_provider_sampling_params(
+        params,
+        provider=provider,
+        frequency_penalty=frequency_penalty,
+        presence_penalty=presence_penalty,
+        repetition_penalty=rep_pen,
+    )
+
+    _apply_openrouter_route(
+        params,
+        provider=provider,
+        model_id=model_id,
+        or_model_route=or_model_route,
+    )
 
     from engine.provider_json_schema import apply_openai_compatible_schema, pop_json_schema_kwargs
 
@@ -165,6 +223,7 @@ async def ask_stream(
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
     model_id = (model or "").strip() or spec.default_model
+    or_model_route = kwargs.pop("or_model_route", None)
     prompt_stable = kwargs.pop("prompt_stable", None)
     prompt_volatile = kwargs.pop("prompt_volatile", None)
     enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
@@ -187,10 +246,21 @@ async def ask_stream(
         payload["top_p"] = float(top_p)
     if seed is not None:
         payload["seed"] = int(seed)
-    if frequency_penalty is not None:
-        payload["frequency_penalty"] = float(frequency_penalty)
-    if presence_penalty is not None:
-        payload["presence_penalty"] = float(presence_penalty)
+    rep_pen = kwargs.pop("repetition_penalty", None)
+    _apply_provider_sampling_params(
+        payload,
+        provider=provider,
+        frequency_penalty=frequency_penalty,
+        presence_penalty=presence_penalty,
+        repetition_penalty=rep_pen,
+    )
+
+    _apply_openrouter_route(
+        payload,
+        provider=provider,
+        model_id=model_id,
+        or_model_route=or_model_route,
+    )
 
     # The router picks the incremental JSON path based on this provider's declared
     # structured-output tier, so the schema has to reach the request here too.
@@ -229,12 +299,21 @@ async def ask_stream(
 
         from engine.llm_router import set_last_stream_usage
 
+        # Force UTF-8: OpenRouter SSE often omits charset; requests then defaults to
+        # ISO-8859-1 and curly quotes become mojibake (â€™ / â€”) in the UI.
+        response.encoding = "utf-8"
         prompt_tokens = 0
         completion_tokens = 0
-        for raw_line in response.iter_lines(decode_unicode=True):
-            if not raw_line or not raw_line.startswith("data:"):
+        for raw_line in response.iter_lines():
+            if not raw_line:
                 continue
-            data = raw_line[5:].strip()
+            try:
+                line = raw_line.decode("utf-8")
+            except UnicodeDecodeError:
+                line = raw_line.decode("utf-8", errors="replace")
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
             if data == "[DONE]":
                 break
             try:

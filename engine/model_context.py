@@ -6,6 +6,7 @@ get a smaller *share* of the same blocks. Large API windows keep the global budg
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Optional, Tuple
 
@@ -99,6 +100,20 @@ class ContextPack:
     compact_system: bool
     applied: bool
     reason: str
+
+
+def is_small_generative_model(model: str) -> bool:
+    """Heuristic for compact dialogue / small-window packing (slug-based)."""
+    m = str(model or "").strip().lower()
+    if not m:
+        return False
+    if re.search(r"(?:^|[/_-])120b|70b(?:[./_-]|$)", m):
+        return False
+    if re.search(r"20b", m):
+        return True
+    if re.search(r"8b", m) or "instant" in m:
+        return True
+    return context_window_tokens("", m) <= 8192
 
 
 def context_window_tokens(provider: str, model: str) -> int:
@@ -335,6 +350,9 @@ def apply_context_window_pack(
     # Never disable lanes. Only shrink unset-or-larger caps (0 stays 0).
     if pack.compact_system:
         te["compact_narration_system"] = True
+        te["light_dialogue_contract"] = True
+    elif is_small_generative_model(model):
+        te["light_dialogue_contract"] = True
     if pack.window_tokens <= 8192:
         te["prompt_total_max_chars"] = _smaller_int(
             te.get("prompt_total_max_chars"), pack.prompt_total_max_chars
@@ -355,7 +373,8 @@ def apply_context_window_pack(
             if current_rag > 0:
                 te["rag_top_k"] = max(1, min(current_rag, rag_k))
         if pack.window_tokens <= 2048:
-            te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 256)
+            if te.get("narration_max_tokens") is not None:
+                te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 256)
             te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 192)
             te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 1800)
             te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 160)
@@ -367,7 +386,8 @@ def apply_context_window_pack(
                 te.get("referenced_entities_max_chars"), 280
             )
         elif pack.window_tokens <= 4096:
-            te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 384)
+            if te.get("narration_max_tokens") is not None:
+                te["narration_max_tokens"] = _smaller_int(te.get("narration_max_tokens"), 384)
             te["decision_max_tokens"] = _smaller_int(te.get("decision_max_tokens"), 256)
             te["world_rules_max_chars"] = _smaller_int(te.get("world_rules_max_chars"), 3200)
             te["technique_text_max_chars"] = _smaller_int(te.get("technique_text_max_chars"), 240)

@@ -9,6 +9,8 @@ from typing import Dict, Optional
 _DEFAULT_COOLDOWN_S = 60.0
 _MAX_COOLDOWN_S = 300.0
 _MIN_COOLDOWN_S = 5.0
+_CAPACITY_COOLDOWN_S = 45.0
+_SCHEMA_CLIENT_COOLDOWN_S = 60.0
 
 _COOLDOWN_UNTIL: Dict[str, float] = {}
 
@@ -66,6 +68,7 @@ def is_transient_capacity_error(text: str) -> bool:
 
 
 def _is_billing_lockout(error: str) -> bool:
+    """Hard quota / billing failures — long skip so we do not re-hang every turn."""
     low = str(error or "").strip().lower()
     return any(
         marker in low
@@ -75,6 +78,48 @@ def _is_billing_lockout(error: str) -> bool:
             "insufficient_quota",
             "insufficient quota",
             "error code: 402",
+            "exceeded your current quota",
+            "quota exceeded",
+            "resource_exhausted",
+            "resource exhausted",
+        )
+    )
+
+
+def is_hard_client_schema_error(text: str) -> bool:
+    """Request rejected before inference — schema/regex won't heal without a deploy."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    return any(
+        marker in low
+        for marker in (
+            "invalid json schema",
+            "invalid 'json_schema'",
+            "invalid json_schema",
+            "response_format validation",
+            "pattern must be a valid regex",
+            "pattern uses unsupported regex",
+            "pattern_unsupported_feature",
+            "invalid request: response_format",
+        )
+    )
+
+
+def is_auth_failure(text: str) -> bool:
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    return any(
+        marker in low
+        for marker in (
+            "invalid_api_key",
+            "incorrect api key",
+            "authentication_error",
+            "unauthorized",
+            "invalid api key",
+            "api key not valid",
+            "permission_denied",
         )
     )
 
@@ -153,7 +198,26 @@ def clear_provider_cooldown(provider: str = "") -> None:
 
 
 def note_provider_failure(provider: str, error: str) -> Optional[float]:
-    """Record rate-limit cooldown when applicable; returns cooldown seconds."""
-    if not is_rate_limit_error(error):
-        return None
-    return mark_provider_rate_limited(provider, error)
+    """Record rate-limit / auth / capacity / schema cooldown when applicable."""
+    if is_rate_limit_error(error):
+        return mark_provider_rate_limited(provider, error)
+    if is_auth_failure(error):
+        # Bad keys will not heal mid-session; skip the hop instead of re-probing.
+        return mark_provider_rate_limited(
+            provider,
+            error,
+            cooldown_s=_MAX_COOLDOWN_S,
+        )
+    if is_transient_capacity_error(error):
+        return mark_provider_rate_limited(
+            provider,
+            error,
+            cooldown_s=_CAPACITY_COOLDOWN_S,
+        )
+    if is_hard_client_schema_error(error):
+        return mark_provider_rate_limited(
+            provider,
+            error,
+            cooldown_s=_SCHEMA_CLIENT_COOLDOWN_S,
+        )
+    return None

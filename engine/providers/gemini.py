@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from contextlib import contextmanager
 
 from engine.keys import get_key
@@ -16,6 +17,23 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "gemini-3.5-flash"
 TEMPERATURE = 0.5
+_STREAM_SENTINEL = object()
+
+
+def _stream_first_token_timeout_s() -> float:
+    raw = str(os.environ.get("ET_GEMINI_STREAM_FIRST_TOKEN_S") or "12").strip()
+    try:
+        return max(3.0, float(raw))
+    except ValueError:
+        return 12.0
+
+
+def _stream_idle_timeout_s() -> float:
+    raw = str(os.environ.get("ET_GEMINI_STREAM_IDLE_S") or "60").strip()
+    try:
+        return max(5.0, float(raw))
+    except ValueError:
+        return 60.0
 
 
 def _safety_threshold_enum(types_mod):
@@ -404,15 +422,54 @@ async def ask_stream(
     try:
         from engine.llm_router import set_last_stream_usage
 
-        stream = client.models.generate_content_stream(
-            model=model_id,
-            contents=contents,
-            config=config,
-        )
+        first_s = _stream_first_token_timeout_s()
+        idle_s = _stream_idle_timeout_s()
+
+        def _open_stream():
+            return client.models.generate_content_stream(
+                model=model_id,
+                contents=contents,
+                config=config,
+            )
+
+        # SDK stream I/O is blocking; run off the event loop so play NDJSON
+        # can keep flushing and failover is not stuck for tens of seconds.
+        try:
+            stream = await asyncio.wait_for(asyncio.to_thread(_open_stream), timeout=first_s)
+        except asyncio.TimeoutError:
+            msg = f"timeout opening stream after {first_s:.0f}s"
+            logger.error("[GEMINI STREAM] %s model=%s", msg, model_id)
+            yield f"\n[Stream Error: {msg}]"
+            return
+
+        it = iter(stream)
+
+        def _next_chunk():
+            try:
+                return next(it)
+            except StopIteration:
+                return _STREAM_SENTINEL
+
         last_p, last_c = 0, 0
         last_finish = ""
+        got_chunk = False
         with _gemini_part_warning_silence():
-            for chunk in stream:
+            while True:
+                timeout = first_s if not got_chunk else idle_s
+                try:
+                    chunk = await asyncio.wait_for(
+                        asyncio.to_thread(_next_chunk),
+                        timeout=timeout,
+                    )
+                except asyncio.TimeoutError:
+                    phase = "first token" if not got_chunk else "next chunk"
+                    msg = f"timeout waiting for {phase} after {timeout:.0f}s"
+                    logger.error("[GEMINI STREAM] %s model=%s", msg, model_id)
+                    yield f"\n[Stream Error: {msg}]"
+                    return
+                if chunk is _STREAM_SENTINEL:
+                    break
+                got_chunk = True
                 text = _extract_visible_chunk_text(chunk)
                 if text:
                     yield text
@@ -422,7 +479,6 @@ async def ask_stream(
                 finish = _chunk_finish_reason(chunk)
                 if finish:
                     last_finish = finish
-                await asyncio.sleep(0)
         if last_p or last_c:
             set_last_stream_usage(last_p, last_c)
         if last_finish and last_finish not in ("STOP", "FinishReason.STOP", ""):

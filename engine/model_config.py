@@ -21,6 +21,7 @@ from engine.openai_compat_config import (
     OPENAI_COMPAT_PROVIDERS,
     READY_PROVIDER_PRIORITY,
     STORY_MODELS,
+    STRUCTURED_PROVIDER_PRIORITY,
 )
 
 Provider = Literal[
@@ -44,6 +45,7 @@ TASKS = Literal[
     "intent",       # NPC decision making (JSON)
     "narrator",     # main creative narration
     "architect",    # seed-to-character/world extraction
+    "style_steering",  # positive-only style summary from /good /bad
     "embedder",     # vector embeddings (Ollama / OpenAI / Gemini via engine.embedding)
 ]
 
@@ -54,6 +56,7 @@ class ModelAssignment:
     model: str          # exact model string for the provider's API
     max_tokens: int     # hard cap for this task
     temperature: float  # appropriate for task type
+    or_model_route: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -87,6 +90,11 @@ RETIRED_CHAT_MODELS: dict[tuple[str, str], str] = {
     ("gemini", "gemini-2.0-flash-lite-001"): "gemini-3.5-flash-lite",
     # 3.6 needs a newer SDK + no thinking_budget; keep analyst on proven 3.5 Flash.
     ("gemini", "gemini-3.6-flash"): "gemini-3.5-flash",
+    # OpenRouter retired these Meta :free slugs (404 "unavailable for free").
+    ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"): "google/gemma-4-31b-it:free",
+    ("openrouter", "meta-llama/llama-3.1-8b-instruct:free"): "google/gemma-4-26b-a4b-it:free",
+    # Free router can pick safety/classifier models; pin story/analyst to a chat model.
+    ("openrouter", "openrouter/free"): "google/gemma-4-31b-it:free",
 }
 
 
@@ -99,6 +107,56 @@ def normalize_chat_model_id(provider: str, model: str) -> str:
     return RETIRED_CHAT_MODELS.get((p, m), m)
 
 
+_OR_ROUTE_MAX = 8
+_OR_AUTO = "openrouter/auto"
+
+
+def normalize_or_model_route(
+    raw: object,
+    *,
+    primary: str,
+    provider: str,
+) -> list[str]:
+    """Ordered OpenRouter slugs for chat/completions `models` array."""
+    if str(provider or "").strip().lower() != "openrouter":
+        return []
+    primary_id = str(primary or "").strip()
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def add(slug: str) -> None:
+        s = str(slug or "").strip()
+        if not s or s in seen:
+            return
+        seen.add(s)
+        out.append(s)
+
+    if primary_id:
+        add(primary_id)
+    if isinstance(raw, list):
+        for item in raw:
+            add(str(item or "").strip())
+    elif isinstance(raw, str) and raw.strip():
+        for part in raw.split(","):
+            add(part.strip())
+    if not out and primary_id:
+        add(primary_id)
+    if _OR_AUTO in out and len(out) > 1:
+        out = [_OR_AUTO]
+    if len(out) > _OR_ROUTE_MAX:
+        out = out[:_OR_ROUTE_MAX]
+    return out
+
+
+def openrouter_models_payload(route: list[str]) -> dict[str, object]:
+    """Extra OpenRouter chat/completions fields for a route stack."""
+    if not route:
+        return {}
+    if len(route) == 1:
+        return {"model": route[0]}
+    return {"model": route[0], "models": route}
+
+
 # Groq no longer hosts a strong storytelling model for free/dev; these IDs were
 # used as creative stand-ins and should not remain on the narrator chain.
 _GROQ_UTILITY_MODELS = frozenset({
@@ -109,10 +167,17 @@ _GROQ_UTILITY_MODELS = frozenset({
 
 
 def _chain_uses_groq_utility_creative(chain: FallbackChain) -> bool:
-    return any(
-        str(a.provider or "").strip().lower() == "groq"
-        and str(a.model or "").strip() in _GROQ_UTILITY_MODELS
-        for a in (chain.assignments or [])
+    """True when the primary hop is a Groq utility model (legacy creative stand-in).
+
+    Later Groq fallbacks are intentional (ready / free-tier presets) and must not
+    wipe a whole narrator/analyst chain on load.
+    """
+    primary = (chain.assignments or [None])[0]
+    if primary is None:
+        return False
+    return (
+        str(primary.provider or "").strip().lower() == "groq"
+        and str(primary.model or "").strip() in _GROQ_UTILITY_MODELS
     )
 
 
@@ -143,11 +208,11 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "narrator": FallbackChain([
-        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=1000, temperature=0.8),
-        ModelAssignment("openai", "gpt-4o", max_tokens=1000, temperature=0.8),
-        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=1000, temperature=0.8),
-        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=1000, temperature=0.8),
-        ModelAssignment("ollama", "llama3.1:8b", max_tokens=1000, temperature=0.8),
+        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=8192, temperature=0.8),
+        ModelAssignment("openai", "gpt-4o", max_tokens=8192, temperature=0.8),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=8192, temperature=0.8),
+        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=8192, temperature=0.8),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=8192, temperature=0.8),
     ]),
 
     "architect": FallbackChain([
@@ -155,6 +220,12 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
         ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.3),
         ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=800, temperature=0.3),
         ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.3),
+    ]),
+
+    "style_steering": FallbackChain([
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=384, temperature=0.2),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=384, temperature=0.2),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=384, temperature=0.2),
     ]),
 
     "embedder": FallbackChain([
@@ -257,21 +328,23 @@ def _routing_from_priority(
     *,
     story_map: dict[str, str],
     fast_map: dict[str, str],
+    structured_priority: list[str] | None = None,
 ) -> dict[str, FallbackChain]:
+    json_priority = list(structured_priority or priority)
     utility = _chain_assignments(
-        model_map=fast_map, max_tokens=200, temperature=0.0, priority=priority,
+        model_map=fast_map, max_tokens=200, temperature=0.0, priority=json_priority,
     )
     structured = _chain_assignments(
-        model_map=story_map, max_tokens=800, temperature=0.1, priority=priority,
+        model_map=story_map, max_tokens=800, temperature=0.1, priority=json_priority,
     )
     creative = _chain_assignments(
         model_map=story_map, max_tokens=1000, temperature=0.8, priority=priority,
     )
     memo = _chain_assignments(
-        model_map=story_map, max_tokens=400, temperature=0.3, priority=priority,
+        model_map=story_map, max_tokens=400, temperature=0.3, priority=json_priority,
     )
     intent = _chain_assignments(
-        model_map=fast_map, max_tokens=300, temperature=0.2, priority=priority,
+        model_map=fast_map, max_tokens=300, temperature=0.2, priority=json_priority,
     )
     return {
         "classifier": FallbackChain(utility[:6] or utility),
@@ -280,15 +353,38 @@ def _routing_from_priority(
         "analyst": FallbackChain(structured),
         "narrator": FallbackChain(creative),
         "architect": FallbackChain(memo),
+        "style_steering": FallbackChain(utility[:6] or utility),
         "embedder": DEFAULT_ROUTING["embedder"],
     }
+
+
+def _structured_ready_priority(*, prefer: str | None = None) -> list[str]:
+    """JSON-task order: boost prefer only when it is a strong structured provider."""
+    p = str(prefer or "").strip().lower()
+    strong = {"groq", "gemini", "openai", "anthropic", "mistral"}
+    boost = p if p in strong else None
+    return ready_provider_priority(prefer=boost, base=STRUCTURED_PROVIDER_PRIORITY)
 
 
 def build_free_tier_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
     """Cheap-provider chains. Configured keys jump to the front of the free-tier list."""
     priority = ready_provider_priority(prefer=prefer, base=FREE_TIER_PROVIDER_PRIORITY)
+    structured = _structured_ready_priority(prefer=prefer)
+    # Keep free-tier structured list inside the free-tier provider set order.
+    free_set = list(FREE_TIER_PROVIDER_PRIORITY)
+    structured = [p for p in structured if p in set(free_set)] + [
+        p for p in free_set if p not in set(structured)
+    ]
+    if prefer:
+        structured = ready_provider_priority(
+            prefer=prefer if prefer in {"groq", "gemini", "mistral"} else None,
+            base=tuple(structured),
+        )
     return _routing_from_priority(
-        priority, story_map=FREE_TIER_DEFAULT_MODELS, fast_map=FREE_TIER_FAST_MODELS,
+        priority,
+        story_map=FREE_TIER_DEFAULT_MODELS,
+        fast_map=FREE_TIER_FAST_MODELS,
+        structured_priority=structured,
     )
 
 
@@ -330,9 +426,15 @@ def _with_installed_ollama_models(routing: dict[str, FallbackChain]) -> dict[str
 
 
 def build_ready_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
-    """First-run chains: the working provider is hop 0, then other configured keys."""
+    """First-run chains: creative prefer first; JSON jobs prefer schema-strong providers."""
     priority = ready_provider_priority(prefer=prefer, base=READY_PROVIDER_PRIORITY)
-    routing = _routing_from_priority(priority, story_map=STORY_MODELS, fast_map=FAST_MODELS)
+    structured = _structured_ready_priority(prefer=prefer)
+    routing = _routing_from_priority(
+        priority,
+        story_map=STORY_MODELS,
+        fast_map=FAST_MODELS,
+        structured_priority=structured,
+    )
     if "ollama" in priority:
         routing = _with_installed_ollama_models(routing)
     return routing
@@ -370,7 +472,7 @@ def apply_simple_role(role: str, provider: str, model: str) -> list[str]:
     if kind == "story":
         tasks = ("narrator",)
     else:
-        tasks = ("classifier", "referee", "intent", "analyst", "architect")
+        tasks = ("classifier", "referee", "intent", "analyst", "architect", "style_steering")
     stored = get_stored_routing_config()
     updated: list[str] = []
     for task in tasks:
@@ -430,6 +532,9 @@ def build_local_routing() -> dict[str, FallbackChain]:
         "analyst": structured,
         "narrator": narrator,
         "architect": memo,
+        "style_steering": FallbackChain([
+            ModelAssignment("ollama", LOCAL_UTILITY_MODEL, max_tokens=384, temperature=0.2),
+        ]),
         "embedder": FallbackChain([
             ModelAssignment("ollama", LOCAL_EMBED_MODEL, max_tokens=0, temperature=0.0),
         ]),
@@ -706,12 +811,15 @@ def _load_stored_routing_config() -> dict[str, FallbackChain]:
                             new_model,
                             max_tokens=a.max_tokens,
                             temperature=a.temperature,
+                            or_model_route=list(a.or_model_route or []),
                         )
                     )
                 else:
                     migrated.append(a)
             chain = FallbackChain(migrated)
-            if task in ("narrator", "analyst") and _chain_uses_groq_utility_creative(chain):
+            # Groq oss is fine for analyst JSON; only wipe when it is narrator primary
+            # (legacy creative stand-in).
+            if task == "narrator" and _chain_uses_groq_utility_creative(chain):
                 chain = DEFAULT_ROUTING[task]
                 changed = True
             config[task] = chain
@@ -756,6 +864,11 @@ def save_task_config(task: str, chain: FallbackChain) -> None:
                 "model": a.model,
                 "max_tokens": a.max_tokens,
                 "temperature": a.temperature,
+                **(
+                    {"or_model_route": list(a.or_model_route)}
+                    if a.or_model_route
+                    else {}
+                ),
             }
             for a in chain.assignments
         ]

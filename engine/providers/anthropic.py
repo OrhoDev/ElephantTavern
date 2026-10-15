@@ -21,6 +21,31 @@ from engine.keys import get_key
 logger = logging.getLogger(__name__)
 
 
+def _stream_event_type(event) -> str:
+    if isinstance(event, dict):
+        return str(event.get("type") or "")
+    return str(getattr(event, "type", None) or "")
+
+
+def _stream_delta_piece(event) -> str:
+    """Extract incremental text or tool input_json from a content_block_delta event."""
+    if _stream_event_type(event) != "content_block_delta":
+        return ""
+    delta = event.get("delta") if isinstance(event, dict) else getattr(event, "delta", None)
+    if delta is None:
+        return ""
+    delta_type = delta.get("type") if isinstance(delta, dict) else getattr(delta, "type", None)
+    if delta_type == "input_json_delta":
+        if isinstance(delta, dict):
+            return str(delta.get("partial_json") or "")
+        return str(getattr(delta, "partial_json", None) or "")
+    if delta_type == "text_delta":
+        if isinstance(delta, dict):
+            return str(delta.get("text") or "")
+        return str(getattr(delta, "text", None) or "")
+    return ""
+
+
 def _build_system_blocks(system: str) -> list[dict]:
     """Wrap the system string as a single cacheable content block."""
     if not system:
@@ -237,11 +262,21 @@ async def ask_stream(
 
     try:
         async with client.messages.stream(**stream_kw) as stream:
-            async for text in stream.text_stream:
-                yield text
+            tool_json_chars = 0
+            if schema:
+                async for event in stream:
+                    piece = _stream_delta_piece(event)
+                    if not piece:
+                        continue
+                    tool_json_chars += len(piece)
+                    yield piece
+            else:
+                async for text in stream.text_stream:
+                    if text:
+                        yield text
             try:
                 final_msg = await stream.get_final_message()
-                if schema:
+                if schema and tool_json_chars == 0:
                     tool_json = extract_anthropic_tool_json(final_msg)
                     if tool_json:
                         yield tool_json

@@ -9,6 +9,7 @@ best supported native format.
 from __future__ import annotations
 
 import json
+import re
 from contextvars import ContextVar
 from typing import Any, Dict, Optional, Tuple
 
@@ -59,7 +60,11 @@ def openai_compatible_response_format(
 
 
 def apply_openai_compatible_schema(params: dict, schema: Dict[str, Any], name: str, *, strict: bool) -> None:
-    params["response_format"] = openai_compatible_response_format(schema, name, strict=strict)
+    params["response_format"] = openai_compatible_response_format(
+        sanitize_openai_compatible_schema(schema),
+        name,
+        strict=strict,
+    )
 
 
 def strip_additional_properties(schema: Any) -> Any:
@@ -74,6 +79,28 @@ def strip_additional_properties(schema: Any) -> Any:
     if isinstance(schema, list):
         return [strip_additional_properties(item) for item in schema]
     return schema
+
+
+_LOOKAROUND_RE = re.compile(r"\(\?[=!<]")
+
+
+def strip_lookaround_patterns(schema: Any) -> Any:
+    """Drop ``pattern`` values that use lookarounds (unsupported by many providers)."""
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for key, value in schema.items():
+            if key == "pattern" and isinstance(value, str) and _LOOKAROUND_RE.search(value):
+                continue
+            out[key] = strip_lookaround_patterns(value)
+        return out
+    if isinstance(schema, list):
+        return [strip_lookaround_patterns(item) for item in schema]
+    return schema
+
+
+def sanitize_openai_compatible_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """Schema shape safe for Groq / Cohere / SambaNova / Cerebras json_schema mode."""
+    return strip_lookaround_patterns(schema)
 
 
 def coerce_gemini_json_schema(schema: Any) -> Any:

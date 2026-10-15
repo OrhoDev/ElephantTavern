@@ -37,7 +37,9 @@ OPENAI_COMPAT_PROVIDERS: Dict[str, OpenAICompatProvider] = {
         provider_id="openrouter",
         env_key="OPENROUTER_API_KEY",
         base_url="https://openrouter.ai/api/v1",
-        default_model="meta-llama/llama-3.3-70b-instruct:free",
+        # Prefer a fixed free chat model. openrouter/free can land on safety/classifier
+        # models that emit "User Safety: safe" instead of narration.
+        default_model="google/gemma-4-31b-it:free",
         label="OpenRouter",
         prefix="sk-or-",
         extra_headers={
@@ -86,7 +88,7 @@ FREE_TIER_DEFAULT_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
     "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
-    "openrouter": "meta-llama/llama-3.3-70b-instruct:free",
+    "openrouter": "google/gemma-4-31b-it:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
@@ -98,7 +100,7 @@ FREE_TIER_FAST_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
     "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
-    "openrouter": "meta-llama/llama-3.1-8b-instruct:free",
+    "openrouter": "google/gemma-4-26b-a4b-it:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
@@ -107,17 +109,34 @@ FREE_TIER_FAST_MODELS: Dict[str, str] = {
 }
 
 # First-run / ready routing: configured providers jump to the front of this list.
+# Cerebras/SambaNova sit late — keys are often present but unpaid / invalid.
 READY_PROVIDER_PRIORITY = (
     "openrouter",
-    "groq",
+    "gemini",  # better creative fallback than Groq oss utility models
     "openai",
     "anthropic",
-    "gemini",
+    "groq",
+    "mistral",
+    "cohere",
+    "github_models",
     "cerebras",
     "sambanova",
+    "ollama",
+)
+
+# Structured JSON jobs (analyst / intent / referee / classifier): prefer providers
+# with reliable json_object / json_schema before free OpenRouter chat models.
+STRUCTURED_PROVIDER_PRIORITY = (
+    "groq",
+    "gemini",
+    "openai",
+    "anthropic",
     "mistral",
-    "github_models",
     "cohere",
+    "openrouter",
+    "github_models",
+    "cerebras",
+    "sambanova",
     "ollama",
 )
 

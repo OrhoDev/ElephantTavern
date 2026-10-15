@@ -14,3 +14,5 @@ ruamel.yaml>=0.18.0
 google-genai>=1.0.0
 Pillow>=10.0.0
 tenacity>=8.2.0
+# Optional dev-only (Cursor SDK narrator/analyst when ET_ALLOW_DEV_CURSOR_LLM=1)
+# cursor-sdk

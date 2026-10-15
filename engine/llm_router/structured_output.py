@@ -19,6 +19,7 @@ from engine.narration_panels.narration_stream import (
     NarrationDialogueStreamParser,
     NarrationTextEvent,
     StreamEvent,
+    StreamPhaseEvent,
 )
 from engine.narration_panels.repair import parse_narration_with_repair
 from engine.narration_panels.schemas import build_narration_schema, validate_narration_document
@@ -27,9 +28,12 @@ from engine.narration_panels.splice import splice_narration_and_dialogue
 logger = logging.getLogger(__name__)
 
 
-def narrator_structured_kwargs(active_roster: List[dict]) -> Dict[str, Any]:
+def narrator_structured_kwargs(
+    active_roster: List[dict],
+    context: Optional[dict] = None,
+) -> Dict[str, Any]:
     return {
-        "json_schema": build_narration_schema(active_roster),
+        "json_schema": build_narration_schema(active_roster, context=context),
         "json_schema_name": "narration_spliced",
         "json_schema_strict": True,
     }
@@ -54,6 +58,7 @@ def narration_few_shot_from_world_entry(
     tier: str = "",
     roster: Optional[List[dict]] = None,
     allow_generic_fallback: bool = False,
+    fallback_generic_on_reject: bool = True,
     prefer_generic: bool = False,
 ) -> Optional[Dict[str, str]]:
     return narration_few_shot_from_world(
@@ -61,6 +66,7 @@ def narration_few_shot_from_world_entry(
         tier=tier,
         roster=roster,
         allow_generic_fallback=allow_generic_fallback,
+        fallback_generic_on_reject=fallback_generic_on_reject,
         prefer_generic=prefer_generic,
     )
 
@@ -137,10 +143,14 @@ async def stream_structured_narration(
         doc = parse_narration_response(content, active_roster=active_roster)
         if doc:
             segments = splice_narration_and_dialogue(doc["narration"], doc["dialogue"])
+            dialogue_phase_sent = False
             for seg in segments:
                 if seg.get("type") == "narration":
                     await _dispatch(NarrationTextEvent(text=str(seg.get("text") or "")))
                 elif seg.get("type") == "dialogue":
+                    if not dialogue_phase_sent:
+                        await _dispatch(StreamPhaseEvent(phase="dialogue"))
+                        dialogue_phase_sent = True
                     did = str(seg.get("id") or "")
                     speaker = str(seg.get("speaker") or "")
                     if did:

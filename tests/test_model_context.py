@@ -9,11 +9,23 @@ from engine.model_context import (
     context_window_tokens,
     fit_task_user_prompt,
     intent_text_limits,
+    is_small_generative_model,
     ollama_num_ctx,
     plan_context_pack,
     referee_lore_char_budget,
     user_prompt_char_budget,
 )
+
+
+def test_small_model_detection_and_light_dialogue_contract():
+    assert is_small_generative_model("openai/gpt-oss-20b") is True
+    assert is_small_generative_model("llama-3.1-8b-instant") is True
+    assert is_small_generative_model("openai/gpt-oss-120b") is False
+    assert is_small_generative_model("llama-3.3-70b") is False
+    ctx = {"token_economy": {}}
+    apply_context_window_pack(ctx, provider="openai", model="acme/story-20b")
+    assert ctx["token_economy"]["light_dialogue_contract"] is True
+    assert ctx["token_economy"].get("compact_narration_system") is not True
 
 
 def test_window_hints_prefer_model_over_provider_default():

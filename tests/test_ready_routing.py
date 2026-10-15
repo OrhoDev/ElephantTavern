@@ -26,12 +26,27 @@ def test_ready_routing_openrouter_only_is_hop_zero(monkeypatch):
     narrator = routing["narrator"].assignments
     assert narrator[0].provider == "openrouter"
     assert narrator[0].model == STORY_MODELS["openrouter"]
-    assert "llama-3.3-70b-instruct:free" in narrator[0].model
+    assert narrator[0].model == "google/gemma-4-31b-it:free"
     fast = routing["classifier"].assignments[0]
     assert fast.provider == "openrouter"
     assert fast.model == FAST_MODELS["openrouter"]
-    assert "llama-3.1-8b-instruct:free" in fast.model
+    assert "gemma-4" in fast.model or fast.model.endswith(":free")
     assert "cerebras" not in [a.provider for a in narrator[:1]]
+
+
+def test_ready_routing_structured_prefers_groq_over_openrouter(monkeypatch):
+    _no_ollama(monkeypatch)
+
+    def fake_key(name):
+        if name in ("OPENROUTER_API_KEY", "GROQ_API_KEY", "GEMINI_API_KEY"):
+            return "sk-test"
+        return None
+
+    monkeypatch.setattr("engine.keys.get_key", fake_key)
+    routing = build_ready_routing(prefer="openrouter")
+    assert routing["narrator"].assignments[0].provider == "openrouter"
+    assert routing["analyst"].assignments[0].provider == "groq"
+    assert routing["classifier"].assignments[0].provider == "groq"
 
 
 def test_free_tier_reorders_configured_openrouter_first(monkeypatch):

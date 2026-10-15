@@ -74,6 +74,7 @@ def tier_supports_incremental_stream(tier: StructuredOutputTier) -> bool:
     return tier in (
         StructuredOutputTier.JSON_SCHEMA_STRICT,
         StructuredOutputTier.JSON_OBJECT,
+        StructuredOutputTier.FORCED_TOOL_CALL,
     )
 
 

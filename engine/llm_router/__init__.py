@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import time
 from contextvars import ContextVar
@@ -38,6 +39,26 @@ _last_llm_route: ContextVar[Optional[dict[str, Any]]] = ContextVar(
 _last_stream_usage: ContextVar[Optional[tuple[int, int]]] = ContextVar(
     "last_stream_usage", default=None
 )
+# Optional async callable(dict) for live NDJSON status during long failover waits.
+_stream_status_emit: ContextVar[Optional[Callable[..., Any]]] = ContextVar(
+    "stream_status_emit", default=None
+)
+
+
+def set_stream_status_emit(emit: Optional[Callable[..., Any]]) -> None:
+    _stream_status_emit.set(emit)
+
+
+async def _emit_stream_status(**payload: Any) -> None:
+    emit = _stream_status_emit.get()
+    if emit is None:
+        return
+    try:
+        result = emit(payload)
+        if hasattr(result, "__await__"):
+            await result  # type: ignore[misc]
+    except Exception:
+        pass
 
 
 def _resolved_model(assignment: ModelAssignment, kwargs: dict) -> str:
@@ -290,6 +311,8 @@ def _call_provider_sync(
         "model": assignment.model,
         **kwargs,
     }
+    if assignment.provider == "openrouter" and assignment.or_model_route:
+        call_kwargs["or_model_route"] = list(assignment.or_model_route)
 
     if provider == "groq":
         from engine.engine_groq import ask as _ask
@@ -316,6 +339,90 @@ def _call_provider_sync(
         return _ask_compat(prompt, system, provider=provider, **call_kwargs)
 
     raise ValueError(f"Unknown provider: {provider!r}")
+
+
+def _try_cursor_dev_ask(
+    task: str,
+    prompt: str,
+    system: str,
+    kwargs: dict,
+    *,
+    require_ok: bool = True,
+) -> Optional[tuple[str, int, int, str]]:
+    """Call Cursor when configured. If require_ok, only return successful replies."""
+    from engine.dev_cursor_llm import cursor_dev_llm_enabled, cursor_dev_ask, cursor_dev_model_id
+
+    if not cursor_dev_llm_enabled(task):
+        return None
+    js = kwargs.get("json_schema") if isinstance(kwargs.get("json_schema"), dict) else None
+    out = cursor_dev_ask(
+        task,
+        prompt,
+        system,
+        max_tokens=kwargs.get("max_tokens"),
+        json_schema=js,
+    )
+    if require_ok and (not out or out[3] != "cursor_dev_ok"):
+        status = out[3] if out else "cursor_dev_failed"
+        logger.warning(
+            "[llm_router] task=%r cursor_dev unavailable (%s); continuing provider chain",
+            task,
+            status,
+        )
+        return None
+    return out
+
+
+def _finish_cursor_dev(
+    task: str,
+    content: str,
+    p: int,
+    c: int,
+    status: str,
+    *,
+    skipped: Optional[list] = None,
+    failed: Optional[list] = None,
+) -> tuple[str, int, int, str]:
+    from engine.dev_cursor_llm import cursor_dev_model_id
+
+    model = cursor_dev_model_id(task)
+    skipped = list(skipped or [])
+    failed = list(failed or [])
+    logger.info(
+        "[llm_router] task=%r using cursor_dev/%s%s",
+        task,
+        model,
+        f" (after: {', '.join(failed)})" if failed else "",
+    )
+    _set_last_llm_route(
+        "cursor_dev",
+        model,
+        task=task,
+        skipped=skipped,
+        failed=failed,
+        structured_output="cursor_dev",
+        schema_dropped=False,
+    )
+    try:
+        from engine.llm_debug import record_llm_response
+
+        record_llm_response(
+            task,
+            content,
+            p,
+            c,
+            status,
+            provider="cursor_dev",
+            model=model,
+            skipped=skipped,
+            failed=failed,
+            fallback_used=bool(skipped or failed),
+            structured_output="cursor_dev",
+            schema_dropped=False,
+        )
+    except Exception:
+        pass
+    return content, p, c, status
 
 
 def ask_sync(
@@ -390,6 +497,14 @@ def ask_sync(
             pass
         return content, p, c, status
 
+    from engine.dev_cursor_llm import cursor_dev_primary
+
+    if cursor_dev_primary():
+        cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
+        if cursor_out is not None:
+            content, p, c, status = cursor_out
+            return _finish_cursor_dev(task, content, p, c, status)
+
     # A schema-dropped answer is kept as the fallback result; only a later hop that
     # still enforces the schema is worth an extra call.
     held: Optional[tuple] = None
@@ -461,6 +576,13 @@ def ask_sync(
     if held is not None:
         return _finish(*held)
 
+    cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
+    if cursor_out is not None:
+        content, p, c, status = cursor_out
+        return _finish_cursor_dev(
+            task, content, p, c, status, skipped=skipped, failed=failed
+        )
+
     if skipped:
         logger.error(
             f"[llm_router] task='{task}' exhausted fallbacks. "
@@ -501,6 +623,8 @@ async def _call_provider_stream(assignment, prompt, system, **kwargs):
         "model": assignment.model,
         **kwargs,
     }
+    if assignment.provider == "openrouter" and assignment.or_model_route:
+        call_kwargs["or_model_route"] = list(assignment.or_model_route)
     if provider == "groq":
         from engine.engine_groq import ask_stream as _ask_stream
         return _ask_stream(prompt, system, **call_kwargs)
@@ -541,6 +665,22 @@ async def ask_stream(
         logger.error(f"[llm_router] No config for task '{task}'")
         yield f"[Routing error: unknown task '{task}']"
         return
+
+    from engine.dev_cursor_llm import cursor_dev_primary, cursor_dev_model_id
+
+    if cursor_dev_primary():
+        cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
+        if cursor_out is not None:
+            content, p, c, _status = cursor_out
+            set_last_stream_usage(p, c)
+            _finish_cursor_dev(task, content, p, c, _status)
+            # One shot: fake 160-char JSON chunks pause between narration and
+            # dialogue fields and look like the stream cut out mid-message.
+            text = str(content or "")
+            if text:
+                yield text
+            await asyncio.sleep(0)
+            return
 
     last_error: Optional[Exception] = None
     skipped: list[str] = []
@@ -713,6 +853,31 @@ async def ask_stream(
         for e in stream_fallback_log
         if isinstance(e, dict)
     ]
+    await _emit_stream_status(
+        type="status",
+        phase="narrator_fallback",
+        message="Primary narrator providers failed; trying Cursor fallback…",
+        failed=failed_hops[:4],
+    )
+    cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
+    if cursor_out is not None:
+        content, p, c, status = cursor_out
+        set_last_stream_usage(p, c)
+        _finish_cursor_dev(
+            task,
+            content,
+            p,
+            c,
+            status,
+            skipped=skipped,
+            failed=failed_hops,
+        )
+        text = str(content or "")
+        if text:
+            yield text
+        await asyncio.sleep(0)
+        return
+
     yield _format_exhausted_message(
         task,
         skipped=skipped,
@@ -758,6 +923,19 @@ def make_analyst_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Call
         return content, p_tok, c_tok, status
 
     return analyst_fn
+
+
+def make_style_steering_ask_fn(routing_cfg: Any = None, usage: Optional[dict] = None) -> Callable:
+    """Fast-chain summarizer. Separate from analyst so extract stays isolated."""
+
+    def style_fn(prompt, system="", **kw):
+        content, p_tok, c_tok, status = ask_sync(
+            "style_steering", prompt, system, routing_config=routing_cfg, **kw
+        )
+        _accumulate_usage(usage, "style_steering", p_tok, c_tok)
+        return content, p_tok, c_tok, status
+
+    return style_fn
 
 
 def make_classifier_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Callable:

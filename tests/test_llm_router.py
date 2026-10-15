@@ -239,6 +239,76 @@ def test_gemini_503_triggers_capacity_cooldown():
     clear_provider_cooldown()
 
 
+def test_gemini_quota_exhausted_uses_long_cooldown():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        cooldown_remaining_s,
+        note_provider_failure,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "[Stream Error: 429 RESOURCE_EXHAUSTED. {'error': {'code': 429, "
+        "'message': 'You exceeded your current quota, please check your plan'}}]"
+    )
+    assert note_provider_failure("gemini", blob) >= 200
+    assert cooldown_remaining_s("gemini") > 200
+    clear_provider_cooldown()
+
+
+def test_groq_schema_error_triggers_client_schema_cooldown():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        is_hard_client_schema_error,
+        note_provider_failure,
+        provider_in_cooldown,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "invalid JSON schema for response_format: 'narration_spliced': "
+        "/properties/dialogue/items/properties/text/pattern: "
+        "pattern uses unsupported regex features (lookarounds/backrefs)"
+    )
+    assert is_hard_client_schema_error(blob)
+    secs = note_provider_failure("groq", blob)
+    assert secs is not None and secs >= 60
+    assert provider_in_cooldown("groq")
+    clear_provider_cooldown()
+
+
+def test_cooled_down_provider_skip_reason_includes_remaining():
+    from engine.llm_router.cooldowns import clear_provider_cooldown, mark_provider_rate_limited
+    from engine.llm_router import _provider_skip_reason
+
+    clear_provider_cooldown()
+    mark_provider_rate_limited("mistral", "rate limit", cooldown_s=90)
+    reason = _provider_skip_reason("mistral", {})
+    assert reason is not None
+    assert "rate limited" in reason
+    assert "s" in reason
+    clear_provider_cooldown()
+
+
+def test_invalid_api_key_marks_provider_cooldown():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        cooldown_remaining_s,
+        note_provider_failure,
+        provider_in_cooldown,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "API Error: {'error': {'message': 'Incorrect API key provided: b2b104*****d97e.', "
+        "'type': 'authentication_error', 'code': 'invalid_api_key'}}"
+    )
+    assert note_provider_failure("sambanova", blob) is not None
+    assert provider_in_cooldown("sambanova")
+    assert cooldown_remaining_s("sambanova") > 60
+    clear_provider_cooldown()
+
+
 def test_payment_required_402_triggers_cooldown_and_fallback():
     from engine.llm_router.cooldowns import (
         active_cooldowns,

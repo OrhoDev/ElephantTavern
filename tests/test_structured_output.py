@@ -68,6 +68,21 @@ def test_strip_additional_properties_removes_nested_keys():
     assert "additionalProperties" not in cleaned["properties"]["x"]
 
 
+def test_sanitize_openai_compatible_schema_drops_lookaround_patterns():
+    from engine.provider_json_schema import sanitize_openai_compatible_schema
+
+    raw = {
+        "type": "object",
+        "properties": {
+            "ok": {"type": "string", "pattern": r"^[A-Z]+$"},
+            "bad": {"type": "string", "pattern": r"^(?!x).+"},
+        },
+    }
+    cleaned = sanitize_openai_compatible_schema(raw)
+    assert cleaned["properties"]["ok"]["pattern"] == r"^[A-Z]+$"
+    assert "pattern" not in cleaned["properties"]["bad"]
+
+
 def _schema_types(node, acc=None):
     acc = [] if acc is None else acc
     if isinstance(node, dict):
