@@ -151,7 +151,7 @@ def test_normalize_spawn_entity():
     assert norm["entity_id"] == SPAWN_ID
 
 
-def test_analyst_pipeline_spawns_npc():
+def test_analyst_pipeline_does_not_spawn_from_arrival_verb():
     sm = StateManager(world_name="ashfall_crossing")
     player = _player_char(sm)
     ctx = create_context(
@@ -167,29 +167,18 @@ def test_analyst_pipeline_spawns_npc():
 
     def ask_fn(prompt, system="", **kw):
         if "Extract durable" in prompt:
-            assert "WORLD ROSTER" in prompt
-            assert SPAWN_ID in prompt
-            return (
-                '{"changes": [{"type": "spawn_entity", "entity_id": "'
-                + SPAWN_ID
-                + '", '
-                '"evidence": "Jordan Reed pushes through the gate line.", "confidence": 0.91}]}',
-                0,
-                0,
-                "ACTIVE",
-            )
+            return ('{"changes": []}', 0, 0, "ACTIVE")
         return ('{"status": "clean"}', 0, 0, "ACTIVE")
 
     out = execute_analyst_pipeline(
-        "Narrator: Jordan Reed pushes through the gate line and joins Mira.",
+        "Narrator: Jordan Reed arrives and pushes through the gate line beside Mira.",
         ctx,
         ask_fn,
         persist_changes=False,
     )
-    assert len(ctx["characters"]) == 2
-    committed = [e for e in out.get("extractions") or [] if e.get("type") == "spawn_entity"]
-    assert committed and committed[0].get("committed") is True
-    assert is_entity_in_active_scene(SPAWN_ID, ctx)
+    assert len(ctx["characters"]) == 1
+    assert not any(e.get("type") == "spawn_entity" for e in (out.get("extractions") or []))
+    assert not is_entity_in_active_scene(SPAWN_ID, ctx)
 
 
 def test_player_spawn_command_injects_authored_roster():
@@ -280,6 +269,124 @@ def test_analyst_pipeline_blocks_player_despawn():
     assert len(ctx["characters"]) == 1
     blocked = [e for e in out.get("extractions") or [] if e.get("type") == "despawn_entity"]
     assert blocked and blocked[0].get("flag") == "protected_player"
+
+
+def test_arrival_verb_does_not_inject_spawn():
+    from engine.presence.arrival import maybe_inject_scene_arrival
+
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    spawn = sm.get_character(SPAWN_ID)
+    assert spawn
+    msg = f"Narrator: {spawn['name']} arrives and waves."
+    rows = maybe_inject_scene_arrival(msg, [], ctx)
+    assert not any(r.get("type") == "spawn_entity" for r in rows)
+
+
+def test_slides_in_and_comes_in_do_not_inject_spawn():
+    from engine.presence.arrival import maybe_inject_scene_arrival
+
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    spawn = sm.get_character(SPAWN_ID)
+    assert spawn
+    for msg in (
+        f"Narrator: {spawn['name']} slides in sideways through the porch door "
+        "like he timed the drama.",
+        f"Narrator: the check comes in while {spawn['name']} appears calm.",
+    ):
+        rows = maybe_inject_scene_arrival(msg, [], ctx)
+        assert not any(r.get("type") == "spawn_entity" for r in rows)
+
+
+def test_location_current_to_scene_injects_spawn_and_joins_cast():
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    ctx["turn_count"] = 6
+    ctx["memory_session_id"] = "arrival-loc"
+    spawn = sm.get_character(SPAWN_ID)
+    assert spawn
+    display = str(spawn.get("name") or SPAWN_ID)
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return (
+                '{"changes": [{"type": "attribute", "entity": "'
+                + display
+                + '", "attribute": "location.current", "new_value": "Crossing Gate", '
+                '"confidence": 0.9}, {"type": "milestone", "content": "'
+                + display
+                + ' arrives at the gate.", "confidence": 0.84}]}',
+                0,
+                0,
+                "ACTIVE",
+            )
+        return ('{"status": "clean"}', 0, 0, "ACTIVE")
+
+    out = execute_analyst_pipeline(
+        f"Narrator: {display} arrives and waves beside Mira.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert is_entity_in_active_scene(SPAWN_ID, ctx)
+    spawns = [e for e in out.get("extractions") or [] if e.get("type") == "spawn_entity"]
+    assert spawns and spawns[0].get("committed") is True
+    locs = [
+        e
+        for e in out.get("extractions") or []
+        if e.get("type") == "attribute" and e.get("attribute") == "location.current"
+    ]
+    assert locs and locs[0].get("committed") is True, locs
+    assert locs[0].get("flag") not in {
+        "witness_blocked",
+        "entity_not_in_scene",
+        "location_interior",
+    }
+
+
+def test_milestone_alone_does_not_summon_offcast_npc():
+    from engine.presence.arrival import maybe_inject_scene_arrival
+
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    spawn = sm.get_character(SPAWN_ID)
+    display = str((spawn or {}).get("name") or SPAWN_ID)
+    # Name present, no analyst location.current — verbs do not summon.
+    rows = maybe_inject_scene_arrival(
+        f"Narrator: Someone mentions {display} in passing.",
+        [{"type": "milestone", "content": f"{display} is important.", "confidence": 0.9}],
+        ctx,
+    )
+    assert not any(r.get("type") == "spawn_entity" for r in rows)
 
 
 def test_analyst_does_not_mint_unresolved_entities(monkeypatch):

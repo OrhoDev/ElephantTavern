@@ -40,8 +40,10 @@ def apply_player_location_follow(
     """When the session player moves (analyst ``location.current``), drag ``scene``.
 
     Only the player drags the scene: an NPC walking out must not relocate it.
-    Scene commit stamps the session player's ``location.current`` only;
-    companions on the scene roster need analyst ``location.current`` or despawn.
+    Scene commit stamps the session player's ``location.current`` only.
+    Other cast members stay when this batch commits their destination
+    ``location.current`` or ``spawn_entity``, or the player input names them;
+    everyone else leaves the cast wing with a durable off-scene location.
     """
     name = str(entity_name or "").strip()
     if not name:
@@ -58,6 +60,11 @@ def apply_player_location_follow(
     info = commit_scene_move(context, new_location)
     if not info:
         return None
+    if int(context.get("_ese_apply_depth") or 0) > 0:
+        context["_player_site_travel_batch"] = {
+            "previous": str(info.get("previous") or ""),
+            "new": str(info.get("label") or new_location or "").strip(),
+        }
     return apply_scene_side_effects(context, source="analyst", move_info=info)
 
 

@@ -9,7 +9,6 @@ from engine.location.session import (
     _GENERIC_PLACE_LABELS,
     _THRESHOLD_KEYS,
     _destination_from_transit_label,
-    _is_habitable_room,
     _is_interior_room,
     _is_new_site_label,
     _is_transit_landmark,
@@ -29,7 +28,7 @@ _LOCATION_MOVE_RE = re.compile(
     r"(?ix)"
     r"\b(?:"
     r"enter(?:s|ed|ing)?"
-    r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to)"
+    r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|toward|towards)"
     r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:into|to|for|out(?:\s+to)?)"
     r"|go(?:es)?\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|went\s+(?:back\s+)?(?:in(?:to)?|to)"
@@ -62,6 +61,7 @@ _LOCATION_MOVE_RE = re.compile(
     r"|pull(?:s|ed|ing)?\s+up\s+(?:at|to|in|outside)"
     r"|park(?:s|ed|ing)?\s+(?:at|in|outside|near|by)"
     r"|show(?:s|ed|ing)?\s+up\s+(?:at|to|in)"
+    r"|direct(?:s|ed|ing)?\s+(?:myself|yourself|ourselves)?\s+to"
     r")\s+"
     r"(?:the\s+|a\s+|an\s+)?"
     r"([^\n,.!?]{2,80})"
@@ -112,6 +112,19 @@ def extract_explicit_location_label(
         captured = _trim_to_place_head(captured)
         if not captured:
             continue
+        # "step into the lane and start walking toward Ember Market" — first verb
+        # captures the lane clause; peel a nested travel phrase inside the capture.
+        if re.search(
+            r"(?ix)\b(?:and\s+)?(?:start\s+)?"
+            r"(?:walk(?:s|ed|ing)?|head(?:s|ed|ing)?|go(?:es|ing)?|"
+            r"run(?:s|ning)?|trek(?:s|ed|ing)?|make(?:s|ing)?)\b",
+            captured,
+        ):
+            nested = extract_explicit_location_label(captured, context)
+            if nested and not same_location_label(nested, captured):
+                captured = _trim_to_place_head(nested) or nested
+                if not captured or not is_location_value_sane(captured):
+                    continue
         # "head out the door and trek to X" — the greedy capture swallows
         # the later verb. Resume after the threshold noun.
         cap_key = loose_location_key(captured)
@@ -224,14 +237,46 @@ def player_location_extract_is_actionable(
     if not new:
         return False
     scene = ""
+    soft = ""
     if isinstance(context, dict):
         scene = str(context.get("scene") or "").strip()
+        soft = str(context.get("_soft_travel_label") or "").strip()
     if scene and same_location_label(scene, new):
+        # Soft Tier-A may already have moved the HUD; still allow durable stamp.
+        if soft and same_location_label(soft, new):
+            return True
         return False
     established = turn_establishes_place(str(turn_text or ""), context)
     if established and same_location_label(established, new):
         return True
     return turn_supports_analyst_location(context, new, str(turn_text or ""))
+
+
+def analyst_location_corroborated(
+    context: Optional[dict],
+    entity_name: str,
+    new_label: str,
+    turn_text: str,
+    *,
+    is_player: bool,
+) -> bool:
+    """Structural rejects only; semantic proof is the extractor LLM, not word overlap."""
+    _ = entity_name, turn_text, is_player
+    new = str(new_label or "").strip()
+    if not new:
+        return False
+    if location_is_fixture_or_threshold(new):
+        return False
+    scene = ""
+    soft = ""
+    if isinstance(context, dict):
+        scene = str(context.get("scene") or "").strip()
+        soft = str(context.get("_soft_travel_label") or "").strip()
+    if scene and same_location_label(scene, new):
+        if soft and same_location_label(soft, new):
+            return True
+        return False
+    return True
 
 
 def _label_has_hint(label: str, hints: tuple[str, ...]) -> bool:
@@ -302,11 +347,19 @@ def turn_establishes_place(
     return None
 
 
-def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str, Any]]:
+def commit_scene_move(
+    context: Optional[dict],
+    label: str,
+    *,
+    stamp_player: bool = True,
+    mark_explicit_turn: bool = True,
+) -> Optional[Dict[str, Any]]:
     """Single scene writer for travel language and ``/location``.
 
-    Registers a session node, sets ``context['scene']``, and stamps the
-    session player's ``location.current`` only. Returns move info or None
+    Registers a session node and sets ``context['scene']``. By default also stamps
+    the session player's ``location.current`` and marks
+    ``_explicit_location_move_turn``. Soft HUD/encounter commits may omit those so
+    the analyst still owns durable ``location.current``. Returns move info or None
     when the scene already matches. Does not interpret travel verbs.
     Occupancy (drop/inject) is always ``after_scene_commit`` from callers —
     not from this function.
@@ -324,22 +377,24 @@ def commit_scene_move(context: Optional[dict], label: str) -> Optional[Dict[str,
     if previous and loose_location_key(previous) == loose_location_key(label):
         return None
     context["scene"] = label
-    try:
-        from engine.presence.travel import stamp_player_on_scene_commit
+    if stamp_player:
+        try:
+            from engine.presence.travel import stamp_player_on_scene_commit
 
-        stamp_player_on_scene_commit(context, label)
-    except Exception:
-        pass
+            stamp_player_on_scene_commit(context, label)
+        except Exception:
+            pass
     try:
         from engine.context.session_persist import seed_session_roster_locations
 
         seed_session_roster_locations(context)
     except Exception:
         pass
-    try:
-        context["_explicit_location_move_turn"] = int(context.get("turn_count") or 0)
-    except (TypeError, ValueError):
-        pass
+    if mark_explicit_turn:
+        try:
+            context["_explicit_location_move_turn"] = int(context.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            pass
     return {"label": label, "previous": previous}
 
 
@@ -348,14 +403,21 @@ def apply_explicit_location_move(
     *,
     user_input: str = "",
     narration: str = "",
+    durable: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Move live ``scene`` when travel language names a new site *or habitable room*.
+    """Move live ``scene`` when **player-input** travel language names a new site.
 
+    Only ``user_input`` is scanned for travel verbs. Narration is ignored here so
+    NPC/crowd movement in narrator prose does not relocate the session player.
     Bathrooms, doors, booths, and waypoints of the current place are not
     transfers. Kitchen/bedroom/office update the HUD; occupancy still uses the
     parent site so apartment siblings do not despawn.
     Occupancy runs after this so a new diner is a new site, not ``same_site``.
     ``/location`` still calls ``commit_scene_move`` directly.
+
+    When ``durable`` is False, only the HUD scene moves (for occupancy/encounters);
+    player ``location.current`` and ``_explicit_location_move_turn`` are left for
+    the analyst / post-analyst fallback.
     """
     if not isinstance(context, dict):
         return None
@@ -363,24 +425,51 @@ def apply_explicit_location_move(
 
     if is_location_locked(context):
         return None
-    label = extract_explicit_location_label(
-        f"{user_input or ''}\n{narration or ''}",
-        context,
-    )
+    label = extract_explicit_location_label(str(user_input or ""), context)
     if not label or should_skip_location_transfer(label, context):
         return None
-    return commit_scene_move(context, label)
+    info = commit_scene_move(
+        context,
+        label,
+        stamp_player=bool(durable),
+        mark_explicit_turn=bool(durable),
+    )
+    if info and not durable:
+        context["_soft_travel_label"] = str(info.get("label") or label).strip()
+        info = dict(info)
+        info["durable"] = False
+    return info
 
 
-_OUTDOOR_SETTING_CUE_RE = re.compile(
-    r"(?ix)"
-    r"\b("
-    r"street|sidewalk|curb|stoop|walk-up|walkup|driveway|parking\s+lot|"
-    r"outdoors|outside|open\s+air|cold\s+air|gray\s+air|grey\s+air|"
-    r"car\s+heater|start(?:s|ed|ing)?\s+the\s+engine|in\s+the\s+car|"
-    r"February\s+in\s+Toronto"
-    r")\b"
-)
+def finalize_soft_travel_as_durable(context: Optional[dict]) -> Optional[Dict[str, Any]]:
+    """Stamp player location after a soft HUD travel when the analyst did not."""
+    if not isinstance(context, dict):
+        return None
+    label = str(context.get("_soft_travel_label") or "").strip()
+    if not label:
+        return None
+    from engine.location.resolve import scene_committed_this_turn
+
+    if scene_committed_this_turn(context):
+        context.pop("_soft_travel_label", None)
+        return None
+    scene = str(context.get("scene") or "").strip()
+    if scene and loose_location_key(scene) != loose_location_key(label):
+        # Soft label no longer matches live scene; drop the pending stamp.
+        context.pop("_soft_travel_label", None)
+        return None
+    try:
+        from engine.presence.travel import stamp_player_on_scene_commit
+
+        stamp_player_on_scene_commit(context, label)
+    except Exception:
+        pass
+    try:
+        context["_explicit_location_move_turn"] = int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        pass
+    context.pop("_soft_travel_label", None)
+    return {"label": label, "previous": scene or "", "source": "soft_travel_finalize"}
 
 
 def infer_scene_label_from_story_prose(
@@ -389,32 +478,8 @@ def infer_scene_label_from_story_prose(
     narration: str = "",
     context: Optional[dict] = None,
 ) -> Optional[str]:
-    """Outdoor exit cue only — no narration place-noun or travel inference.
-
-    Scene changes from prose go through analyst extract; this net only handles
-    the narrow indoor→street case when outdoor cues appear in narration.
-    """
-    ctx = context if isinstance(context, dict) else {}
-    narr = str(narration or "").strip()
-    if not narr:
-        return None
-    scene = str(ctx.get("scene") or "").strip()
-    if not scene or not _OUTDOOR_SETTING_CUE_RE.search(narr):
-        return None
-    scene_key = loose_location_key(scene)
-    indoor_site = any(
-        hint in scene_key
-        for hint in (
-            "diner", "apartment", "kitchen", "bedroom", "livingroom",
-            "house", "cafe", "restaurant", "office", "inside",
-        )
-    ) or _is_habitable_room(scene)
-    if not indoor_site:
-        return None
-    for candidate in ("Street", "Outside", "Sidewalk"):
-        node = register_session_location(ctx, candidate)
-        if node:
-            return str(node.get("name") or candidate).strip() or candidate
+    """Retired. Weather and street nouns are not a location."""
+    del user_input, narration, context
     return None
 
 

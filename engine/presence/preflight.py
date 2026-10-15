@@ -14,8 +14,13 @@ def apply_tier_a_location_move(
     user_input: str = "",
     run_encounter: bool = True,
     tier_a_source: str = "regex_tier_a",
+    durable: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Player-input-only travel regex (no narration). Optionally runs occupancy finalize."""
+    """Player-input-only travel regex (no narration). Optionally runs occupancy finalize.
+
+    When ``durable`` is False, scene/occupancy still update for the narrator, but
+    player ``location.current`` is not stamped so the analyst can own that write.
+    """
     from engine.location import apply_explicit_location_move
     from engine.presence.boundary import apply_scene_side_effects
 
@@ -23,6 +28,7 @@ def apply_tier_a_location_move(
         context,
         user_input=user_input,
         narration="",
+        durable=durable,
     )
     if not info or not isinstance(context, dict):
         return info
@@ -32,6 +38,11 @@ def apply_tier_a_location_move(
         )
         info = dict(info)
         info["finalize"] = fin
+        if not durable:
+            info["durable"] = False
+    elif not durable:
+        info = dict(info)
+        info["durable"] = False
     return info
 
 
@@ -69,6 +80,7 @@ def run_travel_occupancy_cycle(
     run_tier_a: bool = True,
     encounter_if_no_move: bool = False,
     tier_a_source: str = "regex_tier_a",
+    durable_tier_a: bool = True,
 ) -> Dict[str, Any]:
     """Drop inject locals, tier-A commit, optional encounter when scene did not move."""
     from engine.presence import drop_locals_before_site_transfer, try_schedule_encounter
@@ -91,6 +103,7 @@ def run_travel_occupancy_cycle(
                 context,
                 user_input=user_input,
                 tier_a_source=tier_a_source,
+                durable=durable_tier_a,
             )
             if loc_info:
                 out["loc_info"] = loc_info

@@ -42,6 +42,7 @@ _SITE_HINTS = _NEW_SITE_HINTS + _DWELLING_HINTS
 _WAYPOINT_KEYS = frozenset({
     "signpost", "lamppost", "streetlight", "mailbox", "crosswalk",
     "stoplight", "trafficlight", "hydrant",
+    "lane", "path", "alley",
 })
 _TRANSIT_PHRASES = (
     "on the way", "on their way", "on our way", "on his way", "on her way",
@@ -90,7 +91,11 @@ _MULTI_PLACE_HEADS = (
 
 def _normalize_travel_label(raw: str) -> str:
     s = re.sub(r"\s+", " ", str(raw or "")).strip(" \t\"'`")
-    s = re.split(r"\b(?:because|so that|and then|while)\b", s, maxsplit=1)[0].strip()
+    s = re.split(
+        r"\b(?:because|so that|and then|while|without|before|after)\b",
+        s,
+        maxsplit=1,
+    )[0].strip()
     return s.strip(" .,-")
 
 

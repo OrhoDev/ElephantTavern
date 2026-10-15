@@ -17,11 +17,20 @@ from engine.location.session import (
     location_is_room_or_threshold,
     register_session_location,
 )
+from engine.location.resolve import (
+    apply_resolved_turn_scene_move,
+    player_location_label_from_extractions,
+    resolve_turn_scene_move,
+    scene_committed_this_turn,
+    sync_turn_scene_from_resolve,
+)
 from engine.location.travel import (
+    analyst_location_corroborated,
     apply_explicit_location_move,
     commit_scene_move,
     extractions_committed_location,
     extract_explicit_location_label,
+    finalize_soft_travel_as_durable,
     infer_scene_label_from_story_prose,
     player_location_extract_is_actionable,
     same_location_label,
@@ -41,6 +50,8 @@ from engine.location.tree import (
 )
 
 __all__ = [
+    "apply_resolved_turn_scene_move",
+    "analyst_location_corroborated",
     "apply_explicit_location_move",
     "belongs_at_site",
     "build_location_index",
@@ -50,6 +61,7 @@ __all__ = [
     "commit_scene_move",
     "extractions_committed_location",
     "extract_explicit_location_label",
+    "finalize_soft_travel_as_durable",
     "format_location_display",
     "infer_scene_label_from_story_prose",
     "location_from_attrs",
@@ -60,7 +72,11 @@ __all__ = [
     "lookup_roster_location",
     "off_scene_location_clause",
     "player_location_extract_is_actionable",
+    "player_location_label_from_extractions",
     "register_session_location",
+    "resolve_turn_scene_move",
+    "scene_committed_this_turn",
+    "sync_turn_scene_from_resolve",
     "resolve_location_node",
     "same_location_label",
     "same_site",

@@ -416,18 +416,21 @@ def test_signpost_phrase_still_finds_real_destination():
         "scene": "Burger joint",
         "characters": [{"name": "Jack", "location": {"current": "Burger joint"}}],
     }
-    assert extract_explicit_location_label(
-        "They walk to the signpost on the way back to the apartment.",
-        context,
-    ) == "Apartment"
+    prose = "They walk to the signpost on the way back to the apartment."
+    assert extract_explicit_location_label(prose, context) == "Apartment"
     result = apply_explicit_location_move(
         context,
-        user_input="",
-        narration="They walk to the signpost on the way back to the apartment.",
+        user_input=prose,
+        narration="",
     )
     assert result is not None
     assert result["label"] == "Apartment"
     assert context["scene"] == "Apartment"
+    assert apply_explicit_location_move(
+        context,
+        user_input="",
+        narration=prose,
+    ) is None
 
 
 def _gate_ctx(**overrides):
@@ -454,6 +457,64 @@ def test_kinetic_flee_verbs_extract_authored_sites():
     assert extract_explicit_location_label("Jack sprints into the Gatehouse.", ctx) == "The Gatehouse"
     assert extract_explicit_location_label("We make for the Gatehouse.", ctx) == "The Gatehouse"
     assert extract_explicit_location_label("I run for it.", ctx) is None
+
+
+def test_step_into_lane_then_walk_toward_market():
+    ctx = {
+        "scene": "Crossing Gate",
+        "session_locations": [{"id": "ember", "name": "Ember Market", "parent": ""}],
+    }
+    prose = (
+        "I step into the lane and start walking toward Ember Market without waiting "
+        "for permission, then stop without turning fully back."
+    )
+    assert extract_explicit_location_label(prose, ctx) == "Ember Market"
+    assert apply_explicit_location_move(ctx, user_input=prose, narration="")["label"] == "Ember Market"
+
+
+def test_walk_toward_ledger_without_running_clause():
+    ctx = {
+        "scene": "Ember Market",
+        "session_locations": [{"id": "ledger", "name": "Ledger Row", "parent": ""}],
+    }
+    prose = (
+        "The debt board on Ledger Row catches me against my will. "
+        "I walk toward the Ledger without running, because running is confession."
+    )
+    label = extract_explicit_location_label(prose, ctx)
+    assert label == "Ledger" or label == "Ledger Row"
+    move = apply_explicit_location_move(ctx, user_input=prose, narration="")
+    assert move is not None
+    assert "running" not in (move.get("label") or "").lower()
+
+    ctx = {
+        "scene": "Ember Market",
+        "session_locations": [{"id": "ember", "name": "Ember Market", "parent": ""}],
+    }
+    user = (
+        "First cart I touch sells apricots that bounce like stones. I don't buy. I "
+        "circle once, let a kid with tin cups thread past me, and watch who watches "
+        "me back. A vendor with honest wrinkles gets my elbow on the board — not yet "
+        "a purchase, just presence."
+    )
+    narr = (
+        "The apricot vendor does not flinch when Jordan's elbow settles on the board. "
+        "A gray sash takes a slow, heavy step into the lane."
+    )
+    assert apply_explicit_location_move(ctx, user_input=user, narration=narr) is None
+    assert ctx["scene"] == "Ember Market"
+    from engine.location.resolve import resolve_turn_scene_move
+
+    resolved = resolve_turn_scene_move(ctx, user_input=user, narration=narr)
+    winner = (resolved.get("winner") or {}) if isinstance(resolved, dict) else {}
+    assert winner.get("source") != "player_travel" or winner.get("label") != "Lane"
+
+
+def test_lane_path_alley_are_waypoints_not_sites():
+    ctx = {"scene": "Ember Market", "session_locations": []}
+    assert extract_explicit_location_label("I walk into the lane.", ctx) is None
+    assert extract_explicit_location_label("I head down the path.", ctx) is None
+    assert extract_explicit_location_label("We slip into the alley.", ctx) is None
 
 
 def test_departure_verbs_extract_named_site_past_the_door():

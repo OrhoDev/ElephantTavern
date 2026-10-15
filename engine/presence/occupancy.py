@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.location import (
     belongs_at_site,
     location_index_from_context,
     loose_location_key as _loose,
+    same_site,
     site_key,
 )
 from engine.presence.chance import roll_encounter
@@ -281,6 +283,194 @@ def drop_old_site_occupants(
         departed.append(str(shown or name))
         _restore_leaver_location(context, str(shown or name), restore_label)
     return departed
+
+
+_CO_TRAVEL_RE = re.compile(
+    r"(?ix)\b(?:with|and)\s+([A-Za-z][\w\s'.\-]{0,40}?)(?:\s*,|\s+and\s+|\s+to\b|\s+head\b|\s+go\b|$)"
+)
+
+
+def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str]:
+    from engine.context import is_session_player
+
+    blob = str(user_input or "").strip()
+    if not blob:
+        return set()
+    roster = {
+        str(c.get("name") or "").strip().lower()
+        for c in (context.get("characters") or [])
+        if isinstance(c, dict)
+        and str(c.get("name") or "").strip()
+        and not is_session_player(c, context)
+    }
+    found: set[str] = set()
+    for m in _CO_TRAVEL_RE.finditer(blob):
+        fragment = str(m.group(1) or "").strip().lower()
+        for name in roster:
+            if name in fragment or fragment in name:
+                found.add(name)
+    for name in roster:
+        esc = re.escape(name)
+        if re.search(rf"(?ix)\b{esc}\s+and\s+i\b", blob):
+            found.add(name)
+        if re.search(rf"(?ix)\bi\s+and\s+{esc}\b", blob):
+            found.add(name)
+        if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc}\b", blob):
+            found.add(name)
+        first = name.split()[0] if name else ""
+        if first and first != name:
+            esc_first = re.escape(first)
+            if re.search(rf"(?ix)\b{esc_first}\s+and\s+i\b", blob):
+                found.add(name)
+            if re.search(rf"(?ix)\bi\s+and\s+{esc_first}\b", blob):
+                found.add(name)
+            if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc_first}\b", blob):
+                found.add(name)
+    return found
+
+
+def _roster_npc_candidates(context: Dict[str, Any]) -> List[tuple[str, str]]:
+    from engine.context import is_session_player
+
+    out: List[tuple[str, str]] = []
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        if is_session_player(row, context):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        key = str(
+            row.get("character_id") or row.get("char_key") or row.get("name") or ""
+        ).strip()
+        world_key = resolve_world_entity_key(key, context) or key
+        out.append((name, world_key))
+    return out
+
+
+def build_travel_keep_names(
+    context: Dict[str, Any],
+    *,
+    new_label: str,
+    applied_ops: Optional[List[Dict[str, Any]]] = None,
+    user_input: str = "",
+) -> set[str]:
+    """Lowercase display names that stay on the cast after a macro site change."""
+    keep = set(_travel_companion_names(user_input, context))
+    index = _location_index(context)
+    dest = str(new_label or "").strip()
+    from engine.context import get_active_character, is_session_player
+
+    for op in applied_ops or []:
+        if not isinstance(op, dict):
+            continue
+        op_type = str(op.get("type") or "").strip().lower()
+        if op_type == "spawn_entity":
+            shown = str(op.get("spawned_name") or "").strip().lower()
+            if shown:
+                keep.add(shown)
+            continue
+        if op_type != "attribute":
+            continue
+        if str(op.get("attribute") or "").strip() != "location.current":
+            continue
+        entity_name = str(op.get("entity") or "").strip()
+        if not entity_name:
+            continue
+        char = get_active_character(context, entity_name)
+        if char and is_session_player(char, context):
+            continue
+        loc = str(op.get("new_value") or "").strip()
+        if not loc or not dest or not same_site(loc, dest, index):
+            continue
+        shown = str((char or {}).get("name") or entity_name).strip().lower()
+        if shown:
+            keep.add(shown)
+    return keep
+
+
+def _cast_drop_restore_label(
+    record: Any,
+    departed_label: str,
+    index: Dict[str, Dict[str, Any]],
+) -> str:
+    """Authored home/work when it is the site they left; otherwise that site itself."""
+    departed = str(departed_label or "").strip()
+    if isinstance(record, dict):
+        authored = _authored_whereabouts(record)
+        if authored and departed and belongs_at_site(authored, departed, index):
+            return authored
+    return departed
+
+
+def sync_cast_on_player_site_change(
+    context: Dict[str, Any],
+    *,
+    previous: str,
+    new_label: str,
+    applied_ops: Optional[List[Dict[str, Any]]] = None,
+    user_input: str = "",
+) -> List[str]:
+    """Drop active NPCs who did not travel with the player to a new macro site.
+
+    Interior ``same_site`` moves are a no-op. Removed NPCs get durable
+    ``location.current`` restored so they stay in the world graph off the cast wing.
+    """
+    previous = str(previous or "").strip()
+    new_label = str(new_label or "").strip()
+    if not isinstance(context, dict) or not previous or not new_label:
+        return []
+    index = _location_index(context)
+    if same_site(previous, new_label, index):
+        return []
+    ui = str(user_input or context.get("_turn_user_input") or "")
+    keep = build_travel_keep_names(
+        context,
+        new_label=new_label,
+        applied_ops=applied_ops,
+        user_input=ui,
+    )
+    sm = context.get("state_manager")
+    world_roster = getattr(sm, "characters", None) or {}
+    removed: List[str] = []
+    for name, key in _roster_npc_candidates(context):
+        if name.strip().lower() in keep:
+            continue
+        record = world_roster.get(key) if key else None
+        restore = _cast_drop_restore_label(
+            record if isinstance(record, dict) else {},
+            previous,
+            index,
+        )
+        ok, shown = remove_entity_from_active_scene(key or name, context)
+        if not ok:
+            continue
+        shown_name = str(shown or name)
+        removed.append(shown_name)
+        _restore_leaver_location(context, shown_name, restore)
+    return removed
+
+
+def drop_cast_left_behind_on_player_travel(
+    context: Dict[str, Any],
+    departed_label: str,
+    *,
+    user_input: str = "",
+    narration: str = "",
+) -> List[str]:
+    """After a macro site commit, drop NPCs not traveling with the player."""
+    del narration
+    departed_label = str(departed_label or "").strip()
+    if not isinstance(context, dict) or not departed_label:
+        return []
+    return sync_cast_on_player_site_change(
+        context,
+        previous=departed_label,
+        new_label=str(context.get("scene") or "").strip(),
+        applied_ops=None,
+        user_input=str(user_input or context.get("_turn_user_input") or ""),
+    )
 
 
 def drop_locals_before_site_transfer(

@@ -7,6 +7,7 @@ from typing import Any, Dict
 from engine.presence.occupancy import (
     _SITE_LOCAL_INJECT_KEYS,
     drop_old_site_occupants,
+    sync_cast_on_player_site_change,
     try_schedule_encounter,
 )
 
@@ -17,13 +18,27 @@ def after_scene_commit(
     previous: str,
     source: str,
 ) -> Dict[str, Any]:
-    """Drop inject locals at the old site, then run occupancy inject at the new site."""
+    """Drop inject locals at the old site, then run occupancy inject at the new site.
+
+    Cast sync waits until the analyst ESE batch finishes so co-travel
+    ``location.current`` ops in the same turn can keep companions.
+    """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
     if prev:
         departed = drop_old_site_occupants(context, prev)
         if departed:
             out["departed"] = departed
+        if int(context.get("_ese_apply_depth") or 0) <= 0:
+            left = sync_cast_on_player_site_change(
+                context,
+                previous=prev,
+                new_label=str(context.get("scene") or "").strip(),
+                applied_ops=None,
+                user_input=str(context.get("_turn_user_input") or ""),
+            )
+            if left:
+                out["cast_left_behind"] = left
     context[_SITE_LOCAL_INJECT_KEYS] = []
     try:
         outcome = try_schedule_encounter(context)

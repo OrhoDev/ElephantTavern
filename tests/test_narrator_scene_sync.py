@@ -19,13 +19,13 @@ def test_extractions_committed_location_detects_attribute():
     assert extractions_committed_location([]) is False
 
 
-def test_infer_scene_outdoor_cue_from_indoor_frame():
+def test_infer_scene_outdoor_cue_is_not_a_location():
     ctx = {"scene": "Kim's Apartment", "session_locations": {}}
     label = infer_scene_label_from_story_prose(
         narration="You step onto the sidewalk; cold gray air wraps the street.",
         context=ctx,
     )
-    assert label
+    assert label is None
 
 
 def test_safety_net_skipped_when_analyst_committed():
@@ -69,7 +69,7 @@ def test_safety_net_does_not_infer_bar_from_dialogue_idiom():
     assert ctx.get("scene") == "Garage"
 
 
-def test_safety_net_commits_when_prose_moves_outdoors():
+def test_safety_net_does_not_move_on_outdoor_prose():
     ctx = {
         "scene": "Kim's Apartment",
         "characters": [
@@ -86,5 +86,5 @@ def test_safety_net_commits_when_prose_moves_outdoors():
         narration="Cold air on the sidewalk under gray February sky.",
         analyst_committed_location=False,
     )
-    assert out and out.get("source") == "safety_net"
-    assert str(ctx.get("scene") or "").strip() != "Kim's Apartment"
+    assert out is None
+    assert ctx.get("scene") == "Kim's Apartment"
