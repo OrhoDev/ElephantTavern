@@ -10,7 +10,6 @@ from engine.session_itinerary import (
     apply_itinerary_change,
     itinerary_prompt_block,
     set_session_itinerary,
-    user_input_references_plan,
 )
 
 
@@ -76,10 +75,6 @@ class SessionItineraryTests(unittest.TestCase):
         saved = _context_for_persistence(ctx)
         self.assertIn("session_itinerary", saved)
         self.assertEqual(saved["session_itinerary"][0]["label"], "Diner")
-
-    def test_plan_cue_regex(self):
-        self.assertTrue(user_input_references_plan("So, are we going to the place we agreed on next?"))
-        self.assertFalse(user_input_references_plan("I pick up the sweater."))
 
 
 if __name__ == "__main__":

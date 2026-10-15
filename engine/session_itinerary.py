@@ -10,15 +10,6 @@ from engine.location import loose_location_key
 _MAX_STOPS = 8
 _STOP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
-_PLAN_CUE_RE = re.compile(
-    r"(?ix)"
-    r"\b(?:"
-    r"where\s+next|where\s+are\s+we\s+going|agreed|we\s+said|after\s+that|"
-    r"place\s+we|next\s+stop|the\s+plan|itinerary|on\s+the\s+list"
-    r")\b"
-)
-
-
 def slugify_stop_id(label: str, explicit: Optional[str] = None) -> str:
     raw = str(explicit or "").strip().lower()
     if raw:
@@ -232,10 +223,6 @@ def itinerary_frame_line(context: Dict[str, Any]) -> str:
         return ""
     inner = block.replace("<session_itinerary>", "").replace("</session_itinerary>", "").strip()
     return f"Itinerary: {inner}"
-
-
-def user_input_references_plan(user_input: str) -> bool:
-    return bool(_PLAN_CUE_RE.search(str(user_input or "")))
 
 
 def pending_stop_labels(context: Dict[str, Any]) -> List[str]:

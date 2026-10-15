@@ -25,8 +25,10 @@ def normalize_item(raw: ItemInput) -> Dict[str, Any]:
         return {"id": slug, "name": s, "qty": 1}
     if not isinstance(raw, dict):
         return {"id": "item", "name": str(raw), "qty": 1}
-    name = str(raw.get("name") or raw.get("label") or raw.get("id") or "item").strip()
-    iid = str(raw.get("id") or name.lower().replace(" ", "_")[:64] or "item")
+    name = str(raw.get("name") or raw.get("label") or "").strip()
+    iid = str(raw.get("id") or name.lower().replace(" ", "_")[:64] or "item").strip() or "item"
+    if not name:
+        name = humanize_item_slug(iid) if iid != "item" else "item"
     qty = raw.get("qty", 1)
     try:
         q = int(qty)
@@ -37,6 +39,31 @@ def normalize_item(raw: ItemInput) -> Dict[str, Any]:
         if k in raw and raw[k] is not None:
             item[k] = raw[k]
     return item
+
+
+def humanize_item_slug(slug: str) -> str:
+    """Turn internal item ids (``ember-salt-vial``) into narrator-safe labels."""
+    s = str(slug or "").strip()
+    if not s:
+        return "?"
+    if " " in s and "-" not in s and "_" not in s:
+        return s
+    parts = re.split(r"[-_]+", s)
+    return " ".join(p.capitalize() for p in parts if p)
+
+
+def item_prompt_label(item: Dict[str, Any], catalog: Catalog = None) -> str:
+    """Display name for narrator/HUD prompts — never raw internal ids when avoidable."""
+    it = resolve_item_input(item, catalog) if catalog else normalize_item(item)
+    name = str(it.get("name") or "").strip()
+    iid = str(it.get("id") or "").strip()
+    if name and _loose_key(name) != _loose_key(iid):
+        return name
+    if catalog:
+        lib = lookup_catalog_entry(catalog, iid or name)
+        if lib and str(lib.get("name") or "").strip():
+            return str(lib["name"]).strip()
+    return humanize_item_slug(iid or name or "?")
 
 
 def lookup_catalog_entry(catalog: Catalog, spec: str) -> Optional[Dict[str, Any]]:
@@ -165,6 +192,34 @@ def resolve_item_input(raw: ItemInput, catalog: Catalog = None) -> Dict[str, Any
     return it
 
 
+def effective_inventory_for_character(
+    char: Dict[str, Any],
+    entity_attrs: Optional[Dict[str, Any]] = None,
+    catalog: Catalog = None,
+) -> List[Dict[str, Any]]:
+    """Resolve inventory for prompts: state, card loadout, then durable attrs."""
+    import json
+
+    st = (char.get("state") or {}).get("inventory")
+    if isinstance(st, list) and st:
+        return [resolve_item_input(x, catalog) for x in st]
+    top = default_inventory_list(char, catalog)
+    if top:
+        return top
+    attrs = entity_attrs if isinstance(entity_attrs, dict) else {}
+    raw = attrs.get("inventory.json") or attrs.get("inventory")
+    if isinstance(raw, list):
+        return [resolve_item_input(x, catalog) for x in raw]
+    if isinstance(raw, str) and raw.strip().startswith("["):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, list):
+            return [resolve_item_input(x, catalog) for x in parsed]
+    return []
+
+
 def default_inventory_list(char: Dict[str, Any], catalog: Catalog = None) -> List[Dict[str, Any]]:
     raw = char.get("inventory")
     if raw is None:
@@ -257,13 +312,20 @@ def remove_item(
     return 0, None
 
 
-def format_inventory_for_prompt(items: List[Dict[str, Any]], max_chars: int = 220) -> str:
+def format_inventory_for_prompt(
+    items: List[Dict[str, Any]],
+    max_chars: int = 220,
+    catalog: Catalog = None,
+) -> str:
     """Compact line for narrator context (token-bounded)."""
     if not items:
         return "none"
     parts: List[str] = []
-    for it in items:
-        name = str(it.get("name") or it.get("id") or "?")
+    for raw in items:
+        if not isinstance(raw, dict):
+            raw = normalize_item(raw)
+        it = resolve_item_input(raw, catalog) if catalog else normalize_item(raw)
+        name = item_prompt_label(it, catalog)
         q = it.get("qty", 1)
         try:
             qi = int(q)
@@ -303,7 +365,7 @@ def format_carried_items_detail(
             if key in seen:
                 continue
             seen.add(key)
-            label = str((lib or it).get("name") or it.get("name") or "?")
+            label = item_prompt_label(it, catalog)
             lines.append(f"{label} (shared stash): {blurb}")
 
     for char in characters:
@@ -324,7 +386,7 @@ def format_carried_items_detail(
             if key in seen:
                 continue
             seen.add(key)
-            label = str((lib or it).get("name") or it.get("name") or "?")
+            label = item_prompt_label(it, catalog)
             lines.append(f"{label} ({cname}): {blurb}")
     if not lines:
         return ""

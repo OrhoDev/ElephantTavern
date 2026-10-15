@@ -7,15 +7,11 @@ from typing import Any, Dict, List, Optional
 
 _MAX_SESSION_ITEMS = 50
 
-_ITEM_TRANSFER_RE = re.compile(
+_CLOSED_TRANSFER_OBJECT_RE = re.compile(
     r"(?ix)"
-    r"\b(?:"
-    r"buy|bought|purchase|paid|pay|give|gave|hand|handed|hold|holding|"
-    r"pick\s+up|picked\s+up|obtain|obtained|receive|received|gift|gifted|"
-    r"put\s+in|bag|basket|carry|carries|carrying|take|took|grab|grabbed|"
-    r"drop|dropped|lose|lost|sell|sold|discard|discarded|"
-    r"sweater|jacket|weapon|sword|charm|vial|potion|key|ring|coin"
-    r")\b"
+    r"\b(?:handed|handing)\s+(?:(?:him|her|them|me|you)\s+)?the\s+"
+    r"([A-Za-z][\w'’-]{1,48})"
+    r"|\bpicked\s+up\s+the\s+([A-Za-z][\w'’-]{1,48})"
 )
 
 
@@ -26,19 +22,57 @@ def inventory_emergent_enabled(context: Optional[Dict[str, Any]]) -> bool:
     return bool(systems.get("inventory_emergent", True))
 
 
-def item_transfer_material_hint(context: Optional[Dict[str, Any]]) -> bool:
-    """Conservative: durable possession should follow a clear transfer beat."""
-    ctx = context or {}
-    parts = [
-        str(ctx.get("_turn_user_input") or ""),
-        str(ctx.get("_turn_narration") or ""),
-    ]
-    hist = ctx.get("history") or []
-    if isinstance(hist, list) and hist:
-        last = hist[-1] if isinstance(hist[-1], dict) else {}
-        parts.append(str(last.get("narration_text") or last.get("narration") or ""))
-    blob = "\n".join(p for p in parts if p.strip())
-    return bool(blob.strip()) and bool(_ITEM_TRANSFER_RE.search(blob))
+def maybe_mint_player_line_transfer(
+    context: Optional[Dict[str, Any]],
+    user_input: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Mint or stack the object of a handed/picked-up phrase on the player line.
+
+    Call only when the analyst errored or never ran. ``pay``, ``take``, ``key``,
+    and ``ring`` alone do not authorize a mint.
+    """
+    if not isinstance(context, dict) or not inventory_emergent_enabled(context):
+        return None
+    match = _CLOSED_TRANSFER_OBJECT_RE.search(str(user_input or ""))
+    if not match:
+        return None
+    token = next((g for g in match.groups() if g), "").strip()
+    if not token:
+        return None
+    from engine.inventory import add_item, resolve_catalog_item_key
+
+    catalog = effective_items_catalog(context)
+    item_id = resolve_catalog_item_key(catalog, token)
+    minted = False
+    if not item_id:
+        try:
+            turn_number = int(context.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            turn_number = 0
+        row = register_session_item(context, token, turn_number=turn_number)
+        if not row:
+            return None
+        item_id = str(row.get("id") or "")
+        minted = True
+        catalog = effective_items_catalog(context)
+    if not item_id:
+        return None
+    uid = str(context.get("user_character") or "").strip().lower()
+    player = None
+    for char in context.get("characters") or []:
+        if not isinstance(char, dict):
+            continue
+        if char.get("is_player") or str(char.get("type") or "") == "persona":
+            player = char
+            break
+        cid = str(char.get("character_id") or char.get("char_key") or "").strip().lower()
+        if uid and cid == uid:
+            player = char
+            break
+    if not isinstance(player, dict):
+        return None
+    add_item(player, {"id": item_id, "name": token, "qty": 1}, catalog=catalog)
+    return {"item_id": item_id, "token": token, "session_minted": minted}
 
 
 def _slug_id(label: str) -> str:

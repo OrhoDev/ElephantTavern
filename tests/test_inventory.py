@@ -1,11 +1,29 @@
 from engine.inventory import (
     add_item,
     ensure_state_inventory,
+    format_inventory_for_prompt,
+    humanize_item_slug,
+    item_prompt_label,
     item_qty,
     merge_catalog_into_item,
     resolve_catalog_item_key,
     resolve_item_input,
 )
+
+
+def test_id_only_inventory_uses_humanized_prompt_label():
+    line = format_inventory_for_prompt([{"id": "splintered-drumsticks", "qty": 1}])
+    assert "splintered-drumsticks" not in line
+    assert "Splintered Drumsticks" in line
+
+
+def test_item_prompt_label_prefers_catalog_name():
+    catalog = {"ember-salt-vial": {"id": "ember-salt-vial", "name": "Ember-salt vial"}}
+    assert item_prompt_label({"id": "ember-salt-vial", "qty": 1}, catalog) == "Ember-salt vial"
+
+
+def test_humanize_item_slug():
+    assert humanize_item_slug("practice-drum-pad") == "Practice Drum Pad"
 
 
 def test_merge_catalog_copies_description():

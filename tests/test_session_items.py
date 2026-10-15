@@ -1,7 +1,7 @@
 import unittest
 
 from engine.context.session_persist import _context_for_persistence
-from engine.session_items import register_session_item
+from engine.session_items import maybe_mint_player_line_transfer, register_session_item
 
 
 class TestSessionItems(unittest.TestCase):
@@ -13,6 +13,18 @@ class TestSessionItems(unittest.TestCase):
         saved = _context_for_persistence(ctx)
         self.assertIn("session_items", saved)
         self.assertEqual(len(saved["session_items"]), 1)
+
+    def test_pay_does_not_mint_picked_up_does(self):
+        ctx = {
+            "turn_count": 2,
+            "systems": {"inventory": True, "inventory_emergent": True},
+            "characters": [{"name": "Jack", "is_player": True, "state": {}}],
+        }
+        self.assertIsNone(maybe_mint_player_line_transfer(ctx, "I pay for the drink."))
+        minted = maybe_mint_player_line_transfer(ctx, "I picked up the sweater.")
+        self.assertTrue(minted and minted.get("session_minted"))
+        inv = ctx["characters"][0]["state"]["inventory"]
+        self.assertTrue(any(str(row.get("id") or "").startswith("session-") for row in inv))
 
 
 if __name__ == "__main__":
