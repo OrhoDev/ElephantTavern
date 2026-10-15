@@ -278,14 +278,17 @@ def format_turn_console_lines(
     res = result if isinstance(result, dict) else {}
     turn = res.get("turn_count")
     if turn is None:
+        turn = diag.get("turn_count_after")
+    if turn is None:
         turn = (diag.get("chrono") or {}).get("after", {}).get("turn")
     dpr = diag.get("dpr") if isinstance(diag.get("dpr"), dict) else {}
+    cont_suffix = " continue" if diag.get("continuation_turn") else ""
     tokens = diag.get("turn_tokens") if isinstance(diag.get("turn_tokens"), dict) else {}
     timing = diag.get("stage_timing_ms") if isinstance(diag.get("stage_timing_ms"), dict) else {}
     stages = diag.get("llm_stages") if isinstance(diag.get("llm_stages"), dict) else {}
 
     header = (
-        f"TURN #{turn if turn is not None else '?'} "
+        f"TURN #{turn if turn is not None else '?'}{cont_suffix} "
         f"mode={dpr.get('mode') or '?'} "
         f"tokens={tokens.get('prompt', 0)}P/{tokens.get('completion', 0)}C "
         f"total={timing.get('total_ms', '?')}ms"
@@ -302,6 +305,17 @@ def format_turn_console_lines(
     if fb_lines:
         lines.append(_c("  fallback chain:", _YELLOW))
         lines.extend(fb_lines)
+        cooldowns = diag.get("provider_cooldowns_s")
+        if not isinstance(cooldowns, dict) or not cooldowns:
+            try:
+                from engine.llm_router.cooldowns import active_cooldowns
+
+                cooldowns = active_cooldowns()
+            except Exception:
+                cooldowns = {}
+        if isinstance(cooldowns, dict) and cooldowns:
+            bits = [f"{prov}={int(rem)}s" for prov, rem in sorted(cooldowns.items())]
+            lines.append(_c(f"    cooldowns: {', '.join(bits)}", _DIM))
     lines.extend([
         f"  stages: referee={stages.get('referee')} intent={stages.get('intent')} "
         f"narrator={stages.get('narrator')} analyst={stages.get('analyst')}",
@@ -318,8 +332,24 @@ def format_turn_console_lines(
         lines.extend(_indent_block(_clip(npc, 600)))
 
     narr = narration or res.get("narration_text") or ""
+    if diag.get("command_mode"):
+        lines.append(_c("  command:", _CYAN, _BOLD))
+        cmd_panels = res.get("panels") or diag.get("command_panels") or []
+        cmd_text = []
+        for p in cmd_panels:
+            if isinstance(p, dict) and str(p.get("text") or "").strip():
+                cmd_text.append(str(p.get("text")).strip())
+        if cmd_text:
+            lines.extend(_indent_block(_clip("\n".join(cmd_text), 800)))
+        else:
+            lines.extend(_indent_block("(no output)"))
     lines.append(_c("  narration:", _WHITE, _BOLD))
-    lines.extend(_indent_block(_clip(narr, 2500)))
+    if narr.strip():
+        lines.extend(_indent_block(_clip(narr, 2500)))
+    elif not diag.get("command_mode"):
+        lines.extend(_indent_block("(empty)"))
+    else:
+        lines.extend(_indent_block("(skipped — mechanical command)"))
 
     lines.extend(_format_starting_scenario(diag.get("starting_scenario_preview")))
     lines.extend(_format_few_shot(diag.get("narration_few_shot")))
@@ -414,9 +444,9 @@ def log_deferred_analyst_console(
         lines.append(_c("  player (turn):", _GREEN, _BOLD))
         lines.extend(_indent_block(_clip(user_input, 400)))
     lines.extend(_format_analyst(diag))
-    ghost = diag.get("ghost_fallback_applied")
-    if ghost:
-        lines.append(f"  ghost_fallback: {ghost}")
+    py_vitals = diag.get("python_vitals")
+    if isinstance(py_vitals, dict) and py_vitals.get("applied"):
+        lines.append(f"  python_vitals: {py_vitals.get('applied')}")
     vitals = diag.get("vitals_applied")
     if isinstance(vitals, dict) and vitals:
         lines.append(f"  vitals_applied: {vitals}")

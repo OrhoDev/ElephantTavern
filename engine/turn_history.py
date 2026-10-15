@@ -31,7 +31,10 @@ def ingest_player_turn(user_input: str) -> Dict[str, str]:
 
 def ingest_narrator_turn(narration: str) -> Dict[str, str]:
     """Tag narrator output for role-structured history."""
-    return {"role": ROLE_NARRATOR, "content": str(narration or "").strip()}
+    from engine.narration_prose_lint import lint_narrator_prose
+
+    cleaned, _diag = lint_narrator_prose(str(narration or "").strip())
+    return {"role": ROLE_NARRATOR, "content": cleaned}
 
 
 def _coerce_role(entry: HistoryEntry, index: int) -> str:
@@ -59,11 +62,57 @@ def normalize_history_entry(entry: HistoryEntry, *, index: int = 0) -> Dict[str,
     return {"role": role, "content": content}
 
 
+def _split_inline_screenplay(text: str) -> str:
+    """Put ``Name: \"…\"`` onto its own line so the legacy normalizer can see it."""
+    import re
+
+    raw = str(text or "")
+    # Collapsed regen / memory snippets keep screenplay mid-paragraph. Isolate
+    # each Name: "quote" onto its own line (prose before/after on neighbors).
+    return re.sub(
+        r'(?<!\n)\s*([A-Za-z][A-Za-zÀ-ÿ\'\-]+(?:\s+[A-Za-z][A-Za-zÀ-ÿ\'\-]+){0,3}):\s*'
+        r'(["“«])(.+?)(["”»])',
+        r"\n\1: \2\3\4\n",
+        raw,
+    ).strip()
+
+
+def history_narration_as_output_shape(text: str) -> str:
+    """Show a stored screenplay turn as the marker JSON the narrator must emit next.
+
+    History is written as ``Name: \"words\"`` for display and search. Replaying that
+    shape teaches the model the format the output contract forbids. Structured
+    prompts get the same ``narration`` + ``dialogue`` object instead.
+    """
+    import json
+
+    raw = str(text or "").strip()
+    if not raw or (raw.startswith("{") and '"narration"' in raw[:120]):
+        return raw
+    from engine.narration_panels.normalize_document import (
+        narration_contains_legacy_dialogue_lines,
+        normalize_structured_narration_document,
+    )
+
+    candidate = _split_inline_screenplay(raw)
+    if not narration_contains_legacy_dialogue_lines(candidate):
+        return raw
+    doc = normalize_structured_narration_document({"narration": candidate, "dialogue": []})
+    if not doc.get("dialogue"):
+        return raw
+    return json.dumps(
+        {"narration": doc.get("narration") or "", "dialogue": doc.get("dialogue") or []},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
 def format_role_tagged_history(
     history: List[HistoryEntry],
     *,
     max_entries: Optional[int] = None,
     player_label: str = "",
+    align_structured: bool = False,
 ) -> str:
     """Render history as alternating <player_action> / <narrator_response> blocks."""
     rows = list(history or [])
@@ -85,6 +134,8 @@ def format_role_tagged_history(
         # not instructions. Player rows arrive pre-escaped from the segment formatter,
         # but legacy plain rows do not, so both sides are neutralized here.
         if norm["role"] == ROLE_NARRATOR:
+            if align_structured:
+                content = history_narration_as_output_shape(content)
             blocks.append(
                 f"<narrator_response>{neutralize_prompt_markup(content)}</narrator_response>"
             )

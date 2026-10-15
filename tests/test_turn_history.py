@@ -8,6 +8,7 @@ from engine.turn_history import (
     ROLE_PLAYER,
     check_narration_repetition,
     format_role_tagged_history,
+    history_narration_as_output_shape,
     ingest_narrator_turn,
     ingest_player_turn,
     select_pacing_directive,
@@ -28,6 +29,15 @@ def test_format_role_tagged_history():
     out = format_role_tagged_history(hist, player_label="Jack Doyle")
     assert '<player_action>Jack Doyle: I head to Costco.</player_action>' in out
     assert "<narrator_response>You step into the cold lot.</narrator_response>" in out
+
+
+def test_format_role_tagged_history_align_structured():
+    hist = [
+        ingest_narrator_turn('Kim Pine: "We should go."\nScott Pilgrim: "Yeah."'),
+    ]
+    out = format_role_tagged_history(hist, align_structured=True)
+    assert '"narration"' in out
+    assert "Kim Pine:" not in out.split("narration")[0]
 
 
 def test_format_role_tagged_history_legacy_strings():

@@ -123,6 +123,34 @@ def test_turn_console_shows_few_shot_reprime(monkeypatch):
     assert "Where's Scott?" not in blob
 
 
+def test_turn_console_shows_cooldowns_after_fallback(monkeypatch):
+    from engine.llm_router.cooldowns import clear_provider_cooldown, mark_provider_rate_limited
+
+    clear_provider_cooldown()
+    mark_provider_rate_limited("gemini", "503", cooldown_s=45)
+    try:
+        lines = turn_console.format_turn_console_lines(
+            user_input="hi",
+            narration="text",
+            diagnostics={
+                "llm_routes": [
+                    {
+                        "stage": "narrator",
+                        "provider": "cursor_dev",
+                        "model": "auto",
+                        "fallback_used": True,
+                        "failed": ["gemini/gemini-3.5-flash: 503"],
+                    }
+                ],
+            },
+        )
+        joined = "\n".join(lines)
+        assert "cooldowns:" in joined
+        assert "gemini=" in joined
+    finally:
+        clear_provider_cooldown()
+
+
 def test_turn_console_shows_fallback_skips(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     lines = turn_console.format_turn_console_lines(
