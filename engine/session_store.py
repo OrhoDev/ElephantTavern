@@ -159,7 +159,9 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
             user_input TEXT,
             narration_excerpt TEXT,
             note TEXT,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            session_id TEXT,
+            turn_no INTEGER
         );
 
         CREATE INDEX IF NOT EXISTS idx_nfb_world_sent ON narration_feedback(world, sentiment);
@@ -210,7 +212,30 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
         )
     conn.commit()
     _ensure_lineage_columns(conn)
+    _ensure_feedback_session_column(conn)
+    _ensure_feedback_turn_column(conn)
     _schema_ready = True
+
+
+def _ensure_feedback_session_column(conn: sqlite3.Connection) -> None:
+    """Older DBs created narration_feedback without session scope."""
+    try:
+        conn.execute("ALTER TABLE narration_feedback ADD COLUMN session_id TEXT")
+    except sqlite3.OperationalError:
+        pass
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_nfb_world_session ON narration_feedback(world, session_id, sentiment, id)"
+    )
+    conn.commit()
+
+
+def _ensure_feedback_turn_column(conn: sqlite3.Connection) -> None:
+    """Older DBs created narration_feedback without turn_no."""
+    try:
+        conn.execute("ALTER TABLE narration_feedback ADD COLUMN turn_no INTEGER")
+    except sqlite3.OperationalError:
+        pass
+    conn.commit()
 
 
 def _ensure_lineage_columns(conn: sqlite3.Connection) -> None:
@@ -1000,20 +1025,96 @@ def search_session_turns(
         conn.close()
 
 
+def get_session_turn(session_id: str, turn_no: int) -> Optional[Dict[str, Any]]:
+    """Return one session_turns row or None."""
+    sid = str(session_id or "").strip()
+    try:
+        tno = int(turn_no)
+    except (TypeError, ValueError):
+        return None
+    if not sid:
+        return None
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        row = conn.execute(
+            """
+            SELECT turn_no, user_input, narration_text
+            FROM session_turns
+            WHERE session_id = ? AND turn_no = ?
+            """,
+            (sid, tno),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        conn.close()
+    if not row:
+        return None
+    return {
+        "turn_no": int(row["turn_no"] or 0),
+        "user_input": str(row["user_input"] or ""),
+        "narration_text": str(row["narration_text"] or ""),
+    }
+
+
+def latest_narrated_session_turn(session_id: str) -> Optional[Dict[str, Any]]:
+    """Most recent session_turns row that has narration text."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return None
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        row = conn.execute(
+            """
+            SELECT turn_no, user_input, narration_text
+            FROM session_turns
+            WHERE session_id = ?
+              AND TRIM(COALESCE(narration_text, '')) <> ''
+            ORDER BY turn_no DESC
+            LIMIT 1
+            """,
+            (sid,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        conn.close()
+    if not row:
+        return None
+    return {
+        "turn_no": int(row["turn_no"] or 0),
+        "user_input": str(row["user_input"] or ""),
+        "narration_text": str(row["narration_text"] or ""),
+    }
+
+
 def add_narration_feedback(
     world: str,
     sentiment: str,
     user_input: str,
     narration_excerpt: str,
     note: str = "",
+    session_id: Optional[str] = None,
+    turn_no: Optional[int] = None,
 ) -> int:
+    """Persist a /good or /bad row. Empty session_id is a world default."""
+    sid = str(session_id or "").strip() or None
+    tno: Optional[int]
+    try:
+        tno = int(turn_no) if turn_no is not None else None
+    except (TypeError, ValueError):
+        tno = None
     conn = _connect()
     try:
         _ensure_schema(conn)
         cur = conn.execute(
             """
-            INSERT INTO narration_feedback (world, sentiment, user_input, narration_excerpt, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO narration_feedback (
+                world, sentiment, user_input, narration_excerpt, note, created_at, session_id, turn_no
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 world or "",
@@ -1022,10 +1123,172 @@ def add_narration_feedback(
                 (narration_excerpt or "")[:12000],
                 (note or "")[:2000],
                 datetime.now().isoformat(),
+                sid,
+                tno,
             ),
         )
         conn.commit()
         return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def list_narration_feedback(
+    world: str,
+    *,
+    session_id: Optional[str] = None,
+    sentiment: Optional[str] = None,
+    scope: str = "session",
+    limit: int = 8,
+) -> List[Dict[str, Any]]:
+    """Recent feedback rows.
+
+    scope ``session``: this save only.
+    scope ``world``: world defaults (session_id IS NULL).
+    scope ``both``: session rows first, then world defaults.
+    """
+    wid = world or ""
+    cap = max(1, int(limit or 8))
+    sid = str(session_id or "").strip()
+    sent = str(sentiment or "").strip().lower() or None
+    which = str(scope or "session").strip().lower()
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        scopes: List[str]
+        if which == "world":
+            scopes = ["world"]
+        elif which == "both":
+            scopes = ["session", "world"]
+        else:
+            scopes = ["session"]
+        out: List[Dict[str, Any]] = []
+        seen: set[int] = set()
+        for sc in scopes:
+            if sc == "session":
+                if not sid:
+                    continue
+                clause = "world = ? AND session_id = ?"
+                params: List[Any] = [wid, sid]
+            else:
+                clause = "world = ? AND (session_id IS NULL OR session_id = '')"
+                params = [wid]
+            if sent:
+                clause += " AND sentiment = ?"
+                params.append(sent)
+            params.append(cap)
+            cur = conn.execute(
+                f"""
+                SELECT id, world, session_id, sentiment, user_input, narration_excerpt, note, created_at
+                FROM narration_feedback
+                WHERE {clause}
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                params,
+            )
+            for row in cur.fetchall():
+                item = dict(row)
+                rid = int(item.get("id") or 0)
+                if rid in seen:
+                    continue
+                seen.add(rid)
+                out.append(item)
+                if len(out) >= cap and which != "both":
+                    break
+        if which == "both" and len(out) > cap:
+            return out[:cap]
+        return out
+    finally:
+        conn.close()
+
+
+def narration_feedback_max_id(
+    world: str,
+    *,
+    session_id: Optional[str] = None,
+    inherit_world: bool = True,
+) -> int:
+    """Highest feedback id visible to this save (session rows, plus world defaults)."""
+    wid = world or ""
+    sid = str(session_id or "").strip()
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        if sid and inherit_world:
+            cur = conn.execute(
+                """
+                SELECT COALESCE(MAX(id), 0) FROM narration_feedback
+                WHERE world = ? AND (
+                    session_id = ? OR session_id IS NULL OR session_id = ''
+                )
+                """,
+                (wid, sid),
+            )
+        elif sid:
+            cur = conn.execute(
+                """
+                SELECT COALESCE(MAX(id), 0) FROM narration_feedback
+                WHERE world = ? AND session_id = ?
+                """,
+                (wid, sid),
+            )
+        else:
+            cur = conn.execute(
+                """
+                SELECT COALESCE(MAX(id), 0) FROM narration_feedback
+                WHERE world = ? AND (session_id IS NULL OR session_id = '')
+                """,
+                (wid,),
+            )
+        row = cur.fetchone()
+        return int(row[0] or 0) if row else 0
+    finally:
+        conn.close()
+
+
+def count_narration_feedback_since(
+    world: str,
+    min_id: int,
+    *,
+    session_id: Optional[str] = None,
+    inherit_world: bool = True,
+) -> int:
+    """Rows with id greater than ``min_id`` in the visible scope."""
+    wid = world or ""
+    sid = str(session_id or "").strip()
+    floor = int(min_id or 0)
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        if sid and inherit_world:
+            cur = conn.execute(
+                """
+                SELECT COUNT(*) FROM narration_feedback
+                WHERE world = ? AND id > ? AND (
+                    session_id = ? OR session_id IS NULL OR session_id = ''
+                )
+                """,
+                (wid, floor, sid),
+            )
+        elif sid:
+            cur = conn.execute(
+                """
+                SELECT COUNT(*) FROM narration_feedback
+                WHERE world = ? AND id > ? AND session_id = ?
+                """,
+                (wid, floor, sid),
+            )
+        else:
+            cur = conn.execute(
+                """
+                SELECT COUNT(*) FROM narration_feedback
+                WHERE world = ? AND id > ? AND (session_id IS NULL OR session_id = '')
+                """,
+                (wid, floor),
+            )
+        row = cur.fetchone()
+        return int(row[0] or 0) if row else 0
     finally:
         conn.close()
 

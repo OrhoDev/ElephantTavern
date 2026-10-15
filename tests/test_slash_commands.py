@@ -95,6 +95,26 @@ class TestSlashCommands(unittest.TestCase):
         self.assertIn("Gate Warden", names)
         self.assertIn("Gate Warden", events[0]["text"])
 
+    def test_remove_quoted_name_with_extra_words(self):
+        kim = _char(name="Kim Pine", char_id="kim_pine")
+        self.context["characters"].append(kim)
+        events = []
+        handle_command('/remove Kim "Kim Pine"', self.context, events)
+        names = [c["name"] for c in self.context["characters"]]
+        self.assertEqual(names, ["Maki Zenin"])
+        self.assertTrue(any("Removed Kim Pine" in e.get("text", "") for e in events))
+
+    def test_remove_falls_back_when_ese_does_not_despawn(self):
+        events = []
+        with patch("engine.memory.policy.is_event_sourced_context", return_value=True):
+            with patch(
+                "engine.ese_apply.apply_ese_ops",
+                return_value={"applied_ops": [{"type": "despawn_entity", "committed": False}]},
+            ):
+                handle_command('/remove "Maki Zenin"', self.context, events)
+        self.assertEqual([c["name"] for c in self.context["characters"]], [])
+        self.assertTrue(any("Removed Maki" in e.get("text", "") for e in events))
+
 
 if __name__ == "__main__":
     unittest.main()

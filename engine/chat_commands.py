@@ -338,10 +338,19 @@ def _session_prefs(context) -> dict:
         "weather": "",
         "temp": "",
         "narration_verbosity": "normal",
+        "narration_cast": "focused",
         "prose_format": "asterisk",
     })
     if not isinstance(sp, dict):
-        sp = {"chapter_turns": 20, "chapter_names": {}, "weather": "", "temp": "", "narration_verbosity": "normal", "prose_format": "asterisk"}
+        sp = {
+            "chapter_turns": 20,
+            "chapter_names": {},
+            "weather": "",
+            "temp": "",
+            "narration_verbosity": "normal",
+            "narration_cast": "focused",
+            "prose_format": "asterisk",
+        }
         context["session_prefs"] = sp
     return sp
 
@@ -404,8 +413,8 @@ _HELP_LINES = [
     "/dead character - drop to 0 HP and remove from scene",
     "/use TechniqueName [action] - declare a named technique this turn",
     "/ooc your instruction - narrator directive for this turn only",
-    "/good optional note - save this narration as liked style",
-    "/bad optional note - save this narration as disliked style",
+    "/good [world] [N|@N] [refresh] optional note - save liked narration (last turn, or turn N)",
+    "/bad [world] [N|@N] [refresh] optional note - disliked sample for the style summary only",
     "/give \"Character Name\" \"Item name\" - add an item",
     "/take \"Character Name\" item_id_or_name - remove an item",
     "/inv [CharacterName] - list inventory",
@@ -421,6 +430,186 @@ _HELP_LINES = [
     "/lock time|location - pin clock or scene against auto updates",
     "/unlock time|location - release a pin",
 ]
+
+
+def _resolve_roster_target(context, rest: str):
+    """Match a slash-command target to a row in context['characters']."""
+    raw = str(rest or "").strip()
+    if not raw:
+        return None
+    quoted = re.search(r'"([^"]+)"', raw)
+    if quoted:
+        hit = get_active_character(context, quoted.group(1).strip())
+        if hit:
+            return hit
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
+        hit = get_active_character(context, raw[1:-1].strip())
+        if hit:
+            return hit
+    hit = get_active_character(context, raw)
+    if hit:
+        return hit
+    low = raw.lower()
+    best = None
+    best_len = 0
+    for c in context.get("characters") or []:
+        if not isinstance(c, dict):
+            continue
+        nm = str(c.get("name") or "").strip()
+        if not nm:
+            continue
+        nlow = nm.lower()
+        if nlow in low or low in nlow:
+            if len(nm) > best_len:
+                best = c
+                best_len = len(nm)
+    return best
+
+
+def _split_feedback_args(rest: str) -> tuple[bool, bool, int | None, str]:
+    """Parse optional ``world``, turn ``N``/``@N``, and ``refresh``.
+
+    Returns ``(world_scope, force, turn_no|None, note)``.
+    ``world`` is only accepted as the first token; turn number is the first
+    remaining numeric token before note text.
+    """
+    world_scope = False
+    force = False
+    turn_no = None
+    kept: list[str] = []
+    for word in str(rest or "").split():
+        low = word.lower()
+        if low == "world" and not world_scope and not kept and turn_no is None:
+            world_scope = True
+            continue
+        if low == "refresh" and not force:
+            force = True
+            continue
+        if turn_no is None and not kept:
+            m = re.fullmatch(r"@?(\d+)", word)
+            if m:
+                turn_no = int(m.group(1))
+                continue
+        kept.append(word)
+    return world_scope, force, turn_no, " ".join(kept)
+
+
+def _active_save_session_id(context) -> str | None:
+    """Prefer context session_id; fall back to live GAME_SESSION save id."""
+    sid = str((context or {}).get("session_id") or "").strip()
+    if sid:
+        return sid
+    try:
+        from api.state import GAME_SESSION
+
+        return str(GAME_SESSION.get("session_id") or "").strip() or None
+    except Exception:
+        return None
+
+
+def _ensure_feedback_snapshot(context) -> dict:
+    """Restore last narrated turn into ``_feedback_snapshot`` when missing (e.g. after load)."""
+    snap = context.get("_feedback_snapshot")
+    if isinstance(snap, dict) and str(snap.get("narration_text") or "").strip():
+        return snap
+    sid = _active_save_session_id(context)
+    if not sid:
+        return snap if isinstance(snap, dict) else {}
+    from engine.session_store import latest_narrated_session_turn
+
+    row = latest_narrated_session_turn(sid)
+    if not row or not str(row.get("narration_text") or "").strip():
+        return snap if isinstance(snap, dict) else {}
+    restored = {
+        "user_input": row.get("user_input") or "",
+        "narration_text": row.get("narration_text") or "",
+        "turn_no": row.get("turn_no"),
+    }
+    context["_feedback_snapshot"] = restored
+    return restored
+
+
+def _record_style_feedback(command: str, rest: str, context, state, turn_events) -> None:
+    from engine.session_store import get_session_turn
+    from engine.style_steering import note_feedback_recorded, schedule_style_steering_refresh
+
+    sentiment = "good" if command == "/good" else "bad"
+    world_scope, force, turn_no, note = _split_feedback_args(rest)
+    sid = _active_save_session_id(context)
+    ui = ""
+    nar = ""
+    rated_turn = turn_no
+    if turn_no is not None:
+        if not sid:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"No active save — cannot rate turn {turn_no}.",
+                })
+            return
+        row = get_session_turn(sid, turn_no)
+        if not row:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"Turn {turn_no} not found in this save.",
+                })
+            return
+        ui = row.get("user_input") or ""
+        nar = str(row.get("narration_text") or "").strip()
+        if not nar and not force:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"Turn {turn_no} has no narration to rate.",
+                })
+            return
+    else:
+        snap = _ensure_feedback_snapshot(context)
+        ui = snap.get("user_input") or ""
+        nar = str(snap.get("narration_text") or "").strip()
+        if snap.get("turn_no") is not None:
+            try:
+                rated_turn = int(snap["turn_no"])
+            except (TypeError, ValueError):
+                rated_turn = None
+    world = getattr(state, "world_name", None) or str(context.get("world") or "")
+    session_id = None if world_scope else sid
+    if not nar and not force:
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": (
+                    f"No narration to rate - play a normal turn first, then {command}, "
+                    f"or use {command} N for a past turn."
+                ),
+            })
+        return
+    if nar:
+        record_narration_feedback(
+            world, sentiment, ui, nar, note, session_id=session_id, turn_no=rated_turn
+        )
+    info = note_feedback_recorded(context, force=force)
+    if info.get("queued"):
+        schedule_style_steering_refresh(context)
+    if turn_events is None:
+        return
+    scope = "world default" if world_scope else "this save"
+    turn_bit = f" (turn {rated_turn})" if rated_turn is not None else ""
+    if sentiment == "good":
+        text = f"Saved liked narration for {scope}{turn_bit}. Not model training."
+    else:
+        text = (
+            f"Saved a disliked sample for {scope}{turn_bit}. "
+            "It steers the style summary only, not raw disliked excerpts in narration."
+        )
+    if info.get("queued"):
+        text += " Style summary queued."
+    elif nar:
+        pending = int(info.get("pending") or 0)
+        threshold = int(info.get("threshold") or 3)
+        text += f" Summary updates after {threshold} ratings ({pending} since last summary)."
+    turn_events.append({"type": "system", "text": text})
 
 
 def handle_command(cmd_input, context, turn_events=None):
@@ -580,10 +769,7 @@ def handle_command(cmd_input, context, turn_events=None):
                     "text": f"Encounter skipped ({outcome.get('reason')}).",
                 })
     elif command in ["/remove", "/dead"]:
-        raw = rest.strip()
-        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
-            raw = raw[1:-1].strip()
-        target_char = get_active_character(context, raw)
+        target_char = _resolve_roster_target(context, rest)
         idx = None
         if target_char:
             idx = next((i for i, c in enumerate(context["characters"]) if c is target_char), None)
@@ -596,16 +782,16 @@ def handle_command(cmd_input, context, turn_events=None):
                 if "Incapacitated" not in char["state"]["conditions"]:
                     char["state"]["conditions"].append("Incapacitated")
             entity_ref = str(
-                char.get("character_id") or char.get("char_key") or char.get("name") or raw
+                char.get("character_id") or char.get("char_key") or char.get("name") or rest
             ).strip()
-            removed = None
+            removed_name = str(char.get("name") or entity_ref)
             try:
                 from engine.memory.policy import is_event_sourced_context
+
                 if is_event_sourced_context(context) and entity_ref:
                     from engine.ese_apply import apply_ese_ops
                     from engine.memory_store import ensure_memory_event_id
 
-                    removed_name = str(char.get("name") or entity_ref)
                     apply_ese_ops(
                         [{"type": "despawn_entity", "entity_id": entity_ref}],
                         context,
@@ -613,26 +799,57 @@ def handle_command(cmd_input, context, turn_events=None):
                         turn_number=int(context.get("turn_count") or 0),
                         persist_changes=True,
                     )
-                    removed = {"name": removed_name}
             except Exception:
-                removed = None
-            if removed is None:
-                removed = context["characters"].pop(idx)
+                pass
+            removed = None
+            if get_active_character(context, removed_name) is not None:
+                idx_live = next(
+                    (i for i, c in enumerate(context["characters"]) if c is target_char),
+                    None,
+                )
+                if idx_live is None:
+                    idx_live = next(
+                        (
+                            i
+                            for i, c in enumerate(context["characters"])
+                            if str(c.get("name") or "").strip().lower() == removed_name.lower()
+                        ),
+                        None,
+                    )
+                if idx_live is not None:
+                    removed = context["characters"].pop(idx_live)
+            else:
+                removed = {"name": removed_name}
             if turn_events is not None:
-                if command == "/dead":
-                    turn_events.append({"type": "system", "text": f"{removed['name']} defeated and removed from scene."})
-                else:
-                    turn_events.append({"type": "system", "text": f"Removed {removed['name']} from scene."})
-            if command == "/dead":
+                if removed:
+                    if command == "/dead":
+                        turn_events.append({
+                            "type": "system",
+                            "text": f"{removed['name']} defeated and removed from scene.",
+                        })
+                    else:
+                        turn_events.append({
+                            "type": "system",
+                            "text": f"Removed {removed['name']} from scene.",
+                        })
+                elif rest.strip():
+                    turn_events.append({
+                        "type": "system",
+                        "text": (
+                            f"Could not remove {rest.strip()!r} "
+                            "(not in scene or protected)."
+                        ),
+                    })
+            if command == "/dead" and removed:
                 try:
                     world_name = state.world_name if hasattr(state, "world_name") else "jjk"
                     mark_character_dead(world_name, removed["name"], session_id=context.get("session_id"))
                 except Exception:
                     pass
-        elif turn_events is not None and raw:
+        elif turn_events is not None and rest.strip():
             turn_events.append({
                 "type": "system",
-                "text": f"No one in scene matches {raw!r}. Try the exact name or a shorter substring.",
+                "text": f"No one in scene matches {rest.strip()!r}. Try the exact name or a shorter substring.",
             })
     elif command == "/condition":
         match = re.search(r'"([^"]+)"\s+(\d+)\s+(.+)', rest)
@@ -650,42 +867,8 @@ def handle_command(cmd_input, context, turn_events=None):
                         "type": "system",
                         "text": f"{target['name']} afflicted with {stored} ({turn_label})",
                     })
-    elif command == "/good":
-        snap = context.get("_feedback_snapshot") or {}
-        ui = snap.get("user_input") or ""
-        nar = (snap.get("narration_text") or "").strip()
-        world = getattr(state, "world_name", None) or "jjk"
-        if not nar:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "No narration to save - play a normal turn first, then /good.",
-                })
-        else:
-            record_narration_feedback(world, "good", ui, nar, rest)
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Saved liked style for this world (injected into prompts; not fine-tuning).",
-                })
-    elif command == "/bad":
-        snap = context.get("_feedback_snapshot") or {}
-        ui = snap.get("user_input") or ""
-        nar = (snap.get("narration_text") or "").strip()
-        world = getattr(state, "world_name", None) or "jjk"
-        if not nar:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "No narration to flag - play a normal turn first, then /bad.",
-                })
-        else:
-            record_narration_feedback(world, "bad", ui, nar, rest)
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Saved disliked pattern for this world (steers away in prompts; not fine-tuning).",
-                })
+    elif command in ("/good", "/bad"):
+        _record_style_feedback(command, rest, context, state, turn_events)
     elif command == "/give":
         target_name, item_payload = _parse_quoted_target_payload(rest)
         if not target_name or not item_payload:

@@ -163,7 +163,9 @@ def list_sessions():
             if not sid or sid in by_id:
                 continue
             meta = data.get("metadata", {})
-            meta["turn_log_count"] = len(data.get("turn_log", []))
+            from engine.turn_numbering import count_story_turns
+
+            meta["turn_log_count"] = count_story_turns(data.get("turn_log", []))
             meta.setdefault("session_id", sid)
             meta["world"] = coerce_session_world_slug(
                 meta.get("world"),
@@ -314,9 +316,25 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
     return {"session_id": session_id, "memory_imported": bool(memory_imported)}
 
 
-def record_narration_feedback(world: str, sentiment: str, user_input: str, narration: str, note: str = "") -> int:
-    """Persist /good or /bad preference (not model training - prompt steering only)."""
-    return add_narration_feedback(world, sentiment, user_input, narration, note)
+def record_narration_feedback(
+    world: str,
+    sentiment: str,
+    user_input: str,
+    narration: str,
+    note: str = "",
+    session_id: Optional[str] = None,
+    turn_no: Optional[int] = None,
+) -> int:
+    """Persist /good or /bad. Empty session_id is a world default (not model training)."""
+    return add_narration_feedback(
+        world,
+        sentiment,
+        user_input,
+        narration,
+        note,
+        session_id=session_id,
+        turn_no=turn_no,
+    )
 
 
 def seed_session_roster_locations(context: Dict[str, Any]) -> int:
