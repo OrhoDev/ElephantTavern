@@ -520,11 +520,12 @@ def build_time_skip_extractor_hint(
     return (
         "\nTIME SKIP CANDIDATE (tier B — yes/no only):\n"
         f"Matched sentence: {est.get('match_sentence')}\n"
-        f"Proposed minutes (Python applies — do not emit minutes_passed): {est.get('minutes_passed')}\n"
+        f"Estimated story-time jump (~{est.get('minutes_passed')} minutes — do not put minutes in JSON): "
+        f"pick an elapsed band only.\n"
         f"{policy.strip()}\n"
         'If story time actually advanced, emit exactly one {"type":"time_skip","confidence":0.0-1.0,"elapsed":"next_phase"|"overnight"} . '
-        "Do not emit minutes_passed. Python maps elapsed to chrono bands.\n"
-        "Use overnight only for clear sleep-through-night; otherwise next_phase. Never multi_day on tier B.\n"
+        "Do not emit minutes_passed or multi_day here. "
+        "Use overnight only for clear sleep-through-night; otherwise next_phase.\n"
         "Otherwise omit time_skip.\n"
     )
 
@@ -607,11 +608,7 @@ def resolve_and_apply_time_skip(
     elapsed: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Regex tripwire; tier B uses analyst affirmation or analyst-skipped tier B only."""
-    from engine.chrono_commit import (
-        TIME_PRESSURE_HEURISTIC_MIN,
-        apply_time_pressure_deltas,
-        get_time_pressure,
-    )
+    from engine.chrono_commit import apply_time_pressure_deltas
 
     _ = classifier_ask_fn
     if not isinstance(context, dict):
@@ -699,26 +696,20 @@ def resolve_and_apply_time_skip(
         return result
 
     classifier_info: Optional[Dict[str, Any]] = None
-    would_commit = tier == "A"
+    would_commit = False
     if tier_a_only and tier != "A":
         would_commit = False
-    elif tier == "B":
+    elif tier in ("A", "B"):
         if analyst_affirmed is True:
-            would_commit = not _tier_b_sentence_blocked(blob, est)
+            would_commit = (
+                True
+                if tier == "A"
+                else not _tier_b_sentence_blocked(blob, est)
+            )
             classifier_info = {"story_time_advanced": would_commit, "source": "analyst_extract"}
         elif analyst_affirmed is False:
             would_commit = False
             classifier_info = {"story_time_advanced": False, "source": "analyst_extract"}
-        else:
-            would_commit = (
-                _tier_b_performed_montage(blob, est)
-                and get_time_pressure(context) >= TIME_PRESSURE_HEURISTIC_MIN
-            )
-            classifier_info = {
-                "story_time_advanced": would_commit,
-                "source": "python_montage_heuristic",
-                "time_pressure": get_time_pressure(context),
-            }
 
     marker: Optional[Dict[str, Any]] = None
     committed = False
@@ -824,6 +815,11 @@ def time_skip_op_matches_applied(context: Optional[Dict[str, Any]], ext: Dict[st
     marker = (context or {}).get("_explicit_time_skip_applied")
     if not isinstance(marker, dict) or not isinstance(ext, dict):
         return False
+    from engine.chrono.bands import lookup_chrono_band
+
+    band = lookup_chrono_band(str(ext.get("band") or ""))
+    if band is not None:
+        return str(marker.get("band_id") or "") == band.id
     try:
         mins = int(ext.get("minutes_passed") or 0)
     except (TypeError, ValueError):
@@ -877,6 +873,163 @@ def estimate_explicit_time_skip_minutes(
     return int(est["minutes_passed"])
 
 
+_CLOSED_TIME_SOURCES = frozenset({"clock_landing", "counted_span"})
+
+_WEEKDAY_NAMES_LOWER = (
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+)
+
+
+def normalize_time_skip_change(
+    change: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Band-native analyst time_skip; maps legacy elapsed buckets when band omitted."""
+    row = dict(change or {})
+    if not row.get("band"):
+        elapsed = str(row.get("elapsed") or "").strip().lower()
+        if elapsed == "overnight":
+            row["band"] = "morning"
+            row.setdefault("day_delta", 1)
+        elif elapsed == "multi_day":
+            row["band"] = "morning"
+            try:
+                row.setdefault("day_delta", max(1, int(row.get("day_delta") or 1)))
+            except (TypeError, ValueError):
+                row["day_delta"] = 1
+        elif elapsed == "next_phase" and isinstance(context, dict):
+            from engine.chrono.bands import CHRONO_BANDS, advance_phase, band_index_for_minutes
+
+            ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
+            try:
+                day = max(1, int(ch.get("day") or 1))
+                minutes = int(ch.get("minutes") or 0)
+            except (TypeError, ValueError):
+                day, minutes = 1, 0
+            day, minutes = advance_phase(day, minutes)
+            row["band"] = CHRONO_BANDS[band_index_for_minutes(minutes)].id
+            row["day_delta"] = max(0, day - max(1, int(ch.get("day") or 1)))
+        elif row.get("minutes_passed") is not None:
+            return None
+
+    from engine.chrono.bands import lookup_chrono_band
+
+    band = lookup_chrono_band(str(row.get("band") or ""))
+    if band is None:
+        return None
+    try:
+        day_delta = max(0, int(row.get("day_delta") or 0))
+    except (TypeError, ValueError):
+        day_delta = 0
+    weekday = str(row.get("weekday") or "").strip().lower()
+    if weekday and weekday not in _WEEKDAY_NAMES_LOWER:
+        weekday = ""
+    try:
+        confidence = float(row.get("confidence") if row.get("confidence") is not None else 1.0)
+    except (TypeError, ValueError):
+        confidence = 1.0
+    out: Dict[str, Any] = {
+        "type": "time_skip",
+        "band": band.id,
+        "day_delta": day_delta,
+        "confidence": confidence,
+    }
+    if weekday:
+        out["weekday"] = weekday
+    ev = row.get("evidence")
+    if ev is not None and str(ev).strip():
+        out["evidence"] = str(ev).strip()
+    if row.get("source"):
+        out["source"] = str(row.get("source"))
+    return out
+
+
+def normalize_time_skip_extractions(
+    extractions: List[Dict[str, Any]],
+    context: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Keep valid band-native time_skip rows; drop invalid legacy minute-only rows."""
+    out: List[Dict[str, Any]] = []
+    for row in extractions or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("type") or "") != "time_skip":
+            out.append(row)
+            continue
+        norm = normalize_time_skip_change(row, context)
+        if norm:
+            out.append(norm)
+    return out
+
+
+def closed_estimate_to_time_skip_change(
+    est: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Map closed-form regex estimate to band-native time_skip (fallback only)."""
+    if not isinstance(est, dict):
+        return None
+    from engine.chrono.bands import CHRONO_BANDS, band_index_for_minutes
+
+    source = str(est.get("source") or "")
+    mins = int(est.get("minutes_passed") or 0)
+    weekday = est.get("weekday")
+    if source == "clock_landing":
+        clock = est.get("target_clock_minutes")
+        if clock is None:
+            return None
+        band = CHRONO_BANDS[band_index_for_minutes(int(clock))]
+        row: Dict[str, Any] = {
+            "type": "time_skip",
+            "band": band.id,
+            "day_delta": 0,
+            "confidence": 0.95,
+            "evidence": "explicit_time_language",
+            "source": "python_heuristic",
+        }
+        if weekday:
+            row["weekday"] = str(weekday).lower()
+        return normalize_time_skip_change(row, context)
+    if source == "counted_span" and mins > 0:
+        if mins >= _DAY_MINUTES:
+            day_delta = max(1, mins // _DAY_MINUTES)
+            row = {
+                "type": "time_skip",
+                "band": "morning",
+                "day_delta": day_delta,
+                "confidence": 0.95,
+                "evidence": "explicit_time_language",
+                "source": "python_heuristic",
+            }
+            return normalize_time_skip_change(row, context)
+        ch = (context or {}).get("chrono") if isinstance(context, dict) else {}
+        try:
+            cur = int(ch.get("minutes") or 0)
+        except (TypeError, ValueError):
+            cur = 0
+        from engine.chrono.bands import clamp_minutes
+
+        target = clamp_minutes(cur + mins)
+        band = CHRONO_BANDS[band_index_for_minutes(target)]
+        day_delta = 1 if target <= cur else 0
+        row = {
+            "type": "time_skip",
+            "band": band.id,
+            "day_delta": day_delta,
+            "confidence": 0.95,
+            "evidence": "explicit_time_language",
+            "source": "python_heuristic",
+        }
+        return normalize_time_skip_change(row, context)
+    return None
+
+
 def maybe_inject_explicit_time_skip(
     message: str,
     extractions: List[Dict[str, Any]],
@@ -885,8 +1038,14 @@ def maybe_inject_explicit_time_skip(
     user_input: Optional[str] = None,
     narration: Optional[str] = None,
     classifier_ask_fn=None,
+    allow_closed_fallback: bool = False,
 ) -> List[Dict[str, Any]]:
-    """Normalize model time_skip rows; inject tier A or analyst-skipped tier B only."""
+    """Normalize model time_skip rows.
+
+    A new row is injected only after an extractor error, and only from a
+    numeric clock or a counted span on the player line.
+    """
+    _ = classifier_ask_fn
     rows = list(extractions or [])
     if user_input is not None or narration is not None:
         blob_user = str(user_input or "")
@@ -896,13 +1055,10 @@ def maybe_inject_explicit_time_skip(
         blob_user = turn_blob
         blob_narr = ""
 
-    rows = apply_regex_to_time_skip_extractions(
-        rows,
-        context,
-        user_input=blob_user,
-        narration=blob_narr,
-    )
+    rows = normalize_time_skip_extractions(rows, context)
     if any(str(e.get("type") or "") == "time_skip" for e in rows if isinstance(e, dict)):
+        return rows
+    if not allow_closed_fallback:
         return rows
 
     from engine.session_locks import is_time_locked
@@ -911,57 +1067,60 @@ def maybe_inject_explicit_time_skip(
         return rows
     if is_time_locked(context):
         return rows
-    prepare_time_skip_gate_for_analyst_phase(context)
-
     if _explicit_time_skip_already_applied(context):
         return rows
 
-    gate = _get_time_skip_gate(context)
-    if gate.get("resolved"):
-        if not gate.get("would_commit"):
-            return rows
-        est = gate.get("est")
-        if not isinstance(est, dict):
-            return rows
-    else:
-        decision = resolve_and_apply_time_skip(
-            context,
-            user_input=blob_user,
-            narration=blob_narr,
-            classifier_ask_fn=None,
-            source_prefix="analyst",
-            apply_commit=False,
-        )
-        if not decision or not decision.get("would_commit"):
-            return rows
-        est = _get_time_skip_gate(context).get("est")
-        if not isinstance(est, dict):
-            est = _estimate_time_skip_candidate(
-                f"{blob_user}\n{blob_narr}".strip(),
-                context,
-            )
-        if not est:
-            return rows
-
-    mins = int(est.get("minutes_passed") or 0)
-    if mins <= 0:
+    est = _estimate_time_skip_candidate(blob_user, context)
+    if not isinstance(est, dict):
         return rows
-    blob = f"{blob_user}\n{blob_narr}".strip()
-    tier = classify_time_skip_tier(est, blob)
-    rows.append(
-        {
-            "type": "time_skip",
-            "minutes_passed": mins,
-            "confidence": 0.95,
-            "evidence": "explicit_time_language",
-            "source": "python_heuristic",
-            "label": est.get("label") or "",
-            "weekday": est.get("weekday"),
-            "target_clock_minutes": est.get("target_clock_minutes"),
-            "tier": tier,
-        }
-    )
+    if str(est.get("source") or "") not in _CLOSED_TIME_SOURCES:
+        return rows
+    tier = classify_time_skip_tier(est, blob_user)
+    if tier is None:
+        return rows
+    synthetic = closed_estimate_to_time_skip_change(est, context)
+    if synthetic:
+        rows.append(synthetic)
     return rows
+
+
+def apply_closed_form_time_fallback(
+    context: Optional[Dict[str, Any]],
+    user_input: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Move the clock from a player-line numeric clock or counted span.
+
+    Call only when the analyst errored or never ran. Phrase skips do not.
+    """
+    if not isinstance(context, dict):
+        return None
+    from engine.session_locks import is_time_locked
+
+    if is_time_locked(context) or _explicit_time_skip_already_applied(context):
+        return None
+    line = str(user_input or "").strip()
+    est = _estimate_time_skip_candidate(line, context)
+    if not isinstance(est, dict):
+        return None
+    if str(est.get("source") or "") not in _CLOSED_TIME_SOURCES:
+        return None
+    if classify_time_skip_tier(est, line) is None:
+        return None
+    try:
+        mins = int(est.get("minutes_passed") or 0)
+    except (TypeError, ValueError):
+        return None
+    if mins <= 0:
+        return None
+    synthetic = closed_estimate_to_time_skip_change(est, context)
+    if not synthetic:
+        return None
+    from engine.chrono.commit import commit_time_skip_from_analyst
+
+    marker = commit_time_skip_from_analyst(context, synthetic)
+    if not marker:
+        return None
+    return {"committed": True, "regex_source": est.get("source"), **marker}
 
 
 def _explicit_time_skip_already_applied(context: Optional[Dict[str, Any]]) -> bool:
@@ -1050,7 +1209,7 @@ def apply_explicit_time_skip_to_context(
     narration: str = "",
     classifier_ask_fn=None,
 ) -> Optional[Dict[str, Any]]:
-    """Advance live chrono for Tier-A skip language (player input + narration)."""
+    """Prime time-skip gate only; commits flow through analyst affirmation."""
     if not isinstance(context, dict):
         return None
     result = resolve_and_apply_time_skip(
@@ -1059,8 +1218,8 @@ def apply_explicit_time_skip_to_context(
         narration=narration,
         classifier_ask_fn=classifier_ask_fn,
         source_prefix="inline_tier_a",
-        apply_commit=True,
-        tier_a_only=True,
+        apply_commit=False,
+        tier_a_only=False,
     )
     if not result or not result.get("committed"):
         return None

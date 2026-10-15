@@ -1,5 +1,6 @@
 import json
 import logging
+import os
 import re
 from typing import Any, Callable, Dict, List, Optional
 
@@ -29,6 +30,9 @@ def parse_analyst_extraction(
     response: str,
     known_entities: Optional[List[str]] = None,
     db_state: Optional[Dict[str, Any]] = None,
+    *,
+    social_mode: bool = False,
+    context: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Parse extractor JSON with alias normalization; keep valid items only.
 
@@ -78,16 +82,45 @@ def parse_analyst_extraction(
             norm.get("entity"), known=known
         ):
             continue
+        if norm.get("type") == "secret_discover" and _contains_placeholder_entity(
+            norm.get("entity"), known=known
+        ):
+            continue
         validated = _validate_change_item(norm)
         if validated is None:
             continue
         row = validated.model_dump()
         if row.get("type") == "attribute":
             attr_key = str(row.get("attribute") or "").strip()
+            if attr_key.startswith("location.") and attr_key not in (
+                "location.current",
+                "location",
+            ):
+                continue
+            if attr_key in ("location.current", "location"):
+                loc_val = str(row.get("new_value") or "").strip()
+                if not loc_val or not is_location_value_sane(loc_val):
+                    continue
+            if social_mode and _social_player_mood(row, context):
+                continue
             if not is_allowed_analyst_attribute(attr_key):
                 continue
-            if attr_key.startswith("location.") and not is_location_value_sane(row.get("new_value")):
-                continue
+            if attr_key.lower().startswith("knowledge.") and context:
+                from engine.analyst.epistemic_context import authored_secret_id_map
+
+                slug = attr_key.split(".", 1)[1].strip() if "." in attr_key else ""
+                canon_sid = authored_secret_id_map(context).get(slug.lower()) if slug else None
+                if canon_sid:
+                    sd_norm = {
+                        "type": "secret_discover",
+                        "entity": row.get("entity"),
+                        "secret_id": canon_sid,
+                        "confidence": row.get("confidence", 1.0),
+                    }
+                    sd_val = _validate_change_item(sd_norm)
+                    if sd_val is not None:
+                        parsed.append(sd_val.model_dump())
+                    continue
         if row.get("type") == "vitals_delta":
             sev = str(row.get("impact_severity") or "none").strip().lower()
             if sev == "none" and int(row.get("ce_delta") or 0) == 0:
@@ -101,6 +134,20 @@ def parse_analyst_extraction(
 
         fill_attribute_baselines(parsed, db_state)
     return cap_extractions(parsed)
+
+
+def _social_player_mood(row: Dict[str, Any], context: Optional[Dict[str, Any]]) -> bool:
+    """Drop mood writes that target the session player. NPC mood stays."""
+    from engine.analyst.attributes import is_mood_attribute
+
+    attr_key = str(row.get("attribute") or "").strip()
+    if not is_mood_attribute(attr_key):
+        return False
+    if not isinstance(context, dict):
+        return False
+    from engine.analyst.validate import _is_player_owned_mood
+
+    return _is_player_owned_mood(row, context)
 
 
 def _analyst_raw_claimed_changes(response: str) -> Optional[int]:
@@ -164,6 +211,65 @@ def calculate_relation_valence(trust_score: float) -> str:
         return 'neutral'
 
 
+def material_empty_retry_feedback(material: Optional[Dict[str, Any]]) -> str:
+    """One-shot prompt when a material turn extracted no changes."""
+    reason = str((material or {}).get("reason") or "material").strip() or "material"
+    return (
+        f"MATERIAL TURN ({reason}): the prior extract returned {{\"changes\":[]}}. "
+        "Do not return empty. Emit 1-3 durable facts from <narrator_response> this turn only "
+        "(NPC status.mood on a clear beat, inventory change, new/moved relation, "
+        "location.current for a macro-site move, or time_skip with band). "
+        "No milestones for arrivals, parties, or mild tension."
+    )
+
+
+def _active_relations_prompt_block(extract_context: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(extract_context, dict):
+        return ""
+    try:
+        from engine.memory_store import get_active_relations
+
+        live = get_active_relations(
+            extract_context.get("memory_session_id"),
+            extract_context,
+        )
+    except Exception:
+        return ""
+    lines: List[str] = []
+    for row in live or []:
+        if not isinstance(row, dict):
+            continue
+        sub = str(row.get("subject") or "").strip()
+        pred = str(row.get("predicate") or "").strip()
+        obj = str(row.get("object") or "").strip()
+        if not sub or not pred or not obj:
+            continue
+        try:
+            strength = float(row.get("strength") if row.get("strength") not in (None, "") else 0.5)
+        except (TypeError, ValueError):
+            strength = 0.5
+        valence = str(row.get("valence") or "neutral").strip() or "neutral"
+        lines.append(f"- {sub} {pred} {obj} (strength {strength:.2f}, {valence})")
+    if not lines:
+        return ""
+    return "\nACTIVE RELATIONS (omit unchanged edges):\n" + "\n".join(lines) + "\n"
+
+
+def _travel_already_applied_hint(extract_context: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(extract_context, dict):
+        return ""
+    try:
+        from engine.location.resolve import scene_committed_this_turn
+
+        if not scene_committed_this_turn(extract_context):
+            return ""
+    except Exception:
+        return ""
+    return (
+        "Player macro location was already applied this turn — omit redundant location.current.\n"
+    )
+
+
 def build_extractor_prompt(
     message: str,
     relevant_db_state: str,
@@ -222,17 +328,17 @@ def build_extractor_prompt(
     roster_line = ""
     if roster:
         roster_line = (
-            f"\nSCENE ROSTER (in-scene — attribute, vitals, relation changes): {', '.join(roster)}.\n"
+            f"\nSCENE ROSTER (present this turn  -  may change attributes, vitals, relations): {', '.join(roster)}.\n"
             "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
         )
 
     world_line = ""
     if world_roster:
         world_line = (
-            f"\nWORLD ROSTER (off-screen characters): {', '.join(world_roster)}.\n"
-            "Use despawn_entity when a world-roster character physically leaves the scene "
-            "(exits, walks away, dismissed). Arrivals are handled by occupancy — do not spawn.\n"
-            "despawn_entity may reference world-roster IDs NOT in the scene roster.\n"
+            f"\nOFF-SCREEN CHARACTERS (in the world, not in SCENE ROSTER): {', '.join(world_roster)}.\n"
+            "You may reference them for relations or knowledge if the message supports it. "
+            "Do not invent new people. Do not record who walked in or out of the room; "
+            "only durable inventory, relations, knowledge, itinerary, and similar facts from this turn.\n"
         )
 
     object_line = ""
@@ -253,7 +359,7 @@ def build_extractor_prompt(
     agenda_line = ""
     if active_agendas:
         lines = [
-            f"- {row.get('entity')}: {row.get('agenda_key')} — {row.get('goal')}"
+            f"- {row.get('entity')}: {row.get('agenda_key')}  -  {row.get('goal')}"
             for row in active_agendas
             if row.get("entity") and row.get("agenda_key")
         ]
@@ -270,120 +376,152 @@ def build_extractor_prompt(
         intent_block = f"\nIntent plan (validate prose against this):\n{intent_plan.strip()}\n"
 
     retry_block = ""
-    if (retry_feedback or "").strip():
-        retry_block = (
-            "\nCORRECTIVE RETRY — prior extract rejected. Fix contradicted items; do not repeat bad deltas.\n"
-            f"{retry_feedback.strip()}\n"
-        )
+    feedback = (retry_feedback or "").strip()
+    if feedback:
+        if feedback.startswith("MATERIAL TURN"):
+            retry_block = f"\n{feedback}\n"
+        else:
+            retry_block = (
+                "\nCORRECTIVE RETRY  -  prior extract rejected. Fix contradicted items; do not repeat bad deltas.\n"
+                f"{feedback}\n"
+            )
 
     mode = str(extraction_mode or "combat").strip().lower()
     social_turn = mode == "social"
 
-    # Compact type list — Python allowlists/normalize are authoritative.
-    # Occupancy, clock, combat flag, and /spawn are Python-owned; do not extract them.
+    epistemic_block = ""
+    has_secrets = False
+    has_nce_lore = False
+    if isinstance(extract_context, dict):
+        from engine.analyst.epistemic_context import (
+            build_nce_lore_prompt_block,
+            build_secrets_prompt_block,
+            nce_lore_catalog,
+            authored_secret_catalog,
+        )
+
+        has_secrets = bool(authored_secret_catalog(extract_context))
+        has_nce_lore = bool(nce_lore_catalog(extract_context))
+        epistemic_block = build_secrets_prompt_block(extract_context) + build_nce_lore_prompt_block(
+            extract_context
+        )
+
     type_lines = [
-        'despawn_entity (world-roster character physically leaves the scene; not site travel)',
-        'attribute (allowlisted keys only; max '
-        f'{MAX_ATTRIBUTE_CHANGES_PER_TURN})',
-        'relation (named social edge; prefer over mood-only for trust/betrayal/hatred)',
-        'complete_agenda (authored arc finished on-screen; entity + agenda_key from Active Agenda Keys; max 2)',
-        'itinerary (set_stops when dialogue commits to a NEW ordered plan; complete_stop when a stop is actually finished on-screen; clear when the plan is cancelled, skipped, or retconned — e.g. decided not to go, changed mind, "didn\'t go"; max 2; labels from prose only)',
-        'milestone / lore_invalidate (irreversible story or world retire)',
-        'time_skip (only when TIME SKIP CANDIDATE block below applies; omit minutes — Python applies them)',
+        'attribute (allowlisted keys; max '
+        f'{MAX_ATTRIBUTE_CHANGES_PER_TURN}; includes status.mood and location.current)',
+        'relation (lasting social edge only - not mood; omit unchanged subject/predicate/object)',
+        'complete_agenda (authored arc finished on-screen; entity + agenda_key; max 2)',
+        'itinerary (set_stops / complete_stop / clear; max 2; labels from prose)',
+        'milestone (rare irreversible climax only - not arrivals, parties, or mild tension)',
+        'time_skip (performed elapsed time: band id + optional day_delta/weekday; never minutes)',
     ]
+    if has_secrets:
+        type_lines.append(
+            "secret_discover (authored secret revealed to a character; entity + secret_id verbatim; max 1)"
+        )
+    if has_nce_lore:
+        type_lines.append(
+            "lore_invalidate (permanently contradict authored NCE entry; prefer entry_ids; max 1)"
+        )
     if not social_turn:
         type_lines.insert(
             0,
-            'vitals_delta (residual only — when narrator shows injury not already applied by '
-            'technique/combat math; max 2; skip threats/misses)',
-        )
-    elif social_turn:
-        type_lines.insert(
-            0,
-            'vitals_delta (residual contact damage only — rare; technique/ghost commands own HP)',
+            'vitals_delta (residual injury not already applied by combat math; max 2)',
         )
 
     attr_keys = (
-        "status.mood|emotional_state, status.condition, status.form, location.current, "
-        "inventory.<item_id> bool (true gain / false|0 loss), knowledge.<topic>, "
+        "status.mood (NPCs only), status.condition, status.form, location.current, "
+        "inventory.<item_id> bool (true gain / false|0 loss), knowledge.<topic> (wide durable facts; "
+        "not authored secret ids — use secret_discover for those), "
         "technique.<id>.level, technique.<id>.unlock (true grant / false revoke unlocked only)"
     )
 
-    if social_turn:
-        mood_rule = get_prompt_library_section(
-            "analyst_mood_social",
-            default=(
-                "MOOD: Emit status.mood / emotional_state ONLY for NPCs on a clear emotional beat. "
-                "Never write the player character's mood — they own that in their own lines. "
-                "Still extract player inventory, location, vitals, and mechanical conditions."
-            ),
-        )
-        example_changes = """[
-    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "new_value": "irritated", "confidence": 0.85},
-    {"type": "relation", "subject": "NPC", "predicate": "hostile_toward", "object": "PC", "strength": 0.55, "valence": "negative", "confidence": 0.8}
-  ]"""
-        example_note = (
-            "Shape example: use only listed mood labels; Python fills baselines from Known Schema. "
-            "Quiet/banter → {\"changes\":[]}. Downshift example: angry → irritated or softened when prose cools."
-        )
-    else:
-        mood_rule = get_prompt_library_section(
-            "analyst_mood_combat",
-            default=(
-                "MOOD: NPC status.mood only when prose shows a clear emotional shift — not "
-                "routine combat focus or micro-tells. Never write the player character's mood."
-            ),
-        )
-        example_changes = """[
-    {"type": "vitals_delta", "entity": "NPC", "impact_severity": "medium", "ce_delta": -15, "condition_applied": "none", "condition_removed": "none", "confidence": 0.9},
-    {"type": "attribute", "entity": "NPC", "attribute": "status.mood", "new_value": "angry", "confidence": 0.85}
-  ]"""
-        example_note = (
-            "Shape example: omit mood when tier unchanged; Python applies mood baseline from Known Schema."
-        )
-
-    location_rule = (
-        "LOCATION CHANGES: Macro-scale only. Extract `location.current` when someone "
-        "changes site (building, street, diner, park, venue, club, stage, garage as a "
-        "*place* when prose treats it as the scene). "
-        "Do not extract a room, door, booth, bathroom, hallway, or kitchen inside the current place — "
-        "those stay at the parent site. Do not extract signposts or things passed on the way. "
-        "When <canonical_frame> includes Scene lines, that site is prior simulation truth; when this turn's prose "
-        "clearly establishes a different site than the frame, emit location.current for affected roster members. "
-        "When the frame omits Scene (session location pin), do not emit location.current. "
-        "When prose only restates the frame site, omit location.current. "
-        "Prefer authored catalog names when they match. Everyday place names (venue, club, diner, Lee's Palace) "
-        "are valid even when absent from Known Schema — Python registers them on `session_locations` for this save."
+    mood_rule = get_prompt_library_section(
+        "analyst_mood_base",
+        default=(
+            "MOOD: Emit status.mood only for NPCs on a clear emotional beat. "
+            "Never write the player character's mood. Still extract inventory, "
+            "location, and techniques when the narration shows them. "
+            "Milestones only for irreversible climaxes — not arrivals or party beats."
+        ),
     )
+    example_changes = (
+        '[{"type":"attribute","entity":"<roster name>","attribute":"location.current",'
+        '"new_value":"<place>","confidence":0.9}]'
+    )
+    if social_turn:
+        material = (
+            extract_context.get("_analyst_material")
+            if isinstance(extract_context, dict)
+            else None
+        )
+        if isinstance(material, dict) and material.get("hit"):
+            example_note = (
+                "Material turn -> emit 1-3 supported changes with real roster names; "
+                "do not return empty when narration clearly moved durable state."
+            )
+        else:
+            example_note = (
+                "Emit every clear durable delta (location.current, inventory, NPC mood beats, "
+                "relations that moved). Use [] only if nothing durable moved."
+            )
+    else:
+        addon = get_prompt_library_section("analyst_mood_combat_addon", default="")
+        if addon.strip():
+            mood_rule = f"{mood_rule}\n{addon.strip()}"
+        example_note = (
+            "Combat turn: omit changes already committed by Python vitals. "
+            "Emit residual vitals_delta, mood, or other durable deltas the prose still shows."
+        )
 
     frame_note = (
-        "The Message may include <canonical_frame>, <recent_history>, and <analyst_episodic> before the player line. "
-        "Treat the frame as prior HUD truth; extract deltas the narration actually changes."
+        "The Message may include <canonical_frame>, <recent_history>, <analyst_episodic>, and <current_turn>. "
+        "Treat the frame as established truth; extract only deltas the narration actually changes. "
+        "Durable inventory/relations need support in <narrator_response> this turn, "
+        "or explicit /commands, not player intent alone."
     )
 
-    turn_blob = f"{user_input or ''}\n{narration or ''}".strip() or str(message or "")
-    from engine.analyst.time_skip import build_time_skip_extractor_hint
+    relations_block = _active_relations_prompt_block(extract_context)
+    travel_hint = _travel_already_applied_hint(extract_context)
+    vitals_hint = ""
+    committed = (
+        extract_context.get("_turn_vitals_committed")
+        if isinstance(extract_context, dict)
+        else None
+    )
+    if isinstance(committed, dict) and committed and not social_turn:
+        vitals_hint = (
+            "\nPYTHON VITALS: Combat math already committed this turn for "
+            f"{committed}. Do not emit vitals_delta for those entity/kind pairs "
+            "unless prose shows additional injury not covered by combat resolution.\n"
+        )
 
-    time_skip_hint = build_time_skip_extractor_hint(turn_blob, extract_context)
+    from engine.chrono.bands import CHRONO_BAND_IDS
+
+    time_skip_hint = (
+        "\nTIME SKIP: emit only when this turn's user_action + narrator_response perform "
+        "elapsed story time (sleep/wake, next morning, counted days later). "
+        "Reject plans, invitations, and scheduling. "
+        f"Bands: {', '.join(CHRONO_BAND_IDS)}. "
+        'Shape: {"type":"time_skip","band":"<id>","day_delta":0,"confidence":0.9} '
+        "(optional weekday sunday..saturday). End-state band (wake-up -> morning). "
+        "Never minutes_passed or elapsed.\n"
+    )
 
     prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
-Python allowlists discard invalid keys, item ids, and character names — do not invent those.
-Everyday places (diner, street, venue, club, stage) are valid location.current values even when absent from Known Schema; they mint onto session_locations when committed. Rooms, doors, and on-the-way landmarks of the current site are not.
+Every change: type + confidence; optional evidence. Invalid names/keys are discarded.
+Roster names only (never TargetNPC/Player). Use {{"changes":[]}} only if nothing durable moved.
 
-TYPES (lowercase "type" on every change):
+TYPES:
 - """ + "\n- ".join(type_lines) + f"""
 
 ATTRIBUTE KEYS: {attr_keys}
-Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip). Prefer 0-2 attrs on banter.
+Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip).
 {mood_rule}
-{location_rule}
-Use roster/message names only — never TargetNPC, Player, or template placeholders.
-Empty turn -> {{"changes": []}}.
-{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
+{travel_hint}{vitals_hint}{relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
 Known Schema:
 {schema_info}
-{intent_block}{retry_block}{time_skip_hint}
-{frame_note}
+{intent_block}{retry_block}{time_skip_hint}{frame_note}
 Message: {message}
 
 {example_note}
@@ -472,6 +610,8 @@ def run_extractor(
         response,
         known_entities=known_entities,
         db_state=db_data if isinstance(db_data, dict) else None,
+        social_mode=(mode == "social"),
+        context=extract_context if isinstance(extract_context, dict) else None,
     )
     claimed = _analyst_raw_claimed_changes(response)
     if parsed:
@@ -488,6 +628,9 @@ def run_extractor(
         extract_debug["analyst_prompt_pack"] = _fit
         extract_debug["schema_mode"] = mode
         extract_debug["schema_dynamic"] = schema_context is not None
+        if str(os.environ.get("ANALYST_LOG_RAW") or "").strip() in ("1", "true", "yes"):
+            raw = str(response or "")
+            extract_debug["raw_response_preview"] = raw[:8000]
     if not parsed:
         if parse_kind == "invalid_json":
             logging.getLogger(__name__).warning(
@@ -498,5 +641,5 @@ def run_extractor(
                 "Extraction validation failed: %d proposed change(s) rejected after normalization",
                 claimed,
             )
-        # empty → intentional {"changes": []}; stay quiet
+        # empty ? intentional {"changes": []}; stay quiet
     return parsed

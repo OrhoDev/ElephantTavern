@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 _DEFAULT_HISTORY_TURNS = 3
 _DEFAULT_HISTORY_CHARS = 1200
 _DEFAULT_ANALYST_EPISODIC_TOP_K = 4
-_DEFAULT_ANALYST_EPISODIC_MAX_CHARS = 1400
+_DEFAULT_ANALYST_EPISODIC_MAX_CHARS = 900
 
 
 def _narrow_fts_query(text: str, *, max_tokens: int = 5, max_chars: int = 280) -> str:
@@ -23,6 +23,8 @@ def _narrow_fts_query(text: str, *, max_tokens: int = 5, max_chars: int = 280) -
 
 
 def _chrono_line(context: Dict[str, Any]) -> str:
+    from engine.chrono.bands import CHRONO_BANDS, band_index_for_minutes
+
     ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
     day = int(ch.get("day") or 1)
     minutes = int(ch.get("minutes") or 0)
@@ -34,7 +36,8 @@ def _chrono_line(context: Dict[str, Any]) -> str:
         start_wd = 0
     wd_idx = (start_wd + max(0, day - 1)) % 7
     wd = weekday_names[wd_idx] if 0 <= wd_idx < 7 else "?"
-    return f"Day {day} ({wd}) clock {hh:02d}:{mm:02d}"
+    band = CHRONO_BANDS[band_index_for_minutes(minutes)]
+    return f"Day {day} ({wd}) band {band.label} ({band.id}) clock {hh:02d}:{mm:02d}"
 
 
 def _char_location_current(char: dict) -> str:
@@ -93,6 +96,12 @@ def build_analyst_canonical_frame(context: Optional[Dict[str, Any]]) -> str:
         it_line = itinerary_frame_line(ctx)
         if it_line:
             lines.append(it_line)
+    except Exception:
+        pass
+    try:
+        from engine.context.prompts.blocks import session_prefs_atmosphere_lines
+
+        lines.extend(session_prefs_atmosphere_lines(ctx))
     except Exception:
         pass
     return "\n".join(lines)
@@ -379,8 +388,6 @@ def assemble_analyst_turn_message(
     episodic_max_chars: int = _DEFAULT_ANALYST_EPISODIC_MAX_CHARS,
 ) -> str:
     """Full analyst ingest body: frame, history, episodic RRF, current turn."""
-    from engine.message_format import prefix_player_content_for_prompt
-
     ctx = context if isinstance(context, dict) else {}
     frame = build_analyst_canonical_frame(ctx)
     history = build_analyst_recent_history(
@@ -405,14 +412,19 @@ def assemble_analyst_turn_message(
     user = str(user_input or "").strip()
     narr = str(narration or "").strip()
     intent = str(intent_plan or "").strip()
-    turn_lines: List[str] = []
+    from engine.message_format import format_user_action_for_prompt
+    from engine.prompt_markup import prompt_xml_block
+
+    turn_parts: List[str] = []
     if user:
-        turn_lines.append(prefix_player_content_for_prompt(user, player_label))
+        turn_parts.append(
+            format_user_action_for_prompt(player_label, user).strip()
+        )
     if intent:
-        turn_lines.append(f"Intent: {intent}")
-    if narr:
-        turn_lines.append(f"Narrator: {narr}")
-    current = "\n".join(turn_lines)
+        turn_parts.append(prompt_xml_block("intent_plan", intent, trailing_newlines=0))
+    turn_parts.append(prompt_xml_block("narrator_response", narr, trailing_newlines=0))
+    turn_inner = "".join(turn_parts)
+    current = prompt_xml_block("current_turn", turn_inner, trailing_newlines=0)
     parts = [
         f"<canonical_frame>\n{frame}\n</canonical_frame>",
         history,

@@ -17,5 +17,5 @@ def test_run_extractor_prompt_mentions_canonical_frame_and_prose_moves():
     run_extractor(message, "{}", fake_ask, roster=["Alex"])
     prompt = captured.get("prompt") or ""
     assert "canonical_frame" in prompt.lower() or "<canonical_frame>" in message
-    assert "prior simulation truth" in prompt.lower() or "prior HUD truth" in prompt.lower()
     assert "location.current" in prompt
+    assert "macro site" in prompt.lower() or "macro-site" in prompt.lower()

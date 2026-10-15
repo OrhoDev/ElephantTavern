@@ -11,10 +11,10 @@ from engine.analyst.attributes import (
 from engine.analyst.extract import (
     _entity_named_in_text,
     get_confidence_tier,
+    material_empty_retry_feedback,
     resolve_entity,
     run_extractor,
 )
-from engine.presence.despawn import maybe_inject_scene_despawn
 from engine.analyst.time_skip import (
     _explicit_time_skip_already_applied,
     maybe_inject_explicit_time_skip,
@@ -31,9 +31,11 @@ from engine.analyst.validate import (
     _is_player_owned_mood,
     _location_extract_is_interior,
     _physical_validator_bypass,
-    _player_location_ungrounded,
+    _location_extract_ungrounded,
+    _relation_is_restated,
     _skip_validator_llm,
     _spawn_is_scheduled,
+    milestone_is_trivial_scene_beat,
     run_bulk_validator_detailed,
 )
 from engine.ese_apply import apply_ese_ops
@@ -42,6 +44,73 @@ from engine.memory_store import (
     log_event,
     world_id_from_context,
 )
+
+
+def _resolve_offcast_arrival_location(
+    ext: Dict[str, Any],
+    *,
+    context: Dict[str, Any],
+    message: str,
+    world_id: str,
+) -> Optional[int]:
+    """World-DB id for an off-cast NPC whose location.current matches the live scene."""
+    if str(ext.get("attribute") or "").strip() != "location.current":
+        return None
+    from engine.location import same_location_label
+    from engine.memory_store import get_entity_id_by_name
+    from engine.presence.arrival import _allow_spawn
+    from engine.presence.roster import is_entity_in_active_scene, resolve_world_entity_key
+
+    new_loc = str(ext.get("new_value") or "").strip()
+    if not new_loc or not same_location_label(context.get("scene"), new_loc):
+        return None
+    entity_name = str(ext.get("entity") or "").strip()
+    if not entity_name:
+        return None
+    world_key = resolve_world_entity_key(entity_name, context)
+    if not world_key or is_entity_in_active_scene(world_key, context):
+        return None
+    lower = str(message or "").lower()
+    display = entity_name
+    sm = context.get("state_manager")
+    if sm is not None:
+        data = sm.get_character(world_key)
+        if isinstance(data, dict):
+            display = str(data.get("name") or entity_name).strip() or entity_name
+    if not (
+        _entity_named_in_text(entity_name, lower) or _entity_named_in_text(display, lower)
+    ):
+        return None
+    eid = get_entity_id_by_name(display, world_id=world_id) or get_entity_id_by_name(
+        entity_name, world_id=world_id
+    )
+    if not eid:
+        return None
+    _allow_spawn(context, world_key, display, entity_name)
+    return int(eid)
+
+
+def analyst_commit_failed(pipeline: Optional[dict]) -> bool:
+    """Closed-form regex may write a fact only after a real analyst failure.
+
+    An empty extract and a successful extract that omits place, time, or
+    inventory are decisions. Deferred work has not failed yet.
+    """
+    if not isinstance(pipeline, dict):
+        return True
+    if pipeline.get("deferred"):
+        return False
+    status = str(pipeline.get("status") or "").strip().lower()
+    reason = str(pipeline.get("reason") or "").strip().lower()
+    if status == "error" or reason in {"worker_timeout", "invalid_json"}:
+        return True
+    if pipeline.get("error") and status not in {"success", "skipped"}:
+        return True
+    # Post-sync marker when the stage never started (analyst off, continuation,
+    # command). A pipeline ``status: skipped`` is an empty extract, not this.
+    if pipeline.get("skipped") is True and status not in {"skipped", "success"}:
+        return True
+    return False
 
 
 def execute_analyst_pipeline(
@@ -171,8 +240,8 @@ def execute_analyst_pipeline(
 
     extract_debug: Dict[str, Any] = {}
 
-    try:
-        extractions = run_extractor(
+    def _call_extractor(*, retry_feedback: str = "") -> List[Dict[str, Any]]:
+        return run_extractor(
             message,
             db_state_json,
             ask_fn,
@@ -182,6 +251,7 @@ def execute_analyst_pipeline(
             extraction_mode=extraction_mode,
             world_roster=world_roster,
             scene_objects=scene_objects,
+            retry_feedback=retry_feedback,
             extract_debug=extract_debug,
             active_agendas=active_agenda_rows,
             schema_context=schema_context,
@@ -189,15 +259,39 @@ def execute_analyst_pipeline(
             narration=str(context.get("_turn_narration") or ""),
             extract_context=context,
         )
+
+    try:
+        extractions = _call_extractor()
     except Exception as ex:
         print(f"[analyst] extractor failed: {ex}")
         extractions = []
         extract_debug["parse"] = "error"
+
+    material = context.get("_analyst_material") if isinstance(context, dict) else None
+    if (
+        extract_debug.get("parse") == "empty"
+        and isinstance(material, dict)
+        and material.get("hit")
+        and not extract_debug.get("material_retry")
+    ):
+        extract_debug["material_retry"] = True
+        prior_raw = extract_debug.get("raw_response_preview")
+        if prior_raw:
+            extract_debug["raw_response_preview_before_retry"] = prior_raw
+        try:
+            extractions = _call_extractor(
+                retry_feedback=material_empty_retry_feedback(material)
+            )
+        except Exception as ex:
+            print(f"[analyst] material retry failed: {ex}")
+            extractions = []
+            extract_debug["parse"] = "error"
     context["_analyst_extract_ran"] = True
     extractions = filter_extractions_by_witnesses(
         extractions, turn_witnesses, exempt_entities=scene_objects
     )
     prepare_time_skip_gate_for_analyst_phase(context)
+    extract_failed = str(extract_debug.get("parse") or "") in {"error", "invalid_json"}
     extractions = maybe_inject_explicit_time_skip(
         message,
         extractions,
@@ -205,10 +299,14 @@ def execute_analyst_pipeline(
         user_input=context.get("_turn_user_input"),
         narration=context.get("_turn_narration"),
         classifier_ask_fn=classifier_ask_fn,
+        allow_closed_fallback=extract_failed,
     )
-    context["_last_analyst_extractions"] = list(extractions or [])
-    extractions = maybe_inject_scene_despawn(message, extractions, context)
+    # Same-site arrivals stay Python-owned. The extractor schema omits spawn.
+    # Walk-away prose does not despawn; site travel, /remove, and God Mode do.
+    from engine.presence.arrival import maybe_inject_scene_arrival
 
+    extractions = maybe_inject_scene_arrival(message, extractions, context)
+    context["_last_analyst_extractions"] = list(extractions or [])
     # Keep at most one combat_state; prefer highest confidence.
     combat_states = [e for e in extractions if e.get("type") == "combat_state"]
     if len(combat_states) > 1:
@@ -225,10 +323,11 @@ def execute_analyst_pipeline(
     }
 
     if not extractions:
-        if extract_debug.get("parse") == "invalid_json":
+        parse_kind = str(extract_debug.get("parse") or "")
+        if parse_kind in {"invalid_json", "error"}:
             return {
                 "status": "error",
-                "reason": "invalid_json",
+                "reason": parse_kind,
                 "classification": classification,
                 "extract_debug": extract_debug,
             }
@@ -258,6 +357,7 @@ def execute_analyst_pipeline(
             if ext_type in {
                 "milestone",
                 "complete_agenda",
+                "secret_discover",
                 "lore_invalidate",
                 "combat_state",
                 "spawn_entity",
@@ -277,6 +377,9 @@ def execute_analyst_pipeline(
         return bypassed, targets
 
     bypassed_indices, validation_targets = _build_validation_targets(extractions)
+    analyst_strict = bool((context.get("systems") or {}).get("analyst_strict"))
+    if social_mode and not analyst_strict:
+        validation_targets = []
     validation_detailed = (
         run_bulk_validator_detailed(validation_targets, db_state, ask_fn)
         if validation_targets
@@ -416,12 +519,22 @@ def execute_analyst_pipeline(
 
         if ext_type == "milestone":
             content = ext.get("content")
-            if not content: return None
-            if confidence >= 0.60:
-                ext["committed"] = True
-                if not persist_changes:
-                    ext["flag"] = "sandbox_only"
+            if not content:
+                return None
+            if milestone_is_trivial_scene_beat(str(content)):
+                ext["committed"] = False
+                ext["flag"] = "milestone_scene_chatter"
                 results.append(ext)
+                return None
+            if confidence < 0.72:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
             return None
 
         if ext_type == "itinerary":
@@ -472,7 +585,49 @@ def execute_analyst_pipeline(
             results.append(ext)
             return None
 
+        if ext_type == "secret_discover":
+            from engine.analyst.epistemic_context import authored_secret_id_map
+            from engine.secrets import record_discovery
+
+            entity_name = str(ext.get("entity") or "").strip()
+            raw_sid = str(ext.get("secret_id") or "").strip()
+            id_map = authored_secret_id_map(context)
+            canon_sid = id_map.get(raw_sid.lower()) if raw_sid else None
+            if not entity_name or not canon_sid:
+                ext["committed"] = False
+                ext["flag"] = "unknown_secret_id"
+                results.append(ext)
+                return None
+            if confidence < 0.65:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                results.append(ext)
+                return None
+            eid = resolve_entity(entity_name, char_entities)
+            if not eid:
+                ext["committed"] = False
+                ext["flag"] = "entity_not_found"
+                results.append(ext)
+                return None
+            ext["secret_id"] = canon_sid
+            ext["_entity_id"] = eid
+            record_discovery(context, canon_sid, entity_name)
+            ext["committed"] = True
+            if not persist_changes:
+                ext["flag"] = "sandbox_only"
+            results.append(ext)
+            return None
+
         if ext_type == "lore_invalidate":
+            from engine.analyst.epistemic_context import nce_enabled_entry_id_set
+            from engine.nce.session_overrides import apply_lore_mutes, resolve_lore_mentions
+
+            enabled_ids = nce_enabled_entry_id_set(context)
+            if not enabled_ids:
+                ext["committed"] = False
+                ext["flag"] = "no_nce_catalog"
+                results.append(ext)
+                return None
             if confidence < 0.65:
                 ext["committed"] = False
                 ext["flag"] = "uncertain"
@@ -482,16 +637,26 @@ def execute_analyst_pipeline(
             entry_ids = [str(x).strip() for x in (ext.get("entry_ids") or []) if str(x).strip()]
             sm = context.get("state_manager")
             nce = getattr(sm, "nce", None) if sm is not None else None
-            if not entry_ids and nce is not None:
-                from engine.nce.session_overrides import apply_lore_mutes, resolve_lore_mentions
-
-                entry_ids = resolve_lore_mentions(nce, mentions)
+            if entry_ids:
+                unknown = [eid for eid in entry_ids if eid not in enabled_ids]
+                if unknown:
+                    ext["committed"] = False
+                    ext["flag"] = "unknown_lore_id"
+                    ext["unknown_entry_ids"] = unknown
+                    results.append(ext)
+                    return None
+            elif nce is not None:
+                entry_ids = resolve_lore_mentions(
+                    nce,
+                    mentions,
+                    strict=True,
+                    max_per_mention=2,
+                )
+                entry_ids = [eid for eid in entry_ids if eid in enabled_ids]
             reason = str(ext.get("reason") or ext.get("content") or "").strip()
             if not reason and mentions:
                 reason = "; ".join(str(m) for m in mentions if str(m).strip())
             if entry_ids and persist_changes:
-                from engine.nce.session_overrides import apply_lore_mutes
-
                 applied = apply_lore_mutes(
                     context,
                     entry_ids,
@@ -562,6 +727,12 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
+            if _relation_is_restated(ext, context, session_id, pending=results):
+                ext["committed"] = False
+                ext["flag"] = "relation_restated"
+                results.append(ext)
+                return None
+
             ext["_subject_id"] = subj_id
             ext["_object_id"] = obj_id
             ext["committed"] = True
@@ -608,11 +779,11 @@ def execute_analyst_pipeline(
             return None
 
         if ext_type == "time_skip":
-            try:
-                mins = int(ext.get("minutes_passed") or 0)
-            except (TypeError, ValueError):
-                mins = 0
-            if mins <= 0:
+            from engine.chrono.bands import lookup_chrono_band
+            from engine.chrono.plan import resolve_analyst_time_skip_plan
+
+            band = lookup_chrono_band(str(ext.get("band") or ""))
+            if band is None or resolve_analyst_time_skip_plan(ext, context) is None:
                 ext["committed"] = False
                 ext["flag"] = "invalid_time_skip"
                 results.append(ext)
@@ -636,8 +807,7 @@ def execute_analyst_pipeline(
                 ext["flag"] = "uncertain"
                 results.append(ext)
                 return None
-            # Clock advances are mechanical — trust extractor minutes when clear.
-            ext["minutes_passed"] = mins
+            ext["band"] = band.id
             ext["committed"] = True
             if not persist_changes:
                 ext["flag"] = "sandbox_only"
@@ -723,7 +893,7 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
-            if _player_location_ungrounded(ext, context, message):
+            if _location_extract_ungrounded(ext, context, message):
                 ext["committed"] = False
                 ext["flag"] = "location_not_in_turn"
                 results.append(ext)
@@ -741,6 +911,15 @@ def execute_analyst_pipeline(
                 results.append(ext)
                 return None
 
+            if not eid:
+                # Off-cast world NPC arriving at the live scene: durable location
+                # stamp is allowed once Python scheduled the matching spawn.
+                eid = _resolve_offcast_arrival_location(
+                    ext,
+                    context=context,
+                    message=message,
+                    world_id=world_id,
+                )
             if not eid:
                 ext["committed"] = False
                 ext["flag"] = "entity_not_in_scene"

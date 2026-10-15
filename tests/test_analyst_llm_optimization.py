@@ -7,6 +7,14 @@ from engine.pipeline import (
 )
 
 
+def _narr_pad(text: str, min_len: int = 220) -> str:
+    out = str(text or "").strip()
+    pad = " The scene keeps moving; small details anchor the moment in place."
+    while len(out) < min_len:
+        out += pad
+    return out
+
+
 def test_analyst_not_skipped_by_default():
     """Material turns still reach the analyst unless a skip gate fires."""
     skip, reason = _should_skip_analyst({"analyst": True}, material_change=True)
@@ -93,7 +101,7 @@ def test_material_signal_detects_explicit_time_skip_language():
             '"Alright, alright. No salads, got it."\n'
             "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday."
         ),
-        narration="The work week stretches out.",
+        narration=_narr_pad("The work week stretches out."),
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is True
@@ -101,7 +109,7 @@ def test_material_signal_detects_explicit_time_skip_language():
 
     hit, reason = _turn_has_material_state_signal(
         user_input="Three days later, they meet again.",
-        narration="The apartment is quieter.",
+        narration=_narr_pad("The apartment is quieter."),
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is True
@@ -111,7 +119,7 @@ def test_material_signal_detects_explicit_time_skip_language():
 def test_material_signal_detects_enter_travel():
     hit, reason = _turn_has_material_state_signal(
         user_input="Whatever you say, man. We're close anyways.\n*Kim and I enter the burger joint.*",
-        narration="The bell above the diner door jingled.",
+        narration=_narr_pad("The bell above the diner door jingled."),
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is True
@@ -128,8 +136,8 @@ def test_material_signal_detects_trek_to_hospital():
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Kitchen"},
     )
-    assert hit is True
-    assert reason in ("material_cue", "place_shift")
+    assert hit is False
+    assert reason == "material_cue_uncorroborated"
 
 
 def test_material_signal_ignores_bathroom_and_door_inside_site():
@@ -177,7 +185,7 @@ def test_material_signal_ignores_eating_and_look_collocations():
 def test_material_signal_bar_is_not_the_diner():
     hit, reason = _turn_has_material_state_signal(
         user_input="*We walk to the bar.*",
-        narration="The bartender looks up.",
+        narration=_narr_pad("The bartender looks up."),
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
     )
@@ -250,7 +258,7 @@ def test_analyst_one_extractor_plus_one_bulk_validator():
     }
     out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
-    assert calls == ["extract"]
+    assert calls == ["extract", "validate"]
 
 
 def test_player_mood_is_dropped_npc_mood_commits():

@@ -11,6 +11,17 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from engine.analyst.attributes import MAX_ATTRIBUTE_CHANGES_PER_TURN
+from engine.chrono.bands import CHRONO_BAND_IDS
+
+_WEEKDAY_ENUM = [
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+]
 
 ANALYST_EXTRACTION_SCHEMA_NAME = "analyst_extraction"
 ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"
@@ -24,9 +35,9 @@ _CHANGE_TYPES: List[str] = [
     "relation",
     "milestone",
     "complete_agenda",
+    "secret_discover",
     "lore_invalidate",
     "vitals_delta",
-    "despawn_entity",
     "itinerary",
     "time_skip",
 ]
@@ -87,6 +98,18 @@ _COMPLETE_AGENDA_CHANGE: Dict[str, Any] = {
         "confidence": {"type": "number"},
     },
     "required": ["type", "entity", "agenda_key", "confidence"],
+    "additionalProperties": False,
+}
+
+_SECRET_DISCOVER_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "secret_discover"},
+        "entity": {"type": "string"},
+        "secret_id": {"type": "string"},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "entity", "secret_id", "confidence"],
     "additionalProperties": False,
 }
 
@@ -158,14 +181,13 @@ _TIME_SKIP_CHANGE: Dict[str, Any] = {
     "type": "object",
     "properties": {
         "type": {"type": "string", "const": "time_skip"},
+        "band": {"type": "string", "enum": list(CHRONO_BAND_IDS)},
+        "day_delta": {"type": "integer", "minimum": 0},
+        "weekday": {"type": "string", "enum": _WEEKDAY_ENUM},
         "confidence": {"type": "number"},
         "evidence": {"type": ["string", "null"]},
-        "elapsed": {
-            "type": "string",
-            "enum": ["next_phase", "overnight", "multi_day"],
-        },
     },
-    "required": ["type", "confidence"],
+    "required": ["type", "band", "confidence"],
     "additionalProperties": False,
 }
 
@@ -200,6 +222,7 @@ def _register_change_fragments() -> None:
         "relation": _RELATION_CHANGE,
         "milestone": _MILESTONE_CHANGE,
         "complete_agenda": _COMPLETE_AGENDA_CHANGE,
+        "secret_discover": _SECRET_DISCOVER_CHANGE,
         "lore_invalidate": _LORE_INVALIDATE_CHANGE,
         "vitals_delta": _VITALS_DELTA_CHANGE,
         "despawn_entity": _DESPAWN_ENTITY_CHANGE,
@@ -218,9 +241,12 @@ def extraction_types_for_mode(mode: str) -> List[str]:
     return list(COMBAT_EXTRACTION_TYPES)
 
 
-def build_extraction_schema(mode: str = "combat") -> Dict[str, Any]:
+def build_extraction_schema(
+    mode: str = "combat",
+    types: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """Mode-split anyOf; cap_extractions still authoritative at parse time."""
-    types = extraction_types_for_mode(mode)
+    types = list(types) if types is not None else extraction_types_for_mode(mode)
     any_of = [copy.deepcopy(_CHANGE_FRAGMENT_BY_TYPE[t]) for t in types if t in _CHANGE_FRAGMENT_BY_TYPE]
     return {
         "type": "object",

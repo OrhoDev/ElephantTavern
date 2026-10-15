@@ -21,5 +21,4 @@ def test_play_helper_disables_defer_when_strict():
     assert _play_defer_analyst(ctx) is False
     assert ctx["systems"]["analyst"] is True
     assert ctx["systems"]["analyst_fast_path"] is False
-    assert ctx["systems"].get("analyst_durable_gate") is False
     assert ctx["token_economy"]["analyst_validate_retry"] is True

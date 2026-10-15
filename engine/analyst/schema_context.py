@@ -34,6 +34,8 @@ class AnalystSchemaContext:
     agenda_keys: List[str] = field(default_factory=list)
     catalog_item_ids: List[str] = field(default_factory=list)
     mood_labels: List[str] = field(default_factory=list)
+    secret_ids: List[str] = field(default_factory=list)
+    include_lore_invalidate: bool = False
 
     @classmethod
     def from_pipeline_inputs(
@@ -72,6 +74,17 @@ class AnalystSchemaContext:
         mood_labels = sorted(MOOD_TIER_BY_LABEL.keys(), key=str.lower)
         agenda_keys = sorted({str(k).strip() for k in (agenda_allowlist or set()) if str(k).strip()})
 
+        secret_ids: List[str] = []
+        include_lore = False
+        if isinstance(context, dict):
+            from engine.analyst.epistemic_context import (
+                authored_secret_catalog,
+                nce_lore_catalog,
+            )
+
+            secret_ids = [row["id"] for row in authored_secret_catalog(context)]
+            include_lore = bool(nce_lore_catalog(context))
+
         return cls(
             db_state=db,
             scene_roster=list(roster or []),
@@ -81,7 +94,17 @@ class AnalystSchemaContext:
             agenda_keys=agenda_keys,
             catalog_item_ids=catalog_ids,
             mood_labels=mood_labels,
+            secret_ids=secret_ids,
+            include_lore_invalidate=include_lore,
         )
+
+    def enabled_extraction_types(self, mode: str) -> List[str]:
+        types = extraction_types_for_mode(mode)
+        if not self.secret_ids:
+            types = [t for t in types if t != "secret_discover"]
+        if not self.include_lore_invalidate:
+            types = [t for t in types if t != "lore_invalidate"]
+        return types
 
     def entity_names_for_attributes(self) -> List[str]:
         names = list(self.scene_roster)
@@ -120,7 +143,7 @@ def build_dynamic_extraction_schema(
     ctx: AnalystSchemaContext,
     mode: str = "combat",
 ) -> Dict[str, Any]:
-    schema = build_extraction_schema(mode)
+    schema = build_extraction_schema(mode, types=ctx.enabled_extraction_types(mode))
     any_of = schema["properties"]["changes"]["items"]["anyOf"]
     entity_enum = ctx.entity_names_for_attributes()
     attr_enum = ctx.attribute_keys_enum()
@@ -146,6 +169,10 @@ def build_dynamic_extraction_schema(
                 props["agenda_key"] = _string_prop(ctx.agenda_keys)
         elif const == "vitals_delta":
             props["entity"] = _string_prop(entity_enum)
+        elif const == "secret_discover":
+            props["entity"] = _string_prop(entity_enum)
+            if ctx.secret_ids:
+                props["secret_id"] = _string_prop(ctx.secret_ids)
         patched.append(block)
 
     schema["properties"]["changes"]["items"]["anyOf"] = patched

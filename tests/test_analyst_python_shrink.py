@@ -9,16 +9,15 @@ from engine.pipeline.dpr import (
 from engine.pipeline.turn import TurnContextState
 
 
-def test_dpr_kinetic_sets_combat_active_without_extract():
+def test_dpr_unnamed_attack_does_not_set_combat_active_without_extract():
     tc = TurnContextState(
         user_input="I punch him in the jaw.",
         context={"combat_active": False},
         diagnostics={},
     )
     dpr = _apply_dpr_to_context(tc)
-    assert dpr["kinetic_input"] is True
-    assert dpr["mode"] == "combat"
-    assert tc.context["combat_active"] is True
+    assert dpr["mode"] == "social"
+    assert tc.context.get("combat_active") is not True
 
 
 def test_sync_combat_active_clears_on_social_banter():
@@ -87,8 +86,9 @@ def test_run_extractor_prompt_omits_python_owned_types():
     low = prompt.lower()
     assert "\n- spawn_entity" not in low and "use spawn_entity" not in low
     assert "combat_state" not in low
-    assert "python applies" in low or "time_skip" in low
-    assert "despawn_entity" in low
+    assert "occupancy" not in low
+    assert "despawn_entity" not in low
+    assert "time_skip" in low
 
 
 def test_run_extractor_dynamic_schema_includes_entity_enum():

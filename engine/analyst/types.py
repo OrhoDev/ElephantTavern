@@ -68,6 +68,9 @@ _TYPE_ALIASES = {
     "lore invalidate": "lore_invalidate",
     "lore_mute": "lore_invalidate",
     "lore mute": "lore_invalidate",
+    "secret_discover": "secret_discover",
+    "secret discover": "secret_discover",
+    "discover_secret": "secret_discover",
     "vitals_delta": "vitals_delta",
     "vitals": "vitals_delta",
     "vitals delta": "vitals_delta",
@@ -94,6 +97,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
     raw_type = str(item.get("type") or "").strip().lower()
     if raw_type in _TYPE_ALIASES:
         return _TYPE_ALIASES[raw_type]
+    if item.get("secret_id") and (item.get("entity") or item.get("entity_name")):
+        return "secret_discover"
     if item.get("agenda_key") and (item.get("entity") or item.get("entity_name")):
         return "complete_agenda"
     if item.get("content") or item.get("description") or item.get("milestone"):
@@ -102,7 +107,7 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return "relation"
     if item.get("impact_severity") is not None or item.get("hp_delta") is not None:
         return "vitals_delta"
-    if item.get("minutes_passed") is not None:
+    if item.get("band") or item.get("minutes_passed") is not None or item.get("elapsed"):
         return "time_skip"
     if item.get("combat_active") is not None:
         return "combat_state"
@@ -161,6 +166,9 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
     elif canonical == "complete_agenda":
         norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
         norm["agenda_key"] = str(norm.get("agenda_key") or "").strip().lower()
+    elif canonical == "secret_discover":
+        norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
+        norm["secret_id"] = str(norm.get("secret_id") or norm.get("id") or "").strip()
     elif canonical == "lore_invalidate":
         mentions = norm.get("mentions")
         if isinstance(mentions, str):
@@ -205,28 +213,13 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             or norm.get("name")
         )
     elif canonical == "time_skip":
-        mins = norm.get("minutes_passed")
-        if mins is None:
-            mins = norm.get("minutes")
-        if mins is None and norm.get("hours") is not None:
-            try:
-                mins = int(float(norm.get("hours")) * 60)
-            except (TypeError, ValueError):
-                mins = None
-        if mins is None and norm.get("days") is not None:
-            try:
-                mins = int(float(norm.get("days")) * 24 * 60)
-            except (TypeError, ValueError):
-                mins = None
-        if mins is None and norm.get("weeks") is not None:
-            try:
-                mins = int(float(norm.get("weeks")) * 7 * 24 * 60)
-            except (TypeError, ValueError):
-                mins = None
-        try:
-            norm["minutes_passed"] = int(mins or 0)
-        except (TypeError, ValueError):
-            norm["minutes_passed"] = 0
+        from engine.analyst.time_skip import normalize_time_skip_change
+
+        normalized = normalize_time_skip_change(norm, context=None)
+        if not normalized:
+            return None
+        norm.clear()
+        norm.update(normalized)
     elif canonical == "itinerary":
         norm["action"] = str(norm.get("action") or "").strip().lower()
         stops = norm.get("stops")
@@ -289,6 +282,13 @@ class LoreInvalidateChange(BaseModel):
     confidence: float
 
 
+class SecretDiscoverChange(BaseModel):
+    type: Literal['secret_discover']
+    entity: str
+    secret_id: str
+    confidence: float
+
+
 class VitalsDeltaChange(BaseModel):
     type: Literal['vitals_delta']
     entity: str
@@ -322,7 +322,9 @@ class DespawnEntityChange(BaseModel):
 
 class TimeSkipChange(BaseModel):
     type: Literal['time_skip']
-    minutes_passed: int = 0
+    band: str
+    day_delta: int = 0
+    weekday: Optional[str] = None
     confidence: float
     evidence: Optional[str] = None
 
@@ -333,6 +335,7 @@ ExtractionChange = Union[
     MilestoneChange,
     CompleteAgendaChange,
     LoreInvalidateChange,
+    SecretDiscoverChange,
     VitalsDeltaChange,
     CombatStateChange,
     SpawnEntityChange,
@@ -366,6 +369,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return TimeSkipChange.model_validate(norm)
         if norm.get("type") == "lore_invalidate":
             return LoreInvalidateChange.model_validate(norm)
+        if norm.get("type") == "secret_discover":
+            return SecretDiscoverChange.model_validate(norm)
     except ValidationError:
         return None
     return None

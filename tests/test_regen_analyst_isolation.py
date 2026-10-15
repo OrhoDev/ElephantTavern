@@ -180,11 +180,6 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-regen")
     monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: True)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -340,10 +335,6 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-slot")
     monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: True)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
     threads = []
     _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -608,10 +599,6 @@ def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-scene-pin")
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: True)
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
     monkeypatch.setattr(
@@ -673,3 +660,43 @@ def test_hud_context_prefers_active_draft_runtime_scene():
     ]
     hud = hud_context_for_session_live(ctx, turn_log)
     assert hud["scene"] == "Practice room"
+
+
+def test_prepare_regenerate_seeds_pre_context_scene_not_active_draft():
+    from api.routers.play import TurnRegenerateRequest, _prepare_regenerate
+    from api.state import GAME_SESSION
+
+    pre = {
+        "turn_count": 3,
+        "scene": "Garage",
+        "_rehydrate_world": "test",
+        "characters": [],
+    }
+    runtime = {
+        "turn": 3,
+        "user_input": "Head out.",
+        "pre_context": copy.deepcopy(pre),
+        "draft_contexts": [
+            {"scene": "Bar", "_rehydrate_world": "test"},
+            {"scene": "Practice room", "_rehydrate_world": "test"},
+        ],
+    }
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = {"scene": "Practice room", "turn_count": 3}
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 3,
+            "user_input": "Head out.",
+            "drafts": [{"panels": [], "diagnostics": {}}],
+            "active_draft_index": 1,
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+
+    _user, base_ctx, *_rest = _prepare_regenerate(TurnRegenerateRequest())
+    assert base_ctx.get("scene") == "Garage"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)

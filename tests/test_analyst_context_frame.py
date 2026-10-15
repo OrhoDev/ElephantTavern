@@ -82,5 +82,13 @@ def test_assemble_always_keeps_canonical_frame_and_turn_lines():
     assert "<canonical_frame>" in msg
     assert "Scene: Kim's Apartment" in msg
     assert "Alex:" in msg or "Player:" in msg or "I step outside" in msg
-    assert "Narrator: Gray air on the sidewalk." in msg
+    assert "<current_turn>" in msg
+    assert "Gray air on the sidewalk." in msg
     assert len(msg) <= 7300
+
+
+def test_canonical_frame_includes_session_weather():
+    ctx = _minimal_context(session_prefs={"weather": "light rain", "temp": "cool"})
+    frame = build_analyst_canonical_frame(ctx)
+    assert "Weather: light rain" in frame
+    assert "Temperature: cool" in frame

@@ -40,7 +40,7 @@ def test_plan_three_days_later_tier_b_analyst_declines_no_commit():
     assert ctx["chrono"]["day"] == 1
 
 
-def test_montage_spend_week_tier_a_commits_without_classifier():
+def test_montage_spend_week_does_not_commit_without_analyst():
     from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = _ctx()
@@ -53,10 +53,36 @@ def test_montage_spend_week_tier_a_commits_without_classifier():
         classifier_ask_fn=classifier,
         apply_commit=True,
     )
-    assert out and out.get("committed")
-    assert out.get("tier") == "A"
+    assert not (out and out.get("committed"))
     classifier.assert_not_called()
-    assert ctx["chrono"]["day"] > 1
+    assert ctx["chrono"]["day"] == 1
+
+
+def test_closed_clock_fallback_only_after_extractor_error():
+    from engine.analyst.time_skip import (
+        apply_closed_form_time_fallback,
+        maybe_inject_explicit_time_skip,
+    )
+
+    ctx = _ctx()
+    line = "I wait three hours later."
+    rows = maybe_inject_explicit_time_skip("", [], ctx, user_input=line, narration="Next morning.")
+    assert rows == []
+    rows = maybe_inject_explicit_time_skip(
+        "",
+        [],
+        ctx,
+        user_input=line,
+        narration="Next morning.",
+        allow_closed_fallback=True,
+    )
+    assert any(r.get("type") == "time_skip" for r in rows)
+    assert ctx["chrono"]["day"] == 1
+    phrase = apply_closed_form_time_fallback(ctx, "Next morning we leave.")
+    assert phrase is None
+    moved = apply_closed_form_time_fallback(ctx, line)
+    assert moved and moved.get("committed")
+    assert ctx["chrono"]["minutes"] != 9 * 60
 
 
 def test_analyst_ran_omits_time_skip_fail_closed():
@@ -93,7 +119,7 @@ def test_inject_uses_turn_fields_not_history():
         "Player: unrelated\nNarrator: unrelated"
     )
     rows = maybe_inject_explicit_time_skip(full_message, [], ctx)
-    assert any(r.get("type") == "time_skip" for r in rows)
+    assert rows == []
 
 
 def test_analyst_extract_affirms_tier_b_commit():

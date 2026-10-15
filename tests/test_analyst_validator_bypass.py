@@ -56,7 +56,7 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
     assert out.get("status") == "success"
     assert calls == []
     bypass = out.get("validation_bypass") or {}
-    assert bypass.get("physical_count") == 2
+    assert bypass.get("physical_count") == 1
     assert bypass.get("validator_called") is False
     committed = [e for e in out.get("extractions") or [] if e.get("committed")]
     assert len(committed) >= 1

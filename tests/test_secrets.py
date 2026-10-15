@@ -16,7 +16,7 @@ from engine.secrets import (
     discoveries_from_context,
     intent_secret_lines_for_npc,
     narrator_secret_lines,
-    record_knowledge_discovery,
+    record_discovery,
     visible_secrets_for_client,
 )
 from engine.state_manager import StateManager
@@ -137,7 +137,7 @@ def test_rewind_drops_session_discovered_audience():
     ctx, _kim, _maki, _joh = _cast(sm)
     ctx[SECRET_DISCOVERIES_KEY] = {}
     snap = materialize_checkpoint_state(ctx)
-    assert record_knowledge_discovery(ctx, "knowledge.kitchen", "Joh") is True
+    assert record_discovery(ctx, "kitchen", "Joh") is True
     assert "Joh" in discoveries_from_context(ctx)["kitchen"]
     load_checkpoint_into_context(snap, ctx)
     assert discoveries_from_context(ctx).get("kitchen") in (None, [])
@@ -149,7 +149,7 @@ def test_missing_checkpoint_key_clears_discoveries():
     assert SECRET_DISCOVERIES_KEY not in ctx
 
 
-def test_knowledge_attribute_records_discovery():
+def test_knowledge_attribute_does_not_record_discovery():
     sm = _sm_with_secret(["Kim Pine"])
     ctx, _kim, _maki, _joh = _cast(sm)
     apply_ese_ops(
@@ -166,6 +166,81 @@ def test_knowledge_attribute_records_discovery():
         ctx,
         persist_changes=False,
     )
+    assert discoveries_from_context(ctx).get("kitchen") in (None, [])
+
+
+def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
+    sm = _sm_with_secret(["Kim Pine"])
+    ctx, _kim, _maki, _joh = _cast(sm)
+    from engine.analyst.extract import parse_analyst_extraction
+
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "attribute",
+                        "entity": "Joh",
+                        "attribute": "knowledge.kitchen",
+                        "new_value": True,
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Joh", "Kim Pine"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_discover"
+    assert rows[0]["secret_id"] == "kitchen"
+    assert rows[0]["entity"] == "Joh"
+
+
+def test_secret_discover_pipeline_records_discovery(monkeypatch):
+    sm = _sm_with_secret(["Kim Pine"])
+    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx["memory_session_id"] = "test_secrets_discover"
+    ctx["_dpr_mode"] = "social"
+    from engine.analyst import execute_analyst_pipeline
+
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "secret_discover",
+                    "entity": "Joh",
+                    "secret_id": "kitchen",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+
+    def ask_fn(prompt, system="", **kw):
+        if "durable world-state" in prompt or "Extract durable" in prompt:
+            return payload, 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    def _fake_eid(name, world_id=None):
+        low = str(name or "").strip().lower()
+        if low == "joh":
+            return 9
+        if low == "garage":
+            return 10
+        return None
+
+    monkeypatch.setattr("engine.memory_store.get_entity_id_by_name", _fake_eid)
+
+    out = execute_analyst_pipeline(
+        "Joh finally learns what is in the kitchen.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "success"
+    committed = [e for e in out.get("extractions") or [] if e.get("committed")]
+    assert any(e.get("type") == "secret_discover" for e in committed)
     assert "Joh" in discoveries_from_context(ctx).get("kitchen", [])
 
 

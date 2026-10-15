@@ -236,7 +236,7 @@ def test_intentional_empty_changes_is_success():
     assert _analyst_raw_claimed_changes('{"changes": [{"type": "attribute"}]}') == 1
 
 
-def test_normalizes_time_skip_hours_alias():
+def test_legacy_minute_only_time_skip_is_dropped():
     raw = """{
       "changes": [
         {
@@ -247,9 +247,7 @@ def test_normalizes_time_skip_hours_alias():
       ]
     }"""
     parsed = parse_analyst_extraction(raw)
-    assert len(parsed) == 1
-    assert parsed[0]["type"] == "time_skip"
-    assert parsed[0]["minutes_passed"] == 168 * 60
+    assert parsed == []
 
 
 def test_estimate_explicit_time_skip_spend_the_week():
@@ -285,21 +283,23 @@ def test_invitation_does_not_skip_clock():
 
 
 def test_until_past_1am_lands_clock_from_evening():
-    from engine.analyst import apply_explicit_time_skip_to_context
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = {
         "turn_count": 53,
         "chrono": {"enabled": True, "day": 1, "minutes": 19 * 60, "start_weekday": 0},
     }
-    info = apply_explicit_time_skip_to_context(
+    info = resolve_and_apply_time_skip(
         ctx,
         user_input=(
             "*I work for quite a while. Until past 1 AM, actually. "
             "Once I'm finished, I get up and head to the kitchen.*"
         ),
         narration="",
+        apply_commit=True,
+        analyst_affirmed=True,
     )
-    assert info is not None
+    assert info is not None and info.get("committed")
     assert info["target_clock_minutes"] == 60
     assert ctx["chrono"]["minutes"] == 60
     assert ctx["chrono"]["day"] == 2
@@ -322,46 +322,54 @@ def test_until_1am_question_does_not_skip_clock():
 
 
 def test_elapsed_skip_lands_on_named_weekday_and_clock():
-    from engine.analyst import apply_explicit_time_skip_to_context
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = {
         "turn_count": 4,
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
     }
-    info = apply_explicit_time_skip_to_context(
+    info = resolve_and_apply_time_skip(
         ctx,
         user_input=(
             "With that, Kim and Jack spend the week in quiet anticipation "
             "for their so-called outing. Until it's finally Thursday."
         ),
         narration="Seven o'clock, Jack. Don't make me wait.",
+        apply_commit=True,
+        analyst_affirmed=True,
     )
-    assert info is not None
+    assert info is not None and info.get("committed")
     assert info["weekday"] == "thursday"
     assert ctx["chrono"]["day"] == 5  # Sunday day 1 → Thursday
     assert ctx["chrono"]["minutes"] == 19 * 60
-    echoed = apply_explicit_time_skip_to_context(
-        ctx, user_input="spend the week until Thursday", narration=""
+    echoed = resolve_and_apply_time_skip(
+        ctx,
+        user_input="spend the week until Thursday",
+        narration="",
+        apply_commit=False,
+        analyst_affirmed=True,
     )
-    assert echoed and echoed["weekday"] == "thursday"
+    assert echoed and echoed.get("weekday") == "thursday"
 
 
 def test_elapsed_skip_reads_spoken_clock_and_evening():
-    from engine.analyst import apply_explicit_time_skip_to_context
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = {
         "turn_count": 5,
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
     }
-    info = apply_explicit_time_skip_to_context(
+    info = resolve_and_apply_time_skip(
         ctx,
         user_input="They spend the week, until it's finally Thursday.",
         narration=(
             "The Thursday evening air in Cabbagetown is sharp. "
             '"Seven-oh-two. You\'re losing your medical precision, Jack."'
         ),
+        apply_commit=True,
+        analyst_affirmed=True,
     )
-    assert info is not None
+    assert info is not None and info.get("committed")
     assert info["weekday"] == "thursday"
     assert ctx["chrono"]["day"] == 5
     assert ctx["chrono"]["minutes"] == 19 * 60 + 2
@@ -378,22 +386,36 @@ def test_extract_clock_minutes_spoken_seven_oh_two():
 
 
 def test_apply_explicit_time_skip_advances_live_chrono_once():
-    from engine.analyst import apply_explicit_time_skip_to_context, maybe_inject_explicit_time_skip
+    from engine.analyst import (
+        apply_explicit_time_skip_to_context,
+        maybe_inject_explicit_time_skip,
+    )
+    from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = {
         "turn_count": 7,
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
     }
-    info = apply_explicit_time_skip_to_context(
+    assert apply_explicit_time_skip_to_context(
         ctx,
         user_input="With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
         narration="Saturday arrives.",
+    ) is None
+    ctx.pop("_time_skip_gate", None)
+    info = resolve_and_apply_time_skip(
+        ctx,
+        user_input="With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        narration="Saturday arrives.",
+        apply_commit=True,
+        analyst_affirmed=True,
     )
-    assert info and info["weekday"] == "saturday"
+    assert info and info.get("committed")
     assert ctx["chrono"]["day"] == 7
-    echoed = apply_explicit_time_skip_to_context(ctx, user_input="spend the week", narration="")
-    assert echoed and echoed["weekday"] == "saturday"
-    assert ctx["chrono"]["day"] == 7
+    marker = ctx.get("_explicit_time_skip_applied") or {}
+    assert str(marker.get("weekday") or "").lower() == "saturday"
+    day_after_commit = ctx["chrono"]["day"]
+    apply_explicit_time_skip_to_context(ctx, user_input="spend the week", narration="")
+    assert ctx["chrono"]["day"] == day_after_commit == 7
     injected = maybe_inject_explicit_time_skip("spend the week preparing for Saturday.", [], ctx)
     assert injected == []
 
@@ -420,9 +442,9 @@ def test_python_injects_time_skip_when_extractor_empty():
         ask_fn,
         persist_changes=False,
     )
-    committed = [e for e in (out.get("extractions") or []) if e.get("committed")]
-    assert any(e.get("type") == "time_skip" for e in committed)
-    assert ctx["chrono"]["day"] > 1
+    assert out.get("status") == "skipped"
+    assert not any(e.get("type") == "time_skip" for e in (out.get("extractions") or []))
+    assert ctx["chrono"]["day"] == 1
 
 
 def test_python_injects_time_skip_when_extractor_raises():
@@ -447,12 +469,9 @@ def test_python_injects_time_skip_when_extractor_raises():
         ask_fn,
         persist_changes=False,
     )
-    assert out.get("status") == "success"
-    assert any(
-        e.get("type") == "time_skip" and e.get("committed")
-        for e in (out.get("extractions") or [])
-    )
-    assert ctx["chrono"]["day"] > 1
+    assert out.get("status") == "error"
+    assert not any(e.get("type") == "time_skip" for e in (out.get("extractions") or []))
+    assert ctx["chrono"]["day"] == 1
 
 
 def test_time_skip_bypasses_validator_and_commits():
@@ -464,7 +483,7 @@ def test_time_skip_bypasses_validator_and_commits():
         calls.append("extract" if "Extract durable" in prompt else "validate")
         if "Extract durable" in prompt:
             return (
-                '{"changes":[{"type":"time_skip","minutes_passed":10080,"confidence":0.9}]}',
+                '{"changes":[{"type":"time_skip","band":"morning","day_delta":7,"confidence":0.9}]}',
                 0,
                 0,
                 "",
@@ -490,7 +509,8 @@ def test_time_skip_bypasses_validator_and_commits():
     committed = [e for e in out.get("extractions") or [] if e.get("committed")]
     assert len(committed) == 1
     assert committed[0]["type"] == "time_skip"
-    assert committed[0]["minutes_passed"] == 10080
+    assert committed[0]["band"] == "morning"
+    assert committed[0]["day_delta"] == 7
     assert ctx["chrono"]["day"] > 1
 
 

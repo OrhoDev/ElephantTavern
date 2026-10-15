@@ -103,7 +103,7 @@ def filter_extractions_by_witnesses(
             continue
 
         blocked = False
-        if ext_type in {"attribute", "vitals_delta"}:
+        if ext_type in {"attribute", "vitals_delta", "secret_discover"}:
             entity = str(ext.get("entity") or "").strip()
             if entity and entity.lower() not in exempt and not _entity_in_witnesses(entity, wset):
                 blocked = True

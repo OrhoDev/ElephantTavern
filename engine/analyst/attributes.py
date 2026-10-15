@@ -105,6 +105,7 @@ ALLOWED_PREFIXES = ("knowledge.", "inventory.")
 MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
+MAX_SECRET_DISCOVER_CHANGES_PER_TURN = 1
 MAX_COMPLETE_AGENDA_CHANGES_PER_TURN = 2
 MAX_ITINERARY_CHANGES_PER_TURN = 2
 MAX_VITALS_DELTAS_PER_TURN = 2
@@ -267,7 +268,7 @@ def mood_labels_for_tier(tier: int) -> List[str]:
 
 def mood_map_prompt_lines() -> str:
     """Compact allowed mood vocabulary for the extractor prompt."""
-    lines = ["MOOD LABELS (use only these; Python applies baseline from Known Schema):"]
+    lines = ["MOOD LABELS (use only these; compare to Known Schema baselines):"]
     for tier in (0, 1, 2, 3):
         labels = mood_labels_for_tier(tier)
         if labels:
@@ -460,6 +461,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     complete_agendas = [c for c in changes if c.get("type") == "complete_agenda"]
     itineraries = [c for c in changes if c.get("type") == "itinerary"]
     lore_invalidates = [c for c in changes if c.get("type") == "lore_invalidate"]
+    secret_discovers = [c for c in changes if c.get("type") == "secret_discover"]
     vitals = sorted(
         [c for c in changes if c.get("type") == "vitals_delta"],
         key=lambda x: float(x.get("confidence") or 0),
@@ -494,6 +496,7 @@ def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out.extend(complete_agendas[:MAX_COMPLETE_AGENDA_CHANGES_PER_TURN])
     out.extend(itineraries[:MAX_ITINERARY_CHANGES_PER_TURN])
     out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
+    out.extend(secret_discovers[:MAX_SECRET_DISCOVER_CHANGES_PER_TURN])
     out.extend(lore_invalidates[:MAX_MILESTONE_CHANGES_PER_TURN])
     out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
     out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])
