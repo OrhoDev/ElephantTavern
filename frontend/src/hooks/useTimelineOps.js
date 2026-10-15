@@ -27,6 +27,7 @@ export function useTimelineOps({
     setChatMode,
     setTargetCharacterId,
     refetchSessions,
+    clearAnalystPoll,
 } = {}) {
     const applyPlayPayload = useCallback((data, sid) => {
         if (!data || typeof data !== 'object') return;
@@ -113,6 +114,7 @@ export function useTimelineOps({
             if (!confirmed) {
                 return { ok: false, cancelled: true };
             }
+            clearAnalystPoll?.();
             setLoading(true);
             try {
                 const res = await fetch(`${API_BASE}/api/session/rewind`, {
@@ -140,7 +142,7 @@ export function useTimelineOps({
                 setLoading(false);
             }
         },
-        [loading, applyPlayPayload, refetchSessions, setInput, setLoading],
+        [loading, applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
     );
 
     const deleteTurn = useCallback(
@@ -167,6 +169,7 @@ export function useTimelineOps({
             if (!confirmed) {
                 return { ok: false, cancelled: true };
             }
+            clearAnalystPoll?.();
             setLoading(true);
             try {
                 const res = await fetch(`${API_BASE}/api/session/rewind`, {
@@ -194,7 +197,7 @@ export function useTimelineOps({
                 setLoading(false);
             }
         },
-        [loading, applyPlayPayload, refetchSessions, setInput, setLoading],
+        [loading, applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
     );
 
     const branchFromTurn = useCallback(
@@ -235,6 +238,7 @@ export function useTimelineOps({
                 if (raw === null) return { ok: false, cancelled: true };
                 branchLabel = String(raw || '').trim();
             }
+            clearAnalystPoll?.();
             setLoading(true);
             try {
                 const res = await fetch(`${API_BASE}/api/session/branch`, {
@@ -270,7 +274,7 @@ export function useTimelineOps({
                 setLoading(false);
             }
         },
-        [loading, applyPlayPayload, refetchSessions, setLoading, setTargetCharacterId],
+        [loading, applyPlayPayload, refetchSessions, setLoading, setTargetCharacterId, clearAnalystPoll],
     );
 
     return {

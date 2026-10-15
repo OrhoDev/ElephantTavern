@@ -4,6 +4,7 @@ import {
     expandMixedNarrationBlocks,
     isEchoedPlayerDialogue,
     resolveSpeakerKey,
+    shouldExpandMixedNarrationBlocks,
     stripLeadingSpeakerPrefix,
     stripOuterDialogueQuotes,
     stripTrailingEchoedUserQuote,
@@ -59,6 +60,14 @@ describe('annotateDialogueHeaders', () => {
     });
 });
 
+describe('shouldExpandMixedNarrationBlocks', () => {
+    it('skips re-parse when server sent panels', () => {
+        expect(shouldExpandMixedNarrationBlocks({ panels: [{ type: 'narration', text: 'x' }] })).toBe(false);
+        expect(shouldExpandMixedNarrationBlocks({ narration_text: 'x' })).toBe(true);
+        expect(shouldExpandMixedNarrationBlocks({ panels: [] })).toBe(true);
+    });
+});
+
 describe('expandMixedNarrationBlocks', () => {
     it('splits narration that still embeds speaker-prefixed dialogue', () => {
         const blocks = [
@@ -98,6 +107,22 @@ describe('player dialogue echo filters', () => {
                 characters: [{ name: 'Scott Pilgrim' }, { name: 'Kim Pine' }],
             }),
         ).toBe(true);
+    });
+
+    it('detects a quoted line buried in stage directions', () => {
+        const userInput = [
+            '*I raise an eyebrow, lowering my voice so only Kim hears.*',
+            '"Really? Does he do that?"',
+            '*I ask, intrigued.*',
+        ].join('\n');
+        expect(isEchoedPlayerDialogue('Really? Does he do that?', userInput, {
+            speaker: 'Kim Pine',
+            userCharacterName: 'Jack Doyle',
+            characters: [{ name: 'Jack Doyle' }, { name: 'Kim Pine' }, { name: 'Scott Pilgrim' }],
+        })).toBe(true);
+        expect(isEchoedPlayerDialogue('Yeah, he does that sometimes, man.', userInput, {
+            speaker: 'Scott Pilgrim',
+        })).toBe(false);
     });
 
     it('detects anonymous panels that match the user line', () => {

@@ -102,6 +102,7 @@
   --prose-emphasis: #f4f4f5;
   --play-fg: var(--text);
   --play-fg-dim: var(--text-secondary);
+  /* Default assumes both play drawers open; shell data-lp/rp-open overrides widen. */
   --play-chat-max: min(calc(100vw - 140px), max(22rem, calc(100vw - 740px)));
   --play-tab-h: 40px;
   --term-border: var(--border);

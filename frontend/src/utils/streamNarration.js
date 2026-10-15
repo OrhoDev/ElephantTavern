@@ -3,6 +3,12 @@ export function extractStreamingNarration(raw) {
     const s = String(raw || '');
     if (!s.trim()) return '';
 
+    // Server chunk NDJSON is already narration prose; skip legacy XML extraction for JSON.
+    const head = s.trimStart();
+    if (head.startsWith('{') && /"narration"\s*:/.test(head)) {
+        return '';
+    }
+
     const open = s.match(/<\s*narration\b[^>]*>/i);
     if (!open) return '';
 

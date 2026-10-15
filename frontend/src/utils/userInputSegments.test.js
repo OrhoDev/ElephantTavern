@@ -25,13 +25,13 @@ describe('stripUserThoughtQuotes', () => {
 });
 
 describe('parseUserInputSegments (simple default)', () => {
-    it('splits narration, action, plain quotes, and dialogue', () => {
+    it('splits narration, prose, plain quotes, and dialogue', () => {
         const segs = parseUserInputSegments(
             "Jordan tenses. *I stumble back.* 'Don't pass out.' \"Hey—\"",
         );
         expect(segs).toEqual([
             { type: 'narration', text: 'Jordan tenses.' },
-            { type: 'action', text: 'I stumble back.' },
+            { type: 'prose', text: 'I stumble back.' },
             { type: 'narration', text: " 'Don't pass out.'" },
             { type: 'dialogue', text: 'Hey—' },
         ]);
@@ -43,26 +43,31 @@ describe('parseUserInputSegments (simple default)', () => {
         ]);
     });
 
-    it('parses asterisk-wrapped non-dialogue as action', () => {
+    it('parses asterisk-quoted inner line as prose catch-all', () => {
         expect(parseUserInputSegments('*"He will not last."*')).toEqual([
-            { type: 'action', text: 'He will not last.' },
+            { type: 'prose', text: 'He will not last.' },
         ]);
     });
 
-    it('splits action spans and dialogue', () => {
+    it('splits prose spans and dialogue', () => {
         const segs = parseUserInputSegments(
             '*Retsu lunges.* *"Too slow."* "You swung at wind."',
         );
         expect(segs).toEqual([
-            { type: 'action', text: 'Retsu lunges.' },
-            { type: 'action', text: 'Too slow.' },
+            { type: 'prose', text: 'Retsu lunges.' },
+            { type: 'prose', text: 'Too slow.' },
             { type: 'dialogue', text: 'You swung at wind.' },
         ]);
     });
 
-    it('parses double asterisks as action emphasis', () => {
+    it('keeps monologue in asterisks as prose', () => {
+        const segs = parseUserInputSegments('*Is that Kim standing up for me?*');
+        expect(segs[0].type).toBe('prose');
+    });
+
+    it('parses double asterisks as prose emphasis', () => {
         expect(parseUserInputSegments('**I slam the door.**')).toEqual([
-            { type: 'action_emphasis', text: 'I slam the door.' },
+            { type: 'prose_emphasis', text: 'I slam the door.' },
         ]);
     });
 });
@@ -130,16 +135,16 @@ describe('parseUserInputSegments (custom thought wrapper)', () => {
         expect(needsSpaceBetweenSegments(segs[0], segs[1])).toBe(true);
     });
 
-    it('parses quotes inside asterisks as thought', () => {
+    it('parses quotes inside asterisks as thought when thought wrapper is set', () => {
         expect(parseUserInputSegments('*"Too slow."*', THOUGHT_MARKERS)).toEqual([
             { type: 'thought', text: 'Too slow.' },
         ]);
     });
 
-    it('parses a custom tilde action wrapper', () => {
+    it('parses a custom tilde action wrapper as prose', () => {
         const markers = { narration: '', action: '~', dialogue: '"', thought: "'" };
         expect(parseUserInputSegments('~I wave.~ "Hi."', markers)).toEqual([
-            { type: 'action', text: 'I wave.' },
+            { type: 'prose', text: 'I wave.' },
             { type: 'dialogue', text: 'Hi.' },
         ]);
     });

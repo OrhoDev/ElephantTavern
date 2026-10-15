@@ -195,13 +195,25 @@ export const MODEL_GUIDE = {
         user: 'SambaNova Llama 3.3',
         technical: 'SambaNova hosted Llama 3.3 70B instruct.',
     },
+    'openrouter/free': {
+        user: 'OpenRouter free router',
+        technical: 'Can land on safety/classifier models — prefer a fixed :free chat slug for Story.',
+    },
+    'google/gemma-4-31b-it:free': {
+        user: 'OpenRouter free Gemma 4 31B',
+        technical: 'Default Story/creative lane on OpenRouter free tier.',
+    },
+    'google/gemma-4-26b-a4b-it:free': {
+        user: 'OpenRouter free Gemma 4 MoE',
+        technical: 'Utility / classifier lane on OpenRouter free tier.',
+    },
     'meta-llama/llama-3.3-70b-instruct:free': {
-        user: 'OpenRouter free Llama',
-        technical: 'Free-tier slug. Roster rotates; pick live :free models in dashboard.',
+        user: 'OpenRouter free Llama (retired)',
+        technical: 'Slug retired by OpenRouter; migrates to openrouter/free.',
     },
     'meta-llama/llama-3.1-8b-instruct:free': {
-        user: 'OpenRouter free 8B',
-        technical: 'Utility / classifier lane on OpenRouter free tier.',
+        user: 'OpenRouter free 8B (retired)',
+        technical: 'Slug retired by OpenRouter; migrates to a current free Gemma.',
     },
     'mistral-small-latest': {
         user: 'Mistral small',

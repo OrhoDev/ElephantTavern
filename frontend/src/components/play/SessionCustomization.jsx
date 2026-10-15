@@ -19,9 +19,18 @@ const TIME_PRESETS = [
 ];
 
 const VERBOSITY_OPTIONS = [
+    { label: 'Minimal', value: 'minimal' },
     { label: 'Brief', value: 'brief' },
     { label: 'Normal', value: 'normal' },
+    { label: 'Rich', value: 'rich' },
     { label: 'Vivid', value: 'vivid' },
+];
+
+const CAST_OPTIONS = [
+    { label: 'Minimal voices', value: 'minimal' },
+    { label: 'Focused (1–2)', value: 'focused' },
+    { label: 'Social (2–3)', value: 'social' },
+    { label: 'Ensemble', value: 'ensemble' },
 ];
 
 function timeModeFromPrefs(p) {
@@ -243,9 +252,6 @@ export default function SessionCustomization({
 
             <section className="wing-custom-section">
                 <div className="hud-audio-label">World time</div>
-                <p className="wing-muted wing-custom-hint">
-                    Chat shows a time of day, not the hour. Use /time or /pass when you want the clock to move.
-                </p>
                 <CustomSelect
                     value={timeMode}
                     onChange={(v) => applyTimeMode(v)}
@@ -408,6 +414,40 @@ export default function SessionCustomization({
                     value={p.narration_verbosity || sessionPrefs?.narration_verbosity || 'normal'}
                     onChange={(v) => pushPatch({ narration_verbosity: v })}
                     options={VERBOSITY_OPTIONS}
+                />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Style steering</div>
+                <label className="wing-custom-check">
+                    <input
+                        type="checkbox"
+                        checked={p.style_steering_enabled !== false}
+                        onChange={(e) => pushPatch({ style_steering_enabled: e.target.checked })}
+                    />
+                    <span>Enabled</span>
+                </label>
+                <label className="wing-custom-check">
+                    <input
+                        type="checkbox"
+                        checked={p.inherit_world_style_steering !== false}
+                        onChange={(e) => pushPatch({ inherit_world_style_steering: e.target.checked })}
+                    />
+                    <span>Include world ratings</span>
+                </label>
+                {p.style_steering_pending ? (
+                    <p className="wing-muted wing-custom-meta">
+                        {p.style_steering_pending} pending
+                    </p>
+                ) : null}
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Cast &amp; dialogue</div>
+                <CustomSelect
+                    value={p.narration_cast || sessionPrefs?.narration_cast || 'focused'}
+                    onChange={(v) => pushPatch({ narration_cast: v })}
+                    options={CAST_OPTIONS}
                 />
             </section>
 

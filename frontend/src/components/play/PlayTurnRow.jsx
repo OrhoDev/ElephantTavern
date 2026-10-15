@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from 'react';
-import MangaPage from '../MangaPage';
 import RegularTurn from '../RegularTurn';
 import { aiBlocksFromTurn } from '../../utils/turnEditing.js';
 import { readActiveDraft } from '../../utils/turnDrafts';
@@ -7,7 +6,6 @@ import { readActiveDraft } from '../../utils/turnDrafts';
 export default function PlayTurnRow({
     turn,
     idx,
-    viewMode,
     loading,
     draftBusyTurnIdx,
     flashTurnIdx,
@@ -135,30 +133,18 @@ export default function PlayTurnRow({
             className={`et-turn-wrap ${flashTurnIdx === idx ? 'et-turn-wrap--flash' : ''} ${isDraftBusy ? 'et-turn-wrap--draft-loading' : ''}${regenClearsBody ? ' et-turn-wrap--regen-hold' : ''}`}
             style={holdRegenHeight}
         >
-            {viewMode === 'panels' ? (
-                <MangaPage
-                    {...sharedProps}
-                    chapterTurns={Math.max(1, Number(sessionPrefs?.chapter_turns) || 20)}
-                    chaptersEnabled={sessionPrefs?.chapters_enabled === true}
-                    scene={scene}
-                    chapterNames={sessionPrefs?.chapter_names}
-                    startChapter={startChapter}
-                    isLatestTurn={isLatestTurn}
-                />
-            ) : (
-                <RegularTurn
-                    {...sharedProps}
-                    loading={loading}
-                    inPlay
-                    worldPortraitUrl={worldPortraitUrl}
-                    worldName={worldName}
-                    chatMode={chatMode}
-                    sessionId={sessionId}
-                    portraitScope={portraitScope}
-                    targetCharacterId={targetCharacterId}
-                    sessionPrefs={sessionPrefs}
-                />
-            )}
+            <RegularTurn
+                {...sharedProps}
+                loading={loading}
+                inPlay
+                worldPortraitUrl={worldPortraitUrl}
+                worldName={worldName}
+                chatMode={chatMode}
+                sessionId={sessionId}
+                portraitScope={portraitScope}
+                targetCharacterId={targetCharacterId}
+                sessionPrefs={sessionPrefs}
+            />
         </div>
     );
 }

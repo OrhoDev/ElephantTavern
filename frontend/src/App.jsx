@@ -9,7 +9,6 @@ import { writeResumeSessionId, readResumeSessionId, clearResumeSessionId } from 
 import PlayChatChrome from './components/play/PlayChatChrome';
 import PlayTurnList from './components/play/PlayTurnList';
 import { resolveUserDisplayName } from './utils/userDisplayName';
-import { getChapterName, chapterNumberFromTurn } from './utils/chapterNames';
 import HomeScreen from './home/HomeScreen';
 import PlayChatSpinner from './components/play/PlayChatSpinner';
 import AdvancedPanel from './components/play/AdvancedPanel';
@@ -226,39 +225,6 @@ function AppContent() {
     const playNavLockRef = useRef(null);
     const playBootRestoreRef = useRef(false);
     const [portraitScope, setPortraitScope] = useState('local');
-
-    useEffect(() => {
-        if (!isSetup) {
-            prevTurnForChapterRef.current = null;
-            return;
-        }
-        if (sessionPrefs?.chapters_enabled !== true) {
-            prevTurnForChapterRef.current = turnCount;
-            return;
-        }
-        const span = Math.max(1, Number(sessionPrefs?.chapter_turns) || 20);
-        const chapter = chapterNumberFromTurn(turnCount, span);
-        const prevTurn = prevTurnForChapterRef.current;
-        if (prevTurn !== null && turnCount > prevTurn) {
-            const prevChapter = chapterNumberFromTurn(prevTurn, span);
-            if (chapter > prevChapter) {
-                const name = getChapterName(sessionPrefs?.chapter_names, chapter);
-                notify(
-                    name ? `Chapter ${chapter}: ${name}` : `Chapter ${chapter} begins.`,
-                    'info',
-                    4500,
-                );
-            }
-        }
-        prevTurnForChapterRef.current = turnCount;
-    }, [
-        turnCount,
-        sessionPrefs?.chapter_turns,
-        sessionPrefs?.chapter_names,
-        sessionPrefs?.chapters_enabled,
-        isSetup,
-        notify,
-    ]);
 
     const analystStripPending = useMemo(
         () => globalAnalystPendingStrip({
@@ -578,13 +544,14 @@ function AppContent() {
                 if (!isSetup) setUserChar('');
                 return;
             }
-            if (w.startsWith('dm_') || isSetup) {
+            if (w.startsWith('dm_')) {
                 return;
             }
             const applyRoster = (names, demo) => {
                 if (demo) setIsDemoMode(true);
                 else setIsDemoMode(false);
                 setRoster(names);
+                // Only auto-pick a default PC on the home/setup path, not mid-play.
                 if (!isSetup) {
                     if (names.length > 0) {
                         setUserChar((u) => u || names[0].toLowerCase());
@@ -1395,6 +1362,7 @@ function AppContent() {
             className={`app-shell app-shell--play ${showGlobalNav ? 'et-has-global-nav' : ''}`}
             data-ambient={shellAmbient}
             data-nav={navActiveView}
+            data-lp-open={leftWingOpen ? 'true' : 'false'}
             data-rp-open={rightWingOpen ? 'true' : 'false'}
             data-view-mode={viewMode}
             data-play-bg={playBackgroundDataUrl ? 'true' : 'false'}

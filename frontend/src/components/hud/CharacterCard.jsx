@@ -109,6 +109,7 @@ export default function CharacterCard({
     );
     const showLocationLine = Boolean(
         showLocation
+        && !isCompact
         && currentLocation
         && (!sceneLoc || locationDiffersFromScene),
     );
@@ -229,7 +230,7 @@ export default function CharacterCard({
                             ) : null}
                         </div>
                     ) : null}
-                    {showPreview && previewLine ? (
+                    {showPreview && !isCompact && previewLine ? (
                         <TruncText as="div" className="cc-preview" titleText={previewLine}>
                             {previewLine}
                         </TruncText>

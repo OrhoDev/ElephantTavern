@@ -13,11 +13,20 @@ export default function ApiStatusPoller({ enabled }) {
             fetch(`${API_BASE}/api/api_status`)
                 .then((res) => res.json())
                 .then((data) => {
-                    setApiStatus((prev) => (
-                        prev?.groq === data?.groq && prev?.reset_time === data?.reset_time
-                            ? prev
-                            : data
-                    ));
+                    setApiStatus((prev) => {
+                        const cd = data?.cursor_dev;
+                        const pcd = prev?.cursor_dev;
+                        const cdSame = (
+                            pcd?.calls === cd?.calls
+                            && pcd?.total_tokens === cd?.total_tokens
+                            && pcd?.errors === cd?.errors
+                            && pcd?.last_call_ms === cd?.last_call_ms
+                        );
+                        if (prev?.groq === data?.groq && prev?.reset_time === data?.reset_time && cdSame) {
+                            return prev;
+                        }
+                        return data;
+                    });
                 })
                 .catch(() => {
                     setApiStatus((prev) => (

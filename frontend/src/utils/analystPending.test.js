@@ -5,6 +5,7 @@ import {
     liveAnalystStillPending,
     locationAnalystPending,
     nextAnalystPollDelayMs,
+    timeAnalystPending,
 } from './analystPending';
 
 describe('isDeferredAnalystDiagnostics', () => {
@@ -58,6 +59,14 @@ describe('locationAnalystPending', () => {
         expect(locationAnalystPending({ analystPending: true, lockLocation: true })).toBe(false);
         expect(locationAnalystPending({ loading: true, lockLocation: true })).toBe(false);
         expect(locationAnalystPending({ analystPending: true, lockLocation: false })).toBe(true);
+    });
+});
+
+describe('timeAnalystPending', () => {
+    it('is off when the time pin is on', () => {
+        expect(timeAnalystPending({ analystPending: true, lockTime: true })).toBe(false);
+        expect(timeAnalystPending({ loading: true, lockTime: true })).toBe(false);
+        expect(timeAnalystPending({ analystPending: true, lockTime: false })).toBe(true);
     });
 });
 

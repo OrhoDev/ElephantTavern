@@ -14,6 +14,11 @@ import {
     systemsDifferFromDefault,
     DM_SYSTEMS,
 } from '../utils/playProfile';
+import {
+    CHRONO_DOW_FULL,
+    clockMinutesFromTimeInput,
+    timeInputFromClockMinutes,
+} from '../utils/chronoBand';
 import { defaultSceneForWorld, loadDeployPrefs, saveDeployPrefs } from '../utils/deployPrefs';
 import { isValidPlayerLabel, loadTalkPrefs, persistTalkLaunch } from '../utils/talkPrefs';
 
@@ -101,7 +106,7 @@ export default function DeploymentPanel({
     const [pcSource, setPcSource] = useState('persona');
     const [scene, setScene] = useState('Open scene');
     const [chapterName, setChapterName] = useState('');
-    const [chaptersEnabled, setChaptersEnabled] = useState(false);
+    const [chaptersEnabled, setChaptersEnabled] = useState(true);
     const [location, setLocation] = useState('');
     const [locationQuery, setLocationQuery] = useState('');
     const [selectedStructuredLocation, setSelectedStructuredLocation] = useState('');
@@ -115,6 +120,47 @@ export default function DeploymentPanel({
     const [inlinePersonaName, setInlinePersonaName] = useState('');
     const [personaCreateBusy, setPersonaCreateBusy] = useState(false);
     const [personaCreateError, setPersonaCreateError] = useState('');
+    const [startStoryDay, setStartStoryDay] = useState(1);
+    const [startWeekday, setStartWeekday] = useState(0);
+    const [startTimeInput, setStartTimeInput] = useState('09:00');
+    const [startWeather, setStartWeather] = useState('');
+    const [startTemp, setStartTemp] = useState('');
+
+    const applyAtmosphereFromDeployPrefs = (prefs) => {
+        const p = prefs && typeof prefs === 'object' ? prefs : {};
+        const dayN = parseInt(p.startStoryDay, 10);
+        setStartStoryDay(Number.isFinite(dayN) && dayN >= 1 ? dayN : 1);
+        const wd = parseInt(p.startWeekday, 10);
+        setStartWeekday(Number.isFinite(wd) ? ((wd % 7) + 7) % 7 : 0);
+        const clock = parseInt(p.startClockMinutes, 10);
+        setStartTimeInput(
+            timeInputFromClockMinutes(Number.isFinite(clock) ? clock : 9 * 60),
+        );
+        setStartWeather(String(p.weather || '').trim());
+        setStartTemp(String(p.temp || '').trim());
+    };
+
+    const atmosphereLaunchFields = () => {
+        const mins = clockMinutesFromTimeInput(startTimeInput);
+        const out = {
+            start_day: Math.max(1, parseInt(String(startStoryDay), 10) || 1),
+            start_clock_minutes: mins != null ? mins : 9 * 60,
+            start_weekday: ((parseInt(String(startWeekday), 10) || 0) % 7 + 7) % 7,
+        };
+        const w = String(startWeather || '').trim();
+        const t = String(startTemp || '').trim();
+        if (w) out.weather = w;
+        if (t) out.temp = t;
+        return out;
+    };
+
+    const atmosphereDeployPrefsPatch = () => ({
+        startStoryDay: Math.max(1, parseInt(String(startStoryDay), 10) || 1),
+        startWeekday: ((parseInt(String(startWeekday), 10) || 0) % 7 + 7) % 7,
+        startClockMinutes: clockMinutesFromTimeInput(startTimeInput) ?? 9 * 60,
+        weather: String(startWeather || '').trim(),
+        temp: String(startTemp || '').trim(),
+    });
 
     useEffect(() => {
         const onKey = (e) => {
@@ -246,6 +292,7 @@ export default function DeploymentPanel({
 
         setSelectedScenarioKey('custom');
         setStartingScenario('');
+        applyAtmosphereFromDeployPrefs(prefs);
     }, [mode, world?.id, allCharsInWorld, libraryPersonas]);
 
     useEffect(() => {
@@ -280,6 +327,11 @@ export default function DeploymentPanel({
         const wid = String(persona?.world_id || '').trim().toLowerCase();
         return wid || 'standalone';
     }, [persona?.world_id]);
+
+    useEffect(() => {
+        if (mode !== 'persona') return;
+        applyAtmosphereFromDeployPrefs(loadDeployPrefs(characterDmSourceWorldId));
+    }, [mode, characterDmSourceWorldId]);
 
     const locationSourceWorld = useMemo(() => {
         if (mode === 'world' && world?.id) return world;
@@ -526,12 +578,14 @@ export default function DeploymentPanel({
                 shellKey: pcKey,
                 personaId: null,
                 ...scenarioPatch,
+                ...atmosphereDeployPrefsPatch(),
             });
             onLaunchInit({
                 world: wid,
                 user_character: pcKey,
                 characters: [...new Set([pcKey, ...npcKeys].filter((k) => k !== pcKey))],
                 scene: sceneText,
+                ...atmosphereLaunchFields(),
                 ...(chaptersEnabled
                     ? {
                         chapters_enabled: true,
@@ -556,6 +610,7 @@ export default function DeploymentPanel({
             personaId: personaKey,
             shellKey: null,
             ...scenarioPatch,
+            ...atmosphereDeployPrefsPatch(),
         });
         onLaunchInit({
             world: wid,
@@ -563,6 +618,7 @@ export default function DeploymentPanel({
             characters: [...new Set([personaKey, ...npcKeys].filter(Boolean))],
             persona_id: personaKey,
             scene: sceneText,
+            ...atmosphereLaunchFields(),
             ...(chaptersEnabled
                 ? {
                     chapters_enabled: true,
@@ -615,7 +671,9 @@ export default function DeploymentPanel({
             systems: dmSystems,
             play_profile: PROFILE_ADAPTIVE,
             skipRosterCheck: true,
+            ...atmosphereLaunchFields(),
         };
+        saveDeployPrefs(sourceWorldId, atmosphereDeployPrefsPatch());
         persistTalkLaunch(overrides);
         onLaunchInit(overrides);
         onClose();
@@ -884,34 +942,96 @@ export default function DeploymentPanel({
         </>
     );
 
+    const renderStartingWorldFields = () => (
+        <div className="et-home-deploy-meta-field et-home-deploy-meta-field--span2">
+            <span className="et-home-deploy-subhead">Starting world</span>
+            <div className="et-home-deploy-atmosphere-row">
+                <label className="et-home-deploy-atmosphere-cell">
+                    <span className="et-home-deploy-hint">Weekday</span>
+                    <select
+                        className="et-home-deploy-search"
+                        value={startWeekday}
+                        onChange={(e) => setStartWeekday(parseInt(e.target.value, 10) || 0)}
+                        aria-label="Starting weekday"
+                    >
+                        {CHRONO_DOW_FULL.map((name, i) => (
+                            <option key={name} value={i}>{name}</option>
+                        ))}
+                    </select>
+                </label>
+                <label className="et-home-deploy-atmosphere-cell">
+                    <span className="et-home-deploy-hint">Story day</span>
+                    <input
+                        type="number"
+                        min={1}
+                        className="et-home-deploy-search"
+                        value={startStoryDay}
+                        onChange={(e) => setStartStoryDay(e.target.value)}
+                        aria-label="Story day"
+                    />
+                </label>
+                <label className="et-home-deploy-atmosphere-cell">
+                    <span className="et-home-deploy-hint">Time</span>
+                    <input
+                        type="time"
+                        className="et-home-deploy-search et-home-deploy-time-input"
+                        value={startTimeInput}
+                        onChange={(e) => setStartTimeInput(e.target.value)}
+                        aria-label="Starting time of day"
+                    />
+                </label>
+                <label className="et-home-deploy-atmosphere-cell">
+                    <span className="et-home-deploy-hint">Weather</span>
+                    <input
+                        type="text"
+                        className="et-home-deploy-search"
+                        value={startWeather}
+                        onChange={(e) => setStartWeather(e.target.value)}
+                        placeholder="e.g. overcast"
+                        aria-label="Weather"
+                    />
+                </label>
+                <label className="et-home-deploy-atmosphere-cell">
+                    <span className="et-home-deploy-hint">Temperature</span>
+                    <input
+                        type="text"
+                        className="et-home-deploy-search"
+                        value={startTemp}
+                        onChange={(e) => setStartTemp(e.target.value)}
+                        placeholder="e.g. chilly"
+                        aria-label="Temperature"
+                    />
+                </label>
+            </div>
+        </div>
+    );
+
     const renderChapterRow = (inputId) => (
         <div className="et-home-deploy-meta-field">
-            <span className="et-home-deploy-subhead">Chapters</span>
-            <div className="et-home-deploy-chapter-row">
-                <label className="et-home-deploy-toggle">
-                    <input
-                        type="checkbox"
-                        checked={chaptersEnabled}
-                        onChange={(e) => {
-                            const on = e.target.checked;
-                            setChaptersEnabled(on);
-                            if (!on) setChapterName('');
-                        }}
-                    />
-                    <span>Track chapters</span>
-                </label>
-                {chaptersEnabled ? (
-                    <input
-                        id={inputId}
-                        type="text"
-                        className="et-home-deploy-search et-home-deploy-chapter-input"
-                        value={chapterName}
-                        onChange={(e) => setChapterName(e.target.value)}
-                        placeholder="Chapter 1 title (optional)"
-                        aria-label="Chapter title"
-                    />
-                ) : null}
-            </div>
+            <label className="et-home-deploy-subhead et-home-deploy-chapter-head">
+                <input
+                    type="checkbox"
+                    checked={chaptersEnabled}
+                    aria-label="Chapters"
+                    onChange={(e) => {
+                        const on = e.target.checked;
+                        setChaptersEnabled(on);
+                        if (!on) setChapterName('');
+                    }}
+                />
+                <span>Chapters</span>
+            </label>
+            {chaptersEnabled ? (
+                <input
+                    id={inputId}
+                    type="text"
+                    className="et-home-deploy-search et-home-deploy-chapter-input"
+                    value={chapterName}
+                    onChange={(e) => setChapterName(e.target.value)}
+                    placeholder="Chapter 1 title (optional)"
+                    aria-label="Chapter title"
+                />
+            ) : null}
         </div>
     );
 
@@ -1378,6 +1498,7 @@ export default function DeploymentPanel({
                                         `e.g. ${world?.display_name || 'World'}, opening`,
                                     )}
                                     {renderChapterRow('et-deploy-world-chapter-name')}
+                                    {renderStartingWorldFields()}
                                 </div>
                                 {renderAdvanced('world', String(world?.id || '').trim().toLowerCase(), {
                                     worldId: String(world?.id || '').trim().toLowerCase(),
@@ -1521,6 +1642,7 @@ export default function DeploymentPanel({
                                         `e.g. ${charLabel(persona) || 'Maki'}, late night`,
                                     )}
                                     {renderChapterRow('et-deploy-chapter-name')}
+                                    {renderStartingWorldFields()}
                                 </div>
                                 {renderAdvanced('character', charLabel(persona), { worldId: 'standalone' })}
                                 <div className="et-home-deploy-actions">

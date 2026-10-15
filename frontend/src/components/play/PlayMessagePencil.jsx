@@ -31,6 +31,7 @@ export default function PlayMessagePencil({
     onPatchAiPanels,
 }) {
     const [open, setOpen] = useState(false);
+    const [copied, setCopied] = useState(false);
     const [userDraft, setUserDraft] = useState('');
     const [aiDraft, setAiDraft] = useState('');
 
@@ -61,14 +62,32 @@ export default function PlayMessagePencil({
     }, [userDraft, onRegenerateUser, close, busy]);
 
     const handleAiSave = useCallback(async () => {
-        const panels = plainToPanels(aiDraft, {
-            characters,
-            userCharacterName,
-        });
-        if (!panels.length) return;
-        await onPatchAiPanels?.({ panels });
+        const plain = String(aiDraft ?? '').trim();
+        if (!plain || busy) return;
+        await onPatchAiPanels?.({ narration_text: plain });
         close();
-    }, [aiDraft, onPatchAiPanels, close, characters, userCharacterName]);
+    }, [aiDraft, onPatchAiPanels, close, busy]);
+
+    const onEditKeyDown = useCallback((e) => {
+        if (e.key !== 'Enter' || e.shiftKey) return;
+        e.preventDefault();
+        if (role === 'user') void handleUserRegen();
+        else void handleAiSave();
+    }, [role, handleUserRegen, handleAiSave]);
+
+    const copyText = role === 'user' ? canonUserInput : aiPlain;
+
+    const copyMessage = useCallback(async () => {
+        const text = String(copyText ?? '').trim();
+        if (!text || busy) return;
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1200);
+        } catch {
+            setCopied(false);
+        }
+    }, [copyText, busy]);
 
     if (!enabled || !turn) return null;
 
@@ -77,17 +96,30 @@ export default function PlayMessagePencil({
     return (
         <div className={`et-msg-pencil et-msg-pencil--${role}`}>
             {!open ? (
-                <GhostButton
-                    type="button"
-                    className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
-                    disabled={disabled}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => setOpen(true)}
-                    title={role === 'user' ? 'Edit your message, then regenerate' : 'Edit assistant reply'}
-                    aria-label={role === 'user' ? 'Edit your message' : 'Edit assistant reply'}
-                >
-                    <Icons.Edit className="et-draft-icon" aria-hidden />
-                </GhostButton>
+                <div className="et-msg-pencil__actions">
+                    <GhostButton
+                        type="button"
+                        className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                        disabled={disabled || !String(copyText ?? '').trim()}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={copyMessage}
+                        title={copied ? 'Copied' : (role === 'user' ? 'Copy your message' : 'Copy reply')}
+                        aria-label={copied ? 'Copied' : (role === 'user' ? 'Copy your message' : 'Copy reply')}
+                    >
+                        <Icons.Copy className="et-draft-icon" aria-hidden />
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                        disabled={disabled}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setOpen(true)}
+                        title={role === 'user' ? 'Edit your message, then regenerate' : 'Edit assistant reply'}
+                        aria-label={role === 'user' ? 'Edit your message' : 'Edit assistant reply'}
+                    >
+                        <Icons.Edit className="et-draft-icon" aria-hidden />
+                    </GhostButton>
+                </div>
             ) : (
                 <div className="et-msg-pencil__popover">
                     {role === 'user' ? (
@@ -95,6 +127,7 @@ export default function PlayMessagePencil({
                             className="et-msg-pencil__textarea"
                             value={userDraft}
                             onChange={(e) => setUserDraft(e.target.value)}
+                            onKeyDown={onEditKeyDown}
                             rows={Math.min(8, Math.max(3, 1 + String(userDraft).split('\n').length))}
                             spellCheck
                             disabled={disabled}
@@ -106,6 +139,7 @@ export default function PlayMessagePencil({
                                 className="et-msg-pencil__textarea et-msg-pencil__textarea--tall"
                                 value={aiDraft}
                                 onChange={(e) => setAiDraft(e.target.value)}
+                                onKeyDown={onEditKeyDown}
                                 rows={6}
                                 spellCheck
                                 disabled={disabled}

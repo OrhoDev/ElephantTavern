@@ -933,6 +933,26 @@
       color: var(--text-secondary);
   }
 
+  .play-cursor-quota {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.35rem 0.65rem;
+      margin-bottom: 0.35rem;
+      padding: 0 0.1rem;
+      font-family: var(--font-ui);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+  }
+
+  .play-cursor-quota__label {
+      font-size: 0.68rem;
+      font-weight: 650;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+  }
+
   .play-turn-status__pending .et-inline-spinner {
       width: 0.72rem;
       height: 0.72rem;
@@ -1033,6 +1053,7 @@
       height: 100vh;
       min-height: 100vh;
       max-height: 100vh;
+      /* Fallback when data-lp/rp-open are unset; desktop pads the stage instead. */
       --play-chat-max: min(calc(100vw - 140px), max(22rem, calc(100vw - 740px)));
       --play-tab-h: 40px;
       --term-fg: var(--text);
@@ -1043,6 +1064,38 @@
       overflow: hidden;
       color: var(--text);
       padding: 0;
+  }
+
+  /*
+   * Desktop: chat fills the free band between rails (+ any open overlay drawer).
+   * Pads are asymmetric so one open wing shifts/widens into the closed side.
+   * Phone keeps full-bleed (--play-chat-max: 100%) and bottom-sheet drawers.
+   */
+  html:not(.et-narrow) .app-shell--play {
+      --play-drawer-w: 320px;
+      --play-chat-pad-left: var(--play-rail-w, 64px);
+      --play-chat-pad-right: var(--play-rail-w, 64px);
+      --play-chat-max: 100%;
+  }
+
+  html:not(.et-narrow) .app-shell--play[data-lp-open='true'] {
+      --play-chat-pad-left: calc(var(--play-rail-w, 64px) + var(--play-drawer-w));
+  }
+
+  html:not(.et-narrow) .app-shell--play[data-rp-open='true'] {
+      --play-chat-pad-right: calc(var(--play-rail-w, 64px) + var(--play-drawer-w));
+  }
+
+  html:not(.et-narrow) .app-shell--play .play-narrative-stage {
+      padding-left: var(--play-chat-pad-left);
+      padding-right: var(--play-chat-pad-right);
+      transition: padding-left 0.28s ease, padding-right 0.28s ease;
+  }
+
+  html:not(.et-narrow) .app-shell--play .play-stage-inner {
+      max-width: 100%;
+      margin-left: 0;
+      margin-right: 0;
   }
 
   .play-ambient-bg {
@@ -1232,6 +1285,29 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 0.5rem;
+  }
+
+  .play-chat-spinner-label {
+      font-size: 0.8125rem;
+      color: rgba(255, 255, 255, 0.55);
+      letter-spacing: 0.01em;
+  }
+
+  .rt-stream-phase {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.35rem;
+      margin-top: 0.65rem;
+      padding-top: 0.5rem;
+  }
+
+  .rt-stream-status {
+      font-size: 0.75rem;
+      color: rgba(255, 255, 255, 0.42);
+      max-width: 100%;
+      line-height: 1.35;
   }
 
   .play-chat-spinner {
@@ -1254,14 +1330,15 @@
       display: flex;
       flex-direction: row;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-start;
       gap: 0.45rem;
-      width: 100%;
+      width: fit-content;
+      max-width: 100%;
       min-width: 0;
   }
 
   .rt-play-msg__head .rt-play-msg__name {
-      flex: 1 1 auto;
+      flex: 0 1 auto;
       min-width: 0;
   }
 
@@ -1401,6 +1478,7 @@
       flex-direction: row;
       border: 1px solid var(--border);
       background: var(--surface);
+      transition: max-width 0.28s ease;
   }
 
   .app-shell--play[data-play-bg='true'] .input-form.glass {
@@ -3610,6 +3688,12 @@
   .wing-custom-hint code {
       font-family: var(--font-mono);
       font-size: 0.65rem;
+  }
+
+  .wing-custom-meta {
+      font-size: 0.68rem;
+      line-height: 1.3;
+      margin: 0.25rem 0 0;
   }
 
   .wing-color-field {

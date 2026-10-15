@@ -3,6 +3,7 @@ import { MagicWand, PaperPlaneTilt, Square } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
+import PlayCursorQuota from './PlayCursorQuota';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { proseInputPlaceholder } from '../../utils/proseMarkers';
@@ -36,6 +37,7 @@ export default function PlayInputZone({
     const {
         commandMenuRef,
         paramMenuRef,
+        composerFocusRef,
         isFullSlashHelp,
         slashMenuCommands,
         showSlashCommandMenu,
@@ -48,6 +50,17 @@ export default function PlayInputZone({
         selectCommand,
         selectParameter,
     } = slash;
+
+    useEffect(() => {
+        if (!composerFocusRef) return undefined;
+        composerFocusRef.current = () => {
+            const el = textareaRef.current;
+            if (el && typeof el.focus === 'function') el.focus({ preventScroll: true });
+        };
+        return () => {
+            if (composerFocusRef.current) composerFocusRef.current = null;
+        };
+    }, [composerFocusRef]);
 
     const syncTextareaHeight = useCallback(() => {
         const el = textareaRef.current;
@@ -102,6 +115,7 @@ export default function PlayInputZone({
     return (
         <div className="input-zone" data-et-tour="play-input">
             <PlayTurnStatus proof={playTurnProof} pending={analystPending && !loading} />
+            <PlayCursorQuota />
             {godPaused ? (
                 <p className="play-turn-status" role="status">Paused</p>
             ) : null}
@@ -129,7 +143,12 @@ export default function PlayInputZone({
                                     type="button"
                                     data-ac-index={i}
                                     className={`et-combobox__item et-slash-menu__item ${i === selectedCommandIndex ? 'active' : ''}`}
-                                    onClick={() => selectCommand(cmd.command)}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        selectCommand(cmd.command);
+                                    }}
                                 >
                                     <code className="et-slash-menu__cmd">{cmd.command}</code>
                                     <span className="et-slash-menu__desc">{cmd.description}</span>
@@ -145,27 +164,31 @@ export default function PlayInputZone({
             {input.startsWith('/') && showParamSuggestions && parameterSuggestions.length > 0 && (
                 <div ref={paramMenuRef} className="et-slash-menu">
                     <ul className="et-combobox__list et-combobox__list--up" role="listbox" aria-label="Command parameters">
-                        {parameterSuggestions.map((param, i) => (
-                            <li key={param} role="option" aria-selected={i === selectedParamIndex}>
-                                <GhostButton
-                                    type="button"
-                                    data-ac-index={i}
-                                    className={`et-combobox__item et-slash-menu__item ${i === selectedParamIndex ? 'active' : ''}`}
-                                    onClick={() => selectParameter(param)}
-                                >
-                                    <code className="et-slash-menu__cmd">{param}</code>
-                                    {input.trim().split(' ')[0] === '/spawn' && (
-                                        <span className="et-slash-menu__tag">Character</span>
-                                    )}
-                                    {(['/damage', '/heal', '/remove', '/dead'].includes(input.trim().split(' ')[0])) && (
-                                        <span className="et-slash-menu__tag">Target</span>
-                                    )}
-                                    {input.trim().split(' ')[0] === '/condition' && (
-                                        <span className="et-slash-menu__tag">Status effect</span>
-                                    )}
-                                </GhostButton>
-                            </li>
-                        ))}
+                        {parameterSuggestions.map((param, i) => {
+                            const value = typeof param === 'string' ? param : param.value;
+                            const label = typeof param === 'string' ? param : (param.label || param.value);
+                            const tag = typeof param === 'string' ? '' : (param.tag || '');
+                            return (
+                                <li key={`${value}-${i}`} role="option" aria-selected={i === selectedParamIndex}>
+                                    <GhostButton
+                                        type="button"
+                                        data-ac-index={i}
+                                        className={`et-combobox__item et-slash-menu__item ${i === selectedParamIndex ? 'active' : ''}`}
+                                        onMouseDown={(e) => e.preventDefault()}
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            selectParameter(param);
+                                        }}
+                                    >
+                                        <code className="et-slash-menu__cmd">{label}</code>
+                                        {tag ? (
+                                            <span className="et-slash-menu__tag">{tag}</span>
+                                        ) : null}
+                                    </GhostButton>
+                                </li>
+                            );
+                        })}
                     </ul>
                 </div>
             )}

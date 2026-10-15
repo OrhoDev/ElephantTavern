@@ -24,10 +24,31 @@ export function getStreamNarrationEnabled() {
     return loadStreamNarrationPref();
 }
 
+/** Ignore late stream_phase events that would undo content_ready handoff. */
+export function applyStreamPhaseToTurn(prevTurn, evt) {
+    const phase = String(evt?.phase || '').trim() || 'dialogue';
+    if (phase === 'finalizing') return prevTurn;
+    const panelCount = Array.isArray(prevTurn?.panels) ? prevTurn.panels.length : 0;
+    if (prevTurn?._isStreaming === false && panelCount > 0) return prevTurn;
+    const msg = String(evt?.message || '').trim();
+    return {
+        ...prevTurn,
+        _pending: true,
+        _isStreaming: true,
+        _streamPhase: phase,
+        ...(msg ? { _streamStatus: msg } : {}),
+    };
+}
+
 /**
- * Read an NDJSON turn/regenerate stream.
+ * Read an NDJSON turn/regenerate stream (prose-first: chunk + stream_clear).
  * @param {ReadableStreamDefaultReader<Uint8Array>} reader
  * @param {{
+ *   onStreamText?: (text: string) => void,
+ *   onStreamPhase?: (evt: object) => void,
+ *   onStreamClear?: (evt: object) => void,
+ *   onStatus?: (evt: object) => void,
+ *   onContentReady?: (evt: object) => void,
  *   onPanels?: (panels: object[]) => void,
  *   onComplete?: (evt: object) => void,
  *   extractStreamingNarration?: (raw: string) => string,
@@ -35,6 +56,9 @@ export function getStreamNarrationEnabled() {
  */
 export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     const {
+        onStreamText,
+        onStreamPhase,
+        onStreamClear,
         onPanels,
         onComplete,
         extractStreamingNarration,
@@ -42,23 +66,16 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     const decoder = new TextDecoder();
     let buffer = '';
     let rawStreamText = '';
-    let streamPanels = [];
 
-    const publish = () => {
-        onPanels?.(streamPanels.map((p) => ({ ...p })));
-    };
-
-    const upsertStreamPanel = (panel) => {
-        if (!panel) return;
-        const idx = panel.id
-            ? streamPanels.findIndex((p) => p.id === panel.id && p.type === panel.type)
-            : -1;
-        if (idx >= 0) {
-            streamPanels[idx] = { ...streamPanels[idx], ...panel };
-        } else {
-            streamPanels = [...streamPanels, { ...panel }];
+    const publishText = () => {
+        const visible = extractStreamingNarration
+            ? (extractStreamingNarration(rawStreamText) || rawStreamText.trim())
+            : rawStreamText.trim();
+        if (onStreamText) {
+            onStreamText(visible);
+            return;
         }
-        publish();
+        onPanels?.(visible ? [{ type: 'narration', text: visible }] : []);
     };
 
     while (true) {
@@ -76,28 +93,22 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
             } catch {
                 continue;
             }
-            if (evt.type === 'narration_delta' && evt.text) {
-                const last = streamPanels[streamPanels.length - 1];
-                if (last?.type === 'narration') {
-                    last.text = `${last.text || ''}${evt.text}`;
-                } else {
-                    streamPanels = [...streamPanels, { type: 'narration', text: evt.text }];
-                }
-                publish();
-            } else if (evt.type === 'marker' && evt.panel) {
-                upsertStreamPanel(evt.panel);
-            } else if (evt.type === 'dialogue_fill' && evt.panel) {
-                upsertStreamPanel(evt.panel);
-            } else if (evt.type === 'beat' && evt.panel) {
-                streamPanels = [...streamPanels, evt.panel];
-                publish();
-            } else if (evt.type === 'chunk' && evt.text) {
+            if (evt.type === 'chunk' && evt.text) {
                 rawStreamText += evt.text;
-                const visible = extractStreamingNarration
-                    ? (extractStreamingNarration(rawStreamText) || rawStreamText.trim())
-                    : rawStreamText.trim();
-                streamPanels = visible ? [{ type: 'narration', text: visible }] : [];
-                publish();
+                publishText();
+            } else if (evt.type === 'stream_clear' || evt.type === 'narration_clear') {
+                rawStreamText = '';
+                if (onStreamClear) {
+                    onStreamClear(evt);
+                } else {
+                    publishText();
+                }
+            } else if (evt.type === 'stream_phase') {
+                onStreamPhase?.(evt);
+            } else if (evt.type === 'content_ready') {
+                handlers.onContentReady?.(evt);
+            } else if (evt.type === 'status' && evt.message) {
+                handlers.onStatus?.(evt);
             } else if (evt.type === 'sync_complete' || evt.type === 'error') {
                 onComplete?.(evt);
             }

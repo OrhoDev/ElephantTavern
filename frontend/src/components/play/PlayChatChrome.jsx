@@ -47,12 +47,38 @@ import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark from './AnalystPendingMark';
-import { locationAnalystPending } from '../../utils/analystPending';
+import { locationAnalystPending, timeAnalystPending } from '../../utils/analystPending';
 
 const RAIL_ICON = 25;
 const DRAWER_WIDTH = 320;
 const RAIL_WIDTH = 50;
 const MIN_CHAT_WIDTH = 420;
+
+const NARRATION_PROSE_OPTIONS = [
+    { label: 'Minimal', value: 'minimal' },
+    { label: 'Brief', value: 'brief' },
+    { label: 'Normal', value: 'normal' },
+    { label: 'Rich', value: 'rich' },
+    { label: 'Vivid', value: 'vivid' },
+];
+
+const NARRATION_CAST_OPTIONS = [
+    { label: 'Minimal voices', value: 'minimal' },
+    { label: 'Focused (1–2)', value: 'focused' },
+    { label: 'Social (2–3)', value: 'social' },
+    { label: 'Ensemble', value: 'ensemble' },
+];
+
+const PROSE_STEP = ['minimal', 'brief', 'normal', 'rich', 'vivid'];
+const CAST_STEP = ['minimal', 'focused', 'social', 'ensemble'];
+
+function stepPref(current, steps, delta) {
+    const cur = String(current || steps[2] || steps[0]).toLowerCase();
+    const idx = steps.indexOf(cur);
+    const base = idx >= 0 ? idx : 2;
+    const next = Math.max(0, Math.min(steps.length - 1, base + delta));
+    return steps[next];
+}
 
 function workspaceNeedsWingCollapse(leftOpen, rightOpen) {
     if (!leftOpen || !rightOpen) return false;
@@ -130,6 +156,7 @@ function ChronoLiveBlock({
     placement = 'top',
     turnCount = null,
     locationPending = false,
+    timePending = false,
     pinsDisabled = false,
     onSessionPrefsChange,
     onChronoChange,
@@ -280,8 +307,21 @@ function ChronoLiveBlock({
                             </span>
                         ))}
                     </div>
-                    <p className="wing-chrono-band" role="status" aria-label={`In-world time ${weekday}, ${band}`}>
-                        <span className="wing-chrono-band__phase">{band}</span>
+                    <p
+                        className="wing-chrono-band"
+                        role="status"
+                        aria-busy={timePending || undefined}
+                        aria-label={
+                            timePending
+                                ? 'Updating in-world time'
+                                : `In-world time ${weekday}, ${band}`
+                        }
+                    >
+                        <span className="wing-chrono-band__phase">
+                            <AnalystPendingMark pending={timePending} hideValueWhenPending>
+                                {band}
+                            </AnalystPendingMark>
+                        </span>
                         <span className="wing-chrono-band__actions">
                             {phaseAdvanceBtn}
                             {timePinBtn}
@@ -292,8 +332,14 @@ function ChronoLiveBlock({
             ) : facts}
             {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
                 <div className="wing-chrono-verbosity">
-                    <span className="wing-chrono-lbl">Narration</span>
+                    <span className="wing-chrono-lbl">Prose</span>
                     <span className="wing-chrono-val">{sessionPrefs.narration_verbosity}</span>
+                </div>
+            ) : null}
+            {sessionPrefs?.narration_cast && sessionPrefs.narration_cast !== 'focused' ? (
+                <div className="wing-chrono-verbosity">
+                    <span className="wing-chrono-lbl">Cast</span>
+                    <span className="wing-chrono-val">{sessionPrefs.narration_cast}</span>
                 </div>
             ) : null}
         </div>
@@ -325,8 +371,6 @@ function PlayChatChrome({
     smartBgm,
     setSmartBgm,
     setDirectStatEdit,
-    viewMode,
-    setViewMode,
     isMuted,
     setIsMuted,
     tracks,
@@ -380,11 +424,37 @@ function PlayChatChrome({
         analystPending,
         lockLocation,
     });
+    const timePending = timeAnalystPending({
+        loading,
+        analystPending,
+        lockTime,
+    });
     const pinsDisabled = loading || generating || analystPending;
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [timelineOpen, setTimelineOpen] = useState(false);
     const narrowPlay = useNarrowLayout();
     const { notify } = useNotifications();
+
+    const postPacingPrefs = useCallback(
+        (patch) => {
+            if (typeof onSessionPrefsChange !== 'function') return;
+            fetch(`${API_BASE}/api/session/play_prefs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(patch),
+            })
+                .then((r) => r.json())
+                .then((d) => {
+                    if (d.session_prefs) {
+                        onSessionPrefsChange(d.session_prefs);
+                    } else if (d.prefs) {
+                        onSessionPrefsChange({ ...(sessionPrefs || {}), ...d.prefs });
+                    }
+                })
+                .catch(() => {});
+        },
+        [onSessionPrefsChange, sessionPrefs],
+    );
 
     const setSandboxEdits = useCallback((on) => {
         if (typeof setDirectStatEdit === 'function') setDirectStatEdit(on);
@@ -636,7 +706,7 @@ function PlayChatChrome({
     }, [characters, isCharacterDm, dmTargetId, player, playerOpts]);
 
     const SAMPLING_DEFAULTS = {
-        narration_temperature: 0.35,
+        narration_temperature: 0.75,
         decision_temperature: 0.15,
         failure_temperature: 0.25,
         top_p: 0.95,
@@ -823,10 +893,6 @@ function PlayChatChrome({
         }).catch(() => {});
     }, []);
 
-    const toggleView = () => {
-        setViewMode(viewMode === 'panels' ? 'reader' : 'panels');
-    };
-
     return (
         <div className="play-workspace">
             <div className="play-rail-dock">
@@ -957,7 +1023,8 @@ function PlayChatChrome({
                                                 showCooldowns={showCooldowns}
                                                 showStatusEffects={showStatusEffects}
                                                 showInventory
-                                                showLocation
+                                                showPreview={false}
+                                                showLocation={false}
                                                 sceneLocation={scene}
                                                 index={i}
                                                 onPatch={directStatEdit ? patchCharacter : undefined}
@@ -1081,9 +1148,6 @@ function PlayChatChrome({
                                     <WingSection id="layout" title="Layout & look" defaultOpen>
                                     <div className="hud-look">
                                         <div className="hud-look-row">
-                                            <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={toggleView} title="Layout">
-                                                {viewMode === 'panels' ? 'Storybook layout' : 'Reader layout'}
-                                            </GhostButton>
                                             <GhostButton
                                                 type="button"
                                                 className="hud-look-btn et-btn--sm"
@@ -1116,7 +1180,6 @@ function PlayChatChrome({
                                                     className="hud-look-btn et-btn--sm"
                                                     onClick={() => setSmartBgm(!smartBgm)}
                                                     aria-pressed={!!smartBgm}
-                                                    title="Match BGM to scene tags"
                                                 >
                                                     Smart BGM: {smartBgm ? 'On' : 'Off'}
                                                 </GhostButton>
@@ -1391,6 +1454,7 @@ function PlayChatChrome({
                                         placement="top"
                                         turnCount={!chaptersEnabled && showTurnCounter ? turnCount : null}
                                         locationPending={locationPending}
+                                        timePending={timePending}
                                         pinsDisabled={pinsDisabled}
                                         onSessionPrefsChange={onSessionPrefsChange}
                                         onChronoChange={onChronoChange}
@@ -1462,6 +1526,89 @@ function PlayChatChrome({
 
                                     <>
                                     <section className="wing-custom-section">
+                                        <div className="hud-audio-label">Narration pacing</div>
+                                        <div className="wing-custom-row wing-pacing-row">
+                                            <GhostButton
+                                                type="button"
+                                                className="et-btn--sm"
+                                                aria-label="Shorter prose"
+                                                onClick={() =>
+                                                    postPacingPrefs({
+                                                        narration_verbosity: stepPref(
+                                                            sessionPrefs?.narration_verbosity,
+                                                            PROSE_STEP,
+                                                            -1,
+                                                        ),
+                                                    })
+                                                }
+                                            >
+                                                −
+                                            </GhostButton>
+                                            <CustomSelect
+                                                className="wing-pacing-select"
+                                                value={sessionPrefs?.narration_verbosity || 'normal'}
+                                                onChange={(v) => postPacingPrefs({ narration_verbosity: v })}
+                                                options={NARRATION_PROSE_OPTIONS}
+                                            />
+                                            <GhostButton
+                                                type="button"
+                                                className="et-btn--sm"
+                                                aria-label="Longer prose"
+                                                onClick={() =>
+                                                    postPacingPrefs({
+                                                        narration_verbosity: stepPref(
+                                                            sessionPrefs?.narration_verbosity,
+                                                            PROSE_STEP,
+                                                            1,
+                                                        ),
+                                                    })
+                                                }
+                                            >
+                                                +
+                                            </GhostButton>
+                                        </div>
+                                        <div className="wing-custom-row wing-pacing-row">
+                                            <GhostButton
+                                                type="button"
+                                                className="et-btn--sm"
+                                                aria-label="Fewer speaking NPCs"
+                                                onClick={() =>
+                                                    postPacingPrefs({
+                                                        narration_cast: stepPref(
+                                                            sessionPrefs?.narration_cast,
+                                                            CAST_STEP,
+                                                            -1,
+                                                        ),
+                                                    })
+                                                }
+                                            >
+                                                −
+                                            </GhostButton>
+                                            <CustomSelect
+                                                className="wing-pacing-select"
+                                                value={sessionPrefs?.narration_cast || 'focused'}
+                                                onChange={(v) => postPacingPrefs({ narration_cast: v })}
+                                                options={NARRATION_CAST_OPTIONS}
+                                            />
+                                            <GhostButton
+                                                type="button"
+                                                className="et-btn--sm"
+                                                aria-label="More speaking NPCs"
+                                                onClick={() =>
+                                                    postPacingPrefs({
+                                                        narration_cast: stepPref(
+                                                            sessionPrefs?.narration_cast,
+                                                            CAST_STEP,
+                                                            1,
+                                                        ),
+                                                    })
+                                                }
+                                            >
+                                                +
+                                            </GhostButton>
+                                        </div>
+                                    </section>
+                                    <section className="wing-custom-section">
                                     <label className="wing-set-toggle">
                                         <input
                                             type="checkbox"
@@ -1482,7 +1629,7 @@ function PlayChatChrome({
                                         min={0}
                                         max={1.2}
                                         step={0.05}
-                                        value={prefsDraft.narration_temperature ?? 0.35}
+                                        value={prefsDraft.narration_temperature ?? 0.75}
                                         onChange={(e) =>
                                             patchPrefsDraft({ narration_temperature: parseFloat(e.target.value) })
                                         }

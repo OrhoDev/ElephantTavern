@@ -48,3 +48,22 @@ export function chronoWeekdayIndex(day, startWeekday = 0) {
 export function chronoWeekdayLabel(day, startWeekday = 0) {
     return CHRONO_DOW_FULL[chronoWeekdayIndex(day, startWeekday)];
 }
+
+/** Minutes since midnight from HTML `type="time"` value (`HH:MM` or `HH:MM:SS`). */
+export function clockMinutesFromTimeInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    const parts = raw.split(':').map((p) => parseInt(p, 10));
+    if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return null;
+    const h = parts[0];
+    const m = parts[1];
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return clampChronoMinutes(h * 60 + m);
+}
+
+export function timeInputFromClockMinutes(minutes) {
+    const m = clampChronoMinutes(minutes);
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}

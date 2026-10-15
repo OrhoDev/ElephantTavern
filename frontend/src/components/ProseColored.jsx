@@ -75,8 +75,8 @@ function asPlainQuote(seg) {
 function roleTokenType(role) {
     if (role === 'dialogue') return 'dquote';
     if (role === 'thought') return 'squote';
-    if (role === 'action' || role === 'action_emphasis') return 'asterisk';
-    if (role === 'action_emphasis') return 'impact';
+    if (role === 'prose_emphasis' || role === 'action_emphasis') return 'impact';
+    if (role === 'prose' || role === 'action') return 'asterisk';
     return 'plain';
 }
 

@@ -1,123 +1,180 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SLASH_COMMANDS } from '../constants/slashCommands';
+import {
+    buildParameterSuggestions,
+    getSlashArgContext,
+    replaceSlashArg,
+} from '../utils/slashSuggestions';
 
-export function useSlashCommandInput({ input, setInput, roster = [], characters = [] }) {
+function scrollActiveRowIntoList(root, index) {
+    if (!root) return;
+    const list = root.querySelector('.et-combobox__list') || root;
+    const el = root.querySelector(`[data-ac-index="${index}"]`);
+    if (!el || !list) return;
+    const elRect = el.getBoundingClientRect();
+    const listRect = list.getBoundingClientRect();
+    if (elRect.top < listRect.top) {
+        list.scrollTop -= listRect.top - elRect.top;
+    } else if (elRect.bottom > listRect.bottom) {
+        list.scrollTop += elRect.bottom - listRect.bottom;
+    }
+}
+
+function suggestionValue(item) {
+    return typeof item === 'string' ? item : item?.value;
+}
+
+/**
+ * Two menus (Minecraft-style):
+ * 1) Command menu while typing `/spa…` (no space yet)
+ * 2) Argument menu after a space: `/spawn K` → names starting with K
+ */
+export function useSlashCommandInput({
+    input,
+    setInput,
+    roster = [],
+    characters = [],
+    globalInventory = [],
+    turns = [],
+    worldConfig = {},
+    userChar = '',
+}) {
     const [showCommandHelp, setShowCommandHelp] = useState(false);
     const [filteredCommands, setFilteredCommands] = useState([]);
     const [selectedCommandIndex, setSelectedCommandIndex] = useState(0);
     const [parameterSuggestions, setParameterSuggestions] = useState([]);
     const [selectedParamIndex, setSelectedParamIndex] = useState(0);
     const [showParamSuggestions, setShowParamSuggestions] = useState(false);
+    const [trailSpaceAfterParam, setTrailSpaceAfterParam] = useState(false);
     const commandMenuRef = useRef(null);
     const paramMenuRef = useRef(null);
+    /** Assigned by PlayInputZone: () => void focus composer */
+    const composerFocusRef = useRef(null);
 
     const isFullSlashHelp = input === '?' || input.trim() === '/help';
     const slashMenuCommands = isFullSlashHelp ? SLASH_COMMANDS : filteredCommands;
     const showSlashCommandMenu = showCommandHelp && slashMenuCommands.length > 0
         && (input.startsWith('/') || isFullSlashHelp);
 
+    const refocusComposer = useCallback(() => {
+        requestAnimationFrame(() => {
+            try {
+                composerFocusRef.current?.();
+            } catch {
+                /* ignore */
+            }
+        });
+    }, []);
+
     useEffect(() => {
         const menuLen = isFullSlashHelp ? SLASH_COMMANDS.length : filteredCommands.length;
         if ((!input.startsWith('/') && !isFullSlashHelp) || menuLen === 0) return;
-        const root = commandMenuRef.current;
-        if (!root) return;
-        const el = root.querySelector(`[data-ac-index="${selectedCommandIndex}"]`);
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [selectedCommandIndex, filteredCommands, input, isFullSlashHelp]);
+        scrollActiveRowIntoList(commandMenuRef.current, selectedCommandIndex);
+    }, [selectedCommandIndex]); // eslint-disable-line react-hooks/exhaustive-deps -- only when highlight moves
 
     useEffect(() => {
         if (!showParamSuggestions || parameterSuggestions.length === 0) return;
-        const root = paramMenuRef.current;
-        if (!root) return;
-        const el = root.querySelector(`[data-ac-index="${selectedParamIndex}"]`);
-        el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }, [selectedParamIndex, parameterSuggestions, showParamSuggestions]);
+        scrollActiveRowIntoList(paramMenuRef.current, selectedParamIndex);
+    }, [selectedParamIndex]); // eslint-disable-line react-hooks/exhaustive-deps -- only when highlight moves
+
+    const refreshParamMenu = useCallback((value) => {
+        const { suggestions, trailSpaceAfter } = buildParameterSuggestions(value, {
+            roster,
+            characters,
+            globalInventory,
+            turns,
+            worldConfig,
+            userChar,
+        });
+        setParameterSuggestions(suggestions);
+        setShowParamSuggestions(suggestions.length > 0);
+        setTrailSpaceAfterParam(Boolean(trailSpaceAfter));
+        setSelectedParamIndex(0);
+    }, [roster, characters, globalInventory, turns, worldConfig, userChar]);
+
+    // Roster/characters can arrive after the user already typed `/spawn K`.
+    useEffect(() => {
+        if (!input.startsWith('/') || !/\s/.test(input)) return;
+        refreshParamMenu(input);
+    }, [roster, characters, globalInventory, turns, worldConfig, userChar, input, refreshParamMenu]);
+
+    const openCommandMenu = useCallback((prefix) => {
+        const command = String(prefix || '/').toLowerCase();
+        const filtered = SLASH_COMMANDS.filter((cmd) =>
+            cmd.command.toLowerCase().startsWith(command),
+        );
+        setFilteredCommands(filtered);
+        setSelectedCommandIndex(0);
+        setShowCommandHelp(true);
+        setShowParamSuggestions(false);
+        setParameterSuggestions([]);
+    }, []);
 
     const handleInputChange = useCallback((e) => {
         const value = e.target.value;
         setInput(value);
 
         if (value.startsWith('/')) {
-            const parts = value.trim().split(' ');
-            const command = parts[0].toLowerCase();
-
-            if (parts.length === 1) {
-                const filtered = SLASH_COMMANDS.filter((cmd) =>
-                    cmd.command.toLowerCase().startsWith(command),
-                );
-                setFilteredCommands(filtered);
-                setSelectedCommandIndex(0);
-                setShowCommandHelp(true);
-                setShowParamSuggestions(false);
-            } else if (parts.length >= 2) {
-                setShowCommandHelp(false);
-                const currentParam = parts[parts.length - 1].toLowerCase();
-
-                if (command === '/spawn') {
-                    const availableChars = roster.filter((name) =>
-                        !characters.some((char) => char.name.toLowerCase() === name.toLowerCase()),
-                    );
-                    setParameterSuggestions(availableChars.filter((name) =>
-                        name.toLowerCase().includes(currentParam.replace(/"/g, '')),
-                    ));
-                    setShowParamSuggestions(true);
-                } else if (
-                    command === '/damage' || command === '/heal' || command === '/remove'
-                    || command === '/dead' || command === '/give' || command === '/take' || command === '/inv'
-                ) {
-                    const currentChars = characters.map((char) => char.name);
-                    setParameterSuggestions(currentChars.filter((name) =>
-                        name.toLowerCase().includes(currentParam),
-                    ));
-                    setShowParamSuggestions(true);
-                } else if (command === '/condition') {
-                    const statusEffects = [
-                        'stunned', 'burnout', 'paralyzed', 'unconscious', 'frozen',
-                        'incapacitated', 'bleeding', 'poisoned', 'burning',
-                    ];
-                    setParameterSuggestions(statusEffects.filter((effect) =>
-                        effect.toLowerCase().includes(currentParam.replace(/"/g, '')),
-                    ));
-                    setShowParamSuggestions(true);
-                } else {
-                    setShowParamSuggestions(false);
-                }
-                setSelectedParamIndex(0);
+            // Command menu: still on the command token (no whitespace yet), including bare "/".
+            if (!/\s/.test(value)) {
+                openCommandMenu(value);
+                return;
             }
-        } else if (value === '?' || value.trim() === '/help') {
+            // Argument menu: after the first space.
+            setShowCommandHelp(false);
+            setFilteredCommands([]);
+            refreshParamMenu(value);
+            return;
+        }
+
+        if (value === '?' || value.trim() === '/help') {
             setFilteredCommands(SLASH_COMMANDS);
             setSelectedCommandIndex(0);
             setShowCommandHelp(true);
             setShowParamSuggestions(false);
-        } else {
-            setFilteredCommands([]);
-            setShowCommandHelp(false);
-            setShowParamSuggestions(false);
+            setParameterSuggestions([]);
+            return;
         }
-    }, [characters, roster, setInput]);
 
-    const selectCommand = useCallback((command) => {
-        setInput(`${command} `);
-        setShowCommandHelp(false);
         setFilteredCommands([]);
-    }, [setInput]);
-
-    const selectParameter = useCallback((param) => {
-        const parts = input.trim().split(' ');
-        const needsQuotes = param.includes(' ');
-        const paramToAdd = needsQuotes ? `"${param}"` : param;
-        const newInput = `${input.substring(0, input.lastIndexOf(' ') + 1)}${paramToAdd}`;
-        setInput(newInput + (parts[0] === '/condition' && parts.length === 2 ? ' ' : ''));
+        setShowCommandHelp(false);
         setShowParamSuggestions(false);
         setParameterSuggestions([]);
-    }, [input, setInput]);
+    }, [openCommandMenu, refreshParamMenu, setInput]);
+
+    const selectCommand = useCallback((command) => {
+        const next = `${command} `;
+        setInput(next);
+        setShowCommandHelp(false);
+        setFilteredCommands([]);
+        // Open argument suggestions for the chosen command (empty first arg).
+        refreshParamMenu(next);
+        refocusComposer();
+    }, [setInput, refreshParamMenu, refocusComposer]);
+
+    const selectParameter = useCallback((param) => {
+        const value = suggestionValue(param);
+        if (value == null || value === '') return;
+        const ctx = getSlashArgContext(input);
+        const editingIndex = ctx?.editingIndex ?? 0;
+        const next = replaceSlashArg(input, editingIndex, value, {
+            trailSpace: trailSpaceAfterParam
+                || (ctx && ['/condition', '/give', '/take', '/stat', '/good', '/bad'].includes(ctx.command)
+                    && editingIndex === 0),
+        });
+        setInput(next);
+        setShowParamSuggestions(false);
+        setParameterSuggestions([]);
+        if (/\s$/.test(next)) {
+            refreshParamMenu(next);
+        }
+        refocusComposer();
+    }, [input, setInput, trailSpaceAfterParam, refreshParamMenu, refocusComposer]);
 
     const handleKeyDown = useCallback((e) => {
         if (!input.startsWith('/') && !isFullSlashHelp) return;
 
-        const parts = input.trim().split(' ');
-
-        if ((parts.length === 1 || isFullSlashHelp) && slashMenuCommands.length > 0) {
+        if (showSlashCommandMenu && slashMenuCommands.length > 0) {
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setSelectedCommandIndex((prev) => (prev + 1) % slashMenuCommands.length);
@@ -127,13 +184,16 @@ export function useSlashCommandInput({ input, setInput, roster = [], characters 
             } else if (e.key === 'Tab') {
                 e.preventDefault();
                 if (slashMenuCommands[selectedCommandIndex]) {
-                    setInput(`${slashMenuCommands[selectedCommandIndex].command} `);
+                    selectCommand(slashMenuCommands[selectedCommandIndex].command);
                 }
             } else if (e.key === 'Escape') {
                 setShowCommandHelp(false);
                 setFilteredCommands([]);
             }
-        } else if (parts.length >= 2 && showParamSuggestions && parameterSuggestions.length > 0) {
+            return;
+        }
+
+        if (showParamSuggestions && parameterSuggestions.length > 0) {
             if (e.key === 'ArrowDown') {
                 e.preventDefault();
                 setSelectedParamIndex((prev) => (prev + 1) % parameterSuggestions.length);
@@ -151,8 +211,8 @@ export function useSlashCommandInput({ input, setInput, roster = [], characters 
             }
         }
     }, [
-        input, isFullSlashHelp, slashMenuCommands, selectedCommandIndex,
-        showParamSuggestions, parameterSuggestions, selectedParamIndex, selectParameter, setInput,
+        input, isFullSlashHelp, slashMenuCommands, selectedCommandIndex, showSlashCommandMenu,
+        showParamSuggestions, parameterSuggestions, selectedParamIndex, selectCommand, selectParameter,
     ]);
 
     const handleInputKeyDown = useCallback((e, { loading, onSubmit }) => {
@@ -172,6 +232,7 @@ export function useSlashCommandInput({ input, setInput, roster = [], characters 
     return {
         commandMenuRef,
         paramMenuRef,
+        composerFocusRef,
         isFullSlashHelp,
         slashMenuCommands,
         showSlashCommandMenu,

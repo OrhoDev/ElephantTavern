@@ -2,13 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import CustomSelect from './ui/CustomSelect';
 import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
-import TruncText from './ui/TruncText';
 import { Icons } from './ui/Icons';
 import ProseMarkersFields from './play/ProseMarkersFields';
 import { useNotifications } from '../context/NotificationContext';
 import {
     providerOptions,
 } from '../utils/modelGuide';
+import {
+    useProviderModelCatalog,
+    modelOptionsFromCatalog,
+    catalogPricingPer1k,
+} from '../hooks/useProviderModelCatalog';
 
 const PRICE_PER_1K = {
     'anthropic:claude-sonnet-4-6':           [0.003,  0.015],
@@ -33,7 +37,7 @@ const PRICE_PER_1K = {
     'gemini:gemini-2.5-pro':                 [0.00125, 0.005],
     'cerebras:gpt-oss-120b':                 [0,       0],
     'sambanova:Meta-Llama-3.3-70B-Instruct': [0,       0],
-    'openrouter:meta-llama/llama-3.3-70b-instruct:free': [0, 0],
+    'openrouter:google/gemma-4-31b-it:free': [0, 0],
     'mistral:mistral-small-latest':          [0,       0],
     'github_models:openai/gpt-4o-mini':      [0,       0],
     'cohere:command-a-plus-05-2026':         [0,       0],
@@ -65,6 +69,48 @@ const ALLOWED_PROVIDERS = [
     'gemini', 'ollama', 'anthropic', 'openai',
 ];
 const CUSTOM_MODEL_VALUE = '__custom__';
+
+function effectiveOrRoute(assignment) {
+    const primary = String(assignment?.model || '').trim();
+    const raw = Array.isArray(assignment?.or_model_route) ? assignment.or_model_route : [];
+    const route = raw.map((s) => String(s || '').trim()).filter(Boolean);
+    if (route.length) return route;
+    return primary ? [primary] : [];
+}
+
+function assignmentWithModel(assignment, nextModel) {
+    const model = String(nextModel || '').trim();
+    const route = effectiveOrRoute(assignment);
+    if (String(assignment?.provider || '').toLowerCase() !== 'openrouter') {
+        return { ...assignment, model, or_model_route: [] };
+    }
+    if (route.length <= 1) {
+        return { ...assignment, model, or_model_route: [] };
+    }
+    const nextRoute = [...route];
+    nextRoute[0] = model;
+    return { ...assignment, model, or_model_route: nextRoute };
+}
+
+function orAltSlugsFromAssignment(assignment) {
+    return effectiveOrRoute(assignment).slice(1);
+}
+
+function assignmentWithOrAltText(assignment, text) {
+    const primary = String(assignment.model || '').trim();
+    const alts = String(text || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+    if (String(assignment.provider || '').toLowerCase() !== 'openrouter' || !primary) {
+        return assignment;
+    }
+    if (primary === 'openrouter/auto' || !alts.length) {
+        return { ...assignment, or_model_route: [] };
+    }
+    const route = [primary, ...alts.filter((s) => s !== primary)];
+    return { ...assignment, model: route[0], or_model_route: route.length > 1 ? route : [] };
+}
 
 function modelPresetsForProvider(config, provider, task) {
     const p = String(provider || '').toLowerCase();
@@ -170,15 +216,19 @@ function modelKey(provider, model) {
     return `${provider}:${model}`;
 }
 
-function estimateCost(assignment) {
+function estimateCost(assignment, catalog) {
+    const live = catalog ? catalogPricingPer1k(catalog, assignment.model) : null;
+    if (live) {
+        return { ip: live[0], op: live[1] };
+    }
     const key = modelKey(assignment.provider, assignment.model);
     const [ip, op] = PRICE_PER_1K[key] || [0, 0];
     return { ip, op };
 }
 
-function taskCost(task, assignment) {
+function taskCost(task, assignment, catalog) {
     const tokens = TASK_TOKENS[task] || { input: 0, output: 0 };
-    const { ip, op } = estimateCost(assignment);
+    const { ip, op } = estimateCost(assignment, catalog);
     return tokens.input * ip / 1000 + tokens.output * op / 1000;
 }
 
@@ -193,9 +243,9 @@ function assignmentIsLocal(assignment, localMode) {
     return String(assignment?.provider || '').toLowerCase() === 'ollama';
 }
 
-function assignmentCostLabel(task, assignment, localMode) {
+function assignmentCostLabel(task, assignment, localMode, catalog) {
     if (assignmentIsLocal(assignment, localMode)) return { kind: 'local', text: 'local' };
-    const cost = taskCost(task, assignment);
+    const cost = taskCost(task, assignment, catalog);
     if (cost === 0) return { kind: 'free', text: '$0' };
     return { kind: 'paid', text: fmt$(cost) };
 }
@@ -207,91 +257,137 @@ function routingTaskSource(config) {
     return config || {};
 }
 
-function AssignmentRow({ a, idx, config, task, onChange, onRemove, canRemove }) {
+function AssignmentRow({
+    a,
+    idx,
+    config,
+    task,
+    onChange,
+    onRemove,
+    canRemove,
+    catalog,
+    catalogLoading,
+    onRefreshCatalog,
+}) {
     const provider = String(a.provider || 'ollama');
     const presets = modelPresetsForProvider(config, provider, task);
     const model = String(a.model || '');
-    const isCustomModel = model !== '' && !presets.includes(model);
+    const catalogEntry = catalog || null;
+    const catalogReady = Boolean(catalogEntry?.models?.length);
+    const modelOptions = modelOptionsFromCatalog(
+        catalogEntry,
+        presets,
+        model,
+        { customValue: CUSTOM_MODEL_VALUE },
+    );
+    const knownIds = modelOptions.map((o) => o.value).filter((v) => v !== CUSTOM_MODEL_VALUE);
+    const isCustomModel = model !== '' && !knownIds.includes(model);
     const modelSelectValue = isCustomModel ? CUSTOM_MODEL_VALUE : (model || presets[0] || CUSTOM_MODEL_VALUE);
-    const modelOptions = [
-        ...presets.map((m) => ({
-            value: m,
-            label: m,
-        })),
-        { value: CUSTOM_MODEL_VALUE, label: 'Custom…' },
-    ];
+    const orRoute = effectiveOrRoute(a);
+    const showOrAlt = provider === 'openrouter' && orRoute[0] && orRoute[0] !== 'openrouter/auto';
+
+    useEffect(() => {
+        void onRefreshCatalog?.(provider, { refresh: false });
+    }, [provider, onRefreshCatalog]);
+
+    const modelPlaceholder = catalogLoading && !catalogReady
+        ? 'Loading models…'
+        : 'Select model…';
+
     return (
-        <div className="et-ms-assign-row">
-            <span className="et-ms-assign-rank">{idx === 0 ? 'Primary' : `Fallback ${idx}`}</span>
-            <CustomSelect
-                className="et-ms-provider-select"
-                value={provider}
-                listMinWidth="14rem"
-                listClassName="et-combobox__list--ms-provider"
-                onChange={(nextProvider) => {
-                    onChange({
-                        ...a,
-                        provider: nextProvider,
-                        model: defaultModelForProvider(config, nextProvider, task),
-                    });
-                }}
-                options={providerOptions()}
-            />
-            <div className="et-ms-model-cell">
+        <>
+            <div className="et-ms-assign-row">
+                <span className="et-ms-assign-rank">{idx === 0 ? 'Primary' : `Fallback ${idx}`}</span>
                 <CustomSelect
-                    className="et-ms-model-select"
-                    value={modelSelectValue}
-                    upwards
-                    listMinWidth="18rem"
-                    listClassName="et-combobox__list--ms-model"
-                    onChange={(next) => {
-                        if (next === CUSTOM_MODEL_VALUE) {
-                            onChange({ ...a, model: '' });
-                            return;
-                        }
-                        onChange({ ...a, model: next });
+                    className="et-ms-provider-select"
+                    value={provider}
+                    listMinWidth="11rem"
+                    listClassName="et-combobox__list--ms-provider"
+                    onChange={(nextProvider) => {
+                        onChange({
+                            ...a,
+                            provider: nextProvider,
+                            model: defaultModelForProvider(config, nextProvider, task),
+                            or_model_route: [],
+                        });
                     }}
-                    options={modelOptions}
+                    options={providerOptions()}
                 />
-                {(modelSelectValue === CUSTOM_MODEL_VALUE || !model) ? (
+                <div className="et-ms-model-cell et-ms-model-cell--inline">
+                    <CustomSelect
+                        className="et-ms-model-select"
+                        value={modelSelectValue}
+                        searchable
+                        sortOptions={provider !== 'openrouter'}
+                        listMinWidth="20rem"
+                        listMaxHeight={480}
+                        listClassName="et-combobox__list--ms-model"
+                        placeholder={modelPlaceholder}
+                        onChange={(next) => {
+                            if (next === CUSTOM_MODEL_VALUE) {
+                                onChange({ ...a, model: '' });
+                                return;
+                            }
+                            onChange(assignmentWithModel(a, next));
+                        }}
+                        options={modelOptions}
+                    />
+                    {(modelSelectValue === CUSTOM_MODEL_VALUE || !model) ? (
+                        <input
+                            className="et-ms-input et-ms-input--model"
+                            value={model}
+                            onChange={(e) => onChange(assignmentWithModel(a, e.target.value))}
+                            placeholder="model id"
+                            spellCheck={false}
+                        />
+                    ) : null}
+                </div>
+                <input
+                    className="et-ms-input et-ms-input--narrow"
+                    type="number"
+                    min={0}
+                    max={32000}
+                    value={a.max_tokens}
+                    onChange={(e) => onChange({ ...a, max_tokens: parseInt(e.target.value, 10) || 0 })}
+                    title="Max output tokens"
+                    aria-label="Max output tokens"
+                />
+                <input
+                    className="et-ms-input et-ms-input--narrow"
+                    type="number"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={a.temperature}
+                    onChange={(e) => onChange({ ...a, temperature: parseFloat(e.target.value) || 0 })}
+                    title="Temperature"
+                    aria-label="Temperature"
+                />
+                {canRemove ? (
+                    <GhostButton
+                        className="et-ms-remove-btn"
+                        onClick={onRemove}
+                        title="Remove fallback"
+                    >
+                        ✕
+                    </GhostButton>
+                ) : (
+                    <span className="et-ms-assign-spacer" aria-hidden />
+                )}
+            </div>
+            {showOrAlt ? (
+                <div className="et-ms-or-alt-row">
+                    <span className="et-ms-assign-rank et-ms-assign-rank--muted">OR alts</span>
                     <input
-                        className="et-ms-input et-ms-input--model"
-                        value={model}
-                        onChange={(e) => onChange({ ...a, model: e.target.value })}
-                        placeholder="Type exact model id"
+                        className="et-ms-input et-ms-input--model et-ms-or-alt-input"
+                        value={orAltSlugsFromAssignment(a).join(', ')}
+                        onChange={(e) => onChange(assignmentWithOrAltText(a, e.target.value))}
+                        placeholder="comma-separated slugs (same request)"
                         spellCheck={false}
                     />
-                ) : null}
-            </div>
-            <input
-                className="et-ms-input et-ms-input--narrow"
-                type="number"
-                min={0}
-                max={32000}
-                value={a.max_tokens}
-                onChange={(e) => onChange({ ...a, max_tokens: parseInt(e.target.value, 10) || 0 })}
-                title="Max output tokens"
-            />
-            <input
-                className="et-ms-input et-ms-input--narrow"
-                type="number"
-                min={0}
-                max={2}
-                step={0.05}
-                value={a.temperature}
-                onChange={(e) => onChange({ ...a, temperature: parseFloat(e.target.value) || 0 })}
-                title="Temperature"
-            />
-            {canRemove && (
-                <GhostButton
-                    className="et-ms-remove-btn"
-                    onClick={onRemove}
-                    title="Remove fallback"
-                >
-                    ✕
-                </GhostButton>
-            )}
-        </div>
+                </div>
+            ) : null}
+        </>
     );
 }
 
@@ -594,30 +690,33 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     );
 }
 
-function TaskRow({ task, chain, config, onSaved, onReset, apiBase, providerKeyStatus, localMode = false }) {
+function TaskRow({
+    task,
+    chain,
+    config,
+    onSaved,
+    onReset,
+    apiBase,
+    providerKeyStatus,
+    localMode = false,
+    catalogs,
+    fetchCatalog,
+    catalogLoading,
+}) {
     const { notify } = useNotifications();
-    const [expanded, setExpanded] = useState(false);
     const [assignments, setAssignments] = useState(chain.assignments);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
 
     const primary = assignments[0] || {};
-    const fallbacks = assignments.slice(1);
-    const costLabel = assignmentCostLabel(task, primary, localMode);
+    const primaryCatalog = catalogs?.[String(primary.provider || '').toLowerCase()];
+    const costLabel = assignmentCostLabel(task, primary, localMode, primaryCatalog);
     const provKey = primary.provider === 'ollama' ? 'ollama' : (primary.provider || '');
     const providerHealth = providerKeyStatus?.[provKey] || { state: 'untested', detail: undefined };
     const keyStatus = providerHealth.state;
     const providerTip = providerHealth.detail;
     const showHealth =
         keyStatus === 'missing' || keyStatus === 'warn' || keyStatus === 'fail';
-    const fallbackLabel = fallbacks.length
-        ? fallbacks.map((f) => f.model || '?').join(' → ')
-        : '';
-    const fallbackSummary = fallbacks.length === 0
-        ? '—'
-        : fallbacks.length === 1
-            ? `1 fallback`
-            : `${fallbacks.length} fallbacks`;
 
     useEffect(() => { setAssignments(chain.assignments); }, [chain]);
 
@@ -662,34 +761,16 @@ function TaskRow({ task, chain, config, onSaved, onReset, apiBase, providerKeySt
     };
 
     return (
-        <div className={`et-ms-task-row ${expanded ? 'et-ms-task-row--open' : ''}`}>
-            <button
-                className="et-ms-task-head"
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-            >
-                <Icons.ChevronRight
-                    className={`et-select-arrow et-ms-task-arrow ${expanded ? 'et-select-arrow--open' : ''}`}
-                    aria-hidden
-                />
+        <div className="et-ms-task-row et-ms-task-row--open">
+            <div className="et-ms-task-title">
                 <span className="et-ms-task-label">
                     {TASK_LABELS[task] || task}
-                </span>
-                <span className="et-ms-task-model">
                     {showHealth ? (
                         <span className="et-ms-provider-warn" title={providerTip || undefined} aria-hidden>
-                            {keyStatus === 'fail' ? '✕' : '⚠'}
+                            {keyStatus === 'fail' ? ' ✕' : ' ⚠'}
                         </span>
                     ) : null}
-                    <TruncText className="et-ms-task-model__name">{primary.model || '—'}</TruncText>
                 </span>
-                <TruncText
-                    className="et-ms-task-fallbacks"
-                    titleText={fallbackLabel || undefined}
-                >
-                    {fallbackSummary}
-                </TruncText>
                 <span className="et-ms-task-cost">
                     {costLabel.kind === 'local' ? (
                         <span className="et-ms-free">local</span>
@@ -699,57 +780,61 @@ function TaskRow({ task, chain, config, onSaved, onReset, apiBase, providerKeySt
                         costLabel.text
                     )}
                 </span>
-            </button>
-
-            {expanded && (
-                <div className="et-ms-task-editor">
-                    {localMode ? (
-                        <p className="et-ms-cost-note">
-                            Local mode overlays Ollama at runtime. Turn it off to edit stored cloud chains.
-                        </p>
-                    ) : null}
-                    {assignments.map((a, i) => (
-                        <AssignmentRow
-                            key={i}
-                            a={a}
-                            idx={i}
-                            config={config}
-                            task={task}
-                            onChange={(updated) =>
-                                setAssignments((prev) => prev.map((x, j) => (j === i ? updated : x)))
-                            }
-                            onRemove={() =>
-                                setAssignments((prev) => prev.filter((_, j) => j !== i))
-                            }
-                            canRemove={i > 0}
-                        />
-                    ))}
-                    <div className="et-ms-editor-actions">
-                        <GhostButton
-                            className="et-ms-add-btn"
-                            disabled={localMode}
-                            onClick={() =>
-                                setAssignments((prev) => [
-                                    ...prev,
-                                    {
-                                        provider: 'gemini',
-                                        model: defaultModelForProvider(config, 'gemini', task),
-                                        max_tokens: 512,
-                                        temperature: 0.1,
-                                    },
-                                ])
-                            }
-                        >
-                            + Add fallback
-                        </GhostButton>
-                        <GhostButton onClick={reset} disabled={saving || localMode}>Reset default</GhostButton>
-                        <PrimaryButton onClick={save} disabled={saving || localMode}>
-                            {saving ? 'Saving…' : 'Save'}
-                        </PrimaryButton>
-                        {msg && <span className="et-ms-msg">{msg}</span>}
-                    </div>
+            </div>
+            <div className="et-ms-task-editor">
+                <div className="et-ms-assign-head" aria-hidden>
+                    <span />
+                    <span>Provider</span>
+                    <span>Model</span>
+                    <span>Max</span>
+                    <span>Temp</span>
+                    <span />
                 </div>
-            )}
+                {assignments.map((a, i) => (
+                    <AssignmentRow
+                        key={i}
+                        a={a}
+                        idx={i}
+                        config={config}
+                        task={task}
+                        catalog={catalogs?.[String(a.provider || '').toLowerCase()]}
+                        catalogLoading={catalogLoading?.[String(a.provider || '').toLowerCase()]}
+                        onRefreshCatalog={fetchCatalog}
+                        onChange={(updated) =>
+                            setAssignments((prev) => prev.map((x, j) => (j === i ? updated : x)))
+                        }
+                        onRemove={() =>
+                            setAssignments((prev) => prev.filter((_, j) => j !== i))
+                        }
+                        canRemove={i > 0}
+                    />
+                ))}
+                <div className="et-ms-editor-actions">
+                    <GhostButton
+                        className="et-ms-add-btn"
+                        disabled={localMode}
+                        onClick={() =>
+                            setAssignments((prev) => [
+                                ...prev,
+                                {
+                                    provider: 'gemini',
+                                    model: defaultModelForProvider(config, 'gemini', task),
+                                    max_tokens: 512,
+                                    temperature: 0.1,
+                                    or_model_route: [],
+                                },
+                            ])
+                        }
+                    >
+                        + Add provider fallback
+                    </GhostButton>
+                    <GhostButton onClick={reset} disabled={saving || localMode}>Reset default</GhostButton>
+                    <PrimaryButton onClick={save} disabled={saving || localMode}>
+                        {saving ? 'Saving…' : 'Save'}
+                    </PrimaryButton>
+                    {msg ? <span className="et-ms-msg">{msg}</span> : null}
+                </div>
+            </div>
         </div>
     );
 }
@@ -1115,6 +1200,7 @@ export default function ModelSettings({
     const [freeTierMsg, setFreeTierMsg] = useState('');
     const [switchingLocal, setSwitchingLocal] = useState(false);
     const [applyingFree, setApplyingFree] = useState(false);
+    const { catalogs, loading: catalogLoading, fetchCatalog } = useProviderModelCatalog(base);
 
     const handleTestResult = useCallback((provider, result) => {
         setProviderTests((prev) => ({ ...prev, [provider]: result }));
@@ -1123,12 +1209,26 @@ export default function ModelSettings({
     const providerKeyStatus = providerStatusFromKeys(keysSnapshot, providerTests);
     const localMode = config?.routing_mode === 'local';
 
+    const refreshAllCatalogs = useCallback(() => {
+        for (const p of ALLOWED_PROVIDERS) {
+            void fetchCatalog(p, { refresh: true });
+        }
+    }, [fetchCatalog]);
+
     const loadConfig = useCallback(async () => {
         try {
             const r = await fetch(`${base}/api/settings/models`);
-            setConfig(await r.json());
+            const data = await r.json();
+            setConfig(data);
         } catch { /* ignore */ }
     }, [base]);
+
+    useEffect(() => {
+        if (!config || !fetchCatalog) return;
+        for (const p of ALLOWED_PROVIDERS) {
+            void fetchCatalog(p);
+        }
+    }, [config, fetchCatalog]);
 
     useEffect(() => { loadConfig(); }, [loadConfig]);
 
@@ -1189,15 +1289,6 @@ export default function ModelSettings({
 
             <MsCollapsiblePanel title="Models" tourKey="settings-assign" defaultOpen>
                 <div className="et-ms-block">
-                    {localMode ? (
-                        <p className="et-ms-cost-note">
-                            Local mode is on: live turns use Ollama only. Stored cloud chains stay underneath.
-                        </p>
-                    ) : (
-                        <p className="et-ms-cost-note">
-                            Each job has its own model and fallbacks. Local mode switches live turns to Ollama without rewriting the cloud chain.
-                        </p>
-                    )}
                     {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
                     <div className="et-ms-section-actions">
                         <GhostButton
@@ -1219,14 +1310,12 @@ export default function ModelSettings({
                     </div>
                 </div>
 
-                <div className="et-ms-block">
-                    <h4 className="et-ms-subsection-title">Jobs</h4>
-                    <div className="et-ms-table-header">
-                        <span aria-hidden className="et-ms-table-header__chev" />
-                        <span>Task</span>
-                        <span>Model</span>
-                        <span>Fallbacks</span>
-                        <span>Cost</span>
+                <div className="et-ms-block et-ms-block--jobs">
+                    <div className="et-ms-jobs-head">
+                        <h4 className="et-ms-subsection-title">Jobs</h4>
+                        <GhostButton type="button" onClick={refreshAllCatalogs}>
+                            Refresh model lists
+                        </GhostButton>
                     </div>
                     {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
                         <TaskRow
@@ -1237,6 +1326,9 @@ export default function ModelSettings({
                             apiBase={base}
                             providerKeyStatus={providerKeyStatus}
                             localMode={localMode}
+                            catalogs={catalogs}
+                            fetchCatalog={fetchCatalog}
+                            catalogLoading={catalogLoading}
                             onSaved={loadConfig}
                             onReset={loadConfig}
                         />
@@ -1258,19 +1350,14 @@ export default function ModelSettings({
                         />
                     </div>
                     {typeof onResetSetup === 'function' ? (
-                        <>
-                            <p className="et-ms-cost-note">
-                                Testing first-run: reopen Setup without deleting worlds or chats. Full wipe is still deleting the app data folder.
-                            </p>
-                            <div className="et-ms-section-actions">
+                        <div className="et-ms-section-actions">
                                 <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: false })}>
                                     Show Setup again
                                 </GhostButton>
                                 <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: true })}>
                                     Clear keys &amp; Setup
                                 </GhostButton>
-                            </div>
-                        </>
+                        </div>
                     ) : null}
                 </div>
             </MsCollapsiblePanel>

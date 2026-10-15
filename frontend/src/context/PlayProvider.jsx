@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, useState } from 'react';
 import { useChatState } from '../hooks/useChatState';
 import { useSlashCommandInput } from '../hooks/useSlashCommandInput';
+import { useSession } from './SessionProvider';
 
 const PlaySessionContext = createContext(null);
 const PlayInputContext = createContext(null);
@@ -90,11 +91,16 @@ function sessionDeps(chat) {
 export function PlayProvider({ onNotify, roster = [], children }) {
     const [input, setInput] = useState('');
     const chat = useChatState({ onNotify, input, setInput });
+    const { worldConfig = {}, userChar = '' } = useSession();
     const slash = useSlashCommandInput({
         input,
         setInput,
         roster,
         characters: chat.characters,
+        globalInventory: chat.globalInventory,
+        turns: chat.turnLog?.length ? chat.turnLog : chat.turns,
+        worldConfig,
+        userChar,
     });
     playSlashUiRef.current = slash;
 

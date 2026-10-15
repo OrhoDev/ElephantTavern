@@ -802,16 +802,10 @@ html.et-narrow .rt-play-msg__bubble {
     padding: 0.7rem 0.85rem 0.75rem;
 }
 
-html.et-narrow .rt-play-msg__bubble--user {
-    border-bottom-right-radius: var(--radius);
-}
-
 html.et-narrow .rt-play-msg__bubble--user,
-html.et-narrow .rt-play-msg--user .rt-play-msg__bubble {
-    max-width: 92%;
-}
-
+html.et-narrow .rt-play-msg--user .rt-play-msg__bubble,
 html.et-narrow .rt-play-msg__bubble--ai {
+    max-width: 100%;
     border-bottom-left-radius: var(--radius);
 }
 

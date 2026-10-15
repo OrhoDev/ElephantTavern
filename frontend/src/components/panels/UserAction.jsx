@@ -30,7 +30,7 @@ function MangaUserSegment({ seg, userName, init }) {
             </div>
         );
     }
-    if (seg.type === 'action_emphasis') {
+    if (seg.type === 'prose_emphasis' || seg.type === 'action_emphasis') {
         return (
             <div className="p-imp ash">
                 <div className="speedlines" />
@@ -38,7 +38,7 @@ function MangaUserSegment({ seg, userName, init }) {
             </div>
         );
     }
-    if (seg.type === 'action') {
+    if (seg.type === 'prose' || seg.type === 'action') {
         return (
             <div className="p-user-action asl">
                 <span className="ua-label">Your action</span>
@@ -92,7 +92,7 @@ export default function UserAction({ text, userName, ooc }) {
         );
     }
 
-    if (only?.type === 'action_emphasis') {
+    if (only?.type === 'prose_emphasis' || only?.type === 'action_emphasis') {
         return (
             <div className="flow-clear">
                 <div className="p-imp ash">
@@ -103,7 +103,7 @@ export default function UserAction({ text, userName, ooc }) {
         );
     }
 
-    if (only?.type === 'action') {
+    if (only?.type === 'prose' || only?.type === 'action') {
         return (
             <div className="flow-clear">
                 <div className="p-user-action asl">

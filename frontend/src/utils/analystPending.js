@@ -29,6 +29,11 @@ export function locationAnalystPending({ loading = false, analystPending = false
     return Boolean(loading || analystPending) && !lockLocation;
 }
 
+/** Time HUD spinner — off while the chrono pin is on. */
+export function timeAnalystPending({ loading = false, analystPending = false, lockTime = false } = {}) {
+    return Boolean(loading || analystPending) && !lockTime;
+}
+
 /** Input-strip “Updating world state” — off when both time and scene are pinned. */
 export function globalAnalystPendingStrip({
     analystPending = false,

@@ -15,7 +15,6 @@ export const ADAPTIVE_SYSTEMS = {
     rules_validation: true,
     analyst: true,
     analyst_fast_path: false,
-    analyst_durable_gate: false,
     analyst_strict: false,
     memory: true,
     encounters: true,

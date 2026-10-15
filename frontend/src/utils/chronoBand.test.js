@@ -3,6 +3,8 @@ import {
     chronoBandFromMinutes,
     chronoWeekdayIndex,
     chronoWeekdayLabel,
+    clockMinutesFromTimeInput,
+    timeInputFromClockMinutes,
 } from './chronoBand';
 
 describe('chronoBandFromMinutes', () => {
@@ -28,6 +30,14 @@ describe('chronoBandFromMinutes', () => {
     it('returns labels without digits for typical play times', () => {
         expect(chronoBandFromMinutes(19 * 60)).toBe('Evening');
         expect(chronoBandFromMinutes(19 * 60)).not.toMatch(/\d/);
+    });
+});
+
+describe('clockMinutesFromTimeInput', () => {
+    it('parses HH:MM and round-trips', () => {
+        expect(clockMinutesFromTimeInput('09:00')).toBe(9 * 60);
+        expect(clockMinutesFromTimeInput('19:30')).toBe(19 * 60 + 30);
+        expect(timeInputFromClockMinutes(19 * 60 + 2)).toBe('19:02');
     });
 });
 

@@ -1,6 +1,8 @@
 import {
+    inferInlineQuoteSpeaker,
     inferSpeakerFromAfterQuote,
     inferSpeakerFromAttribution,
+    findLastMentionedCharacter,
     normalizeDialogueText,
     parseSpeakerPrefix,
     rosterNames,
@@ -94,11 +96,15 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
         const out = [];
         let cursor = 0;
         let speakerUsed = false;
+        let dialogueQuoteIndex = 0;
+        let lastMentioned = null;
 
         const pushPlain = (plain) => {
             const chunks = sentencePanels(plain);
             chunks.forEach((chunk) => {
                 out.push({ type: 'explanation', text: chunk });
+                const who = findLastMentionedCharacter(chunk, characters, userCharacterName);
+                if (who) lastMentioned = who;
             });
         };
 
@@ -131,16 +137,21 @@ export function parseNarration(raw, { characters = [], userCharacterName = '' } 
                     speaker = speakerPrefix;
                     speakerUsed = true;
                 } else {
-                    speaker =
-                        inferSpeakerFromAttribution(before, characters, userCharacterName)
-                        || inferSpeakerFromAfterQuote(between, characters, before);
+                    speaker = inferInlineQuoteSpeaker(before, between, {
+                        characters,
+                        userCharacterName,
+                        lastMentioned,
+                        quoteIndex: dialogueQuoteIndex,
+                    });
                 }
+                dialogueQuoteIndex += 1;
                 speaker = sanitizeSpeakerName(speaker, characters);
                 if (isPlayerName(speaker, userCharacterName)) speaker = '';
                 const panel = { type: 'dialogue', text: txt, shout: txt.endsWith('!') };
                 if (speaker) {
                     panel.speaker = speaker;
                 }
+                if (speaker) lastMentioned = speaker;
                 out.push(panel);
             }
             cursor = item.idx + item.token.length;

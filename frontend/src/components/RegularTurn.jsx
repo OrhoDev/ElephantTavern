@@ -15,7 +15,7 @@ import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } fr
 import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
-import { splitPlayerOoc } from '../utils/ooc';
+import { splitPlayerOoc, stripOocFromDisplayBlocks } from '../utils/ooc';
 import { wrapPair } from '../utils/proseMarkers';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
 import PlayChatSpinner from './play/PlayChatSpinner';
@@ -31,6 +31,20 @@ import {
     setCardPortraitOverride,
 } from '../utils/chatCardPortraits';
 import { isWorldCoverAbsent, markWorldCoverAbsent } from '../utils/portraitUrl';
+
+function streamPhaseLabel(phase) {
+    switch (phase) {
+        case 'dialogue':
+            return 'Writing dialogue…';
+        case 'finalizing':
+            return 'Finishing turn…';
+        case 'retry':
+            return 'Rewriting…';
+        case 'writing':
+        default:
+            return 'Writing';
+    }
+}
 
 function isContinuationTurn(turn) {
     return Boolean(turn?.continuation);
@@ -68,6 +82,13 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
         if (sub.length) blocks.push(...sub);
         else if (cleaned) blocks.push({ kind: 'narration', text: cleaned });
     };
+
+    // While tokens are in flight, keep one plain narration surface — do not
+    // client-parse half-baked `Name: "…"` lines into KP panels mid-stream.
+    if (turn._isStreaming && turn.narration_text) {
+        const cleaned = stripTrailingEchoedUserQuote(turn.narration_text || '', userInput);
+        return cleaned ? [{ kind: 'narration', text: cleaned }] : [];
+    }
 
     const panels = turn.panels || [];
     if (panels.length) {
@@ -138,7 +159,11 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                 characters,
             });
         });
-        return annotateDialogueHeaders(expanded, characters, { soleNpcName });
+        return annotateDialogueHeaders(
+            mergeAdjacentNarrationBlocks(expanded),
+            characters,
+            { soleNpcName },
+        );
     }
 
     if (turn.narration_text) {
@@ -154,9 +179,32 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
                 characters,
             });
         });
-        return annotateDialogueHeaders(expanded, characters, { soleNpcName });
+        return annotateDialogueHeaders(
+            mergeAdjacentNarrationBlocks(expanded),
+            characters,
+            { soleNpcName },
+        );
     }
-    return annotateDialogueHeaders(blocks, characters, { soleNpcName });
+    return annotateDialogueHeaders(
+        mergeAdjacentNarrationBlocks(blocks),
+        characters,
+        { soleNpcName },
+    );
+}
+
+/** One paragraph in the bubble — backend splits sentences into separate narration panels. */
+function mergeAdjacentNarrationBlocks(blocks) {
+    const out = [];
+    for (const b of blocks || []) {
+        if (b?.kind === 'narration' && out.length && out[out.length - 1]?.kind === 'narration') {
+            const prev = out[out.length - 1];
+            const glue = prev.text?.endsWith('\n') || b.text?.startsWith('\n') ? '' : ' ';
+            prev.text = `${prev.text || ''}${glue}${b.text || ''}`.trim();
+            continue;
+        }
+        out.push(b);
+    }
+    return out;
 }
 
 function Portrait({ speaker, portraitMap, portraitUrlForSpeaker, customUrl = '' }) {
@@ -320,14 +368,14 @@ function PlayUserSegment({ seg, inline = false, markers = null }) {
             </Tag>
         );
     }
-    if (seg.type === 'action_emphasis') {
+    if (seg.type === 'prose_emphasis' || seg.type === 'action_emphasis') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action-emphasis${inline ? ' rt-play-user-seg--inline' : ''}`}>
                 {wrap('action', seg.text)}
             </Tag>
         );
     }
-    if (seg.type === 'action') {
+    if (seg.type === 'prose' || seg.type === 'action') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action${inline ? ' rt-play-user-seg--inline' : ''}`}>
                 {wrap('action', seg.text)}
@@ -403,9 +451,13 @@ export default function RegularTurn({
         const npc = rows.find((c) => !isPlayerCharacter(c, { userToken: userChar, personaId }));
         return npc?.name ? String(npc.name).trim() : '';
     }, [characters, userChar, personaId, isCharacterDm, targetCharacterId]);
-    const blocks = useMemo(
+    const rawBlocks = useMemo(
         () => toBlocks(turn, { userLabel: userCharName, worldName, characters, soleNpcName }),
         [turn, userCharName, worldName, characters, soleNpcName],
+    );
+    const { blocks, ooc: aiOoc } = useMemo(
+        () => stripOocFromDisplayBlocks(rawBlocks),
+        [rawBlocks],
     );
     const userInput = turn?.user_input || '';
     const { ic: userIcRaw, ooc: userOoc } = useMemo(
@@ -513,13 +565,17 @@ export default function RegularTurn({
     };
 
     const submitAiBubbleSave = async () => {
-        const panels = plainToPanels(aiBubbleDraft, {
-            characters,
-            userCharacterName: userCharName,
-        });
-        if (!panels.length || messageEdit?.busy) return;
-        await messageEdit?.onPatchAiPanels?.({ panels });
+        const plain = String(aiBubbleDraft ?? '').trim();
+        if (!plain || messageEdit?.busy) return;
+        await messageEdit?.onPatchAiPanels?.({ narration_text: plain });
         closeAiBubbleEdit();
+    };
+
+    const onBubbleEditKeyDown = (e, submit) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            void submit();
+        }
     };
 
     const renderAiBlock = (b, i) => {
@@ -607,7 +663,15 @@ export default function RegularTurn({
         const showAi =
             Boolean(displayError)
             || blocks.length > 0
-            || !!(turn?._pending && (loading || messageEdit?.busy));
+            || Boolean(aiOoc)
+            || !!(turn?._pending && (loading || messageEdit?.busy))
+            || Boolean(turn?._isStreaming);
+        const isStreamingTurn = Boolean(turn?._isStreaming);
+        const streamPhase = turn?._streamPhase;
+        const streamStatusLine = String(turn?._streamStatus || '').trim().slice(0, 120);
+        const showStreamPhaseTail = isStreamingTurn && blocks.length > 0 && streamPhase && streamPhase !== 'writing' && streamPhase !== 'finalizing';
+        const showEmptyStreamSpinner = !displayError && isStreamingTurn && blocks.length === 0;
+        const showPendingSpinner = !displayError && !isStreamingTurn && turn?._pending && (loading || messageEdit?.busy);
         const turnNo = turn?.turn ?? turn?.turn_count;
         const showTimeline = !errorText && (onRewindTurn || onBranchTurn);
         const showBubbleActions = !displayError && (onCopyMessage || onDeleteTurn);
@@ -717,6 +781,7 @@ export default function RegularTurn({
                                             }`}
                                             value={userBubbleDraft}
                                             onChange={(e) => setUserBubbleDraft(e.target.value)}
+                                            onKeyDown={(e) => onBubbleEditKeyDown(e, submitUserBubbleRegen)}
                                             spellCheck
                                             disabled={!!messageEdit?.busy}
                                             aria-label="Edit your message"
@@ -794,19 +859,36 @@ export default function RegularTurn({
                                     </>
                                 )}
                             </div>
-                            {messageEdit?.canEditUser && !userBubbleEditOpen ? (
+                            {(onCopyMessage && String(userInput || '').trim()) || (messageEdit?.canEditUser && !userBubbleEditOpen) ? (
                                 <div className="et-msg-pencil et-msg-pencil--user">
-                                    <GhostButton
-                                        type="button"
-                                        className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
-                                        disabled={!!messageEdit.busy}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={openUserBubbleEditor}
-                                        title="Edit your message, then regenerate"
-                                        aria-label="Edit your message"
-                                    >
-                                        <Icons.Edit className="et-draft-icon" aria-hidden />
-                                    </GhostButton>
+                                    <div className="et-msg-pencil__actions">
+                                        {onCopyMessage && String(userInput || '').trim() ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!messageEdit?.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => onCopyMessage(userInput)}
+                                                title="Copy your message"
+                                                aria-label="Copy your message"
+                                            >
+                                                <Icons.Copy className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
+                                        {messageEdit?.canEditUser && !userBubbleEditOpen ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!messageEdit.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={openUserBubbleEditor}
+                                                title="Edit your message, then regenerate"
+                                                aria-label="Edit your message"
+                                            >
+                                                <Icons.Edit className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
+                                    </div>
                                 </div>
                             ) : null}
                         </div>
@@ -841,6 +923,7 @@ export default function RegularTurn({
                                             className="rt-play-bubble-edit"
                                             value={aiBubbleDraft}
                                             onChange={(e) => setAiBubbleDraft(e.target.value)}
+                                            onKeyDown={(e) => onBubbleEditKeyDown(e, submitAiBubbleSave)}
                                             spellCheck
                                             disabled={!!messageEdit?.busy}
                                             aria-label="Edit assistant reply"
@@ -882,11 +965,40 @@ export default function RegularTurn({
                                                     </div>
                                                 </div>
                                             ) : blocks.length > 0
-                                                ? blocks.map(renderAiBlock)
-                                                : turn?._pending && (loading || messageEdit?.busy)
-                                                  ? <PlayChatSpinner label="Writing" />
+                                                ? (
+                                                    <>
+                                                        {blocks.map(renderAiBlock)}
+                                                        {showStreamPhaseTail ? (
+                                                            <div className="rt-stream-phase">
+                                                                <PlayChatSpinner
+                                                                    label={streamPhaseLabel(streamPhase)}
+                                                                    showLabel
+                                                                />
+                                                                {streamStatusLine ? (
+                                                                    <span className="rt-stream-status">{streamStatusLine}</span>
+                                                                ) : null}
+                                                            </div>
+                                                        ) : null}
+                                                    </>
+                                                )
+                                                : showEmptyStreamSpinner || showPendingSpinner
+                                                  ? (
+                                                      <PlayChatSpinner
+                                                          label={streamPhaseLabel(streamPhase || 'writing')}
+                                                          showLabel
+                                                      />
+                                                  )
                                                   : null}
                                         </div>
+                                        {!displayError && aiOoc ? (
+                                            <div
+                                                className="rt-play-ooc"
+                                                title="Out-of-character note from the narrator"
+                                            >
+                                                <span className="rt-play-ooc__label">OOC</span>
+                                                <span className="rt-play-ooc__text">{aiOoc}</span>
+                                            </div>
+                                        ) : null}
                                     </>
                                 )}
                             </div>
@@ -948,18 +1060,37 @@ export default function RegularTurn({
                                             ) : null}
                                         </div>
                                     )}
-                                    {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
-                                    <GhostButton
-                                        type="button"
-                                        className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
-                                        disabled={!!messageEdit.busy}
-                                        onMouseDown={(e) => e.preventDefault()}
-                                        onClick={openAiBubbleEditor}
-                                        title="Edit assistant reply"
-                                        aria-label="Edit assistant reply"
-                                    >
-                                        <Icons.Edit className="et-draft-icon" aria-hidden />
-                                    </GhostButton>
+                                    {(onCopyMessage && blocks.length > 0) || (messageEdit?.canEditAi && !aiBubbleEditOpen) ? (
+                                    <div className="et-msg-pencil__actions">
+                                        {onCopyMessage && blocks.length > 0 ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!messageEdit?.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => onCopyMessage(
+                                                    blocksToEditablePlain(aiBlocksFromTurn(turn)),
+                                                )}
+                                                title="Copy reply"
+                                                aria-label="Copy reply"
+                                            >
+                                                <Icons.Copy className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
+                                        {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!messageEdit.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={openAiBubbleEditor}
+                                                title="Edit assistant reply"
+                                                aria-label="Edit assistant reply"
+                                            >
+                                                <Icons.Edit className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
+                                    </div>
                                     ) : null}
                                 </div>
                             ) : null}

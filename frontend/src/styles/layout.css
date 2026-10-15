@@ -1640,24 +1640,8 @@
       box-sizing: border-box;
   }
 
-  /* Player on the right, everyone else on the left — same conversation shape on
-     desktop and phone. Avatar comes last in the row; the bubble hugs that side. */
-  .rt-play-msg--user {
-      flex-direction: row-reverse;
-  }
-
-  .rt-play-msg--user .rt-play-msg__main {
-      align-items: flex-end;
-  }
-
-  .rt-play-msg--user .rt-play-msg__head {
-      flex-direction: row-reverse;
-  }
-
-  .rt-play-msg--user .rt-play-msg__name {
-      text-align: right;
-  }
-
+  /* Player and narrator share one left column so long turns don't scan
+     left-right. Who spoke stays in the name and bubble, not the margin. */
   .rt-play-msg--user .rt-play-msg__bubble,
   .rt-play-msg--user .rt-play-msg__head,
   .rt-play-msg--user .et-msg-pencil {

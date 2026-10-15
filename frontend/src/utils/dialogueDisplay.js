@@ -40,6 +40,10 @@ export function canonicalSpeakerName(speaker, characters = []) {
  * In 1:1 character-DM scenes (soleNpcName), hide all NPC dialogue headers — the cast is obvious.
  */
 /** Split narration blocks that still embed `Name: "…"` mixed prose. */
+export function shouldExpandMixedNarrationBlocks(turn) {
+    return !(Array.isArray(turn?.panels) && turn.panels.length > 0);
+}
+
 export function expandMixedNarrationBlocks(blocks, { characters = [], userCharacterName = '' } = {}) {
     const out = [];
     for (const b of blocks || []) {
@@ -91,6 +95,18 @@ export function stripOuterDialogueQuotes(text) {
  * True when an AI dialogue panel is just echoing the player's spoken line.
  * Player speech already has its own bubble — never re-show it under Narrator.
  */
+function quotedPlayerLines(userInput) {
+    const out = [];
+    const re = /["“«]([^"”»]+)["”»]/g;
+    let match;
+    const src = String(userInput || '');
+    while ((match = re.exec(src))) {
+        const bit = normalizeDialogueCompare(match[1]);
+        if (bit) out.push(bit);
+    }
+    return out;
+}
+
 export function isEchoedPlayerDialogue(panelText, userInput, { speaker = '', userCharacterName = '', characters = [] } = {}) {
     const userKey = resolveSpeakerKey(userCharacterName, characters)
         || String(userCharacterName || '').trim().toLowerCase();
@@ -99,10 +115,11 @@ export function isEchoedPlayerDialogue(panelText, userInput, { speaker = '', use
     if (userKey && speakerKey && userKey === speakerKey) return true;
 
     const spoken = normalizeDialogueCompare(userInput);
-    if (!spoken) return false;
+    if (!spoken && !quotedPlayerLines(userInput).length) return false;
     // User typed dialogue like "Kim?" — compare against panel body.
     const panel = normalizeDialogueCompare(panelText);
     if (panel && panel === spoken) return true;
+    if (panel && quotedPlayerLines(userInput).includes(panel)) return true;
     // Also match when user_input was the whole quoted line.
     const userAsDialogue = normalizeDialogueCompare(
         String(userInput || '').trim().replace(/^["“«]|["”»]$/g, ''),

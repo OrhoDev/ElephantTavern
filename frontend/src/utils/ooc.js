@@ -72,3 +72,46 @@ export function isOocSlashCommand(raw) {
     if (!t) return false;
     return t.split(/\s+/, 1)[0].toLowerCase() === '/ooc';
 }
+
+/**
+ * Pull (OOC: …) / [[ooc: …]] out of narrator/AI display blocks so the UI can
+ * render them with the same chrome as player OOC. Slash `/ooc` is player-only.
+ * @param {Array<{ kind?: string, text?: string }>} blocks
+ * @returns {{ blocks: typeof blocks, ooc: string }}
+ */
+export function stripOocFromDisplayBlocks(blocks) {
+    const notes = [];
+    const out = [];
+    for (const b of blocks || []) {
+        const raw = String(b?.text || '');
+        if (!raw) {
+            out.push(b);
+            continue;
+        }
+        // Reuse paren/bracket extraction; ignore slash forms on AI text.
+        let text = raw;
+        const chunks = [];
+        text = text.replace(PAREN_OOC_RE, (_, note) => {
+            const n = String(note || '').trim();
+            if (n) chunks.push(n);
+            return ' ';
+        });
+        text = text.replace(BRACKET_OOC_RE, (_, note) => {
+            const n = String(note || '').trim();
+            if (n) chunks.push(n);
+            return ' ';
+        });
+        if (!chunks.length) {
+            out.push(b);
+            continue;
+        }
+        notes.push(...chunks);
+        const ic = text
+            .replace(/[ \t]+\n/g, '\n')
+            .replace(/\n{3,}/g, '\n\n')
+            .replace(/[ \t]{2,}/g, ' ')
+            .trim();
+        if (ic) out.push({ ...b, text: ic });
+    }
+    return { blocks: out, ooc: notes.join(' ').trim() };
+}

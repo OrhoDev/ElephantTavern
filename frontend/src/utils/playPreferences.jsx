@@ -250,13 +250,15 @@ export function clearCustomFont() {
     persistCustomFont(null);
 }
 
+const MUSIC_MOOD_TAGS = new Set(['combat', 'social', 'downtime']);
+
 export function scoreMusicMood(mood, tags) {
     const m = String(mood || '').toLowerCase();
-    if (!m || !Array.isArray(tags) || tags.length === 0) return 0;
+    if (!m || !MUSIC_MOOD_TAGS.has(m) || !Array.isArray(tags) || tags.length === 0) return 0;
     let best = 0;
     for (const tag of tags) {
         const t = String(tag || '').trim().toLowerCase();
-        if (!t) continue;
+        if (!t || !MUSIC_MOOD_TAGS.has(t)) continue;
         if (m.includes(t)) {
             best = Math.max(best, t.length + 2);
             continue;

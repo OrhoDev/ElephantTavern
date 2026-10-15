@@ -90,15 +90,78 @@ export function findLastMentionedCharacter(text, characters = [], userCharacterN
     const roster = rosterNames(characters).sort((a, b) => b.length - a.length);
     let best = null;
     let bestIdx = -1;
+    const hay = String(text || '');
+    const hayLow = hay.toLowerCase();
     for (const rn of roster) {
         if (isPlayerName(rn, userCharacterName)) continue;
-        const idx = String(text || '').lastIndexOf(rn);
+        let idx = hay.lastIndexOf(rn);
         if (idx > bestIdx) {
             bestIdx = idx;
             best = rn;
         }
+        const first = rn.split(/\s+/).filter(Boolean)[0]?.toLowerCase() || '';
+        if (first.length >= 2) {
+            const re = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(?:'s)?`, 'gi');
+            let m;
+            while ((m = re.exec(hayLow)) !== null) {
+                if (m.index > bestIdx) {
+                    bestIdx = m.index;
+                    best = rn;
+                }
+            }
+        }
     }
     return best;
+}
+
+export function findFirstRosterMention(text, characters = [], userCharacterName = '') {
+    const roster = rosterNames(characters);
+    let best = null;
+    let bestIdx = Number.POSITIVE_INFINITY;
+    const hayLow = String(text || '').toLowerCase();
+    for (const rn of roster) {
+        if (isPlayerName(rn, userCharacterName)) continue;
+        const idx = hayLow.indexOf(rn.toLowerCase());
+        if (idx >= 0 && idx < bestIdx) {
+            bestIdx = idx;
+            best = rn;
+        }
+        const first = rn.split(/\s+/).filter(Boolean)[0]?.toLowerCase() || '';
+        if (first.length >= 2) {
+            const m = hayLow.match(
+                new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(?:'s)?`),
+            );
+            if (m && m.index < bestIdx) {
+                bestIdx = m.index;
+                best = rn;
+            }
+        }
+    }
+    return best;
+}
+
+export function inferInlineQuoteSpeaker(
+    before,
+    between,
+    {
+        characters = [],
+        userCharacterName = '',
+        lastMentioned = null,
+        quoteIndex = 0,
+    } = {},
+) {
+    const hit =
+        inferSpeakerFromAttribution(before, characters, userCharacterName)
+        || inferSpeakerFromAfterQuote(between, characters, before);
+    if (hit) return hit;
+    if (quoteIndex === 0) {
+        const first = findFirstRosterMention(before, characters, userCharacterName);
+        if (first) return first;
+    }
+    const tail = before.length > 80 ? before.slice(-80) : before;
+    const recent = findLastMentionedCharacter(tail, characters, userCharacterName);
+    if (recent) return recent;
+    return sanitizeSpeakerName(lastMentioned, characters) || null;
 }
 
 export function inferSpeakerFromAttribution(before, characters = [], userCharacterName = '') {

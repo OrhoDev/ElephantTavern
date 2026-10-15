@@ -6,7 +6,7 @@ function compareLabels(a, b) {
     return String(a || '').localeCompare(String(b || ''), undefined, { sensitivity: 'base' });
 }
 
-function menuPosition(triggerEl, { upwards = false, listMinWidth } = {}) {
+function menuPosition(triggerEl, { upwards = false, listMinWidth, listMaxHeight = 300 } = {}) {
     if (!triggerEl) return null;
     const r = triggerEl.getBoundingClientRect();
     const gap = 4;
@@ -19,7 +19,7 @@ function menuPosition(triggerEl, { upwards = false, listMinWidth } = {}) {
     const spaceBelow = vh - r.bottom - gap;
     const spaceAbove = r.top - gap;
     const preferUp = upwards || (spaceBelow < 160 && spaceAbove > spaceBelow);
-    const maxHeight = Math.max(120, Math.min(300, preferUp ? spaceAbove : spaceBelow));
+    const maxHeight = Math.max(120, Math.min(listMaxHeight, preferUp ? spaceAbove : spaceBelow));
     const left = Math.min(Math.max(8, r.left), Math.max(8, vw - width - 8));
     return {
         position: 'fixed',
@@ -49,6 +49,7 @@ export default function CustomSelect({
     sortOptions = false,
     searchPlaceholder = 'Search…',
     listMinWidth,
+    listMaxHeight = 300,
     listClassName = '',
     'aria-label': ariaLabel,
 }) {
@@ -60,9 +61,9 @@ export default function CustomSelect({
     const searchRef = useRef(null);
 
     const reposition = useCallback(() => {
-        const next = menuPosition(wrapRef.current, { upwards, listMinWidth });
+        const next = menuPosition(wrapRef.current, { upwards, listMinWidth, listMaxHeight });
         if (next) setPos(next);
-    }, [upwards, listMinWidth]);
+    }, [upwards, listMinWidth, listMaxHeight]);
 
     useLayoutEffect(() => {
         if (!open) {

@@ -1,11 +1,10 @@
 /**
- * Split player input into narration / action / thought / dialogue segments.
+ * Split player input into narration / prose / thought / dialogue segments.
  *
  * Mirrors engine/user_input_segments.py. Default (simple) markers:
  * - plain text → narration
  * - "..." → dialogue
- * - *...* → non-dialogue (action / staging / inner beat)
- * - **...** → emphasized action
+ * - *...* / **...** → player_prose (catch-all non-dialogue)
  * Set a thought wrapper in Settings to enable '...' and *"..."* as thought.
  */
 
@@ -17,17 +16,11 @@ import {
     wrapPair,
 } from './proseMarkers';
 
-const USER_TOKEN_RE = new RegExp(
-    String.raw`([\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]|\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*|\*\*[^*]+\*\*|\*[^*]+\*)`,
-    'gi',
-);
-
 const DIALOGUE_TOKEN_RE = /^[\u0022\u201c\u00ab][^\u0022\u201d\u00bb]+[\u0022\u201d\u00bb]$/;
 const THOUGHT_TOKEN_RE = /^(?:'(?:[^']|'[a-zA-Z])*'|\u2018(?:[^\u2018\u2019]|'[a-zA-Z])*\u2019)$/;
 const ASTERISK_THOUGHT_TOKEN_RE = /^\*[\u0022\u201c][^\u0022\u201d*]+[\u0022\u201d]\*$/;
 const ACTION_TOKEN_RE = /^\*[^*]+\*$/;
 const ACTION_EMPHASIS_TOKEN_RE = /^\*\*[^*]+\*\*$/;
-const MARKUP_HINT_RE = /[\u0022\u201c\u00ab\*]/;
 
 export function userBodyForPlay(raw, userName = '', markers) {
     let t = String(raw || '').trim();
@@ -68,7 +61,7 @@ export function stripUserThoughtQuotes(text) {
 /** @deprecated use stripUserThoughtQuotes */
 export const stripUserActionQuotes = stripUserThoughtQuotes;
 
-function stripAsteriskThought(text) {
+function stripAsteriskInner(text) {
     let t = String(text || '').trim();
     if (t.startsWith('*') && t.endsWith('*') && t.length >= 4) {
         t = t.slice(1, -1).trim();
@@ -76,31 +69,28 @@ function stripAsteriskThought(text) {
     if (t.length >= 2 && '"“'.includes(t[0]) && '"”'.includes(t[t.length - 1])) {
         return t.slice(1, -1).trim();
     }
-    return stripUserThoughtQuotes(t);
+    return t;
 }
 
 function soleSegmentType(src) {
     const t = String(src || '').trim();
     if (DIALOGUE_TOKEN_RE.test(t)) return 'dialogue';
-    if (ASTERISK_THOUGHT_TOKEN_RE.test(t)) return 'thought';
     if (THOUGHT_TOKEN_RE.test(t)) return 'thought';
-    if (ACTION_EMPHASIS_TOKEN_RE.test(t)) return 'action_emphasis';
-    if (ACTION_TOKEN_RE.test(t)) return 'action';
+    if (ACTION_EMPHASIS_TOKEN_RE.test(t)) return 'prose_emphasis';
+    if (ASTERISK_THOUGHT_TOKEN_RE.test(t) || ACTION_TOKEN_RE.test(t)) return 'prose';
     return 'narration';
 }
 
 function segmentFromToken(tok, { simple = true } = {}) {
     const t = String(tok || '').trim();
     if (ACTION_EMPHASIS_TOKEN_RE.test(t)) {
-        return { type: 'action_emphasis', text: t.slice(2, -2).trim() };
+        return { type: 'prose_emphasis', text: t.slice(2, -2).trim() };
     }
     if (ASTERISK_THOUGHT_TOKEN_RE.test(t)) {
-        const inner = stripAsteriskThought(t);
-        if (simple) return { type: 'action', text: inner };
-        return { type: 'thought', text: inner };
+        return { type: 'prose', text: stripAsteriskInner(t) };
     }
     if (ACTION_TOKEN_RE.test(t)) {
-        return { type: 'action', text: t.slice(1, -1).trim() };
+        return { type: 'prose', text: t.slice(1, -1).trim() };
     }
     if (DIALOGUE_TOKEN_RE.test(t)) {
         return { type: 'dialogue', text: t.slice(1, -1).trim() };
@@ -180,12 +170,12 @@ function customTokenSpecs(markers) {
             open: '*"',
             close: '"*',
             test: (t) => ASTERISK_THOUGHT_TOKEN_RE.test(t),
-            strip: stripAsteriskThought,
+            strip: stripAsteriskInner,
         });
     }
     if (action.open === '*') {
         specs.push({
-            kind: 'action_emphasis',
+            kind: 'prose_emphasis',
             open: '**',
             close: '**',
             test: (t) => ACTION_EMPHASIS_TOKEN_RE.test(t),
@@ -218,7 +208,7 @@ function customTokenSpecs(markers) {
         }
         if (role === 'action' && open === '*') {
             specs.push({
-                kind: 'action',
+                kind: 'prose',
                 open,
                 close,
                 test: (t) => ACTION_TOKEN_RE.test(t),
@@ -226,9 +216,10 @@ function customTokenSpecs(markers) {
             });
             continue;
         }
+        const kind = role === 'action' ? 'prose' : role;
         const compiled = new RegExp(`^${escapeRegExp(open)}${innerRegex(close)}${escapeRegExp(close)}$`);
         specs.push({
-            kind: role,
+            kind,
             open,
             close,
             test: (t) => compiled.test(t),
@@ -270,7 +261,12 @@ function customFinditer(src, specs) {
 function segmentFromCustomToken(tok, specs) {
     const t = String(tok || '').trim();
     for (const spec of specs) {
-        if (spec.test(t)) return { type: spec.kind, text: spec.strip(t) };
+        if (spec.test(t)) {
+            let kind = spec.kind;
+            if (kind === 'action') kind = 'prose';
+            if (kind === 'action_emphasis') kind = 'prose_emphasis';
+            return { type: kind, text: spec.strip(t) };
+        }
     }
     return null;
 }
@@ -318,13 +314,15 @@ function parseDefaultSegments(src, table) {
     const kind = soleSegmentType(src);
     if (kind === 'dialogue') return [{ type: 'dialogue', text: src.slice(1, -1).trim() }];
     if (kind === 'thought') {
-        if (ASTERISK_THOUGHT_TOKEN_RE.test(src)) {
-            return [{ type: 'action', text: stripAsteriskThought(src) }];
-        }
         return [{ type: 'thought', text: stripUserThoughtQuotes(src) }];
     }
-    if (kind === 'action_emphasis') return [{ type: 'action_emphasis', text: src.slice(2, -2).trim() }];
-    if (kind === 'action') return [{ type: 'action', text: src.slice(1, -1).trim() }];
+    if (kind === 'prose_emphasis') return [{ type: 'prose_emphasis', text: src.slice(2, -2).trim() }];
+    if (kind === 'prose') {
+        if (ASTERISK_THOUGHT_TOKEN_RE.test(src)) {
+            return [{ type: 'prose', text: stripAsteriskInner(src) }];
+        }
+        return [{ type: 'prose', text: src.slice(1, -1).trim() }];
+    }
     return [{ type: 'narration', text: src }];
 }
 

@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
-import { getStreamNarrationEnabled, consumeTurnNdjsonStream } from '../utils/playStreaming';
+import { getStreamNarrationEnabled, consumeTurnNdjsonStream, applyStreamPhaseToTurn } from '../utils/playStreaming';
 import { buildPlayTurnProof, emptyTurnProof, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import {
@@ -110,7 +110,7 @@ export function useChatState({
 
     const [chronoState, setChronoState] = useState(null);
     const [sessionPrefs, setSessionPrefs] = useState({
-        chapters_enabled: false,
+        chapters_enabled: true,
         chapter_turns: 20,
         chapter_names: {},
     });
@@ -134,6 +134,7 @@ export function useChatState({
     const turnReqGenRef = useRef(0);
     const analystPollRef = useRef(null);
     const analystPollGenRef = useRef(0);
+    const patchTurnByTurnNumberRef = useRef(null);
     const [analystPending, setAnalystPending] = useState(false);
     const regenInFlightRef = useRef(false);
 
@@ -247,11 +248,6 @@ export function useChatState({
             if (data.chrono) setChronoState(data.chrono);
             if (typeof data.world_state === 'string') setWorldState(data.world_state);
 
-            const summary = Array.isArray(data.analyst?.summary_lines)
-                ? data.analyst.summary_lines.filter(Boolean)
-                : [];
-            if (summary.length) onNotify?.(summary.join(', '), 'info', 6000);
-
             const proofSource = {
                 analyst_pipeline: td.analyst_pipeline,
                 explicit_time_skip: td.explicit_time_skip ?? diagnostics.explicit_time_skip,
@@ -358,6 +354,21 @@ export function useChatState({
                 }
                 const liveDraft = Number(data.active_draft_index);
                 if (Number.isFinite(expectedDraft) && Number.isFinite(liveDraft) && liveDraft !== expectedDraft) {
+                    if (liveAnalystStillPending(data)) {
+                        schedule();
+                        return;
+                    }
+                    try {
+                        const refresh = await fetch(`${API_BASE}/api/turn/latest`, {
+                            signal: AbortSignal.timeout(8000),
+                        });
+                        if (stillMine() && refresh.ok) {
+                            const turnPayload = await refresh.json().catch(() => null);
+                            if (turnPayload && !turnPayload.error) {
+                                patchTurnByTurnNumberRef.current?.(turnPayload);
+                            }
+                        }
+                    } catch { /* background slot refresh */ }
                     finishPending();
                     return;
                 }
@@ -365,6 +376,7 @@ export function useChatState({
                     schedule();
                     return;
                 }
+                if (!stillMine()) return;
                 applyLiveHud(data, data.turn_diagnostics || {});
                 const saveFailures = (Array.isArray(data.persist_failures) ? data.persist_failures : [])
                     .filter((f) => !Number.isFinite(expectedTurn) || Number(f?.turn) === expectedTurn);
@@ -396,6 +408,8 @@ export function useChatState({
             const merged = { ...out[targetIdx], ...normalized };
             delete merged._pending;
             delete merged._isStreaming;
+            delete merged._streamPhase;
+            delete merged._streamStatus;
             delete merged.providerError;
             out[targetIdx] = merged;
             return out;
@@ -422,6 +436,7 @@ export function useChatState({
             setGlobalInventory(normalized.global_inventory);
         }
     }, []);
+    patchTurnByTurnNumberRef.current = patchTurnByTurnNumber;
 
     const submitTurn = useCallback(async (e, {
         smartBgm,
@@ -573,6 +588,8 @@ export function useChatState({
             }
             delete normalizedTurn._pending;
             delete normalizedTurn._isStreaming;
+            delete normalizedTurn._streamPhase;
+            delete normalizedTurn._streamStatus;
             if (isCommand) {
                 setTurns((prev) => {
                     if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
@@ -671,14 +688,88 @@ export function useChatState({
             }
             await consumeTurnNdjsonStream(res.body.getReader(), {
                 extractStreamingNarration,
-                onPanels: (panels) => {
-                    replaceOrAppendTurn({
-                        user_input: isContinuation ? '' : cur,
-                        continuation: isContinuation,
-                        turn: Number.isFinite(turnCount) ? turnCount + 1 : undefined,
-                        _pending: true,
-                        _isStreaming: true,
-                        panels,
+                onStreamText: (text) => {
+                    setTurns((prev) => {
+                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const out = [...prev];
+                        const prevTurn = out[streamTurnIndex];
+                        const phase = prevTurn._streamPhase;
+                        const keepPhase = phase === 'dialogue' || phase === 'finalizing';
+                        out[streamTurnIndex] = {
+                            ...prevTurn,
+                            user_input: isContinuation ? '' : cur,
+                            continuation: isContinuation,
+                            turn: Number.isFinite(turnCount) ? turnCount + 1 : prevTurn.turn,
+                            _pending: true,
+                            _isStreaming: true,
+                            panels: [],
+                            narration_text: text,
+                            _streamPhase: keepPhase ? phase : 'writing',
+                        };
+                        return out;
+                    });
+                },
+                onStreamPhase: (evt) => {
+                    setTurns((prev) => {
+                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const out = [...prev];
+                        out[streamTurnIndex] = applyStreamPhaseToTurn(out[streamTurnIndex], evt);
+                        return out;
+                    });
+                },
+                onStreamClear: () => {
+                    setTurns((prev) => {
+                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const out = [...prev];
+                        const prevTurn = out[streamTurnIndex];
+                        out[streamTurnIndex] = {
+                            ...prevTurn,
+                            _pending: true,
+                            _isStreaming: true,
+                            _streamPhase: 'retry',
+                            _streamStatus: 'Rewriting narration…',
+                        };
+                        return out;
+                    });
+                },
+                onStatus: (evt) => {
+                    const msg = String(evt?.message || '').trim();
+                    if (!msg) return;
+                    setTurns((prev) => {
+                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const out = [...prev];
+                        out[streamTurnIndex] = {
+                            ...out[streamTurnIndex],
+                            _pending: true,
+                            _isStreaming: true,
+                            _streamStatus: msg,
+                        };
+                        return out;
+                    });
+                },
+                onContentReady: (evt) => {
+                    const panels = Array.isArray(evt?.panels) ? evt.panels : [];
+                    const narr = String(evt?.narration_text ?? '').trim();
+                    setTurns((prev) => {
+                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const out = [...prev];
+                        const prevTurn = out[streamTurnIndex];
+                        const {
+                            _streamPhase: _sp,
+                            _streamStatus: _ss,
+                            ...rest
+                        } = prevTurn;
+                        out[streamTurnIndex] = {
+                            ...rest,
+                            user_input: isContinuation ? '' : cur,
+                            continuation: isContinuation,
+                            turn: Number.isFinite(turnCount) ? turnCount + 1 : prevTurn.turn,
+                            _pending: true,
+                            _isStreaming: false,
+                            panels,
+                            narration_text: narr || prevTurn.narration_text || '',
+                        };
+                        return out;
                     });
                 },
                 onComplete: (evt) => applyCompletedTurn(evt),
@@ -999,6 +1090,21 @@ export function useChatState({
                         : {}),
                     ...(overrides.chapter_names && typeof overrides.chapter_names === 'object'
                         ? { chapter_names: overrides.chapter_names }
+                        : {}),
+                    ...(overrides.start_day != null
+                        ? { start_day: Number(overrides.start_day) }
+                        : {}),
+                    ...(overrides.start_clock_minutes != null
+                        ? { start_clock_minutes: Number(overrides.start_clock_minutes) }
+                        : {}),
+                    ...(overrides.start_weekday != null
+                        ? { start_weekday: Number(overrides.start_weekday) }
+                        : {}),
+                    ...(overrides.weather != null && String(overrides.weather).trim()
+                        ? { weather: String(overrides.weather).trim() }
+                        : {}),
+                    ...(overrides.temp != null && String(overrides.temp).trim()
+                        ? { temp: String(overrides.temp).trim() }
                         : {}),
                 }),
                 signal,
@@ -1330,18 +1436,86 @@ export function useChatState({
                 let streamError = null;
                 await consumeTurnNdjsonStream(res.body.getReader(), {
                     extractStreamingNarration,
-                    onPanels: (panels) => {
+                    onStreamText: (text) => {
+                        setTurns((prev) => {
+                            const idx = prev.length - 1;
+                            if (idx < 0) return prev;
+                            const out = [...prev];
+                            const prevTurn = out[idx];
+                            const phase = prevTurn._streamPhase;
+                            const keepPhase = phase === 'dialogue' || phase === 'finalizing';
+                            out[idx] = {
+                                ...prevTurn,
+                                user_input: nextUserInput,
+                                _pending: true,
+                                _isStreaming: true,
+                                panels: [],
+                                narration_text: text,
+                                _streamPhase: keepPhase ? phase : 'writing',
+                            };
+                            return out;
+                        });
+                    },
+                    onStreamPhase: (evt) => {
+                        setTurns((prev) => {
+                            const idx = prev.length - 1;
+                            if (idx < 0) return prev;
+                            const out = [...prev];
+                            out[idx] = applyStreamPhaseToTurn(out[idx], evt);
+                            return out;
+                        });
+                    },
+                    onStreamClear: () => {
                         setTurns((prev) => {
                             const idx = prev.length - 1;
                             if (idx < 0) return prev;
                             const out = [...prev];
                             out[idx] = {
                                 ...out[idx],
-                                user_input: nextUserInput,
                                 _pending: true,
                                 _isStreaming: true,
+                                _streamPhase: 'retry',
+                                _streamStatus: 'Rewriting narration…',
+                            };
+                            return out;
+                        });
+                    },
+                    onStatus: (evt) => {
+                        const msg = String(evt?.message || '').trim();
+                        if (!msg) return;
+                        setTurns((prev) => {
+                            const idx = prev.length - 1;
+                            if (idx < 0) return prev;
+                            const out = [...prev];
+                            out[idx] = {
+                                ...out[idx],
+                                _pending: true,
+                                _isStreaming: true,
+                                _streamStatus: msg,
+                            };
+                            return out;
+                        });
+                    },
+                    onContentReady: (evt) => {
+                        const panels = Array.isArray(evt?.panels) ? evt.panels : [];
+                        const narr = String(evt?.narration_text ?? '').trim();
+                        setTurns((prev) => {
+                            const idx = prev.length - 1;
+                            if (idx < 0) return prev;
+                            const out = [...prev];
+                            const prevTurn = out[idx];
+                            const {
+                                _streamPhase: _sp,
+                                _streamStatus: _ss,
+                                ...rest
+                            } = prevTurn;
+                            out[idx] = {
+                                ...rest,
+                                user_input: nextUserInput,
+                                _pending: true,
+                                _isStreaming: false,
                                 panels,
-                                narration_text: '',
+                                narration_text: narr || prevTurn.narration_text || '',
                             };
                             return out;
                         });
@@ -1608,6 +1782,7 @@ export function useChatState({
         setChatMode,
         setTargetCharacterId,
         refetchSessions,
+        clearAnalystPoll,
     });
 
     return {

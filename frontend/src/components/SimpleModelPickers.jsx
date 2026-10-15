@@ -2,7 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import CustomSelect from './ui/CustomSelect';
 import GhostButton from './ui/GhostButton';
 import { providerOptions } from '../utils/modelGuide';
+import {
+    useProviderModelCatalog,
+    modelOptionsFromCatalog,
+} from '../hooks/useProviderModelCatalog';
 import '../onboarding/setupSheet.css';
+
+const CUSTOM_MODEL_VALUE = '__custom__';
 
 function primaryOf(config, task) {
     const chain = config?.[task] || config?.live?.[task];
@@ -44,6 +50,7 @@ export default function SimpleModelPickers({
     const [msg, setMsg] = useState('');
     const [story, setStory] = useState({ provider: 'openrouter', model: '' });
     const [fast, setFast] = useState({ provider: 'openrouter', model: '' });
+    const { catalogs, fetchCatalog } = useProviderModelCatalog(base);
 
     const load = useCallback(async () => {
         try {
@@ -51,7 +58,7 @@ export default function SimpleModelPickers({
                 fetch(`${base}/api/settings/models`),
                 fetch(`${base}/api/settings/local-backends`).catch(() => null),
             ]);
-            const models = modelsR.ok ? await modelsR.json() : null;
+            const models = modelsR.ok ? await models.json() : null;
             setConfig(models || {});
             if (!models) setMsg('Could not load models from the engine.');
             let tags = [];
@@ -65,12 +72,14 @@ export default function SimpleModelPickers({
                 const f = primaryOf(models, 'classifier');
                 setStory({ provider: s.provider, model: s.model || '' });
                 setFast({ provider: f.provider, model: f.model || '' });
+                void fetchCatalog(s.provider);
+                void fetchCatalog(f.provider);
             }
         } catch {
             setConfig({});
             setMsg('Could not load models from the engine.');
         }
-    }, [base]);
+    }, [base, fetchCatalog]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -113,20 +122,24 @@ export default function SimpleModelPickers({
 
     const providerOpts = useMemo(() => providerOptions(), []);
 
-    const renderPicker = (role, value, setValue, label, hint) => {
+    const renderPicker = (role, value, setValue, label) => {
         const task = role === 'story' ? 'narrator' : 'classifier';
         const presets = modelsForProvider(config, value.provider, ollamaTags, task);
-        const modelValue = value.model && presets.includes(value.model) ? value.model : (value.model || presets[0] || '');
-        const modelOpts = [
-            ...presets.map((m) => ({ value: m, label: m })),
-        ];
-        if (value.model && !presets.includes(value.model)) {
-            modelOpts.unshift({ value: value.model, label: value.model });
-        }
+        const catalog = catalogs?.[String(value.provider || '').toLowerCase()];
+        const modelOptions = modelOptionsFromCatalog(
+            catalog,
+            presets,
+            value.model,
+            { customValue: CUSTOM_MODEL_VALUE },
+        );
+        const known = modelOptions.map((o) => o.value).filter((v) => v !== CUSTOM_MODEL_VALUE);
+        const modelValue = value.model && known.includes(value.model)
+            ? value.model
+            : (value.model || presets[0] || '');
+
         return (
             <label className="et-simple-models__field">
                 <span className="et-simple-models__label">{label}</span>
-                <span className="et-simple-models__hint">{hint}</span>
                 <div className="et-simple-models__row">
                     <CustomSelect
                         className="et-ms-provider-select"
@@ -137,20 +150,24 @@ export default function SimpleModelPickers({
                             const nextModels = modelsForProvider(config, nextProvider, ollamaTags, task);
                             const next = { provider: nextProvider, model: nextModels[0] || '' };
                             setValue(next);
+                            void fetchCatalog(nextProvider);
                             if (next.model) void saveRole(role, next);
                         }}
                         options={providerOpts}
                     />
                     <CustomSelect
                         className="et-ms-provider-select"
-                        value={modelValue}
-                        disabled={Boolean(saving) || !modelOpts.length}
+                        value={modelValue || CUSTOM_MODEL_VALUE}
+                        searchable
+                        sortOptions={value.provider !== 'openrouter'}
+                        disabled={Boolean(saving) || !modelOptions.length}
                         onChange={(model) => {
+                            if (model === CUSTOM_MODEL_VALUE) return;
                             const next = { ...value, model: String(model || '').trim() };
                             setValue(next);
                             if (next.model) void saveRole(role, next);
                         }}
-                        options={modelOpts.length ? modelOpts : [{ value: '', label: 'Pick a model in Settings' }]}
+                        options={modelOptions.length ? modelOptions : [{ value: '', label: 'Pick a model in Settings' }]}
                     />
                 </div>
             </label>
@@ -163,8 +180,8 @@ export default function SimpleModelPickers({
 
     return (
         <div className={`et-simple-models${compact ? ' et-simple-models--compact' : ''}`}>
-            {renderPicker('story', story, setStory, 'Story', 'Writes the scene and dialogue.')}
-            {renderPicker('fast', fast, setFast, 'Fast jobs', 'Understands your line, checks rules, updates notes.')}
+            {renderPicker('story', story, setStory, 'Story')}
+            {renderPicker('fast', fast, setFast, 'Fast jobs')}
             {showFreeTier ? (
                 <GhostButton
                     type="button"
