@@ -1,18 +1,18 @@
 {
   "downtime": {
     "input": "The player asks about ember-salt prices at the market.",
-    "output": "<narration>\nThe stallkeeper weighs a pinch on a brass scale. \"Guild rate today,\" she says, not looking up. Ash grit crunches under your boots.\n</narration>"
+    "output": "<narration>\nThe stallkeeper dumps three ounces of coarse gray salt onto the brass balance, checks the needle against the iron counterweight, and scoops the crystals back into the burlap sack.\n\nStallkeeper: \"Four chits for the loose grain, or five if you want it tied in the waxed canvas so the damp doesn't ruin it before you hit the rim.\"\n\nShe wipes her hands on the front of her grease-stained apron, waiting for the coins.\n</narration>"
   },
   "tier1": {
     "input": "A Guild officer challenges the player's papers at the Crossing Gate.",
-    "output": "<narration>\nThe officer's gray sash is stained at the hem. He taps your toll chit twice against the ledger before waving you through — without a word.\n</narration>"
+    "output": "<narration>\nThe gate officer holds the voucher up to the lantern, running his thumb over the wax seal near the corner to make sure the Guild ridge hasn't been scraped down. Behind him, two cart drivers argue about whose wheel broke the boundary chalk.\n\nGuild Officer: \"This toll cleared eight days ago at the lower basin. If you don't have the transit counter-mark from the depot clerk, you can pay the three-chit surcharge or step out of line.\"\n\nHe keeps his hand flat over the paper on the desk.\n</narration>"
   },
   "tier2": {
     "input": "A Free Company scout triggers an ambush on the Caldera Rim.",
-    "output": "<narration>\nStone skids underfoot. The scout raises a hand — three figures detach from the ash fog, blades already low.\n</narration>"
+    "output": "<narration>\nGravel rattles down the shale embankment to the left of the trail, and before you can pull your pack around, two men in boiled cowhide slide down from the ledge with short gutting knives held low against their ribs.\n</narration>"
   },
   "tier3": {
     "input": "The player unleashes the Rite of Unbinding during a boss confrontation.",
-    "output": "<narration>\nThe vial shatters. Heat tears outward in a single white line — the rim wind dies for half a breath, and the ash falls straight down.\n</narration>"
+    "output": "<narration>\nThe clay jar cracks against the flagstones, spilling a thick chemical slurry that flashes into an eye-stinging white smoke the moment the air touches it. The heat burns through your wool sleeve, driving the front rank of mercenaries back into the ditch with their cloaks pulled over their faces.\n</narration>"
   }
 }

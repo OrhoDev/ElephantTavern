@@ -730,5 +730,49 @@
     "used_by": [
       "test_world"
     ]
+  },
+  "rimshot": {
+    "id": "rimshot",
+    "name": "Rimshot",
+    "description": "Auto-created from world lint.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "double-kick": {
+    "id": "double-kick",
+    "name": "Double Kick",
+    "description": "Auto-created from world lint.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "blast-beat": {
+    "id": "blast-beat",
+    "name": "Blast Beat",
+    "description": "Auto-created from world lint.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "rhythm-section": {
+    "id": "rhythm-section",
+    "name": "Rhythm Section",
+    "description": "Auto-created from world lint.",
+    "cost": "",
+    "requirements": "",
+    "tags": [],
+    "used_by": [
+      "scott_pilgrim"
+    ]
   }
 }

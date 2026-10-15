@@ -41,6 +41,12 @@
       "name": "Toronto Streetcar",
       "parent": "",
       "description": "Moving social arena. Confessions, arguments, and chase scenes between stops."
+    },
+    {
+      "id": "jack_and_kim_s_apartment",
+      "name": "Jack and Kim's apartment",
+      "parent": "",
+      "description": "A drafty apartment in Cabbagetown, owned by Jack Doyle"
     }
   ]
 }

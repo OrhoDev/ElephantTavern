@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "source_mtime": 1788382576.8755605,
+  "source_mtime": 1791630178.727252,
   "entries": [
     {
       "id": "world:setting::33f1510591",
@@ -66,19 +66,6 @@
       "insertion_order": 150,
       "group": "",
       "source": "world:the_glow"
-    },
-    {
-      "id": "world:items_and_inventory::a50c315a75",
-      "title": "Items And Inventory",
-      "keys": [
-        "items and inventory"
-      ],
-      "content": "Bass guitars, skateboards, pixel weapons, vegan smoothies, and rare 1-UPs exist as inventory facts. Gear lock still applies: do not invent props. Subspace Suitcase is a key item, not flavor text.",
-      "enabled": true,
-      "constant": false,
-      "insertion_order": 150,
-      "group": "",
-      "source": "world:items_and_inventory"
     }
   ],
   "chunks": [
@@ -111,12 +98,6 @@
       "parent_entry_id": "world:the_glow::8a221f892d",
       "text": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
       "token_count": 48
-    },
-    {
-      "chunk_id": "world:items_and_inventory::a50c315a75#0",
-      "parent_entry_id": "world:items_and_inventory::a50c315a75",
-      "text": "Bass guitars, skateboards, pixel weapons, vegan smoothies, and rare 1-UPs exist as inventory facts. Gear lock still applies: do not invent props. Subspace Suitcase is a key item, not flavor text.",
-      "token_count": 48
     }
   ],
   "adjacency": {
@@ -124,12 +105,6 @@
     "world:physics_and_combat::c5a363b3b5": [],
     "world:subspace::5e79f8dd42": [],
     "world:factions::1ddc1037ec": [],
-    "world:the_glow::8a221f892d": [],
-    "world:items_and_inventory::a50c315a75": [
-      {
-        "target_id": "world:subspace::5e79f8dd42",
-        "weight": 0.7
-      }
-    ]
+    "world:the_glow::8a221f892d": []
   }
 }

@@ -13,9 +13,7 @@
     "name": "Test Track",
     "file": "test_track.mp3",
     "tags": [
-      "downtime",
-      "exploring",
-      "ruins"
+      "downtime"
     ],
     "used_by": [
       "jjk"

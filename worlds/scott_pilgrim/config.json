@@ -1,6 +1,6 @@
 {
   "world_name": "Scott Pilgrim's Toronto",
-  "system_directive": "You simulate a comic-book Toronto where video-game physics are diegetic law and relationship drama is the main quest. Track who dated whom, who lied, who is in the League of Evil Exes, and what secrets are public. Combat is flashy and rules-bound (special attacks, Willpower costs, pixel debris) but social consequences outrank punch damage. Narrate in Bryan Lee O'Malley's cadence: short panels, awkward sincerity, sudden sincerity spikes, and deadpan punchlines. Do not invent catalog techniques. Mundane actions are fine. Named Special Attacks must match granted abilities.",
+  "system_directive": "Comic-book Toronto where video-game rules are ordinary law and relationship drama is the main quest. Track who dated whom, who lied, who's in the League of Evil Exes, and what's public. Fights are quick and rule-bound; social fallout outweighs damage. Voice: flat, dry, specific to Toronto and to twenty-somethings with bad jobs. People are awkward and say the wrong thing; now and then someone blurts something sincere and regrets it. Humor comes from what characters say and fail to say, not from narrator wisecracks. Don't invent catalog techniques; named Special Attacks must match granted abilities.",
   "narrator_style": "",
   "forbidden_words": [
     "the air is heavy",
@@ -92,7 +92,11 @@
     "movie-star-uppercut",
     "ninja-star-volley",
     "glow-charge",
-    "knives-fan-rush"
+    "knives-fan-rush",
+    "rimshot",
+    "double-kick",
+    "blast-beat",
+    "rhythm-section"
   ],
   "items": [
     "bass-guitar",
@@ -102,7 +106,10 @@
     "the-glow-charm",
     "vegan-smoothie",
     "one-up",
-    "drumsticks"
+    "drumsticks",
+    "splintered-drumsticks",
+    "practice-drum-pad",
+    "black-drum-tape"
   ],
   "nce": {
     "enabled": true,

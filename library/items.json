@@ -368,5 +368,50 @@
     "used_by": [
       "test_world"
     ]
+  },
+  "splintered-drumsticks": {
+    "id": "splintered-drumsticks",
+    "name": "Splintered Drumsticks",
+    "description": "Auto-created from world lint.",
+    "prompt_blurb": "",
+    "tags": [],
+    "slot": "",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "practice-drum-pad": {
+    "id": "practice-drum-pad",
+    "name": "Practice Drum Pad",
+    "description": "Auto-created from world lint.",
+    "prompt_blurb": "",
+    "tags": [],
+    "slot": "",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "scott_pilgrim"
+    ]
+  },
+  "black-drum-tape": {
+    "id": "black-drum-tape",
+    "name": "Black Drum Tape",
+    "description": "Auto-created from world lint.",
+    "prompt_blurb": "",
+    "tags": [],
+    "slot": "",
+    "effects": "",
+    "attributes": {},
+    "stackable": true,
+    "default_qty": 1,
+    "used_by": [
+      "scott_pilgrim"
+    ]
   }
 }

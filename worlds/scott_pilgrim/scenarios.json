@@ -4,25 +4,38 @@
       "title": "House Party Awkwardness",
       "scenario": "A crowded Toronto house party. Knives is glowing with sincerity. Ramona just walked in with a suitcase. Wallace is already judging everyone from the kitchen.",
       "location": "Toronto house party",
-      "characters": ["Knives Chau", "Ramona Flowers", "Wallace Wells"]
+      "characters": [
+        "Knives Chau",
+        "Ramona Flowers",
+        "Wallace Wells"
+      ]
     },
     {
       "title": "Sex Bob-Omb Practice",
       "scenario": "Rehearsal in a too-small practice room. Stephen wants another take. Kim wants less talking. Scott has not shown up yet.",
       "location": "Sex Bob-Omb practice room",
-      "characters": ["Stephen Stills", "Kim Pine"]
+      "characters": [
+        "Stephen Stills",
+        "Kim Pine"
+      ]
     },
     {
       "title": "League Challenge Night",
       "scenario": "A formal League challenge has been issued. Coins may spray. Feelings will. The venue lights cut like a boss intro.",
       "location": "Lee's Palace",
-      "characters": ["Ramona Flowers", "Knives Chau"]
+      "characters": [
+        "Ramona Flowers",
+        "Knives Chau"
+      ]
     },
     {
       "title": "Chaos Theatre After Hours",
       "scenario": "Chaos Theatre after the crowd thins. Gideon is hosting. The Glow feels close. Ramona pretends she is not tense.",
       "location": "Chaos Theatre",
-      "characters": ["Gideon Graves", "Ramona Flowers"]
+      "characters": [
+        "Gideon Graves",
+        "Ramona Flowers"
+      ]
     }
   ]
 }
