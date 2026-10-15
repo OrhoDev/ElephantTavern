@@ -303,7 +303,9 @@ def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
     if name not in allowed:
         raise FileNotFoundError(name)
     meta = load_music_metadata_file(world_id)
-    cleaned = [str(t).strip().lower() for t in (tags or []) if str(t).strip()]
+    from engine.music_mood_tags import normalize_track_mood_tags
+
+    cleaned = normalize_track_mood_tags(tags)
     if cleaned:
         meta[name] = cleaned
     else:

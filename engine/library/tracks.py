@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from engine import library_io as lib_io
+from engine.music_mood_tags import normalize_track_mood_tags
 from engine.library_io import (
     TRACK_AUDIO_EXT,
     _load_world_config,
@@ -31,6 +32,8 @@ def list_tracks() -> List[dict]:
     for tid, t in all_t.items():
         entry = dict(t)
         entry["id"] = tid
+        if "tags" in entry:
+            entry["tags"] = normalize_track_mood_tags(entry.get("tags"))
         out.append(entry)
     return out
 
@@ -74,7 +77,7 @@ def create_track(name: str, file_bytes: bytes, filename: str, tags: List[str]) -
         "id": tid,
         "name": name,
         "file": safe_name,
-        "tags": [t.strip().lower() for t in tags if t.strip()],
+        "tags": normalize_track_mood_tags(tags),
         "used_by": [],
     }
     all_t[tid] = entry
@@ -90,7 +93,7 @@ def update_track(track_id: str, patch: dict) -> dict:
     if "name" in patch:
         entry["name"] = (patch["name"] or "").strip()
     if "tags" in patch:
-        entry["tags"] = [t.strip().lower() for t in (patch["tags"] or []) if t.strip()]
+        entry["tags"] = normalize_track_mood_tags(patch.get("tags"))
     entry["id"] = track_id
     all_t[track_id] = entry
     _save_all_tracks(all_t)
