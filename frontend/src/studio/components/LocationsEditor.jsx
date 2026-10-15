@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import CustomSelect from '../../components/ui/CustomSelect';
 import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
@@ -126,23 +127,24 @@ export default function LocationsEditor({ locations, onChange }) {
                                                     placeholder="Kitchen"
                                                 />
                                             </label>
-                                            <label className="et-studio-field">
+                                            <div className="et-studio-field">
                                                 <span className="et-studio-field__l" title="Place this sits inside. Empty if this is the site.">Parent</span>
-                                                <select
-                                                    className="et-studio-input"
-                                                    value={row.parent || ''}
-                                                    onChange={(e) => update(i, 'parent', e.target.value)}
-                                                >
-                                                    <option value="">None</option>
-                                                    {parentNames
-                                                        .filter((n) => n !== row.name)
-                                                        .map((n) => (
-                                                            <option key={n} value={n}>
-                                                                {n}
-                                                            </option>
-                                                        ))}
-                                                </select>
-                                            </label>
+                                                <CustomSelect
+                                                    value={String(row.parent || '')}
+                                                    onChange={(next) => update(i, 'parent', next)}
+                                                    options={[
+                                                        { value: '', label: 'None' },
+                                                        ...parentNames
+                                                            .filter((n) => n !== row.name)
+                                                            .map((n) => ({ value: n, label: n })),
+                                                    ]}
+                                                    placeholder="None"
+                                                    searchable={parentNames.length > 8}
+                                                    sortOptions
+                                                    searchPlaceholder="Search places…"
+                                                    aria-label="Parent location"
+                                                />
+                                            </div>
                                         </div>
                                         <label className="et-studio-field">
                                             <span className="et-studio-field__l">Description</span>

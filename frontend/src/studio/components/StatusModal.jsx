@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import CustomSelect from '../../components/ui/CustomSelect';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import EtInlineSpinner from '../../components/ui/EtInlineSpinner';
@@ -468,15 +469,16 @@ export default function StatusModal({
                             </label>
                             {mech.tickEnabled ? (
                                 <>
-                                    <select
-                                        className="et-studio-input et-status-mech__select"
+                                    <CustomSelect
+                                        className="et-status-mech__select"
                                         value={mech.tickMode}
-                                        onChange={(e) => patchMech({ tickMode: e.target.value })}
+                                        onChange={(next) => patchMech({ tickMode: next })}
+                                        options={[
+                                            { value: 'lose', label: 'Lose' },
+                                            { value: 'gain', label: 'Gain' },
+                                        ]}
                                         aria-label="Tick mode"
-                                    >
-                                        <option value="lose">Lose</option>
-                                        <option value="gain">Gain</option>
-                                    </select>
+                                    />
                                     <input
                                         type="number"
                                         min={1}
@@ -486,15 +488,16 @@ export default function StatusModal({
                                         aria-label="Tick amount"
                                     />
                                     <span className="et-mech-flat__unit">of</span>
-                                    <select
-                                        className="et-studio-input et-status-mech__select"
+                                    <CustomSelect
+                                        className="et-status-mech__select"
                                         value={mech.tickStat}
-                                        onChange={(e) => patchMech({ tickStat: e.target.value })}
+                                        onChange={(next) => patchMech({ tickStat: next })}
+                                        options={[
+                                            { value: 'hp', label: 'HP' },
+                                            { value: 'energy', label: 'Energy' },
+                                        ]}
                                         aria-label="Tick resource"
-                                    >
-                                        <option value="hp">HP</option>
-                                        <option value="energy">Energy</option>
-                                    </select>
+                                    />
                                 </>
                             ) : null}
                         </div>
@@ -511,15 +514,16 @@ export default function StatusModal({
                             </label>
                             {mech.adjustEnabled ? (
                                 <>
-                                    <select
-                                        className="et-studio-input et-status-mech__select"
+                                    <CustomSelect
+                                        className="et-status-mech__select"
                                         value={mech.adjustStat}
-                                        onChange={(e) => patchMech({ adjustStat: e.target.value })}
+                                        onChange={(next) => patchMech({ adjustStat: next })}
+                                        options={[
+                                            { value: 'hp', label: 'HP' },
+                                            { value: 'energy', label: 'Energy' },
+                                        ]}
                                         aria-label="Adjust resource"
-                                    >
-                                        <option value="hp">HP</option>
-                                        <option value="energy">Energy</option>
-                                    </select>
+                                    />
                                     <span className="et-mech-flat__unit">by</span>
                                     <input
                                         type="number"

@@ -83,7 +83,6 @@ export default function AgendaList({ agendas, onChange }) {
                                         <label className="et-rel-field">
                                             <span className="et-studio-field__l">Priority</span>
                                             <CustomSelect
-                                                className="et-ms-provider-select et-studio-input--sm"
                                                 value={String(row.priority ?? 3)}
                                                 onChange={(next) => update(i, 'priority', Number(next) || 3)}
                                                 options={PRIORITY_OPTIONS}

@@ -10,12 +10,13 @@ import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from 
 import ScenariosEditor from './components/ScenariosEditor';
 import HardRulesEditor, { normalizeHardRuleFormRows } from './components/HardRulesEditor';
 import EntityTriggersEditor from './components/EntityTriggersEditor';
-import NarratorExamplesEditor from './components/NarratorExamplesEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import ArchitectJsonImportBar, { JsonToggleButton, JsonEditorPane } from './components/JsonPasteImport';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import StudioBanner from './components/StudioBanner';
+import StudioIntegrityBanner from './components/StudioIntegrityBanner';
+import { fixLintIssue as runLintFix } from './lintFixes';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import {
     applyWorldDraftToSimulation,
@@ -133,7 +134,6 @@ export default function WorldEditor({
     const [lintIssues, setLintIssues] = useState([]);
     const [lintBusy, setLintBusy] = useState(false);
     const [worldLoreData, setWorldLoreData] = useState({});
-    const [examplesData, setExamplesData] = useState({});
     const [techniquePatches, setTechniquePatches] = useState({});
     const [itemPatches, setItemPatches] = useState({});
     const [techJsonMode, setTechJsonMode] = useState(false);
@@ -218,7 +218,6 @@ export default function WorldEditor({
             text: String(row?.text || row?.rule_text || '').trim(),
         })) : []);
         setWorldLoreData(d.world_lore && typeof d.world_lore === 'object' ? d.world_lore : {});
-        setExamplesData(d.examples && typeof d.examples === 'object' ? d.examples : {});
         setTechniquePatches(d.technique_patches && typeof d.technique_patches === 'object' ? d.technique_patches : {});
         setItemPatches(d.item_patches && typeof d.item_patches === 'object' ? d.item_patches : {});
         setPendingTechniqueCatalog({});
@@ -281,79 +280,13 @@ export default function WorldEditor({
     );
 
     const fixLintIssue = useCallback(async (issue) => {
-        if (!worldId || !issue) return;
-        const code = String(issue.code || '');
-        const humanizeId = (id) => String(id || '')
-            .replace(/[-_]+/g, ' ')
-            .replace(/\b\w/g, (c) => c.toUpperCase());
-
-        const linkTechniqueToWorld = async (tid) => {
-            const res = await fetch(
-                `${base}/api/library/techniques/${encodeURIComponent(tid)}/link`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ world_id: worldId }),
-                },
-            );
-            if (!res.ok) throw new Error(await res.text());
-        };
-
-        const linkItemToWorld = async (iid) => {
-            const res = await fetch(
-                `${base}/api/library/items/${encodeURIComponent(iid)}/link`,
-                {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ world_id: worldId }),
-                },
-            );
-            if (!res.ok) throw new Error(await res.text());
-        };
-
-        try {
-            if (code === 'technique_not_allowed' && issue.technique_id) {
-                await linkTechniqueToWorld(issue.technique_id);
-                notify?.('Added technique to world allow-list', 'success', 3000);
-            } else if (code === 'item_not_allowed' && issue.item_id) {
-                await linkItemToWorld(issue.item_id);
-                notify?.('Added item to world allow-list', 'success', 3000);
-            } else if (code === 'missing_technique' && issue.technique_id) {
-                const tid = String(issue.technique_id).trim();
-                const createRes = await fetch(`${base}/api/library/techniques`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id: tid,
-                        name: humanizeId(tid),
-                        description: 'Auto-created from world lint.',
-                    }),
-                });
-                if (!createRes.ok) throw new Error(await createRes.text());
-                await linkTechniqueToWorld(tid);
-                notify?.('Created technique in library and linked to world', 'success', 3000);
-            } else if (code === 'missing_item' && issue.item_id) {
-                const iid = String(issue.item_id).trim();
-                const createRes = await fetch(`${base}/api/library/items`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        id: iid,
-                        name: humanizeId(iid),
-                        description: 'Auto-created from world lint.',
-                    }),
-                });
-                if (!createRes.ok) throw new Error(await createRes.text());
-                await linkItemToWorld(iid);
-                notify?.('Created item in library and linked to world', 'success', 3000);
-            } else {
-                return;
-            }
-            await reloadCatalogFromServer();
-            await runLint(true);
-        } catch (e) {
-            notify?.(String(e?.message || e), 'error');
-        }
+        await runLintFix(
+            { apiBase: base, worldId, issue, notify },
+            async () => {
+                await reloadCatalogFromServer();
+                await runLint(true);
+            },
+        );
     }, [base, worldId, notify, reloadCatalogFromServer, runLint]);
 
     const handleExportWorld = async () => {
@@ -565,7 +498,6 @@ export default function WorldEditor({
         const activeTrackIds = draft.trackIds ?? trackIds;
         const activeWorldCharIds = draft.worldCharIds ?? worldCharIds;
         const activeWorldLoreData = draft.worldLoreData ?? worldLoreData;
-        const activeExamplesData = draft.examplesData ?? examplesData;
         const activeLoreSections = draft.loreSections ?? loreSections;
         const activeIntroMessage = draft.introMessage ?? introMessage;
 
@@ -790,15 +722,6 @@ export default function WorldEditor({
                 return false;
             }
         }
-        if (activeExamplesData && typeof activeExamplesData === 'object') {
-            try {
-                await postWorldJsonLayer(base, 'examples', worldId, activeExamplesData);
-            } catch (e) {
-                if (!silent) notify?.(String(e?.message || e), 'error');
-                return false;
-            }
-        }
-
         const baseline = baselineCatalogRef.current;
         for (const tid of baseline.techniqueIds) {
             if (!activeTechniqueIds.includes(tid)) {
@@ -936,7 +859,7 @@ export default function WorldEditor({
         return true;
     }, [
         base, worldId, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, secretRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData, examplesData,
+        locationRows, secretRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
         schemaSuggest, techniqueSuggest, itemSuggest, reloadCatalogFromServer, onSchemaSaved,
@@ -1006,7 +929,6 @@ export default function WorldEditor({
             if (draft.loreSections) setLoreSections(draft.loreSections);
             if (draft.introMessage != null) setIntroMessage(draft.introMessage);
             if (draft.worldLoreData) setWorldLoreData(draft.worldLoreData);
-            if (draft.examplesData) setExamplesData(draft.examplesData);
             if (draft.techniqueIds) {
                 setTechniqueIds(draft.techniqueIds);
                 stageTechniqueIds(draft.techniqueIds);
@@ -1223,14 +1145,6 @@ export default function WorldEditor({
         const found = (allCharacters || []).find((c) => c.char_id === cid);
         return found || { char_id: cid, name: cid };
     });
-    const lintFixCodes = new Set(['technique_not_allowed', 'item_not_allowed', 'missing_technique', 'missing_item']);
-    const lintFixLabel = (issue) => {
-        if (issue.code === 'missing_technique' || issue.code === 'missing_item') {
-            return `Create ${issue.technique_id || issue.item_id}`;
-        }
-        return `Add ${issue.technique_id || issue.item_id} to world`;
-    };
-
     const linkTechnique = (technique) => {
         if (!technique?.id || techniqueIds.includes(technique.id)) return;
         registerLinkedTechnique(technique);
@@ -1530,7 +1444,6 @@ export default function WorldEditor({
                 {worldId ? (
                     <StudioPanelGroup title="Characters" defaultOpen={false} trail={inWorldChars.length ? String(inWorldChars.length) : null}>
                         <CustomSelect
-                            className="mb-3"
                             value=""
                             placeholder="Link library character..."
                             searchable
@@ -1875,34 +1788,11 @@ export default function WorldEditor({
                     )}
                 </div>
                 {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
-                {lintIssues.some((i) => i.severity === 'error') ? (
-                    <StudioBanner variant="integrity">
-                        {lintIssues.filter((i) => i.severity === 'error').length}
-                        {' '}
-                        integrity issue(s)
-                        {Array.from(
-                            new Map(
-                                lintIssues
-                                    .filter((i) => lintFixCodes.has(i.code))
-                                    .map((issue) => [
-                                        `${issue.code}:${issue.technique_id || issue.item_id || ''}`,
-                                        issue,
-                                    ]),
-                            ).values(),
-                        )
-                            .slice(0, 6)
-                            .map((issue, idx) => (
-                                <GhostButton
-                                    key={`${issue.code}-${issue.technique_id || issue.item_id}-${idx}`}
-                                    type="button"
-                                    className="et-studio-lint-fix-btn"
-                                    onClick={() => fixLintIssue(issue)}
-                                >
-                                    {lintFixLabel(issue)}
-                                </GhostButton>
-                            ))}
-                    </StudioBanner>
-                ) : null}
+                <StudioIntegrityBanner
+                    issues={lintIssues}
+                    onFix={fixLintIssue}
+                    busy={lintBusy}
+                />
                 {jsonMode && !isNewWorld && !narrow ? (
                     <div className="et-studio-json-editor">
                         {jsonErr ? <StudioBanner variant="err">{jsonErr}</StudioBanner> : null}
@@ -2026,11 +1916,6 @@ export default function WorldEditor({
                 <EntityTriggersEditor
                     data={worldLoreData}
                     onChange={(next) => { setWorldLoreData(next); onDirtyChange?.(true); }}
-                />
-
-                <NarratorExamplesEditor
-                    data={examplesData}
-                    onChange={(next) => { setExamplesData(next); onDirtyChange?.(true); }}
                 />
 
                         <div className="et-studio-danger-zone">

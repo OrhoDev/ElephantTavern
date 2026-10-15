@@ -78,7 +78,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         id: 'tracks',
         title: 'Tracks',
         paragraphs: [
-            'Tracks are background music files in the library. Give each a name and optional tags (combat, downtime, travel). Link track ids on the world so scene-aware or manual playback can use them.',
+            'Tracks are background music files in the library. Tag each with combat, social, or downtime. Link track ids on the world for playback.',
             'Audio is device-local in Play; pairing and BGM preferences live under Settings and the play Sampling / Sound panels.',
         ],
     },

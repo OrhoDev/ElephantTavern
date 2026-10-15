@@ -3,12 +3,25 @@ import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import useBackdropClose from '../../hooks/useBackdropClose';
 import StudioFileButton from './StudioFileButton';
+import { MUSIC_MOOD_TAGS } from '../../constants/musicMoodTags';
+
+const MOOD_LABELS = {
+    combat: 'Combat',
+    social: 'Social',
+    downtime: 'Downtime',
+};
+
+function initialMoodTags(existingTags) {
+    return MUSIC_MOOD_TAGS.filter((t) =>
+        (existingTags || []).some((raw) => String(raw || '').trim().toLowerCase() === t),
+    );
+}
 
 export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
     const base = apiBase.replace(/\/$/, '');
     const isEdit = Boolean(existing?.id);
     const [name, setName] = useState(existing?.name || '');
-    const [tags, setTags] = useState((existing?.tags || []).join(', '));
+    const [moodTags, setMoodTags] = useState(() => initialMoodTags(existing?.tags));
     const [file, setFile] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -39,6 +52,10 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
         }
     };
 
+    const toggleMoodTag = (tag) => {
+        setMoodTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+    };
+
     const togglePreview = () => {
         if (isPlaying) {
             audioRef.current?.pause();
@@ -59,11 +76,10 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
         setError('');
         try {
             if (isEdit) {
-                const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
                 const r = await fetch(`${base}/api/library/tracks/${encodeURIComponent(existing.id)}`, {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ name, tags: tagList }),
+                    body: JSON.stringify({ name, tags: moodTags }),
                 });
                 if (!r.ok) { setError(await r.text()); setBusy(false); return; }
                 const updated = await r.json();
@@ -73,7 +89,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                 if (!file) { setError('Audio file required'); setBusy(false); return; }
                 const fd = new FormData();
                 fd.append('name', name.trim());
-                fd.append('tags', tags);
+                fd.append('tags', moodTags.join(', '));
                 fd.append('file', file);
                 const r = await fetch(`${base}/api/library/tracks`, { method: 'POST', body: fd });
                 if (!r.ok) { setError(await r.text()); setBusy(false); return; }
@@ -118,7 +134,7 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                         </div>
                     )}
                     {previewUrl && (
-                        <div className="mb-4">
+                        <div className="et-modal-field">
                             <GhostButton
                                 type="button"
                                 className={`et-audio-preview ${isPlaying ? 'et-audio-preview--playing' : ''}`}
@@ -128,16 +144,21 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
                             </GhostButton>
                         </div>
                     )}
-                    <label className="et-modal-field">
-                        <span className="et-studio-field__l">Tags</span>
-                        <input
-                            type="text"
-                            className="et-studio-input"
-                            value={tags}
-                            placeholder="combat, calm, tension…"
-                            onChange={(e) => setTags(e.target.value)}
-                        />
-                    </label>
+                    <div className="et-modal-field">
+                        <span className="et-studio-field__l">Mood tags</span>
+                        <div className="et-studio-toggles">
+                            {MUSIC_MOOD_TAGS.map((tag) => (
+                                <label key={tag} className="et-studio-check">
+                                    <input
+                                        type="checkbox"
+                                        checked={moodTags.includes(tag)}
+                                        onChange={() => toggleMoodTag(tag)}
+                                    />
+                                    {MOOD_LABELS[tag] || tag}
+                                </label>
+                            ))}
+                        </div>
+                    </div>
                 </div>
                 <div className="et-modal-footer">
                     <GhostButton type="button" className="et-studio-btn" onClick={onClose}>

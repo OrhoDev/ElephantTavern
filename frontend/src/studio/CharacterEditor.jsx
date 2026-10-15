@@ -12,6 +12,8 @@ import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowList } from '../components/ui/EtRow';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
+import StudioIntegrityBanner from './components/StudioIntegrityBanner';
+import { fixLintIssue as runLintFix } from './lintFixes';
 import { StudioSectionTitle } from './components/StudioHint';
 import {
     buildCharacterExportDocument,
@@ -354,6 +356,24 @@ export default function CharacterEditor({
     useEffect(() => {
         void runCharLint();
     }, [runCharLint]);
+
+    const [charLintBusy, setCharLintBusy] = useState(false);
+
+    const fixCharLintIssue = useCallback(async (issue) => {
+        const worldId = editingContext && editingContext !== 'standalone' ? editingContext : '';
+        if (!worldId) return;
+        setCharLintBusy(true);
+        try {
+            await runLintFix(
+                { apiBase: base, worldId, issue, notify },
+                async () => {
+                    await runCharLint();
+                },
+            );
+        } finally {
+            setCharLintBusy(false);
+        }
+    }, [base, editingContext, notify, runCharLint]);
 
     const runArchitect = async () => {
         setArchitectErr('');
@@ -1238,15 +1258,12 @@ export default function CharacterEditor({
                         </GhostButton>
                     </div>
                 ) : null}
-                {charLintIssues.filter((i) => i.severity === 'error').length > 0 ? (
-                    <StudioBanner variant="integrity">
-                        {charLintIssues.filter((i) => i.severity === 'error').length}
-                        {' '}
-                        integrity issue(s) for this character:
-                        {' '}
-                        {charLintIssues.filter((i) => i.severity === 'error').map((i) => i.message).join(' ')}
-                    </StudioBanner>
-                ) : null}
+                <StudioIntegrityBanner
+                    issues={charLintIssues}
+                    onFix={fixCharLintIssue}
+                    busy={charLintBusy}
+                    titleSuffix="for this character"
+                />
                 {saveState.startsWith('err') ? (
                     <StudioBanner variant="err">{saveState.slice(4)}</StudioBanner>
                 ) : null}
@@ -1334,7 +1351,7 @@ export default function CharacterEditor({
                         </label>
                 </StudioPanelGroup>
 
-                <StudioPanelGroup title="Voice" defaultOpen={false}>
+                <StudioPanelGroup title="Voice & dialogue" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">Personality</span>
                     <textarea
@@ -1353,21 +1370,6 @@ export default function CharacterEditor({
                         onChange={(e) => setChar((c) => ({ ...c, speech_style: e.target.value }))}
                     />
                 </label>
-                </StudioPanelGroup>
-
-                <StudioPanelGroup title="Background" defaultOpen={false}>
-                <label className="et-studio-field">
-                    <textarea
-                        className="et-studio-textarea"
-                        rows={3}
-                        value={char.background}
-                        onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
-                        aria-label="Background"
-                    />
-                </label>
-                </StudioPanelGroup>
-
-                <StudioPanelGroup title="Dialogue" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__l">First message</span>
                     <textarea
@@ -1383,8 +1385,20 @@ export default function CharacterEditor({
                         className="et-studio-textarea"
                         rows={6}
                         value={char.mes_example}
-                                placeholder={'{{char}}: "Line."\n{{user}}: "Reply."'}
+                        placeholder={'{{char}}: "Line."\n{{user}}: "Reply."'}
                         onChange={(e) => setChar((c) => ({ ...c, mes_example: e.target.value }))}
+                    />
+                </label>
+                </StudioPanelGroup>
+
+                <StudioPanelGroup title="Background" defaultOpen={false}>
+                <label className="et-studio-field">
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={3}
+                        value={char.background}
+                        onChange={(e) => setChar((c) => ({ ...c, background: e.target.value }))}
+                        aria-label="Background"
                     />
                 </label>
                 </StudioPanelGroup>

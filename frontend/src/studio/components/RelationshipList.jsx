@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
+import StudioSuggestInput from './StudioSuggestInput';
 
 const COMMON_PREDICATES = [
     'friend', 'enemy', 'rival', 'sibling', 'parent', 'child',
@@ -82,25 +83,23 @@ export default function RelationshipList({
                                         <div className="et-row__relation-line">
                                             <label className="et-rel-field">
                                                 <span className="et-studio-field__l">Name</span>
-                                                <input
-                                                    type="text"
-                                                    className="et-studio-input et-studio-input--sm"
+                                                <StudioSuggestInput
                                                     value={row.object}
-                                                    onChange={(e) => update(i, 'object', e.target.value)}
-                                                    list="studio-entity-names"
+                                                    onChange={(next) => update(i, 'object', next)}
+                                                    suggestions={otherNames || []}
                                                     placeholder="Kim"
+                                                    aria-label="Relationship name"
                                                 />
                                             </label>
                                             <span className="et-row__relation-arrow" aria-hidden>→</span>
                                             <label className="et-rel-field et-rel-field--grow">
                                                 <span className="et-studio-field__l">Relation</span>
-                                                <input
-                                                    type="text"
-                                                    className="et-studio-input et-studio-input--sm"
+                                                <StudioSuggestInput
                                                     value={row.predicate}
-                                                    onChange={(e) => update(i, 'predicate', e.target.value)}
-                                                    list="studio-predicates"
+                                                    onChange={(next) => update(i, 'predicate', next)}
+                                                    suggestions={COMMON_PREDICATES}
                                                     placeholder="friend"
+                                                    aria-label="Relationship type"
                                                 />
                                             </label>
                                             <GhostButton
@@ -129,16 +128,6 @@ export default function RelationshipList({
                     ))}
                 </EtRowList>
             </div>
-            <datalist id="studio-predicates">
-                {COMMON_PREDICATES.map((p) => (
-                    <option key={p} value={p} />
-                ))}
-            </datalist>
-            <datalist id="studio-entity-names">
-                {(otherNames || []).map((n) => (
-                    <option key={n} value={n} />
-                ))}
-            </datalist>
             <GhostButton
                 type="button"
                 className="et-studio-add-rel-btn et-btn--ghost et-btn--block et-btn--icon"
