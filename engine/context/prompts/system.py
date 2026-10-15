@@ -154,7 +154,13 @@ def _last_narrator_narration_string(history: list) -> str:
     return ""
 
 
-def _output_contract_narration(markers=None, *, structured: bool = False) -> str:
+def _output_contract_narration(
+    markers=None,
+    *,
+    structured: bool = False,
+    allow_scene_update: bool = False,
+    light: bool = False,
+) -> str:
     from engine.user_input_segments import normalize_prose_markers, wrap_pair
 
     table = normalize_prose_markers(markers)
@@ -171,26 +177,69 @@ def _output_contract_narration(markers=None, *, structured: bool = False) -> str
         if a_open
         else "Physical action is unmarked prose."
     )
+    scene_json = ""
+    if allow_scene_update:
+        scene_json = (
+            '- scene_update: optional string. Include ONLY when this turn establishes a new macro site '
+            '(building, street, venue). Omit when restating the current scene.\n'
+        )
+    scene_tag = ""
+    if allow_scene_update:
+        scene_tag = (
+            "When the turn moves to a new macro site, append on its own line: "
+            "<scene_update>Site name</scene_update>. Omit if the scene is unchanged.\n"
+        )
     if structured:
+        # One reply shape for every model: markers in narration, words in dialogue[].
+        # Craft lives in <style_constraints> on full models. Small models get a short
+        # contract so they are not also asked to satisfy a style essay.
+        staging = (
+            "Inside narration: staging and timing only; NPC physical action is unmarked prose "
+            "(not asterisk wrappers — those are for <player_prose> in <user_action>)."
+        )
+        if light:
+            craft = (
+                "One or two speakers. Ordinary concerns. No sitcom zingers.\n"
+                f"{staging}\n"
+            )
+            example = (
+                'Example: {"narration": "Dana folds the receipt once and leaves it on the chair arm. [[D1:Dana]]", '
+                '"dialogue": [{"id": "D1", "speaker": "Dana", "text": "They said twenty minutes. It\'s been forty."}]}'
+            )
+        else:
+            craft = (
+                "Sentence craft is in <style_constraints>. Do not restate it here.\n"
+                f"{staging} No labels, headers, or meta commentary.\n"
+            )
+            example = (
+                'Example: {"narration": "Dana folds the receipt once, thumb on the crease, and does not look up. [[D1:Dana]]", '
+                '"dialogue": [{"id": "D1", "speaker": "Dana", "text": "They said twenty minutes. It\'s been forty."}]}'
+            )
         return f"""<output_contract>
 Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
-- narration: descriptive prose only. Every NPC spoken line is replaced by exactly one marker [[D<n>:<Speaker>]] (D1, D2, … in story order). No spoken words in narration except markers.
-- dialogue: one row per marker — {{"id": "D<n>", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
-FORBIDDEN inside narration: screenplay lines like Kim Pine: "Hello."; standalone "quoted speech"; unquoted banter lines that belong in dialogue[].
-Example: "narration": "Mira sets the cup down. [[D1:Mira]] She does not wait for an answer." with "dialogue": [{{"id": "D1", "speaker": "Mira", "text": "You're late."}}]
-Speakers are NPCs from <active_entities> or Narrator — never the player.
-Inside narration: {thought} {action} No labels, headers, markup, or meta commentary.
-Props match <active_entities> Inventory and Appearance — <history> does not override them.
+- narration: staging and timing. Each spoken line is a marker [[D1:Name]], [[D2:Name]], counting from 1; Name must match the roster speaker string exactly (e.g. [[D1:Kim Pine]]). Spoken words do not go in narration.
+- dialogue: one row per marker, same order — {{"id": "D1", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
+{scene_json}FORBIDDEN inside narration: screenplay lines (a name, a colon, then a quote) and standalone quoted speech.
+{craft}{example}
+Clothing and body from Appearance stay true (look and worn clothes, not a mandate to keep held props in hand). A portrait pose is not an action this turn. Do not put an inventory item in someone's hands unless <user_action>, <history>, or combat already has it out.
+Speakers are NPCs from <active_entities> or Narrator, never the player.
 </output_contract>"""
     if d_open:
         speak = f"Wrap spoken dialogue as {d_open}...{d_close}."
     else:
         speak = "Spoken dialogue is unmarked prose."
     return f"""<output_contract>
-Write natural, flowing prose. Mix dialogue, action, and thought organically to create a cinematic flow.
+Write grounded, direct prose with Strunk-style density: omit needless words, keep functional grammar.
 {speak} {thought} {action}
-Inside the prose itself: no labels, no headers, no markup, no meta commentary. Just the story.
-Props match <active_entities> Inventory and Appearance — <history> does not override them.
+Inside the prose itself: no headers, labels, markup, or meta commentary.
+CORE STYLE RULES:
+1. Omit needless words. Ban arbitrary similes ("like a [noun] that [verbs]"). Describe physical reality directly.
+2. Do not break sentences in two. Avoid choppy disconnected shorts; link related actions with conjunctions and relative clauses.
+3. Vary sentence architecture. Alternate longer compounds and direct assertions.
+4. Positive form. Ban "not X, but Y". State what is done.
+5. Emphatic ends. Place the operative noun or kinetic verb at the end of the sentence.
+6. Authentic dialogue. Ban screenplay one-liners, meta-commentary, and rapid-fire banter ping-pong. Characters speak with personal agendas, casual disfluencies, and mundane concerns.
+{scene_tag}Clothing and body from Appearance stay true (look and worn clothes, not a mandate to keep held props in hand). A portrait pose is not an action this turn. Do not put an inventory item in someone's hands unless <user_action>, <history>, or combat already has it out.
 </output_contract>"""
 
 
@@ -236,6 +285,8 @@ def _compile_system_prompt(
     markers=None,
     compact: bool = False,
     structured: bool = False,
+    allow_scene_update: bool = False,
+    light: bool = False,
 ) -> str:
     """System text with a single active protocol block (no protocol bleed)."""
     lib = _load_prompt_library()
@@ -253,21 +304,30 @@ def _compile_system_prompt(
         # After engine laws so hard rules stay authoritative; before protocol/style
         # so world voice steers tone for the active scene state.
         parts.append(f"<world_narrator_orders>\n{brief}\n</world_narrator_orders>")
-    parts.append(compose_prose_markers_prompt_block(markers))
-    if not compact:
-        pov_block = (lib.get("pov_alignment") or {}).get("content", "").strip()
-        if pov_block:
-            parts.append(pov_block)
+    parts.append(
+        compose_prose_markers_prompt_block(
+            markers,
+            audience="player" if structured else "output",
+        )
+    )
     parts.append(protocol)
-    if not compact:
+    if compact:
+        parts.append(
+            "<style_constraints>\n"
+            "Positive form; no sitcom ping-pong or meta-banter; no em dashes. "
+            "Uneven, mundane dialogue.\n"
+            "</style_constraints>"
+        )
+    else:
         parts.append(style)
-        # Style demo must match the active protocol - a kinetic example on a social
-        # turn both wastes budget and pulls the narrator toward action prose.
-        example_key = "example_social" if protocol_key == "social" else "example"
-        example_block = (lib.get(example_key) or {}).get("content", "").strip()
-        if example_block:
-            parts.append(example_block)
-    parts.append(_output_contract_narration(markers, structured=structured))
+    parts.append(
+        _output_contract_narration(
+            markers,
+            structured=structured,
+            allow_scene_update=allow_scene_update,
+            light=light or compact,
+        )
+    )
     return "\n".join(parts)
 
 
@@ -310,6 +370,14 @@ def compile_system_prompt(
     from engine.narration_panels.schemas import structured_narration_enabled
 
     structured = structured_narration_enabled(context)
+    allow_scene_update = False
+    if context:
+        try:
+            from engine.session_locks import is_location_locked
+
+            allow_scene_update = not is_location_locked(context)
+        except Exception:
+            pass
     cache_key = (
         tier,
         (user_char or "").strip().lower(),
@@ -318,12 +386,16 @@ def compile_system_prompt(
         world_brief,
         prose_markers_fingerprint(markers),
         structured,
-        9,  # bump when narration output contract / library.yaml revision changes
+        allow_scene_update,
+        str((context or {}).get("_narration_output_mode") or ""),
+        bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
+        12,  # bump when narration output contract / library.yaml revision changes
     )
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
         return cached
     compact = bool(economy.get("compact_narration_system"))
+    light = bool(economy.get("light_dialogue_contract")) or compact
     result = _compile_system_prompt(
         tier,
         user_char,
@@ -332,18 +404,31 @@ def compile_system_prompt(
         markers=markers,
         compact=compact,
         structured=structured,
+        allow_scene_update=allow_scene_update,
+        light=light,
     )
     _SYSTEM_PROMPT_CACHE[cache_key] = result
     return result
 
 
-def _baseline_world_rules_text(state, max_chars: Optional[int] = None) -> str:
+_SOCIAL_OMIT_WORLD_RULE_KEYS = frozenset({"physics_and_combat"})
+
+
+def _baseline_world_rules_text(
+    state,
+    max_chars: Optional[int] = None,
+    *,
+    omit_keys: Optional[frozenset] = None,
+) -> str:
     """Full static world.json string fields in sorted key order (deterministic baseline)."""
     rules = getattr(state, "world_rules", None) or {}
     if not rules:
         return "No world-rule context loaded."
+    skip = omit_keys or frozenset()
     chunks = []
     for key in sorted(rules.keys()):
+        if str(key).strip().lower() in skip:
+            continue
         val = rules[key]
         if isinstance(val, str) and val.strip():
             chunks.append(f"## {key}\n{val.strip()}")
@@ -370,6 +455,31 @@ def _unclosed_tags(text: str) -> List[str]:
             while stack and stack.pop() != name:
                 pass
     return stack
+
+
+def _truncate_at_word_boundary(text: str, max_chars: int) -> str:
+    """Trim prose on a sentence or word boundary — never mid-token."""
+    s = str(text or "").strip()
+    if max_chars <= 0 or len(s) <= max_chars:
+        return s
+    head = s[:max_chars].rstrip()
+    # Prefer a completed sentence when at least half the budget remains.
+    sentence_end = -1
+    for i, ch in enumerate(head):
+        if ch in ".!?" and i + 1 < len(head) and head[i + 1] in " \n\"'”’)":
+            sentence_end = i
+        elif ch in ".!?" and i + 1 == len(head):
+            sentence_end = i
+    if sentence_end >= max(0, int(max_chars * 0.5) - 1):
+        head = head[: sentence_end + 1].rstrip()
+    elif " " in head:
+        head = head.rsplit(" ", 1)[0].rstrip()
+    for q in ("'", '"', "\u2018", "\u201c"):
+        if head.count(q) % 2:
+            head += q
+    if head.endswith((".", "!", "?")):
+        return head
+    return head.rstrip(".,;:-") + "…"
 
 
 def _clamp_plain_text(text: str, max_chars: Optional[int]) -> str:
@@ -427,15 +537,27 @@ def get_prompt_library_section(name: str, *, default: str = "") -> str:
     return text or default
 
 
+def get_prose_craft_authoring_prompt() -> str:
+    """Anti-slop craft for Studio Architect (writer). Not for analyst or intent."""
+    return get_prompt_library_section(
+        "prose_craft_authoring",
+        default=(
+            "PROSE CRAFT: Ban antithesis (not X but Y), three-beat mic-drop dialogue, "
+            "em-dash stacking, and staccato noun fragments. Prefer concrete verbs and uneven speech."
+        ),
+    )
+
+
 def get_analyst_extractor_system_prompt() -> str:
     return get_prompt_library_section(
         "analyst_extractor",
         default=(
-            "You are a state extraction analyst. Return ONLY a valid JSON object "
+            "You are a state extraction analyst. Read the turn message and return ONLY a valid JSON object "
             "matching the requested schema.\n"
-            "CRITICAL: Never output literal placeholder text like 'TargetNPC' or 'Player'. "
-            "You MUST resolve entity names to the actual character names present in the "
-            "scene roster and message."
+            "Record durable facts (inventory, relations, knowledge, itinerary, time skips), "
+            "not who is physically present in the room.\n"
+            "CRITICAL: Never output placeholder names like 'TargetNPC' or 'Player'. "
+            "Use real names from SCENE ROSTER and the message."
         ),
     )
 
@@ -457,16 +579,6 @@ def get_time_elapsed_classifier_system_prompt() -> str:
     )
 
 
-def get_analyst_durable_gate_system_prompt() -> str:
-    return get_prompt_library_section(
-        "analyst_durable_gate",
-        default=(
-            "You gate durable simulation state for this turn. "
-            "Return ONLY valid JSON with durable_change (none|yes), confidence, and reason."
-        ),
-    )
-
-
 def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     """Opening guidance (tone/stakes/approach) — not the physical location. Turn 0 only."""
     if int(turn_count or 0) > 0:
@@ -474,14 +586,15 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     text = str(context.get("starting_scenario") or "").strip()
     if not text:
         return ""
-    return (
-        "<starting_scenario>\n"
+    from engine.prompt_markup import prompt_xml_block
+
+    preamble = (
         "This opening was already shown to the player as the session start. "
         "Continue from that situation; do not reprint or re-stage it.\n"
-        "Honor CURRENT LOCATION in <session_snapshot> for continuity; if the beat clearly takes place elsewhere, write that setting consistently in narration—Python and the analyst sync durable scene state from your prose (no separate location field).\n"
-        f"{text}\n"
-        "</starting_scenario>\n\n"
+        "Honor CURRENT LOCATION in <session_snapshot> for continuity. "
+        "If the beat clearly happens elsewhere, describe that place consistently in your narration."
     )
+    return prompt_xml_block("starting_scenario", text, preamble=preamble, trailing_newlines=2)
 
 
 def compose_narrator_brief(config: Optional[dict] = None) -> str:
@@ -496,35 +609,6 @@ def compose_narrator_brief(config: Optional[dict] = None) -> str:
         seen.add(text)
         parts.append(text)
     return "\n\n".join(parts)
-
-def prepend_style_reference(system: str, style_sample: str) -> str:
-    s = (style_sample or "").strip()
-    if not s:
-        return system
-    excerpt = s[:900].replace('"', "'")
-    block = (
-        f'<style_reference>\nExample of this character\'s voice:\n"{excerpt}"\n</style_reference>\n\n'
-    )
-    return block + (system or "")
-
-def _detect_tier(user_input, context):
-    lower = user_input.lower()
-    state = context["state_manager"]
-    
-    tier1_keywords = ["domain expansion", "domain expand", "bankai", "ultimate", "maximum", "overdrive", "special attack", "field expansion"] 
-    if any(k in lower for k in tier1_keywords):
-        return "tier1"
-
-    seen = context.get("seen_techniques",[])
-    for tech_name in state.techniques.keys():
-        if tech_name.lower() in lower and tech_name not in seen:
-            return "tier1"
-
-    tier2_keywords =["attack", "hit", "strike", "slash", "blast", "fire", "throw", "punch", "kick", "deploy", "activate", "counter", "block", "dodge"]
-    if any(k in lower for k in tier2_keywords):
-        return "tier2"
-
-    return "tier3"
 
 def _update_seen_techniques(user_input, context):
     state = context["state_manager"]

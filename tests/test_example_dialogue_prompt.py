@@ -5,8 +5,75 @@ from engine.authoring import (
     character_example_dialogue_for_prompt,
     character_voice_cues_for_intent,
     expand_dialogue_placeholders,
+    npc_qualifies_for_voice_example,
+    select_npcs_for_voice_examples,
 )
 from engine.context import _char_to_narrator_block, build_decision_prompt
+from engine.context.prompts.blocks import global_inventory_prompt_block
+
+
+def _char_with_inventory():
+    return {
+        "name": "Kim Pine",
+        "appearance": "Short red hair.",
+        "state": {
+            "inventory": [{"id": "splintered-drumsticks", "qty": 2}],
+            "stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10},
+        },
+    }
+
+
+def test_social_narrator_omits_inventory_from_character_block():
+    char = _char_with_inventory()
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": True,
+        "systems": {"inventory": True},
+        "_dpr_mode": "social",
+        "state_manager": type("SM", (), {"world_name": "test", "items_catalog": {}})(),
+    }
+    block = _char_to_narrator_block(char, turn_count=1, context=ctx)
+    assert "**Inventory:**" not in block
+    assert "splintered" not in block.lower()
+
+
+def test_combat_narrator_keeps_inventory_on_character_block():
+    char = _char_with_inventory()
+    ctx = {
+        "user_character": "player",
+        "characters": [char],
+        "use_inventory": True,
+        "systems": {"inventory": True},
+        "_dpr_mode": "combat",
+        "state_manager": type(
+            "SM",
+            (),
+            {
+                "world_name": "test",
+                "items_catalog": {
+                    "splintered-drumsticks": {
+                        "id": "splintered-drumsticks",
+                        "name": "Splintered drumsticks",
+                    }
+                },
+            },
+        )(),
+    }
+    block = _char_to_narrator_block(char, turn_count=1, context=ctx)
+    assert "**Inventory:**" in block
+    assert "Splintered drumsticks" in block or "splintered" in block.lower()
+
+
+def test_social_narrator_omits_global_inventory_block():
+    ctx = {
+        "_dpr_mode": "social",
+        "use_inventory": True,
+        "systems": {"inventory": True},
+        "global_inventory": [{"id": "ember-salt", "qty": 1}],
+        "state_manager": type("SM", (), {"items_catalog": {}})(),
+    }
+    assert global_inventory_prompt_block(ctx) == ""
 
 
 def test_expand_st_placeholders():
@@ -141,6 +208,49 @@ def test_example_dialogue_in_player_narrator_block():
     block = _char_to_narrator_block(char, turn_count=0, context=ctx)
     assert "Example dialogue" in block
     assert "Flat delivery" in block
+
+
+def test_voice_reference_examples_only_no_speech_style_duplicate():
+    char = {
+        "name": "Test NPC",
+        "speech_style": "Monotone and dry.",
+        "mes_example": '{{char}}: "Flat delivery."',
+    }
+    voice = build_npc_voice_reference_block([char], user="player", world="test")
+    assert "Flat delivery" in voice
+    assert "**Speech style:**" not in voice
+
+
+def test_select_voice_examples_pushes_out_heard_idle_npc():
+    mira = {"name": "Mira Ashford", "mes_example": '{{char}}: "Gate closed."'}
+    ren = {"name": "Ren Carver", "mes_example": '{{char}}: "Toll up."'}
+    idle = {"name": "Quiet Guard", "mes_example": '{{char}}: "…"'}
+    history = [
+        {"role": "narrator", "content": "Mira watches the void."},
+        {
+            "role": "narrator",
+            "content": (
+                '{"narration":"Ren leans on the booth. [[D1:Ren Carver]]",'
+                '"dialogue":[{"id":"D1","speaker":"Ren Carver","text":"Names for every cough."}]}'
+            ),
+        },
+    ]
+    assert npc_qualifies_for_voice_example("Quiet Guard", user_input="I ask Mira.", history=history) is True
+    assert npc_qualifies_for_voice_example("Ren Carver", user_input="I ask Mira.", history=history) is False
+    assert npc_qualifies_for_voice_example("Mira Ashford", user_input="I ask Mira.", history=history) is True
+    picked = select_npcs_for_voice_examples(
+        [mira, ren, idle],
+        user_input="I ask Mira.",
+        history=history,
+        max_npcs=2,
+    )
+    # Addressed first, then recent speakers; idle unheard stays out when capped.
+    assert [c["name"] for c in picked] == ["Mira Ashford", "Ren Carver"]
+
+
+def test_select_voice_examples_includes_unheard_npc():
+    npc = {"name": "New Arrival", "mes_example": '{{char}}: "Hello."'}
+    assert npc_qualifies_for_voice_example("New Arrival", user_input="Look around.", history=[]) is True
 
 
 def test_npc_examples_go_to_voice_reference_not_profile():

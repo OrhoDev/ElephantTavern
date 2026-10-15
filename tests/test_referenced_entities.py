@@ -179,6 +179,30 @@ def test_status_mention_indexed():
     assert any(h["kind"] == "status" for h in debug["hits"])
 
 
+def test_social_mode_drops_unheld_status_blurbs():
+    state = _mock_state(
+        statuses={
+            "burning": {
+                "id": "burning",
+                "name": "Burning",
+                "description": "On fire — heavy HP loss each turn.",
+            }
+        },
+    )
+    context = {
+        "state_manager": state,
+        "characters": [{"name": "Kim Pine", "state": {"conditions": []}}],
+        "systems": {"referenced_entities": True},
+        "_dpr_mode": "social",
+        "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
+    }
+    block, debug = build_referenced_entities_block(
+        context, "The grey Toronto light is beginning to fade near the fire exit."
+    )
+    assert "Burning" not in block
+    assert not any(h["kind"] == "status" for h in debug["hits"])
+
+
 def test_clear_referenced_entity_warm_drops_world_key():
     state = MagicMock()
     state.world_name = "test"

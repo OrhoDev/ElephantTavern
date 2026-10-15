@@ -53,8 +53,9 @@ def test_compact_narration_system_shortens_compiled_prompt():
         context={},
         economy={"compact_narration_system": True},
     )
-    assert "<style_constraints>" in full
-    assert "<style_constraints>" not in compact
+    assert "Write like competent fiction" in full
+    assert "Write like competent fiction" not in compact
+    assert "Positive form" in compact
     assert len(compact) < len(full)
 
 

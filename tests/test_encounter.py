@@ -422,6 +422,25 @@ def test_site_change_keeps_companion_not_injected_at_old_site():
     assert "Kim Pine" in [c["name"] for c in ctx["characters"]]
 
 
+def test_player_head_out_without_site_change_keeps_cast():
+    from engine.presence.occupancy import drop_locals_before_site_transfer
+
+    ctx = _cafe_context(scene="Practice room")
+    ctx["characters"] = [
+        {"name": "Jack Doyle", "type": "persona", "state": {}},
+        {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+        {"name": "Stephen Stills", "character_id": "stephen_stills", "state": {}},
+    ]
+    ui = '*With that, I grab my parka and head out.*\n"I\'ll call you when I find him, man."'
+    dropped = drop_locals_before_site_transfer(ctx, user_input=ui, narration="Kim stays behind.")
+    assert dropped == []
+    assert [c["name"] for c in ctx["characters"]] == [
+        "Jack Doyle",
+        "Kim Pine",
+        "Stephen Stills",
+    ]
+
+
 def test_site_change_keeps_companion_not_authored_at_old_site():
     ctx = _cafe_context()
     try_schedule_encounter(ctx)

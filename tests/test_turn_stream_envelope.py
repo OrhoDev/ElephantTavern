@@ -26,3 +26,29 @@ def test_turn_regenerate_request_accepts_stream_flag():
     req = play_mod.TurnRegenerateRequest(stream=True, user_input="hello")
     assert req.stream is True
     assert req.user_input == "hello"
+
+
+def test_play_stream_ndjson_order_chunk_before_content_ready():
+    """Contract: narrator chunks must precede content_ready (then API adds sync_complete)."""
+
+    async def _collect_types():
+        from engine.pipeline.turn import TurnPipeline
+
+        tp = TurnPipeline.__new__(TurnPipeline)
+        queue: asyncio.Queue = asyncio.Queue()
+        tp.stream_events = queue
+        await tp._emit_play_stream_phase("preparing", "Preparing turn…")
+        await tp._emit_stream_event("chunk", text="Hello")
+        await tp._emit_stream_event(
+            "content_ready",
+            narration_text="Hello",
+            panels=[{"type": "narration", "text": "Hello"}],
+        )
+        types = []
+        while not queue.empty():
+            types.append((await queue.get()).get("type"))
+        return types
+
+    types = asyncio.run(_collect_types())
+    assert types.index("chunk") < types.index("content_ready")
+    assert types[0] == "stream_phase"

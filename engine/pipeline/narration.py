@@ -9,7 +9,7 @@ _NARRATION_OPEN_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _STREAM_ERROR_RE = re.compile(r"\[Stream Error:[^\]]*\]", re.IGNORECASE)
-_AUX_NARRATOR_TAG_NAMES = ("music_mood", "scene_update", "world_update", "analysis")
+_AUX_NARRATOR_TAG_NAMES = ("scene_update", "world_update", "analysis")
 
 
 def _strip_auxiliary_narrator_tags(text: str) -> str:

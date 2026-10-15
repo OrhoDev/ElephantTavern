@@ -31,7 +31,12 @@ class DialogueFilledEvent:
     text: str
 
 
-StreamEvent = Union[NarrationTextEvent, MarkerEvent, DialogueFilledEvent]
+@dataclass
+class StreamPhaseEvent:
+    phase: str
+
+
+StreamEvent = Union[NarrationTextEvent, MarkerEvent, DialogueFilledEvent, StreamPhaseEvent]
 
 
 class DialogueItemStreamParser:
@@ -229,6 +234,7 @@ class NarrationDialogueStreamParser:
                 yield event
             if self._narration_scanner.done:
                 self._mode = "dialogue"
+                yield StreamPhaseEvent(phase="dialogue")
                 self._dialogue_scanner.activate()
                 idx = self._raw_buffer.find('"dialogue"')
                 if idx >= 0:

@@ -70,6 +70,38 @@ def test_init_ashfall_and_slash_command_without_llm():
     assert init.status_code == 200, init.text
     assert GAME_SESSION.get("context")
 
+
+def test_init_applies_starting_atmosphere_fields():
+    GAME_SESSION.clear()
+    init = asyncio.run(
+        _client_post(
+            "/api/init",
+            {
+                "world": "ashfall_crossing",
+                "mode": "api",
+                "characters": ["jordan_reed"],
+                "user_character": "jordan_reed",
+                "persona_id": "jordan_reed",
+                "scene": "Crossing Gate",
+                "play_profile": "adaptive",
+                "start_day": 3,
+                "start_clock_minutes": 19 * 60 + 30,
+                "start_weekday": 4,
+                "weather": "light ash fall",
+                "temp": "cold",
+            },
+        )
+    )
+    assert init.status_code == 200, init.text
+    ctx = GAME_SESSION.get("context") or {}
+    ch = ctx.get("chrono") or {}
+    sp = ctx.get("session_prefs") or {}
+    assert ch.get("day") == 3
+    assert ch.get("minutes") == 19 * 60 + 30
+    assert int(ch.get("start_weekday", 0)) == 4
+    assert sp.get("weather") == "light ash fall"
+    assert sp.get("temp") == "cold"
+
     turn = asyncio.run(_client_post("/api/turn", {"user_input": "/help", "stream": False}))
     assert turn.status_code == 200, turn.text
     data = turn.json()

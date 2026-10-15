@@ -125,8 +125,7 @@ def _find_roster_mention(text: str, roster: List[str], player_name: Optional[str
     if not text or not roster:
         return None
     player_low = str(player_name or "").strip().lower()
-    hay = str(text)
-    hay_low = hay.lower()
+    hay_low = str(text).lower()
     best: Optional[str] = None
     best_idx = -1
     for name in sorted(roster, key=len, reverse=True):
@@ -136,6 +135,40 @@ def _find_roster_mention(text: str, roster: List[str], player_name: Optional[str
         if idx > best_idx:
             best_idx = idx
             best = name
+        first = name.split()[0].lower() if name.split() else ""
+        if len(first) >= 2:
+            for m in re.finditer(rf"\b{re.escape(first)}\b(?:'s)?", hay_low):
+                if m.start() > best_idx:
+                    best_idx = m.start()
+                    best = name
+    return best
+
+
+def _find_first_roster_mention(
+    text: str,
+    roster: List[str],
+    player_name: Optional[str] = None,
+) -> Optional[str]:
+    """Earliest roster name in text — good for the first inline quote on a line."""
+    if not text or not roster:
+        return None
+    player_low = str(player_name or "").strip().lower()
+    hay_low = str(text).lower()
+    best: Optional[str] = None
+    best_idx = 10**9
+    for name in roster:
+        if player_low and name.lower() == player_low:
+            continue
+        idx = hay_low.find(name.lower())
+        if idx >= 0 and idx < best_idx:
+            best_idx = idx
+            best = name
+        first = name.split()[0].lower() if name.split() else ""
+        if len(first) >= 2:
+            m = re.search(rf"\b{re.escape(first)}\b(?:'s)?", hay_low)
+            if m and m.start() < best_idx:
+                best_idx = m.start()
+                best = name
     return best
 
 
@@ -154,7 +187,7 @@ def _infer_speaker_from_roster_attribution(
         esc = re.escape(name)
         if re.search(rf"{esc}\s+{_ATTR_VERB}\b", text, re.I):
             return _sanitize_speaker(name)
-    return _find_roster_mention(text, roster, player_name)
+    return None
 
 
 def _infer_speaker_from_after_quote(
@@ -205,6 +238,36 @@ def _infer_speaker_from_attribution(before: str, last_mentioned: Optional[str], 
             return name
     if last_mentioned and player_low and str(last_mentioned).strip().lower() == player_low:
         return None
+    return None
+
+
+def _infer_inline_quote_speaker(
+    before: str,
+    between: str,
+    last_mentioned: Optional[str],
+    *,
+    quote_index: int,
+    roster: Optional[List[str]] = None,
+    player_name: Optional[str] = None,
+) -> Optional[str]:
+    """Attribute inline ``"…"`` speech on a single prose line."""
+    roster = roster or []
+    hit = _infer_speaker_from_attribution(before, last_mentioned, player_name, roster)
+    if hit:
+        return hit
+    hit = _infer_speaker_from_after_quote(between, before, roster, player_name)
+    if hit:
+        return hit
+    if quote_index == 0:
+        hit = _find_first_roster_mention(before, roster, player_name)
+        if hit:
+            return _sanitize_speaker(hit)
+    tail = before[-80:] if len(before) > 80 else before
+    hit = _find_roster_mention(tail, roster, player_name)
+    if hit:
+        return _sanitize_speaker(hit)
+    if last_mentioned:
+        return _sanitize_speaker(last_mentioned)
     return None
 
 
@@ -291,14 +354,17 @@ def _parse_mixed_line(
     out: List[Dict[str, Any]] = []
     cursor = 0
     speaker_used = False
+    dialogue_quote_index = 0
 
     def push_plain(plain: str) -> None:
         nonlocal last_mentioned
         for chunk in _sentence_chunks(plain):
             out.append({"type": "narration", "text": chunk})
-            who = _find_last_mentioned(chunk, player_name)
+            who = _find_roster_mention(chunk, roster or [], player_name) or _find_last_mentioned(
+                chunk, player_name
+            )
             if who and not _is_invalid_speaker(who):
-                last_mentioned = who
+                last_mentioned = _sanitize_speaker(who) or last_mentioned
 
     for fi, item in enumerate(found):
         before = working[cursor : item.start()].strip()
@@ -328,12 +394,15 @@ def _parse_mixed_line(
                 speaker = speaker_prefix
                 speaker_used = True
             else:
-                speaker = (
-                    _infer_speaker_from_attribution(before, last_mentioned, player_name, roster)
-                    or _infer_speaker_from_after_quote(
-                        between, before, roster or [], player_name
-                    )
+                speaker = _infer_inline_quote_speaker(
+                    before,
+                    between,
+                    last_mentioned,
+                    quote_index=dialogue_quote_index,
+                    roster=roster,
+                    player_name=player_name,
                 )
+            dialogue_quote_index += 1
             panel = {"type": "dialogue", "text": txt}
             speaker = _sanitize_speaker(speaker)
             player_low = str(player_name or "").strip().lower()

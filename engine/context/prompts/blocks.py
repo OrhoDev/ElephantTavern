@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 from engine.agenda_manager import get_active_agendas
 from engine.analyst.attributes import filter_attributes_for_prompt, is_mood_attribute
@@ -18,7 +19,7 @@ from engine.relationship_context import (
     format_edge_with_backstory,
     resolve_relationship_backstory,
 )
-from engine.context.prompts.system import _clamp_plain_text
+from engine.context.prompts.system import _clamp_plain_text, _truncate_at_word_boundary
 
 
 def _humanize_schema_field_name(name: str) -> str:
@@ -57,12 +58,27 @@ def _world_fields_prompt_lines(character: dict, context: dict) -> list:
             ordered_keys.append(ks)
             seen.add(ks)
     lines: list[str] = []
+    social = _narrator_social_scene(context)
     for key in ordered_keys:
+        if social and str(key).strip().lower() in _SOCIAL_OMIT_WORLD_FIELD_KEYS:
+            continue
         val = _format_world_field_value(wf.get(key))
         if not val:
             continue
         lines.append(f"**{_humanize_schema_field_name(key)}:** {val}")
     return lines
+
+
+def _narrator_social_scene(context: Optional[dict]) -> bool:
+    ctx = context if isinstance(context, dict) else {}
+    if ctx.get("combat_active"):
+        return False
+    return str(ctx.get("_dpr_mode") or "").strip().lower() == "social"
+
+
+_SOCIAL_OMIT_WORLD_FIELD_KEYS = frozenset(
+    {"level", "rating", "band_affiliation", "combat_behavior", "base_techniques"}
+)
 
 
 def _char_to_narrator_block(
@@ -94,7 +110,8 @@ def _char_to_narrator_block(
     )
 
     ctx = context or {}
-    vitals_line = format_vitals_line(character, ctx)
+    social_narrator = _narrator_social_scene(ctx)
+    vitals_line = format_vitals_line(character, ctx) if not social_narrator else ""
     user = user_character_label_for_prompt(ctx)
     world = ""
     sm = ctx.get("state_manager")
@@ -114,6 +131,7 @@ def _char_to_narrator_block(
             profile_bits.append(f"**{label}:** {v}")
 
     from engine.authoring import character_example_dialogue_for_prompt, expand_dialogue_placeholders
+    from engine.inventory import effective_inventory_for_character
 
     char_name = str(character.get("name") or "")
 
@@ -142,6 +160,7 @@ def _char_to_narrator_block(
         user=user,
         world=world,
         max_chars=900,
+        cadence=True,
     )
     example_block_full = ""
     example_block_pruned = ""
@@ -156,6 +175,7 @@ def _char_to_narrator_block(
             user=user,
             world=world,
             voice_anchor_only=True,
+            cadence=True,
         )
         if anchor:
             example_block_pruned = f"\n**Voice:** {anchor}\n"
@@ -166,13 +186,17 @@ def _char_to_narrator_block(
     systems = ctx.get("systems") or {}
     use_inventory = bool(ctx.get("use_inventory", True))
     inventory_enabled = use_inventory and systems.get("inventory", True) is not False
+    _item_catalog = None
+    if sm is not None:
+        _item_catalog = getattr(sm, "items_catalog", None)
+    _inv_list = effective_inventory_for_character(character, attrs, catalog=_item_catalog)
     inv_full = (
-        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=320)
+        format_inventory_for_prompt(_inv_list, max_chars=320, catalog=_item_catalog)
         if inventory_enabled
         else "suppressed (inventory system disabled)"
     )
     inv_pruned = (
-        format_inventory_for_prompt(character.get("state", {}).get("inventory") or [], max_chars=200)
+        format_inventory_for_prompt(_inv_list, max_chars=200, catalog=_item_catalog)
         if inventory_enabled
         else "suppressed (inventory system disabled)"
     )
@@ -186,7 +210,11 @@ def _char_to_narrator_block(
         appearance = _expand_profile_text(character.get('appearance', ''))
         if appearance:
             lines.append(f"**Appearance:** {appearance}")
-        if inv_full and inv_full != "suppressed for this RP style":
+        if (
+            not social_narrator
+            and inv_full
+            and inv_full != "suppressed for this RP style"
+        ):
             lines.append(f"**Inventory:** {inv_full}")
         lines.extend(world_field_lines)
         goals = ", ".join(character.get('goals', []))
@@ -200,10 +228,11 @@ def _char_to_narrator_block(
         speech = _expand_profile_text(character.get('speech_style') or '')
         if speech:
             lines.append(f"**Speech Style:** {speech}")
-        if base_techniques != 'none':
-            lines.append(f"**Base Techniques:** {base_techniques}")
-        if unlocked_techniques != 'none':
-            lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
+        if not social_narrator:
+            if base_techniques != 'none':
+                lines.append(f"**Base Techniques:** {base_techniques}")
+            if unlocked_techniques != 'none':
+                lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
         if example_block_full and not is_npc_profile and not omit_voice_examples:
             lines.append(example_block_full)
         return "\n".join(lines)
@@ -214,18 +243,23 @@ def _char_to_narrator_block(
         appearance = _expand_profile_text(character.get("appearance", ""))
         if appearance:
             lines.append(f"**Appearance:** {appearance}")
-        if inv_pruned and inv_pruned != "suppressed for this RP style":
+        if (
+            not social_narrator
+            and inv_pruned
+            and inv_pruned != "suppressed for this RP style"
+        ):
             lines.append(f"**Inventory:** {inv_pruned}")
         lines.extend(world_field_lines)
-        combat_b = _expand_profile_text(character.get("combat_behavior") or "")
-        if combat_b:
-            if len(combat_b) > 240:
-                combat_b = combat_b[:237].rstrip() + "…"
-            lines.append(f"**Combat behavior:** {combat_b}")
-        if base_techniques != 'none':
-            lines.append(f"**Base Techniques:** {base_techniques}")
-        if unlocked_techniques != 'none':
-            lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
+        if not social_narrator:
+            combat_b = _expand_profile_text(character.get("combat_behavior") or "")
+            if combat_b:
+                if len(combat_b) > 240:
+                    combat_b = _truncate_at_word_boundary(combat_b, 240)
+                lines.append(f"**Combat behavior:** {combat_b}")
+            if base_techniques != 'none':
+                lines.append(f"**Base Techniques:** {base_techniques}")
+            if unlocked_techniques != 'none':
+                lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
         goals = ", ".join(character.get("goals") or [])
         if goals:
             lines.append(f"**Goals:** {goals}")
@@ -240,7 +274,7 @@ def _char_to_narrator_block(
         )
         if psych:
             if len(psych) > 420:
-                psych = psych[:417].rstrip() + "…"
+                psych = _truncate_at_word_boundary(psych, 420)
             lines.append(f"**Psychology:** {psych}")
         if not is_npc_profile:
             if not omit_voice_examples and use_full_example and example_block_full:
@@ -300,7 +334,12 @@ def _visible_history_beat_count(context: dict) -> int:
 
 
 def history_window_turn_numbers(context: dict) -> list[int]:
-    """Turn numbers already quoted in `<history>`; memory lanes must not repeat them."""
+    """Turn numbers already quoted in `<history>`; memory lanes must not repeat them.
+
+    After turn N finishes, ``turn_count`` is N while the beat is still held in
+    ``_pending_turn`` — ``<history>`` only gains it on the next submit. Exclude
+    against the last committed history beat, not the pending story number.
+    """
     try:
         current_turn = int(context.get("turn_count") or 0)
     except (TypeError, ValueError):
@@ -308,8 +347,19 @@ def history_window_turn_numbers(context: dict) -> list[int]:
     beats = _visible_history_beat_count(context)
     if current_turn <= 0 or beats <= 0:
         return []
-    first_visible = max(1, current_turn - beats + 1)
-    return list(range(first_visible, current_turn + 1))
+    last_visible = current_turn
+    pending = context.get("_pending_turn")
+    if isinstance(pending, dict):
+        try:
+            pending_turn = int(pending.get("turn_number") or 0)
+        except (TypeError, ValueError):
+            pending_turn = 0
+        if pending_turn > 0 and pending_turn == current_turn:
+            last_visible = current_turn - 1
+    if last_visible <= 0:
+        return []
+    first_visible = max(1, last_visible - beats + 1)
+    return list(range(first_visible, last_visible + 1))
 
 
 def strip_injectable_history_overlap(
@@ -390,7 +440,11 @@ def _build_scene_social_map(context: dict) -> str:
                 bits.append(f"{t} — {memo}")
             else:
                 backstory = resolve_relationship_backstory(char, t, world_id=world_id)
-                bits.append(format_edge_with_backstory(t, str(rel or "").strip(), backstory))
+                bits.append(
+                    format_edge_with_backstory(
+                        t, str(rel or "").strip(), backstory, max_backstory=140
+                    )
+                )
 
         for enemy in char.get("enemies") or []:
             en = str(enemy or "").strip()
@@ -416,7 +470,9 @@ def _build_scene_social_map(context: dict) -> str:
                         backstory = resolve_relationship_backstory(pc, cname, world_id=world_id)
                         bits.append(
                             "toward "
-                            + format_edge_with_backstory(pc_name, str(rel or "").strip(), backstory)
+                            + format_edge_with_backstory(
+                                pc_name, str(rel or "").strip(), backstory, max_backstory=140
+                            )
                         )
 
         for row in live_rels:
@@ -443,7 +499,16 @@ def _build_scene_social_map(context: dict) -> str:
         return "No established relationships in scene data - infer hostility from psychology, goals, and world lore."
     body = "\n".join(lines)
     if len(body) > _SCENE_SOCIAL_MAP_MAX_CHARS:
-        body = _clamp_plain_text(body, _SCENE_SOCIAL_MAP_MAX_CHARS)
+        kept: list[str] = []
+        for line in lines:
+            candidate = "\n".join(kept + [line])
+            if len(candidate) > _SCENE_SOCIAL_MAP_MAX_CHARS:
+                break
+            kept.append(line)
+        if kept:
+            body = "\n".join(kept)
+        else:
+            body = _truncate_at_word_boundary(lines[0], _SCENE_SOCIAL_MAP_MAX_CHARS)
     return body
 
 
@@ -529,7 +594,7 @@ def _build_deterministic_state_block(context, *, slim_for_narrator: bool = False
             prefix = key.split(".", 1)[0] if "." in key else "misc"
             if prefix in _SUPPRESSED_ATTR_CATEGORIES:
                 continue
-            if slim_for_narrator and prefix == "status":
+            if slim_for_narrator and prefix in ("status", "inventory"):
                 continue
             short_key = key.split(".", 1)[1] if "." in key else key
             categories.setdefault(prefix, {})[short_key] = val
@@ -570,7 +635,8 @@ def _build_deterministic_state_block(context, *, slim_for_narrator: bool = False
 
     result = "\n".join(lines)
     if len(result) > max_chars:
-        result = result[:max_chars - 40].rstrip() + "\n[… state block truncated …]"
+        trimmed = _truncate_at_word_boundary(result, max(80, max_chars - 40))
+        result = trimmed + "\n[… state block truncated …]"
     return result
 
 def _build_active_relations_block(context) -> str:
@@ -620,33 +686,31 @@ def _build_active_relations_block(context) -> str:
 # --- Session atmosphere / inventory / narration length ---
 
 
-def session_atmosphere_block(context) -> str:
-    """Player-set weather / temperature labels from session customization."""
+def session_prefs_atmosphere_lines(context) -> list[str]:
+    """Weather / temperature from session customization (empty strings omitted)."""
     sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
+    lines: list[str] = []
     weather = str(sp.get("weather") or "").strip()
     temp = str(sp.get("temp") or "").strip()
-    if not weather and not temp:
-        return ""
-    lines = []
     if weather:
-        lines.append(f"Weather: {weather}")
+        lines.append(f"Weather: {weather[:120]}")
     if temp:
-        lines.append(f"Temperature: {temp}")
+        lines.append(f"Temperature: {temp[:80]}")
+    return lines
+
+
+def session_atmosphere_block(context) -> str:
+    """Player-set weather / temperature labels from session customization."""
+    lines = session_prefs_atmosphere_lines(context)
+    if not lines:
+        return ""
     return "<session_atmosphere>\n" + "\n".join(lines) + "\n</session_atmosphere>\n"
 
 
 def narration_length_hint(context) -> str:
-    """Map session verbosity + response_length to a narrator directive."""
-    sp = context.get("session_prefs") if isinstance(context.get("session_prefs"), dict) else {}
-    pref = str(sp.get("narration_verbosity") or "").strip().lower()
-    rl = str(context.get("response_length") or "medium").strip().lower()
-    if pref not in {"brief", "normal", "vivid"}:
-        pref = {"short": "brief", "medium": "normal", "long": "vivid"}.get(rl, "normal")
-    return {
-        "brief": "Narration length: brief — at least 2–4 tight sentences; still resolve the beat fully.",
-        "normal": "Narration length: standard — one full paragraph (roughly 4–8 sentences); complete the beat before stopping.",
-        "vivid": "Narration length: vivid — a rich paragraph with sensory detail and emotional texture; end promptly once the beat lands.",
-    }.get(pref, "Narration length: standard — one full paragraph (roughly 4–8 sentences).")
+    from engine.narration_pacing import narration_length_hint as _hint
+
+    return _hint(context)
 
 
 def global_inventory_prompt_block(context) -> str:
@@ -655,16 +719,24 @@ def global_inventory_prompt_block(context) -> str:
         return ""
     if not bool(context.get("use_inventory", True)):
         return ""
+    if _narrator_social_scene(context):
+        return ""
     rp_style = str(context.get("rp_style") or "balanced").strip().lower()
     if rp_style in {"romance", "slice", "slice_of_life"}:
         return ""
     inv = context.get("global_inventory") or []
     if not inv:
         return ""
+    _item_catalog = None
+    sm = context.get("state_manager")
+    if sm is not None:
+        _item_catalog = getattr(sm, "items_catalog", None)
     parts = []
     for it in inv[:30]:
         if isinstance(it, dict):
-            nm = str(it.get("name") or it.get("id") or "?")
+            from engine.inventory import item_prompt_label
+
+            nm = item_prompt_label(it, _item_catalog)
             qty = int(it.get("qty", 1) or 1)
             parts.append(f"{nm} ×{qty}" if qty != 1 else nm)
         else:

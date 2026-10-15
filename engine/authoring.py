@@ -100,6 +100,52 @@ def _coerce_dialogue_examples(raw: Any) -> str:
     return str(raw).strip()
 
 
+_SCREENPLAY_LINE_RE = re.compile(r"^\s*(?P<who>[^:\n\[\]]{1,80}?)\s*:\s*(?P<body>.*)$")
+
+
+def narration_cadence_line(line: str) -> str:
+    """Turn ``Name: \"words\"`` into ``[Name] words`` so samples are not the reply shape."""
+    raw = str(line or "").strip()
+    if not raw:
+        return ""
+    match = _SCREENPLAY_LINE_RE.match(raw)
+    if not match:
+        return raw
+    who = match.group("who").strip()
+    body = match.group("body").strip()
+    if len(body) >= 2 and body[0] in "\"“«" and body[-1] in "\"”»":
+        body = body[1:-1].strip()
+    if not who or not body:
+        return raw
+    return f"[{who}] {body}"
+
+
+def narration_cadence_block(text: str) -> str:
+    return "\n".join(
+        narration_cadence_line(line) if line.strip() else ""
+        for line in str(text or "").splitlines()
+    )
+
+
+def voice_sample_without_player_lines(text: str, user: str) -> str:
+    """Drop [PlayerName] lines from NPC voice samples so the narrator is not scripted as the PC."""
+    user_key = str(user or "").strip().lower()
+    if not user_key:
+        return str(text or "")
+    kept: list[str] = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            kept.append("")
+            continue
+        if stripped.startswith("[") and "]" in stripped:
+            who = stripped[1 : stripped.index("]")].strip().lower()
+            if who == user_key or user_key in who or who in user_key:
+                continue
+        kept.append(line)
+    return "\n".join(kept).strip()
+
+
 def character_example_dialogue_for_prompt(
     character: Dict[str, Any],
     *,
@@ -107,6 +153,7 @@ def character_example_dialogue_for_prompt(
     world: str = "",
     max_chars: Optional[int] = None,
     voice_anchor_only: bool = False,
+    cadence: bool = False,
 ) -> str:
     """
     Build an example-dialogue block from mes_example / example_dialogue / dialogue_templates.
@@ -144,11 +191,15 @@ def character_example_dialogue_for_prompt(
         for line in expanded.splitlines():
             line = line.strip()
             if line and not line.startswith("<") and not line.startswith("[") and not line.startswith("#"):
+                if cadence:
+                    line = narration_cadence_line(line)
                 anchor = line[:100].rstrip() + ("…" if len(line) > 100 else "")
                 return anchor
         return expanded[:100].rstrip() + ("…" if len(expanded) > 100 else "")
     if max_chars is not None and max_chars > 0 and len(expanded) > max_chars:
         expanded = expanded[: max_chars - 1].rstrip() + "…"
+    if cadence:
+        return narration_cadence_block(expanded)
     return expanded
 
 
@@ -174,15 +225,183 @@ def character_voice_cues_for_intent(
     return " ".join(cues).strip()
 
 
+_NAME_IN_TEXT_RE_CACHE: Dict[str, re.Pattern[str]] = {}
+
+
+def _name_mentioned_in_text(character_name: str, text: str) -> bool:
+    """Whole-word match on full display name or first token (for addressed NPC detection)."""
+    blob = str(text or "")
+    if not blob.strip():
+        return False
+    full = str(character_name or "").strip()
+    if not full:
+        return False
+    parts = full.split()
+    tokens = [full]
+    if parts and parts[0].lower() != full.lower():
+        tokens.append(parts[0])
+    for token in tokens:
+        key = token.lower()
+        pat = _NAME_IN_TEXT_RE_CACHE.get(key)
+        if pat is None:
+            pat = re.compile(rf"(?i)\b{re.escape(token)}\b")
+            _NAME_IN_TEXT_RE_CACHE[key] = pat
+        if pat.search(blob):
+            return True
+    return False
+
+
+def npc_named_in_narrator_history(character_name: str, history: Optional[List[Any]]) -> bool:
+    """True when a narrator history row mentions this character (player rows ignored)."""
+    from engine.turn_history import ROLE_NARRATOR, history_entry_content, history_entry_role
+
+    name = str(character_name or "").strip()
+    if not name:
+        return False
+    for idx, row in enumerate(history or []):
+        if history_entry_role(row, index=idx) != ROLE_NARRATOR:
+            continue
+        if _name_mentioned_in_text(name, history_entry_content(row, index=idx)):
+            return True
+    return False
+
+
+def _recent_narrator_speakers(history: Optional[List[Any]], *, limit: int = 2) -> List[str]:
+    """Most recent NPC display names that spoke in narrator history (newest first)."""
+    from engine.turn_history import ROLE_NARRATOR, history_entry_content, history_entry_role
+
+    found: List[str] = []
+    seen: set[str] = set()
+
+    def _push(name: str) -> bool:
+        n = str(name or "").strip()
+        key = n.lower()
+        if not n or key == "narrator" or key in seen:
+            return False
+        seen.add(key)
+        found.append(n)
+        return len(found) >= limit
+
+    rows = list(history or [])
+    for idx in range(len(rows) - 1, -1, -1):
+        if history_entry_role(rows[idx], index=idx) != ROLE_NARRATOR:
+            continue
+        content = history_entry_content(rows[idx], index=idx)
+        for m in re.finditer(r'"speaker"\s*:\s*"([^"]+)"', content):
+            if _push(m.group(1)):
+                return found
+        for m in re.finditer(r"\[\[D\d+:([^\]]+)\]\]", content):
+            if _push(m.group(1)):
+                return found
+        for m in re.finditer(
+            r"(?m)^([A-Z][\w'\-]+(?:\s+[A-Z][\w'\-]+){0,3})\s*:\s*[\"“]",
+            content,
+        ):
+            if _push(m.group(1)):
+                return found
+    return found
+
+
+def npc_qualifies_for_voice_example(
+    character_name: str,
+    *,
+    user_input: str = "",
+    npc_decisions: str = "",
+    history: Optional[List[Any]] = None,
+    recent_speakers: Optional[List[str]] = None,
+) -> bool:
+    """
+    Include card example dialogue when the NPC is addressed, in the intent plan,
+    recently spoke, or has not yet appeared in narrator history.
+    """
+    name = str(character_name or "").strip()
+    if not name:
+        return False
+    if _name_mentioned_in_text(name, user_input):
+        return True
+    if _name_mentioned_in_text(name, npc_decisions):
+        return True
+    for speaker in recent_speakers or []:
+        if _names_match_fuzzy_local(name, speaker):
+            return True
+    if not npc_named_in_narrator_history(name, history):
+        return True
+    return False
+
+
+def _names_match_fuzzy_local(a: str, b: str) -> bool:
+    x = str(a or "").strip().lower()
+    y = str(b or "").strip().lower()
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    return x in y or y in x
+
+
+def select_npcs_for_voice_examples(
+    npc_characters: List[Dict[str, Any]],
+    *,
+    user_input: str = "",
+    npc_decisions: str = "",
+    history: Optional[List[Any]] = None,
+    max_npcs: int = 3,
+) -> List[Dict[str, Any]]:
+    """Filter scene NPCs to those who should receive example lines this turn.
+
+    Prefer addressed / planned speakers, then recent conversationalists, then
+    first-appearance NPCs. Cap so the block stays small.
+    """
+    recent = _recent_narrator_speakers(history, limit=2)
+    # Stable priority: addressed first, then recent speakers, then unheard.
+    addressed: List[Dict[str, Any]] = []
+    recent_hits: List[Dict[str, Any]] = []
+    unheard: List[Dict[str, Any]] = []
+    for npc in npc_characters or []:
+        if not isinstance(npc, dict):
+            continue
+        name = str(npc.get("name") or "").strip()
+        if not name:
+            continue
+        if _name_mentioned_in_text(name, user_input) or _name_mentioned_in_text(
+            name, npc_decisions
+        ):
+            addressed.append(npc)
+        elif any(_names_match_fuzzy_local(name, s) for s in recent):
+            recent_hits.append(npc)
+        elif not npc_named_in_narrator_history(name, history):
+            unheard.append(npc)
+    # Keep recent order matching recency (newest first).
+    ordered_recent: List[Dict[str, Any]] = []
+    for speaker in recent:
+        for npc in recent_hits:
+            if npc in ordered_recent:
+                continue
+            if _names_match_fuzzy_local(str(npc.get("name") or ""), speaker):
+                ordered_recent.append(npc)
+                break
+    out: List[Dict[str, Any]] = []
+    for bucket in (addressed, ordered_recent, unheard):
+        for npc in bucket:
+            if npc in out:
+                continue
+            out.append(npc)
+            if len(out) >= max(1, int(max_npcs or 3)):
+                return out
+    return out
+
+
 def build_npc_voice_reference_block(
     npc_characters: List[Dict[str, Any]],
     *,
     user: str = "",
     world: str = "",
     max_chars_per_npc: int = 900,
+    cadence: bool = True,
 ) -> str:
     """
-    Narrator-facing voice guide from card examples. Style reference only — not a script.
+    Narrator-facing example dialogue only (speech_style lives on profile blocks).
+    Style reference only — not a script.
     """
     if not npc_characters:
         return ""
@@ -198,32 +417,26 @@ def build_npc_voice_reference_block(
             user=user,
             world=world,
             max_chars=max_chars_per_npc,
+            cadence=cadence,
         )
-        speech = expand_dialogue_placeholders(
-            str(npc.get("speech_style") or "").strip(),
-            user=user,
-            character_name=name,
-            world=world,
-        )
-        chunk_lines = [f"## {name}"]
-        if speech:
-            chunk_lines.append(f"**Speech style:** {speech[:240]}")
-        if ex:
-            chunk_lines.append(
-                "**Example dialogue (voice guide — match tone and rhythm; write NEW lines for this scene):**\n"
-                f"{ex}"
-            )
-        elif speech:
-            chunk_lines.append("**Note:** No card examples on file; follow speech style and psychology.")
-        else:
+        if not ex:
             continue
+        ex = voice_sample_without_player_lines(ex, user)
+        if not ex.strip():
+            continue
+        chunk_lines = [
+            f"## {name}",
+            "**Example dialogue (voice guide — match tone and rhythm; write NEW lines for this scene):**\n"
+            f"{ex}",
+        ]
         sections.append("\n".join(chunk_lines))
     if not sections:
         return ""
     header = (
         "<voice_reference>\n"
-        "Use these samples to match how each NPC *sounds* — vocabulary, rhythm, attitude.\n"
-        "They are NOT a teleprompter: write fresh dialogue that fits the current <user_action>.\n"
+        "Cadence only: vocabulary, rhythm, attitude. Write new lines for this scene.\n"
+        "The sample's topic, place, and objects are not this scene. Answer <user_action>.\n"
+        "This layout is not your reply. Spoken lines in the reply are [[D1:Name]] markers.\n"
         "Never copy example lines verbatim.\n\n"
     )
     return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
@@ -474,8 +687,6 @@ def create_world_bundle(
 
     if not (world_dir / "techniques.json").exists():
         write_json_atomic(world_dir / "techniques.json", {}, ensure_ascii=True)
-
-    write_json_atomic(world_dir / "examples.json", default_examples_json())
 
     uni = world_dir / "universe.json"
     if not uni.exists():

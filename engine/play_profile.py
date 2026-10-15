@@ -23,7 +23,6 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "rules_validation": True,
     "analyst": True,
     "analyst_fast_path": False,
-    "analyst_durable_gate": False,
     "analyst_strict": False,
     "memory": True,
     "encounters": True,
@@ -70,9 +69,11 @@ def merge_systems(
     *,
     character_dm: bool = False,
     use_inventory: Optional[bool] = None,
-) -> Dict[str, bool]:
+) -> Dict[str, Any]:
     """Apply adaptive defaults, then explicit overrides from Customize / API."""
-    out = base_systems_for_profile(profile, character_dm=character_dm)
+    from engine.presence.config import DEFAULT_COOLDOWN_TURNS, DEFAULT_MAX_ARRIVALS
+
+    out: Dict[str, Any] = base_systems_for_profile(profile, character_dm=character_dm)
     if use_inventory is not None and not character_dm:
         out["inventory"] = bool(use_inventory)
     if not out.get("inventory"):
@@ -81,6 +82,16 @@ def merge_systems(
         for key, val in overrides.items():
             if key in out and isinstance(val, bool):
                 out[key] = val
+        for key, default in (
+            ("encounter_max_arrivals", DEFAULT_MAX_ARRIVALS),
+            ("encounter_cooldown_turns", DEFAULT_COOLDOWN_TURNS),
+        ):
+            if overrides.get(key) is None:
+                continue
+            try:
+                out[key] = max(0, int(overrides[key]))
+            except (TypeError, ValueError):
+                out[key] = default
     if not out.get("inventory"):
         out["inventory_emergent"] = False
     if not out.get("referenced_entities"):
@@ -95,7 +106,6 @@ def apply_analyst_strict_guards(systems: Dict[str, bool]) -> None:
         return
     systems["analyst"] = True
     systems["analyst_fast_path"] = False
-    systems["analyst_durable_gate"] = False
 
 
 def defer_analyst_for_systems(systems: Optional[Dict[str, Any]]) -> bool:

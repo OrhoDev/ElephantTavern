@@ -198,7 +198,7 @@ def all_providers_reachable(monkeypatch):
     monkeypatch.setattr("engine.llm_router._provider_available", lambda *_a, **_k: True)
 
 
-def test_groq_primary_with_anthropic_fallback_does_not_promise_incremental_json(
+def test_groq_primary_with_anthropic_fallback_streams_incrementally_when_both_reachable(
     all_providers_reachable,
 ):
     from engine.llm_router.structured_output import _reachable_tier
@@ -208,9 +208,9 @@ def test_groq_primary_with_anthropic_fallback_does_not_promise_incremental_json(
         ("anthropic", "claude-3-5-haiku-latest"),
     )
     tier = _reachable_tier(chain, None, None, {})
-    assert not tier_supports_incremental_stream(tier), (
-        "Anthropic cannot emit incremental JSON, so a chain that may fall through to it "
-        "must not take the incremental streaming path."
+    assert tier_supports_incremental_stream(tier), (
+        "Anthropic tool streams forward schema via input_json deltas; mixed chains may "
+        "use the incremental structured narrator path when every reachable hop supports it."
     )
 
 
@@ -341,11 +341,6 @@ def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline", lambda *a, **k: {"extractions": []}
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
 
@@ -384,11 +379,6 @@ def test_deferred_analyst_does_not_checkpoint_into_a_swapped_session(monkeypatch
         return {"extractions": []}
 
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _swap_session)
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
 
@@ -467,11 +457,6 @@ def test_deferred_analyst_does_not_commit_after_rewind_in_place(monkeypatch):
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: {"extractions": [], "ese_ledger": {"applied_ops": []}},
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     snap = dict(live_ctx)
@@ -504,9 +489,18 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
         "characters": [],
         "_regen_nonce": "old-1",
     }
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "Wallace Wells", "state": {"stats": {}}}]
     GAME_SESSION["context"] = live_ctx
     GAME_SESSION["session_id"] = "save-1"
-    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0}]
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "active_draft_index": 0,
+            "drafts": [{"panels": []}, {"panels": []}],
+            "_runtime": {"draft_contexts": [dict(live_ctx), dict(live_ctx)]},
+        }
+    ]
     GAME_SESSION["analyst_generation"] = 0
 
     checkpointed = []
@@ -514,13 +508,8 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline",
-        lambda *a, **k: {"extractions": []},
+        lambda *a, **k: {"extractions": [], "status": "success"},
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     pr.launch_deferred_analyst(
@@ -529,7 +518,7 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
             "memory_session_id": "sess-cp",
             "active_draft_index": 0,
         },
-        context_snapshot=dict(live_ctx),
+        context_snapshot=snap,
         turn_no=5,
     )
     bump_analyst_generation()
@@ -538,6 +527,10 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
     threads[0]()
 
     assert checkpointed == []
+    runtime = GAME_SESSION["turn_log"][-1]["_runtime"]
+    slot_chars = runtime["draft_contexts"][0].get("characters") or []
+    assert any(str(c.get("name") or "") == "Wallace Wells" for c in slot_chars)
+    assert live_ctx.get("characters") == []
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
@@ -562,11 +555,6 @@ def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: extracted.append("ran") or {"extractions": []},
     )
-    monkeypatch.setattr(
-        "engine.ese_apply.apply_ghost_commands_after_analyst",
-        lambda commands, ctx, vitals: ([], vitals),
-    )
-
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     pr.launch_deferred_analyst(

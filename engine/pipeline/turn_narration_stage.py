@@ -18,6 +18,16 @@ from engine.context import build_prompt, sanitize_kinetic_narration
 from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
 from engine.pipeline.narration import _extract_narration_from_response, _is_provider_error_text
 
+_NARRATION_QUALITY_MAX_ATTEMPTS = 3
+_NARRATION_MAX_TOKENS_CAP = 16384
+_NARRATION_TOKEN_BUMP = 2048
+_NARRATION_JSON_REPAIR_SUFFIX = (
+    "\n\n[REPAIR: Your last reply was not valid narrator JSON. "
+    "Return ONE JSON object only with keys narration and dialogue. "
+    "Use [[Dn:Speaker]] markers in narration and matching dialogue rows "
+    "(id, speaker, text). No prose-only paragraphs, fences, or XML tags.]"
+)
+
 
 class NarrationStages:
     """Narrator stream helpers and `_stage_llm_narration`."""
@@ -34,12 +44,12 @@ class NarrationStages:
         use_structured = bool(nar_kw.get("json_schema"))
 
         if self.stream_events is not None and use_structured:
-            from engine.narration_panels.dispatch import on_stream_event, segment_to_panel
             from engine.narration_panels.narration_stream import (
                 DialogueFilledEvent,
-                MarkerEvent,
                 NarrationTextEvent,
+                StreamPhaseEvent,
             )
+            from engine.llm_router import set_stream_status_emit
             from engine.llm_router.structured_output import (
                 document_to_legacy_text as legacy_from_doc,
                 stream_structured_narration,
@@ -50,79 +60,42 @@ class NarrationStages:
                 turn=int(tc.context.get("turn_count", 0)) + 1,
                 user_input=tc.user_input,
             )
-
-            stream_panels: list[dict] = []
+            set_stream_status_emit(
+                lambda payload: self._emit_stream_event(
+                    str(payload.get("type") or "status"),
+                    **{k: v for k, v in payload.items() if k != "type"},
+                )
+            )
 
             async def _on_event(event) -> None:
-                on_stream_event(event, panels=stream_panels)
+                # Stream narration prose only. Dialogue chunks as `Name: "…"` made the
+                # UI look like it cut off, then restarted as KP dialogue panels on
+                # sync_complete. Final panels carry dialogue cleanly.
                 if isinstance(event, NarrationTextEvent):
                     text = str(event.text or "")
-                    if not text:
-                        return
-                    if stream_panels and stream_panels[-1].get("type") == "narration":
-                        await self._emit_stream_event(
-                            "narration_delta",
-                            text=text,
-                            panel=stream_panels[-1],
-                        )
-                    else:
-                        panel = {"type": "narration", "text": text}
-                        stream_panels.append(panel)
-                        await self._emit_stream_event("narration_delta", text=text, panel=panel)
-                elif isinstance(event, MarkerEvent):
-                    panel = segment_to_panel(
-                        {
-                            "type": "dialogue",
-                            "speaker": event.speaker_hint,
-                            "text": "",
-                            "id": event.id,
-                            "placeholder": True,
-                        }
-                    )
-                    stream_panels.append(panel)
+                    if text:
+                        await self._emit_stream_event("chunk", text=text)
+                elif isinstance(event, StreamPhaseEvent):
                     await self._emit_stream_event(
-                        "marker",
-                        id=event.id,
-                        speaker_hint=event.speaker_hint,
-                        panel=panel,
+                        "stream_phase",
+                        phase=str(event.phase or "").strip() or "dialogue",
                     )
                 elif isinstance(event, DialogueFilledEvent):
-                    panel = None
-                    for p in stream_panels:
-                        if p.get("id") == event.id and p.get("type") == "dialogue":
-                            p["speaker"] = event.speaker
-                            p["text"] = event.text
-                            p.pop("placeholder", None)
-                            panel = p
-                            break
-                    if panel is None:
-                        panel = segment_to_panel(
-                            {
-                                "type": "dialogue",
-                                "speaker": event.speaker,
-                                "text": event.text,
-                                "id": event.id,
-                            }
-                        )
-                        stream_panels.append(panel)
-                    await self._emit_stream_event(
-                        "dialogue_fill",
-                        id=event.id,
-                        speaker=event.speaker,
-                        text=event.text,
-                        panel=panel,
-                    )
+                    return
 
-            doc, raw = await stream_structured_narration(
-                task="narrator",
-                prompt=prompt,
-                system=system,
-                active_roster=active_roster,
-                on_event=_on_event,
-                routing_config=tc.routing_config,
-                diagnostics=tc.diagnostics,
-                **nar_kw,
-            )
+            try:
+                doc, raw = await stream_structured_narration(
+                    task="narrator",
+                    prompt=prompt,
+                    system=system,
+                    active_roster=active_roster,
+                    on_event=_on_event,
+                    routing_config=tc.routing_config,
+                    diagnostics=tc.diagnostics,
+                    **nar_kw,
+                )
+            finally:
+                set_stream_status_emit(None)
 
             from engine.llm_router import (
                 estimate_prompt_tokens,
@@ -248,11 +221,32 @@ class NarrationStages:
 
     def _adopt_narration_document(self, doc: dict, mode: str) -> None:
         """Make a validated narrator document the turn's narration (panels + legacy text)."""
+        from engine.narration_panels.schemas import validate_narration_document
         from engine.narration_panels.splice import splice_narration_and_dialogue
 
         tc = self.tc
         doc = dict(doc)
-        dropped = doc.pop("dropped_dialogue", None)
+        extra_dropped = doc.pop("dropped_dialogue", None)
+        active_roster = tc.context.get("characters") or []
+        validated, err = validate_narration_document(doc, active_roster=active_roster)
+        if validated is not None:
+            doc = validated
+        else:
+            tc.diagnostics.setdefault("narration_structured", {})["validate_warning"] = err
+            from engine.narration_panels.normalize_document import (
+                normalize_structured_narration_document,
+            )
+            from engine.narration_panels.schemas import (
+                MARKER_RE,
+                narration_contains_legacy_dialogue_lines,
+            )
+
+            raw_n = str(doc.get("narration") or "")
+            if narration_contains_legacy_dialogue_lines(raw_n) or MARKER_RE.search(raw_n):
+                doc = normalize_structured_narration_document(doc, active_roster=active_roster)
+            if not str(doc.get("narration") or "").strip() and not (doc.get("dialogue") or []):
+                return
+        dropped = doc.pop("dropped_dialogue", None) or extra_dropped
         doc = strip_defeated_from_narration_document(doc, tc.context)
         tc.narration_document = dict(doc)
         tc.narration_segments = splice_narration_and_dialogue(
@@ -264,19 +258,265 @@ class NarrationStages:
         tc.diagnostics["narration_structured"] = diag
 
     def _apply_narration_safety_filters(self):
+        from engine.pipeline.narration import _strip_auxiliary_narrator_tags
+
         tc = self.tc
         tc.final_output = suppress_defeated_dialogue(tc.final_output, tc.context)
+        tc.final_output = _strip_auxiliary_narrator_tags(tc.final_output or "")
 
+    def _clamp_narration_output_length(self) -> None:
+        """Hard cap display prose at session tier (no quality retry loop)."""
+        from engine.narration_pacing import narration_max_chars, truncate_prose_to_max_chars
+        from engine.pipeline.narration import _strip_auxiliary_narrator_tags
+
+        tc = self.tc
+        max_len = narration_max_chars(tc.context)
+        prose = _strip_auxiliary_narrator_tags(str(tc.final_output or ""))
+        if len(prose) > max_len:
+            tc.diagnostics["narration_clamped"] = {
+                "from_chars": len(prose),
+                "max_chars": max_len,
+            }
+            prose = truncate_prose_to_max_chars(prose, max_len)
+        tc.final_output = prose
+        if tc.narration_document and isinstance(tc.narration_document, dict):
+            from engine.narration_panels.splice import (
+                format_narration_document_as_legacy_text,
+                splice_narration_and_dialogue,
+            )
+
+            doc = dict(tc.narration_document)
+            narr = _strip_auxiliary_narrator_tags(str(doc.get("narration") or ""))
+            if len(narr) > max_len:
+                narr = truncate_prose_to_max_chars(narr, max_len)
+            doc["narration"] = narr
+            tc.narration_document = doc
+            tc.narration_segments = splice_narration_and_dialogue(
+                doc["narration"], doc.get("dialogue") or []
+            )
+            tc.final_output = format_narration_document_as_legacy_text(doc)
+
+    def _clear_narration_attempt_state(self) -> None:
+        tc = self.tc
+        tc.narration_document = None
+        tc.narration_segments = None
+        tc.diagnostics.pop("narration_structured", None)
+
+    def _apply_narration_extract_from_response(self) -> dict:
+        """Set ``tc.final_output`` from response / structured document; return parse diag."""
+        tc = self.tc
+        tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
+        if tc.narration_document:
+            from engine.narration_panels.splice import format_narration_document_as_legacy_text
+
+            tc.final_output = format_narration_document_as_legacy_text(tc.narration_document)
+            narration_parse = {
+                "mode": "structured_spliced",
+                "dialogue_count": len(tc.narration_document.get("dialogue") or []),
+            }
+        if narration_parse:
+            tc.diagnostics["narration_parse"] = narration_parse
+        from engine.pipeline.narration import _strip_auxiliary_narrator_tags
+
+        tc.final_output = _strip_auxiliary_narrator_tags(str(tc.final_output or ""))
+        return narration_parse if isinstance(narration_parse, dict) else {}
+
+    def _structured_narration_adopted(self) -> bool:
+        tc = self.tc
+        if tc.narration_document is not None:
+            return True
+        diag = tc.diagnostics.get("narration_structured")
+        if isinstance(diag, dict) and str(diag.get("mode") or "").strip() in (
+            "structured",
+            "repair_fallback",
+        ):
+            return bool(tc.narration_segments)
+        return False
+
+    async def _narrator_with_quality_gate(
+        self,
+        prompt: str,
+        system: str,
+        nar_kw: dict,
+        nar_max_i: int,
+    ) -> tuple[bool, str]:
+        """Call narrator with trunc + quality retries; return (accepted, fail_reason)."""
+        from engine.narration_panels.repair import narrator_json_looks_truncated
+        from engine.narration_quality import narration_turn_acceptance
+
+        tc = self.tc
+        nar_kw_attempt = dict(nar_kw)
+        quality_retries: list[dict] = []
+        fail_reason = "inadequate_narration"
+        prev_fail_reason = ""
+        prompt_attempt = prompt
+
+        for quality_attempt in range(_NARRATION_QUALITY_MAX_ATTEMPTS):
+            if quality_attempt > 0:
+                await self._emit_stream_event("stream_clear")
+                await self._emit_stream_event(
+                    "stream_phase",
+                    phase="retry",
+                    message="Rewriting narration…",
+                )
+                self._clear_narration_attempt_state()
+                prompt_attempt = prompt
+                if prev_fail_reason == "missing_structured_json":
+                    prompt_attempt = f"{prompt}{_NARRATION_JSON_REPAIR_SUFFIX}"
+                old_max = int(nar_kw_attempt.get("max_tokens") or nar_max_i)
+                new_max = min(_NARRATION_MAX_TOKENS_CAP, old_max + _NARRATION_TOKEN_BUMP)
+                if new_max > old_max:
+                    nar_kw_attempt["max_tokens"] = new_max
+                    nar_max_i = new_max
+
+            use_structured = bool(nar_kw_attempt.get("json_schema"))
+            for trunc_attempt in range(2):
+                tc.response, tc.status = await self._narrator_llm_call(
+                    prompt_attempt,
+                    system,
+                    nar_kw_attempt,
+                )
+                if tc.diagnostics.get("stream_interrupted"):
+                    tc.diagnostics["narration_quality_retries"] = quality_retries
+                    return False, "stream_interrupted"
+                if (
+                    trunc_attempt == 0
+                    and use_structured
+                    and not _is_provider_error_text(tc.response)
+                ):
+                    if narrator_json_looks_truncated(tc.response):
+                        old_max = int(nar_kw_attempt.get("max_tokens") or nar_max_i)
+                        new_max = min(_NARRATION_MAX_TOKENS_CAP, old_max + _NARRATION_TOKEN_BUMP)
+                        if new_max > old_max:
+                            tc.diagnostics["narration_truncation_retry"] = {
+                                "from": old_max,
+                                "to": new_max,
+                            }
+                            nar_kw_attempt["max_tokens"] = new_max
+                            nar_max_i = new_max
+                            self._clear_narration_attempt_state()
+                            continue
+                break
+
+            narration_parse = self._apply_narration_extract_from_response()
+            self._clamp_narration_output_length()
+            from engine.narration_pacing import narration_uses_json_schema
+
+            needs_json = narration_uses_json_schema(tc.context)
+            if needs_json and not self._structured_narration_adopted():
+                if quality_attempt < _NARRATION_QUALITY_MAX_ATTEMPTS - 1:
+                    prev_fail_reason = "missing_structured_json"
+                    quality_retries.append(
+                        {
+                            "attempt": quality_attempt + 1,
+                            "reason": "missing_structured_json",
+                            "max_tokens": int(nar_kw_attempt.get("max_tokens") or nar_max_i),
+                        }
+                    )
+                    continue
+                tc.diagnostics["narration_prose_fallback"] = True
+
+            structured_diag = tc.diagnostics.get("narration_structured")
+            structured_diag = structured_diag if isinstance(structured_diag, dict) else None
+            ok, reason = narration_turn_acceptance(
+                tc.context,
+                final_output=tc.final_output,
+                raw_response=str(tc.response or ""),
+                parse_diag=narration_parse,
+                structured_diag=structured_diag,
+            )
+            if ok:
+                if quality_retries:
+                    tc.diagnostics["narration_quality_retries"] = quality_retries
+                return True, ""
+
+            fail_reason = reason or "inadequate_narration"
+            prev_fail_reason = fail_reason
+            quality_retries.append(
+                {
+                    "attempt": quality_attempt + 1,
+                    "reason": fail_reason,
+                    "max_tokens": int(nar_kw_attempt.get("max_tokens") or nar_max_i),
+                }
+            )
+
+        tc.diagnostics["narration_quality_retries"] = quality_retries
+        return False, fail_reason
+
+    def _narration_stage_fail(self, fail_reason: str) -> None:
+        tc = self.tc
+        narration_parse = tc.diagnostics.get("narration_parse")
+        narration_parse = narration_parse if isinstance(narration_parse, dict) else {}
+        raw_response = str(tc.response or "").strip()
+        reason = str(fail_reason or "inadequate_narration").strip()
+
+        if reason == "stream_interrupted":
+            tc.diagnostics["narration_failed"] = {"reason": reason}
+            tc.result = {
+                "error": "Narration was cut off; the turn was not saved.",
+                "diagnostics": tc.diagnostics,
+            }
+            tc.early_exit = True
+            return
+
+        if reason == "provider_error":
+            detail = str(narration_parse.get("raw") or raw_response or "").strip()
+            if len(detail) > 1200:
+                detail = detail[:1199].rstrip() + "…"
+            msg = detail if detail else (
+                "Narrator provider error. Try Regenerate, or check Models & API keys."
+            )
+        elif reason == "empty_narration":
+            msg = (
+                "Narrator returned empty output. Try Regenerate, or check Models & API keys."
+            )
+        else:
+            msg = (
+                "Narrator did not produce a complete turn. "
+                "Try Regenerate, or check Models & API keys."
+            )
+        tc.diagnostics["narration_failed"] = {"reason": reason}
+        tc.result = {"error": msg, "diagnostics": tc.diagnostics}
+        tc.early_exit = True
 
     async def _stage_llm_narration(self):
         tc = self.tc
         te = tc.context.get("token_economy") or {}
         inf = tc.context.get("inference") or {}
         api_key_ov = tc.context.get("groq_api_key_override")
-        nar_max_i = int(te.get("narration_max_tokens") or 1024)
-        
+        from engine.narration_pacing import resolve_narrator_max_tokens
+
+        _nar_chain = (tc.routing_config or {}).get("narrator")
+        _assign_max = None
+        if _nar_chain is not None:
+            try:
+                _assign_max = int(_nar_chain.primary().max_tokens)
+            except (AttributeError, TypeError, ValueError):
+                _assign_max = None
+        nar_max_i = resolve_narrator_max_tokens(tc.context, assignment_max=_assign_max)
         top_p_f = float(inf.get("top_p")) if inf.get("top_p") is not None else None
         model_s = str(inf.get("model")).strip() if inf.get("model") else None
+        _primary_prov = ""
+        _primary_model = ""
+        if _nar_chain is not None:
+            try:
+                _primary = _nar_chain.primary()
+                _primary_prov = str(_primary.provider or "")
+                _primary_model = str(_primary.model or "")
+            except (AttributeError, TypeError):
+                pass
+        from engine.narration_pacing import resolve_narrator_output_mode
+
+        tc.context["_narration_output_mode"] = resolve_narrator_output_mode(tc.context)
+        tc.diagnostics["narration_output_mode"] = tc.context["_narration_output_mode"]
+        from engine.context import compile_system_prompt, user_character_label_for_prompt
+
+        tc.context["system"] = compile_system_prompt(
+            tc.tier,
+            user_character_label_for_prompt(tc.context),
+            tc.context,
+            te,
+        )
 
         ask_kw = {}
         if tc.sampling:
@@ -300,12 +540,20 @@ class NarrationStages:
             if api_key_ov:
                 kw["api_key"] = api_key_ov
             from engine.llm_router.structured_output import narrator_structured_kwargs
-            from engine.narration_panels.schemas import structured_narration_enabled
+            from engine.narration_pacing import narration_uses_json_schema
 
-            if structured_narration_enabled(tc.context):
-                kw.update(narrator_structured_kwargs(tc.context.get("characters") or []))
+            if narration_uses_json_schema(tc.context):
+                kw.update(narrator_structured_kwargs(tc.context.get("characters") or [], context=tc.context))
             if te.get("enable_prefix_cache") is not None:
                 kw["enable_prefix_cache"] = bool(te.get("enable_prefix_cache"))
+            if str(_primary_prov or "").strip().lower() == "openrouter":
+                samp = tc.sampling or {}
+                for key in ("narration_repetition_penalty", "repetition_penalty"):
+                    if samp.get(key) is not None:
+                        kw["repetition_penalty"] = float(samp[key])
+                        break
+                if "repetition_penalty" not in kw and kw.get("frequency_penalty") is None:
+                    kw["repetition_penalty"] = 1.05
             return kw
 
         if "INVALID" in tc.verdict.upper():
@@ -320,22 +568,19 @@ class NarrationStages:
             fail_temp = float(tc.sampling.get("failure_temperature") if tc.sampling and tc.sampling.get("failure_temperature") is not None else inf.get("failure_temperature", 0.25))
 
             t_llm = time.monotonic()
-            tc.response, tc.status = await self._narrator_llm_call(
+            accepted, fail_reason = await self._narrator_with_quality_gate(
                 failure_prompt,
                 tc.context["system"],
                 _nar_router_kw(fail_temp),
+                nar_max_i,
             )
             tc.diagnostics["narrator_llm_ms"] = int((time.monotonic() - t_llm) * 1000)
             tc.narration_prompt = failure_prompt
+            if not accepted:
+                self._narration_stage_fail(fail_reason)
+                return
         else:
-            few_shot = None
             force_few_shot = bool(tc.context.get("_force_narration_few_shot"))
-            if force_few_shot or not te.get("skip_narration_few_shot"):
-                few_shot = tc.state.examples.get(tc.tier)
-                if not few_shot and tc.tier == "tier3":
-                    few_shot = tc.state.examples.get("downtime")
-                if force_few_shot and not few_shot:
-                    few_shot = tc.state.examples.get("social") or tc.state.examples.get("downtime")
             tc.diagnostics["narration_repetition_reprime"] = force_few_shot
             t_prompt = time.monotonic()
             tc.narration_prompt = await asyncio.to_thread(
@@ -351,30 +596,36 @@ class NarrationStages:
             tc.diagnostics["nce_intent_prefetch"] = dict(tc.context.get("_last_intent_prefetch_debug") or {})
             tc.diagnostics["nce_muted_entries"] = dict(tc.context.get("nce_muted_entries") or {})
 
-            nar_temp = float(tc.sampling.get("narration_temperature") if tc.sampling and tc.sampling.get("narration_temperature") is not None else inf.get("narration_temperature", 0.35))
+            from engine.narration_pacing import clamp_narration_temperature
+
+            _nar_raw = (
+                tc.sampling.get("narration_temperature")
+                if tc.sampling and tc.sampling.get("narration_temperature") is not None
+                else inf.get("narration_temperature", 0.75)
+            )
+            nar_temp = clamp_narration_temperature(_nar_raw)
             nar_kw = _nar_router_kw(nar_temp)
             use_few_shot = force_few_shot or not te.get("skip_narration_few_shot")
-            # Repetition reprime needs format/pacing only. World examples.json
-            # vignettes (e.g. Scott-late Sex Bob-Omb) must not override a custom
-            # starting_scenario or off-roster cast.
-            prefer_generic = bool(force_few_shot)
+            # World examples.json entries are format guides, not alternate scenarios.
+            # Never pass world_raw XML — always validate against roster / opening.
             few_shot_source = "none"
-            if use_few_shot and nar_kw.get("json_schema"):
-                from engine.llm_router.structured_output import narration_few_shot_from_world_entry
+            if use_few_shot:
+                from engine.narration_panels.few_shot import resolve_narrator_few_shot
 
-                converted = narration_few_shot_from_world_entry(
-                    None if prefer_generic else few_shot,
+                custom_opening = bool(str(tc.context.get("starting_scenario") or "").strip())
+                converted = resolve_narrator_few_shot(
+                    None,
                     tier=tc.tier,
                     roster=tc.context.get("characters") or [],
-                    allow_generic_fallback=force_few_shot,
-                    prefer_generic=prefer_generic,
+                    force_reprime=force_few_shot,
+                    custom_starting_scenario=custom_opening,
+                    structured_json=bool(nar_kw.get("json_schema")),
+                    light=bool(te.get("light_dialogue_contract"))
+                    or bool(te.get("compact_narration_system")),
                 )
                 if converted:
                     few_shot_source = str(converted.pop("_source", "world") or "world")
                     nar_kw["few_shot"] = converted
-            elif use_few_shot and few_shot is not None and not prefer_generic:
-                nar_kw["few_shot"] = few_shot
-                few_shot_source = "world_raw"
             fs = nar_kw.get("few_shot")
             scenario_prev = " ".join(
                 str(tc.context.get("starting_scenario") or "").split()
@@ -401,23 +652,19 @@ class NarrationStages:
                     "source": few_shot_source,
                 }
             t_llm = time.monotonic()
-            tc.response, tc.status = await self._narrator_llm_call(
+            accepted, fail_reason = await self._narrator_with_quality_gate(
                 tc.narration_prompt,
                 tc.context["system"],
                 nar_kw,
+                nar_max_i,
             )
             tc.diagnostics["narrator_llm_ms"] = int((time.monotonic() - t_llm) * 1000)
+            if not accepted:
+                self._narration_stage_fail(fail_reason)
+                return
 
         tc.diagnostics["narration_prompt"] = tc.narration_prompt
         tc.diagnostics["raw_response"] = tc.response
-        if tc.diagnostics.get("stream_interrupted"):
-            tc.diagnostics["narration_failed"] = {"reason": "stream_interrupted"}
-            tc.result = {
-                "error": "Narration was cut off; the turn was not saved.",
-                "diagnostics": tc.diagnostics,
-            }
-            tc.early_exit = True
-            return
         tc.diagnostics["retrieval"] = tc.context.get("_last_retrieval_debug", {})
         tc.diagnostics["nce"] = tc.context.get("_last_nce_debug", {})
         tc.diagnostics["dialogue_bank"] = tc.context.get("_last_dialogue_bank_debug", {})
@@ -431,7 +678,7 @@ class NarrationStages:
             "dynamic_entity_state": _extract_section_after(np, "[2] DYNAMIC ENTITY STATE"),
             "active_entities": _extract_tag_block(np, "active_entities"),
             "referenced_entities": _extract_tag_block(np, "referenced_entities"),
-            "player_feedback": _extract_tag_block(np, "player_feedback"),
+            "style_steering": _extract_tag_block(np, "style_steering"),
             "history": _extract_tag_block(np, "history"),
             "user_action": _extract_tag_block(np, "user_action"),
             "turn_frame": _extract_tag_block(np, "turn_frame"),
@@ -462,84 +709,15 @@ class NarrationStages:
             if _cache_tel:
                 tc.diagnostics["cache_telemetry"] = _cache_tel
 
-        tc.final_output, narration_parse = _extract_narration_from_response(tc.response)
-        if tc.narration_document:
-            from engine.narration_panels.splice import format_narration_document_as_legacy_text
+        from engine.location.narrator_scene import resolve_and_apply_narrator_scene
 
-            tc.final_output = format_narration_document_as_legacy_text(tc.narration_document)
-            narration_parse = {
-                "mode": "structured_spliced",
-                "dialogue_count": len(tc.narration_document.get("dialogue") or []),
-            }
-        if narration_parse:
-            tc.diagnostics["narration_parse"] = narration_parse
-
-        # Hard-fail empty / provider-failed narration so we never commit a fake turn
-        # or run the analyst on placeholder text.
-        raw_response = str(tc.response or "").strip()
-        fail_reason = None
-        if isinstance(narration_parse, dict) and narration_parse.get("error") in (
-            "empty_narration",
-            "provider_error",
-        ):
-            fail_reason = str(narration_parse.get("error"))
-        elif not str(tc.final_output or "").strip() or str(tc.final_output).strip() == "(No narration block returned.)":
-            fail_reason = "empty_narration"
-        if fail_reason:
-            if fail_reason == "provider_error":
-                detail = str((narration_parse or {}).get("raw") or raw_response or "").strip()
-                if len(detail) > 1200:
-                    detail = detail[:1199].rstrip() + "…"
-                msg = detail if detail else (
-                    "Narrator provider error. Try Regenerate, or check Models & API keys."
-                )
-            else:
-                msg = (
-                    "Narrator returned empty output. Try Regenerate, or check Models & API keys."
-                )
-            tc.diagnostics["narration_failed"] = {"reason": fail_reason}
-            tc.result = {"error": msg, "diagnostics": tc.diagnostics}
-            tc.early_exit = True
-            return
-
-        scene_update_match = re.search(
-            r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
-            tc.response,
-            re.DOTALL | re.IGNORECASE,
+        resolve_and_apply_narrator_scene(
+            tc.context,
+            narration_document=tc.narration_document,
+            raw_response=str(tc.response or ""),
+            turn_events=tc.turn_events,
+            diagnostics=tc.diagnostics,
         )
-        music_mood_match = re.search(
-            r"<\s*music_mood\b[^>]*>(.*?)</\s*music_mood\s*>",
-            tc.response,
-            re.DOTALL | re.IGNORECASE,
-        )
-
-        tc.music_mood = music_mood_match.group(1).strip() if music_mood_match else "downtime"
-
-        if scene_update_match:
-            new_scene = scene_update_match.group(1).strip()
-            if new_scene and new_scene.lower() != "none":
-                from engine.dm_sandbox import is_character_dm_session
-
-                if is_character_dm_session(tc.context):
-                    try:
-                        from engine.dm_sandbox import maybe_mint_sandbox_location
-
-                        maybe_mint_sandbox_location(tc.context, new_scene)
-                    except Exception:
-                        pass
-                from engine.location import build_location_index, resolve_location_node
-
-                sm = tc.context.get("state_manager")
-                index = build_location_index(getattr(sm, "locations", None) or [])
-                if not index:
-                    tc.context["scene"] = new_scene
-                    tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {new_scene}"})
-                else:
-                    node = resolve_location_node(new_scene, index)
-                    if node:
-                        canonical = str(node.get("name") or node.get("id") or new_scene).strip()
-                        tc.context["scene"] = canonical
-                        tc.turn_events.append({"type": "system", "text": f"SCENE SHIFT: {canonical}"})
 
         from engine.turn_numbering import apply_turn_count_after_narration
 
@@ -556,29 +734,12 @@ class NarrationStages:
             turn_log=turn_log if isinstance(turn_log, list) else None,
         )
 
-        from engine.vitals_apply import is_allowed_narrator_ghost
-
-        sys_command_matches = re.findall(r"\[SYS_COMMAND:\s*(.*?)\]", tc.response)
-        rogue_matches = re.findall(r"(/(?:damage|heal)\s+[0-9a-zA-Z_: \-]+)", tc.response)
-        pending: List[str] = []
-        for cmd in list(set(sys_command_matches + rogue_matches)):
-            clean_cmd = normalize_sys_command(cmd.strip(' .,"\''))
-            if not is_allowed_narrator_ghost(clean_cmd):
-                continue
-            if clean_cmd.startswith("/damage") and " 0 " in clean_cmd:
-                continue
-            if re.match(r"^/stat\s+ce\s+0\s+", clean_cmd, re.I):
-                continue
-            if clean_cmd:
-                pending.append(clean_cmd)
-        tc.pending_ghost_commands = pending
-
         tc.final_output = re.sub(r"\[SYS_COMMAND:\s*.*?\]", "", tc.final_output)
-        tc.final_output = re.sub(r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+", "", tc.final_output).strip()
+        tc.final_output = re.sub(
+            r"/(?:damage|heal|spawn|condition|dead)\s+[^\n<\[]+",
+            "",
+            tc.final_output,
+        ).strip()
         tc.final_output = sanitize_kinetic_narration(tc.final_output)
         self._apply_narration_safety_filters()
-
-        if tc.final_output and not (tc.context.get("style_sample") or "").strip():
-            _sents = re.split(r"(?<=[.!?])\s+", tc.final_output.strip())
-            tc.context["style_sample"] = " ".join(_sents[:3]).strip()[:1200]
 

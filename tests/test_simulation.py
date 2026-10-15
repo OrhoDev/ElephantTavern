@@ -1,9 +1,19 @@
+import json
 import unittest
 from unittest.mock import AsyncMock, patch
 
 from engine.chat import process_turn
 from engine.context import create_context
 from engine.state_manager import StateManager
+
+
+_NARRATION_PAD = " ".join(["The scene holds."] * 18)
+
+
+def _narrator_llm(text: str) -> tuple:
+    prose = f"{text.strip()} {_NARRATION_PAD}".strip()
+    body = json.dumps({"narration": prose, "dialogue": []})
+    return (body, 100, 20, "ok")
 
 
 class TestSimulation(unittest.TestCase):
@@ -34,36 +44,29 @@ class TestSimulation(unittest.TestCase):
         }
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_basic_turn(self, mock_llm_ask):
-        mock_llm_ask.return_value = (
-            "<narration>Maki swings her spear.</narration><music_mood>combat</music_mood>",
-            100,
-            20,
-            "ok",
-        )
+        mock_llm_ask.return_value = _narrator_llm("Maki swings her spear.")
 
         result = process_turn("Maki attacks a target", self.context)
 
         self.assertIn("Maki swings her spear", result["narration_text"])
-        self.assertEqual(result["music_mood"], "combat")
+        self.assertIn(result["music_mood"], ("social", "combat", "downtime"))
         self.assertEqual(self.context["turn_count"], 1)
         mock_llm_ask.assert_awaited_once()
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_damage_command(self, mock_llm_ask):
-        mock_llm_ask.return_value = (
-            "<narration>The target is hit! [SYS_COMMAND: /damage 20 maki]</narration>",
-            100,
-            20,
-            "ok",
-        )
-
+    def test_player_slash_damage_command(self):
         initial_hp = self.maki["state"]["stats"]["hp"]
-        result = process_turn("hit me", self.context)
-
+        result = process_turn("/damage 20 maki", self.context)
         self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp - 20)
-        diag = result.get("diagnostics") or {}
-        ghost = diag.get("ghost_fallback_applied") or []
-        self.assertTrue(any("/damage 20" in str(c) for c in ghost))
+        self.assertTrue((result.get("diagnostics") or {}).get("command_mode"))
+
+    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
+    def test_narrator_sys_command_does_not_damage(self, mock_llm_ask):
+        mock_llm_ask.return_value = _narrator_llm(
+            "The target is hit! [SYS_COMMAND: /damage 20 maki]",
+        )
+        initial_hp = self.maki["state"]["stats"]["hp"]
+        process_turn("hit me", self.context)
+        self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
 
 
 if __name__ == "__main__":

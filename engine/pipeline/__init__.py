@@ -27,7 +27,7 @@ from engine.pipeline.narration import (
     _extract_narration_from_response,
     wrap_narration_prose,
 )
-from engine.pipeline.turn import TurnContextState, TurnPipeline
+from engine.pipeline.turn import TurnContextState, TurnPipeline, derive_music_mood
 from engine.pipeline.turn_rail import build_turn_rail, patch_turn_rail_analyst
 import engine.pipeline.turn as _turn
 import engine.pipeline.turn_combat as _turn_combat
@@ -47,7 +47,6 @@ _TURN_PATCH_POINTS = (
     "_rules_world_entity_id",
     "_rules_character_entity_ids",
     "compile_system_prompt",
-    "prepend_style_reference",
     "get_active_character",
     "handle_command",
     "execute_analyst_pipeline",
@@ -82,6 +81,7 @@ _install_turn_patch_bridge()
 __all__ = [
     "TurnContextState",
     "TurnPipeline",
+    "derive_music_mood",
     "_apply_dpr_to_context",
     "_extract_narration_from_response",
     "_is_fast_path_eligible",

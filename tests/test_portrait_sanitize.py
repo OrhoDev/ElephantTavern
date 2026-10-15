@@ -63,7 +63,8 @@ def test_persist_sanitize_strips_prompt_dumps_and_runtime():
         }
     ]
     out = sanitize_turn_log_for_persistence(log)
-    assert "_runtime" not in out[0]
+    assert "_runtime" in out[0]
+    assert isinstance(out[0]["_runtime"].get("draft_contexts"), list)
     diag = out[0]["diagnostics"]
     assert "narration_prompt" not in diag
     assert "prompt_blocks" not in diag

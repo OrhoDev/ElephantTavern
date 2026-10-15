@@ -25,7 +25,7 @@ def test_extract_narration_plain_prose():
 
 
 def test_extract_narration_plain_prose_strips_auxiliary_tags():
-    raw = 'Jack nods.\n<music_mood>combat</music_mood>'
+    raw = "Jack nods.\n<scene_update>quiet</scene_update>"
     text, diag = _extract_narration_from_response(raw)
     assert text == "Jack nods."
     assert diag.get("source") == "plain_prose"

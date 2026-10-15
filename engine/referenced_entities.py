@@ -615,6 +615,43 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     if scene_label:
         merged = [h for h in merged if not _location_is_current_scene(h, scene_label)]
 
+    # Social scenes: combat status cards are noise unless someone in-scene carries them.
+    dpr_mode = str(context.get("_dpr_mode") or "").strip().lower()
+    social_scene = dpr_mode == "social" and not context.get("combat_active")
+    if social_scene:
+        live_status_keys: Set[str] = set()
+        for c in scene_chars:
+            st = c.get("state") if isinstance(c.get("state"), dict) else {}
+            for cond in st.get("conditions") or []:
+                key = str(cond or "").strip().lower()
+                if key:
+                    live_status_keys.add(key)
+            effects = st.get("status_effects") or {}
+            if isinstance(effects, dict):
+                for sid, val in effects.items():
+                    if not val:
+                        continue
+                    key = str(sid or "").strip().lower()
+                    if key:
+                        live_status_keys.add(key)
+            elif isinstance(effects, list):
+                for sid in effects:
+                    key = str(sid or "").strip().lower()
+                    if key:
+                        live_status_keys.add(key)
+
+        def _status_live(hit: Dict[str, Any]) -> bool:
+            if str(hit.get("kind") or "") != "status":
+                return True
+            hid = str(hit.get("id") or "").strip().lower()
+            matched = str(hit.get("matched") or "").strip().lower()
+            return bool(
+                (hid and hid in live_status_keys)
+                or (matched and matched in live_status_keys)
+            )
+
+        merged = [h for h in merged if _status_live(h)]
+
     selected, dropped = _apply_budget(merged, max_hits, max_chars)
     lines = [h["line"] for h in selected]
     block = ""

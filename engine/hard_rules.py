@@ -144,6 +144,48 @@ def format_hard_rules_block(rules: List[Dict[str, Any]]) -> str:
 NARRATOR_HARD_RULES_MAX_CHARS = 1400
 
 
+def _capitalized_phrases(text: str) -> List[str]:
+    return re.findall(
+        r"\b(?:[A-Z][a-z]+(?:['\u2019]s)?)(?:\s+(?:[A-Z][a-z]+))+\b",
+        str(text or ""),
+    )
+
+
+def filter_hard_rules_for_narrator_scene(
+    rules: List[Dict[str, Any]],
+    *,
+    user_input: str,
+    roster_names: Iterable[str],
+    scene: str = "",
+) -> List[Dict[str, Any]]:
+    """Keep hard rules the current scene could plausibly test (roster + player line + site)."""
+    from engine.rule_compiler import rule_matches_input, rule_trigger_terms
+
+    roster = {str(n or "").strip().lower() for n in roster_names if str(n or "").strip()}
+    corpus = " ".join([str(user_input or ""), " ".join(sorted(roster)), str(scene or "")]).strip()
+    corp_l = corpus.lower()
+    out: List[Dict[str, Any]] = []
+    for rule in rules:
+        bucket = str(rule.get("bucket") or "world")
+        if bucket == "character":
+            label = str(rule.get("bucket_label") or "").strip().lower()
+            if label and label not in roster:
+                continue
+        terms = rule_trigger_terms(rule)
+        if terms is None:
+            if bucket == "character":
+                out.append(rule)
+                continue
+            phrases = _capitalized_phrases(str(rule.get("rule_text") or ""))
+            if phrases and not any(p.lower() in corp_l for p in phrases):
+                continue
+            out.append(rule)
+            continue
+        if rule_matches_input(rule, corpus):
+            out.append(rule)
+    return out
+
+
 def format_hard_rules_narrator_block(
     rules: List[Dict[str, Any]],
     *,

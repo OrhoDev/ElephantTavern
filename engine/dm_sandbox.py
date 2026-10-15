@@ -161,7 +161,7 @@ def _sandbox_config(
             "do not invoke external lore or other characters as canon."
         ),
         "narrator_style": "Clear, character-focused narrator. Stay grounded in what has happened in this chat.",
-        "mechanics": False,
+        "mechanics": True,
         "lore": True,
         "forbidden_words": [],
         "terminology": {"magic_system": "Abilities", "ultimate_move": "Ultimate"},

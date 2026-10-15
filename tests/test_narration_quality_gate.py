@@ -1,0 +1,127 @@
+"""Narrator quality gate retries (silent before user-visible failure)."""
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+from engine.pipeline.turn import TurnContextState
+
+
+def _tc():
+    return TurnContextState(
+        user_input="hello",
+        context={
+            "session_prefs": {"narration_verbosity": "normal"},
+            "characters": [],
+            "system": "sys",
+            "turn_count": 1,
+            "total_prompt_tokens": 0,
+            "total_completion_tokens": 0,
+        },
+        diagnostics={},
+    )
+
+
+def _stages(tc):
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    stage_host = MagicMock()
+    stage_host.tc = tc
+    stage_host.stream_events = None
+    stages = NarrationStages.__new__(NarrationStages)
+    stages.__dict__.update(stage_host.__dict__)
+    stages._emit_stream_event = AsyncMock()  # type: ignore[method-assign]
+    return stages
+
+
+def test_narrator_quality_gate_retries_before_fail():
+    tc = _tc()
+    tc.turn_p_tokens = 0
+    tc.turn_c_tokens = 0
+
+    short = "Kim gives"
+    long_ok = (
+        "Kim finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
+        "wide open outside the venue doors."
+    )
+    calls = {"n": 0}
+
+    async def fake_llm(_prompt, _system, _kw):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raw = f'{{"narration": "{short}", "dialogue": []}}'
+        else:
+            raw = f'{{"narration": "{long_ok}", "dialogue": []}}'
+        tc.response = raw
+        from engine.llm_router.structured_output import parse_narration_response
+
+        doc = parse_narration_response(raw, active_roster=[])
+        if doc:
+            stages._adopt_narration_document(doc, "structured")
+        return raw, ""
+
+    stages = _stages(tc)
+    stages._narrator_llm_call = fake_llm  # type: ignore[method-assign]
+
+    accepted, reason = asyncio.run(
+        stages._narrator_with_quality_gate("prompt", "sys", {"json_schema": {}}, 8192)
+    )
+
+    assert accepted is True
+    assert reason == ""
+    assert calls["n"] == 3
+    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 2
+
+
+def test_narrator_quality_gate_fails_after_max_attempts():
+    tc = _tc()
+
+    async def fake_llm(_prompt, _system, _kw):
+        raw = '{"narration": "Kim gives", "dialogue": []}'
+        tc.response = raw
+        from engine.llm_router.structured_output import parse_narration_response
+
+        doc = parse_narration_response(raw, active_roster=[])
+        if doc:
+            stages._adopt_narration_document(doc, "structured")
+        return raw, ""
+
+    stages = _stages(tc)
+    stages._narrator_llm_call = fake_llm  # type: ignore[method-assign]
+
+    accepted, reason = asyncio.run(
+        stages._narrator_with_quality_gate("prompt", "sys", {"json_schema": {}}, 8192)
+    )
+
+    assert accepted is False
+    assert reason == "below_min_chars"
+    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 3
+
+
+def test_narrator_quality_gate_prose_fallback_after_json_retries():
+    tc = _tc()
+    long_ok = (
+        "Kim finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
+        "wide open outside the venue doors."
+    )
+
+    async def fake_llm(_prompt, _system, _kw):
+        tc.response = long_ok
+        return long_ok, ""
+
+    stages = _stages(tc)
+    stages._narrator_llm_call = fake_llm  # type: ignore[method-assign]
+
+    accepted, reason = asyncio.run(
+        stages._narrator_with_quality_gate("prompt", "sys", {"json_schema": {}}, 8192)
+    )
+
+    assert accepted is True
+    assert reason == ""
+    assert tc.diagnostics.get("narration_prose_fallback") is True
+    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 2

@@ -25,16 +25,37 @@ def _roster_names(active_roster: List[dict], *, include_player: bool = False) ->
 
 
 def structured_narration_enabled(context: Optional[dict] = None) -> bool:
-    """Whether the narrator is asked for the marker/dialogue JSON document.
+    """Whether the narrator uses the marker/dialogue JSON document contract."""
+    ctx = context if isinstance(context, dict) else {}
+    mode = str(ctx.get("_narration_output_mode") or "").strip()
+    if mode in ("prose", "prose_markers"):
+        return False
+    if mode == "structured_json":
+        return True
+    return ctx.get("narration_structured_output", True) is not False
 
-    Single switch for both the request schema and the prompt output contract, so the
-    model is never told to write plain prose while being forced into JSON (or vice versa).
-    """
-    return (context or {}).get("narration_structured_output", True) is not False
 
-
-def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
+def build_narration_schema(
+    active_roster: List[dict],
+    *,
+    context: Optional[dict] = None,
+    min_narration_chars: Optional[int] = None,
+) -> Dict[str, Any]:
     """Roster-aware schema: one narration string + dialogue array with marker ids."""
+    min_len = min_narration_chars
+    max_len = None
+    if min_len is None and context is not None:
+        from engine.narration_pacing import (
+            narration_max_chars,
+            narration_min_chars,
+        )
+
+        min_len = narration_min_chars(context)
+        max_len = narration_max_chars(context)
+    if min_len is None:
+        min_len = 200
+    if max_len is None:
+        max_len = 1200
     speaker_names = _roster_names(active_roster)
     speaker_enum: List[str] = list(dict.fromkeys(speaker_names + ["Narrator"]))
 
@@ -54,7 +75,10 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
             "text": {
                 "type": "string",
                 "minLength": 1,
-                "pattern": r'^(?![\u201c\u00ab"]).+',
+                # Negated first-char class only — no lookarounds. Groq/Cohere/OpenAI
+                # structured outputs reject (?!…) / (?<=…) in json_schema patterns.
+                # Non-raw string so \uXXXX become real chars (RE2 rejects literal \u escapes).
+                "pattern": "^[^\u201c\u00ab\"].*$",
                 "description": "Spoken words only — no surrounding quotes and no Name: prefix.",
             },
         },
@@ -62,12 +86,11 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
         "additionalProperties": False,
     }
 
-    return {
-        "type": "object",
-        "properties": {
+    properties: Dict[str, Any] = {
             "narration": {
                 "type": "string",
-                "minLength": 200,
+                "minLength": int(min_len),
+                "maxLength": int(max_len),
                 "description": (
                     "Descriptive prose only. Where an NPC speaks, insert [[Dn:Speaker]] "
                     "in place of the line. Never use Kim Pine: \"…\" screenplay lines or "
@@ -79,7 +102,24 @@ def build_narration_schema(active_roster: List[dict]) -> Dict[str, Any]:
                 "description": "One row per [[Dn:Speaker]] marker in narration, same order as D1, D2, …",
                 "items": dialogue_item_schema,
             },
-        },
+        }
+    try:
+        from engine.session_locks import is_location_locked
+
+        if context is not None and not is_location_locked(context):
+            properties["scene_update"] = {
+                "type": "string",
+                "description": (
+                    "Omit unless this turn establishes a new macro site (building, street, venue). "
+                    "Do not repeat the current scene from context."
+                ),
+            }
+    except Exception:
+        pass
+
+    return {
+        "type": "object",
+        "properties": properties,
         "required": ["narration", "dialogue"],
         "additionalProperties": False,
     }
@@ -205,6 +245,11 @@ def normalize_dialogue_row(
     text = str(row.get("text") or "").strip()
     if not text:
         return None, "empty dialogue text"
+    # Providers may drop pattern constraints; strip wrapping quotes here.
+    if len(text) >= 2 and text[0] in '"\u201c\u00ab' and text[-1] in '"\u201d\u00bb':
+        text = text[1:-1].strip()
+        if not text:
+            return None, "empty dialogue text"
     return {"id": did, "speaker": speaker, "text": text}, None
 
 
@@ -250,6 +295,10 @@ def validate_narration_document(
         raw_narration = str(doc.get("narration") or "")
         if narration_contains_legacy_dialogue_lines(raw_narration) or MARKER_RE.search(raw_narration):
             doc = normalize_structured_narration_document(doc, active_roster=active_roster)
+    from engine.pipeline.narration import _strip_auxiliary_narrator_tags
+
+    doc = dict(doc)
+    doc["narration"] = _strip_auxiliary_narrator_tags(str(doc.get("narration") or ""))
     narration = doc.get("narration")
     if not isinstance(narration, str) or not narration.strip():
         return None, "narration must be a non-empty string"
@@ -284,6 +333,9 @@ def validate_narration_document(
         return None, 'narration must not contain Speaker: "…" lines; use [[Dn:Speaker]] markers'
 
     out: Dict[str, Any] = {"narration": narration, "dialogue": out_dialogue}
+    scene_up = str(doc.get("scene_update") or doc.get("scene") or "").strip()
+    if scene_up and scene_up.lower() != "none":
+        out["scene_update"] = scene_up
     if dropped:
         out["dropped_dialogue"] = dropped
     return out, None

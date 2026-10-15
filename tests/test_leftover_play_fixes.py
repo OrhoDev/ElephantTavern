@@ -83,6 +83,97 @@ def test_snapshot_rewind_drops_later_events_and_reopens_agenda(mem, monkeypatch)
     assert statuses.get("win_duel") == "active"
 
 
+def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch):
+    from api.routers.session_timeline import _timeline_apply_to_active
+    from api.state import GAME_SESSION
+
+    def _replay(*_a, **_k):
+        raise AssertionError("checkpoint replay must not restore this rewind")
+
+    monkeypatch.setattr("engine.memory.replay.apply_event_sourced_rewind", _replay)
+    replaced = []
+
+    def _replace(**kwargs):
+        replaced.append(kwargs)
+        return True
+
+    monkeypatch.setattr("api.routers.session_timeline.replace_turn_analyst_ledger", _replace)
+    monkeypatch.setattr("engine.session_store.persist_session", lambda _pkg: None)
+    monkeypatch.setattr(
+        "api.routers.session_timeline.replace_session_turn_index",
+        lambda *_a, **_k: None,
+    )
+
+    jack = {"name": "Jack Doyle", "character_id": "jack_doyle"}
+    kim = {"name": "Kim Pine", "character_id": "kim_pine"}
+    slot = {
+        "scene": "Second Cup",
+        "characters": [jack, kim],
+        "chrono": {"phase": "afternoon"},
+        "world_state": "Coffee paid.",
+        "global_inventory": [],
+        "turn_count": 5,
+        "memory_mode": "event_sourced",
+        "memory_session_id": "rewind-slot",
+    }
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "rewind-slot",
+        "memory_mode": "event_sourced",
+        "turn_count": 8,
+        "characters": [jack],
+        "history": [],
+        "event_log": [],
+        "scene": "Sidewalk",
+        "chrono": {"phase": "night"},
+        "world_state": "Kim is gone.",
+        "global_inventory": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    turns = []
+    for n in range(1, 9):
+        row = {
+            "turn": n,
+            "user_input": "go",
+            "panels": [{"type": "narration", "text": f"beat {n}"}],
+        }
+        if n == 5:
+            row["active_draft_index"] = 0
+            row["drafts"] = [{
+                "diagnostics": {
+                    "analyst_pipeline": {
+                        "status": "success",
+                        "ese_ledger": {"applied_ops": []},
+                    }
+                }
+            }]
+            row["_runtime"] = {
+                "turn": 5,
+                "user_input": "go",
+                "pre_context": dict(slot),
+                "draft_contexts": [slot],
+            }
+        turns.append(row)
+
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "rewind-slot"
+    GAME_SESSION["turn_log"] = turns
+    try:
+        payload = _timeline_apply_to_active(5)
+    finally:
+        GAME_SESSION.clear()
+
+    names = [c.get("name") for c in payload["characters"]]
+    assert "Kim Pine" in names
+    assert payload["scene"] == "Second Cup"
+    assert payload["scene_display"]
+    assert payload["world_state"] == "Coffee paid."
+    assert payload["chrono"]["phase"] == "afternoon"
+    assert replaced and replaced[0]["turn_no"] == 5
+    assert "Jack Doyle" in names
+
+
 def test_snapshot_rewind_does_not_persist_when_purge_fails(mem, monkeypatch):
     from api.routers.session_timeline import _timeline_apply_to_active
     from api.state import GAME_SESSION
@@ -201,11 +292,12 @@ def test_stream_interrupted_is_a_failed_turn_not_saved_prose():
             ),
         },
         sampling=None,
+        routing_config={},
         verdict="",
         tier="social",
         user_input="I wait.",
         npc_decisions="",
-        state=SimpleNamespace(examples={}),
+        state=SimpleNamespace(),
         diagnostics={},
         narration_document=None,
         response="",

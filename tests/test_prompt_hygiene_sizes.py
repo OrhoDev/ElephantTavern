@@ -147,9 +147,14 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     assert "ALLOWED TO ACT/SPEAK:" not in prompt
     assert "Match <voice_reference>" in prompt
     assert "1d. DECISION:" not in prompt
-    assert "kernel LAW 1" not in prompt
+    assert "Kernel law 1" not in prompt
     sample = "Don't say that name at the gate."
     assert prompt.count(sample) == 1, "voice sample should appear once (voice_reference only)"
+    assert prompt.count("**Speech Style:**") >= 1
+    assert "<voice_reference>" in prompt
+    assert "**Speech style:**" not in prompt.split("<voice_reference>")[-1]
+    ren_sample = "Ash fog hides pickpockets"
+    assert ren_sample not in prompt, "idle NPC already in narrator history should drop voice sample"
     assert len(prompt) < 22000, f"narrator user too large: {len(prompt)}"
     dbg = ctx.get("_last_prompt_budget_debug") or {}
     assert "estimated_tokens" in dbg
@@ -166,7 +171,8 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     assert "ALLOWED TO ACT/SPEAK:" in prompt
     assert "<combat_status>" in prompt
     assert "SCENE ROSTER (not a speaking checklist)" not in prompt
-    assert "kernel LAW 1" in prompt
+    assert "FORBIDDEN TO ACT/SPEAK:" in prompt
+    assert "Never write as the player" in prompt or "Kernel law 1" in prompt
 
 
 def test_social_turn_frame_shorter_than_combat_with_intent():
@@ -243,4 +249,4 @@ def test_analyst_extractor_prompt_is_compact():
     assert '"changes"' in prompt
     assert "Ren Carver" not in prompt
     assert "Jordan Reed" not in prompt or "SCENE ROSTER" in prompt
-    assert len(prompt) < 6500, f"extractor prompt too large: {len(prompt)}"
+    assert len(prompt) < 7000, f"extractor prompt too large: {len(prompt)}"

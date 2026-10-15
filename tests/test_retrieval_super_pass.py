@@ -153,7 +153,6 @@ def test_referee_llm_removed_nce_not_built():
         patch("engine.pipeline._rules_world_entity_id", return_value=None),
         patch("engine.pipeline._rules_character_entity_ids", return_value=[]),
         patch("engine.pipeline.compile_system_prompt", return_value="sys"),
-        patch("engine.pipeline.prepend_style_reference", side_effect=lambda a, _b: a),
         patch("engine.pipeline.get_active_character", return_value=None),
     ):
         skip_ref, reason = asyncio.run(pipe._prep_validation_context())
@@ -187,7 +186,6 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
         patch("engine.pipeline._rules_world_entity_id", return_value=None),
         patch("engine.pipeline._rules_character_entity_ids", return_value=[]),
         patch("engine.pipeline.compile_system_prompt", return_value="sys"),
-        patch("engine.pipeline.prepend_style_reference", side_effect=lambda a, _b: a),
         patch("engine.pipeline.get_active_character", return_value=None),
     ):
         skip_ref, reason = asyncio.run(pipe._prep_validation_context())

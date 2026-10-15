@@ -61,32 +61,64 @@ def prose_example_to_narration_document(
     return {"narration": narration, "dialogue": dialogue}
 
 
+def _compact_spliced_few_shot() -> Dict[str, str]:
+    """One-beat format shot for small models. Same shape as the live contract, less to copy."""
+    doc = {
+        "narration": "Dana folds the receipt once and leaves it on the chair arm. [[D1:Dana]]",
+        "dialogue": [
+            {
+                "id": "D1",
+                "speaker": "Dana",
+                "text": "They said twenty minutes. It's been forty.",
+            }
+        ],
+    }
+    return {
+        "input": "FORMAT ONLY. One spoken line. Marker in narration, words in dialogue. Do not copy this scene.",
+        "output": json.dumps(doc, ensure_ascii=False),
+    }
+
+
 def _generic_spliced_few_shot() -> Dict[str, str]:
-    """Scene-neutral shape example for pacing reprime — not tied to active roster."""
+    """Format-only example: compound staging + uneven spoken lines."""
     doc = {
         "narration": (
-            "The room holds its breath as the challenger steps forward, boots scraping "
-            "against worn floorboards. [[D1:Challenger]] The veteran does not rise from "
-            "the chair, only turns her head enough to meet the newcomer's stare. "
-            "[[D2:Veteran]]"
+            "Dana shifts the paper bag from one knee to the other and watches the second hand "
+            "on the wall clock skip. [[D1:Dana]] Marcus stays in the plastic chair with his "
+            "hands in his jacket pockets, then leans over to read the number on the ticket "
+            "stub in her fist. [[D2:Marcus]] [[D3:Dana]]"
         ),
         "dialogue": [
             {
                 "id": "D1",
-                "speaker": "Challenger",
-                "text": "You knew I would come.",
+                "speaker": "Dana",
+                "text": (
+                    "If you're going to change the plan tell me before they call our number, "
+                    "because I'm not walking back across the lot for a different one."
+                ),
             },
             {
                 "id": "D2",
-                "speaker": "Veteran",
-                "text": "I hoped you would not.",
+                "speaker": "Marcus",
+                "text": (
+                    "The one we already picked is fine, honestly, as long as it isn't the "
+                    "scratched copy from last time that skipped every other line."
+                ),
+            },
+            {
+                "id": "D3",
+                "speaker": "Dana",
+                "text": (
+                    "That copy was fine and you know it, you just got here ten minutes "
+                    "after they stopped holding it."
+                ),
             },
         ],
     }
     return {
         "input": (
-            "Player action: The challenger enters and confronts the veteran.\n"
-            "Resolved NPC actions: Tense exchange; no physical contact."
+            "FORMAT ONLY. Do not copy this situation. "
+            "Casual social beat with natural banter and mundane friction."
         ),
         "output": json.dumps(doc, ensure_ascii=False),
     }
@@ -166,47 +198,85 @@ def narration_few_shot_from_world(
     tier: str = "",
     roster: Optional[List[dict]] = None,
     allow_generic_fallback: bool = False,
+    fallback_generic_on_reject: bool = True,
     prefer_generic: bool = False,
 ) -> Optional[Dict[str, str]]:
     """
-    Build few-shot from world's examples.json entry in spliced format.
+    Build few-shot from a world examples.json entry (retired runtime path; tests/tooling only).
 
-    prefer_generic: use the scene-neutral format example (repetition reprime).
-    World vignettes teach content, not just shape — unsafe for custom scenarios.
-    Returns None when no example is available and generic fallback is disallowed.
+    prefer_generic: use the format-only example (live narrator default).
+    World vignettes teach plot, not just JSON shape — unsafe when roster or scenario differ.
+    fallback_generic_on_reject: roster/scenario mismatch → generic format shot (not raw world).
+    allow_generic_fallback: when no world example exists, use generic (reprime only).
+    Returns None when no example is available and no fallback applies.
 
     On success, the returned dict includes `_source` (`world`|`generic`) for
     diagnostics; callers must strip it before sending to the LLM.
     """
     _ = tier  # retained for call-site compatibility
 
-    def _generic() -> Optional[Dict[str, str]]:
-        if not allow_generic_fallback:
+    def _generic_if(allowed: bool) -> Optional[Dict[str, str]]:
+        if not allowed:
             return None
         shot = _generic_spliced_few_shot()
         shot["_source"] = "generic"
         return shot
 
     if prefer_generic:
-        return _generic()
+        return _generic_if(allow_generic_fallback or fallback_generic_on_reject)
 
     if not example or not isinstance(example, dict):
-        return _generic()
+        return _generic_if(allow_generic_fallback)
 
     inp = str(example.get("input") or "").strip()
     out_prose = str(example.get("output") or "").strip()
     if not inp or not out_prose:
-        return _generic()
+        return _generic_if(allow_generic_fallback)
 
     if _example_presumes_roster_member_missing(inp, roster):
-        return _generic()
+        return _generic_if(fallback_generic_on_reject)
 
     doc = prose_example_to_narration_document(out_prose, roster=roster)
     if not _dialogue_speakers_fit_roster(doc, roster):
-        return _generic()
+        return _generic_if(fallback_generic_on_reject)
 
     return {
         "input": inp,
         "output": json.dumps(doc, ensure_ascii=False),
         "_source": "world",
     }
+
+
+def resolve_narrator_few_shot(
+    example: Optional[Dict[str, str]],
+    *,
+    tier: str = "",
+    roster: Optional[List[dict]] = None,
+    force_reprime: bool = False,
+    custom_starting_scenario: bool = False,
+    structured_json: bool = True,
+    light: bool = False,
+) -> Optional[Dict[str, str]]:
+    """
+    Single narrator few-shot gate for the pipeline.
+
+    Runtime always uses the format-only generic example (tempo + marker/dialogue
+    shape).     Live narrator always uses the format-only generic example; world examples.json
+    is retired (see docs/whitepaper).
+    """
+    _ = example, custom_starting_scenario
+    if not structured_json:
+        if not force_reprime:
+            return None
+    if light:
+        shot = _compact_spliced_few_shot()
+        shot["_source"] = "compact"
+        return shot
+    return narration_few_shot_from_world(
+        None,
+        tier=tier,
+        roster=roster,
+        allow_generic_fallback=True,
+        fallback_generic_on_reject=True,
+        prefer_generic=True,
+    )

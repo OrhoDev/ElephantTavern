@@ -115,6 +115,27 @@ def test_narrator_block_carries_every_active_rule_not_just_triggered():
         assert rule["rule_text"] in out
 
 
+def test_narrator_hard_rules_filtered_to_scene():
+    from engine.hard_rules import filter_hard_rules_for_narrator_scene
+
+    rules = RULES + [
+        {
+            "id": 4,
+            "rule_text": "Todd Ingram cannot use Vegan Telekinesis after eating meat.",
+            "bucket": "world",
+        }
+    ]
+    filtered = filter_hard_rules_for_narrator_scene(
+        rules,
+        user_input="We grab coffee at Second Cup.",
+        roster_names=["Kim Pine", "Scott Pilgrim"],
+        scene="Second Cup",
+    )
+    out = format_hard_rules_narrator_block(filtered)
+    assert "Todd Ingram" not in out
+    assert "A formal challenge must be answered." in out
+
+
 def test_triggered_rules_sort_first():
     out = format_hard_rules_narrator_block(RULES, triggered_ids=[3])
     assert out.index("No one flies.") < out.index("A formal challenge must be answered.")

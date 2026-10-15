@@ -161,6 +161,17 @@ def test_narration_stream_parser_incremental():
     assert err is None
 
 
+def test_narration_stream_emits_dialogue_phase_when_narration_closes():
+    from engine.narration_panels.narration_stream import StreamPhaseEvent
+
+    parser = NarrationDialogueStreamParser(active_roster=ROSTER)
+    prefix = '{"narration":"Hello world.","dialogue":['
+    events = list(parser.feed(prefix))
+    phase_events = [e for e in events if isinstance(e, StreamPhaseEvent)]
+    assert len(phase_events) == 1
+    assert phase_events[0].phase == "dialogue"
+
+
 def test_try_parse_rejects_off_roster_speaker():
     raw = json.dumps(
         {
@@ -186,7 +197,8 @@ def test_narration_few_shot_generic_fallback_on_reprime():
     assert shot is not None
     assert shot.pop("_source") == "generic"
     doc = json.loads(shot["output"])
-    assert "Challenger" in doc["dialogue"][0]["speaker"]
+    assert "Dana" in doc["dialogue"][0]["speaker"]
+    assert "stillness" not in shot["output"].lower()
     assert "Julie" not in shot["output"]
     assert "Kim Pine" not in shot["output"]
 
@@ -255,17 +267,16 @@ def test_narration_few_shot_rejects_off_roster_speakers():
         ),
     }
     # Custom cast: Kim + Jack — Stephen must not ride in via world example.
-    assert (
-        narration_few_shot_from_world(
-            example,
-            roster=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
-        )
-        is None
+    rejected = narration_few_shot_from_world(
+        example,
+        roster=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        fallback_generic_on_reject=False,
     )
+    assert rejected is None
     fallback = narration_few_shot_from_world(
         example,
         roster=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
-        allow_generic_fallback=True,
+        fallback_generic_on_reject=True,
     )
     assert fallback is not None
     assert fallback.pop("_source") == "generic"
@@ -286,4 +297,72 @@ def test_narration_few_shot_converts_world_prose_example():
     assert shot.pop("_source") == "world"
     doc = json.loads(shot["output"])
     assert "[[D1:" in doc["narration"]
-    assert doc["dialogue"][0]["text"].startswith("Welcome back")
+
+
+def test_resolve_narrator_few_shot_rejects_world_raw_wheres_scott():
+    from engine.narration_panels.few_shot import resolve_narrator_few_shot
+
+    example = {
+        "input": "Where's Scott?",
+        "output": (
+            "<narration>\nKim keeps tuning.\n\n"
+            'Kim Pine: "Late."\n\n'
+            'Stephen Stills: "Again."\n'
+            "</narration>"
+        ),
+    }
+    roster = [
+        {"name": "Scott Pilgrim"},
+        {"name": "Kim Pine"},
+        {"name": "Ramona Flowers"},
+    ]
+    shot = resolve_narrator_few_shot(
+        example,
+        roster=roster,
+        structured_json=True,
+    )
+    assert shot is not None
+    assert shot.pop("_source") == "generic"
+    assert "Where's Scott?" not in shot["input"]
+
+
+def test_resolve_narrator_few_shot_custom_opening_uses_generic_only():
+    from engine.narration_panels.few_shot import resolve_narrator_few_shot
+
+    example = {
+        "input": "Player sits in awkward silence at the table.",
+        "output": (
+            "<narration>\nSteam rises.\n\n"
+            'Kim Pine: "This is fine."\n'
+            "</narration>"
+        ),
+    }
+    shot = resolve_narrator_few_shot(
+        example,
+        roster=[{"name": "Kim Pine"}, {"name": "Ramona Flowers"}],
+        custom_starting_scenario=True,
+        structured_json=True,
+    )
+    assert shot is not None
+    assert shot.pop("_source") == "generic"
+    assert "FORMAT ONLY" in shot["input"]
+
+
+def test_resolve_narrator_few_shot_never_injects_world_vignette():
+    from engine.narration_panels.few_shot import resolve_narrator_few_shot
+
+    example = {
+        "input": "Player greets the room.",
+        "output": (
+            "<narration>Reed nods slowly.\n"
+            '"Welcome back," he says quietly.</narration>'
+        ),
+    }
+    shot = resolve_narrator_few_shot(
+        example,
+        roster=[{"name": "Reed"}],
+        structured_json=True,
+    )
+    assert shot is not None
+    assert shot.pop("_source") == "generic"
+    assert "Welcome back" not in shot["output"]

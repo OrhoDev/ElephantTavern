@@ -19,7 +19,7 @@ MAX_WRAPPER_LEN = 12
 
 _ROLE_BLURBS = {
     "narration": "scene framing / description (not spoken)",
-    "action": "physical action or gesture (not spoken)",
+    "action": "player prose / staging (not spoken dialogue)",
     "dialogue": "spoken dialogue (NPCs can hear this)",
     "thought": "internal thought (NPCs cannot hear this)",
 }
@@ -134,26 +134,43 @@ def prose_markers_fingerprint(raw: Any) -> str:
     return "|".join(f"{role}={table[role]}" for role in PROSE_MARKER_ROLES)
 
 
-def compose_prose_markers_prompt_block(raw: Any = None) -> str:
+def compose_prose_markers_prompt_block(raw: Any = None, *, audience: str = "output") -> str:
+    """Wrapper legend.
+
+    ``audience="output"`` is the legacy prose narrator: wrappers apply to the reply.
+    ``audience="player"`` is the structured narrator: wrappers describe <user_action>
+    only. The reply format lives in <output_contract>.
+    """
     table = normalize_prose_markers(raw)
+    player_only = str(audience or "").strip().lower() == "player"
     lines = [
         "<prose_markers>",
-        "Player writing conventions for this app:",
+        (
+            "How the player wrote <user_action>. Not your reply format."
+            if player_only
+            else "Player writing conventions for this app:"
+        ),
     ]
     if is_simple_prose_markers(table):
         lines.append(
             "- Plain prose (no wrapper) = narration (scene framing / description; not spoken)."
         )
-        lines.append('- "..." = spoken dialogue (NPCs can hear this).')
-        lines.append(
-            "- *...* = everything the player writes that is not spoken dialogue "
-            "(gesture, beat, staging, inner line—use asterisks, not dialogue quotes)."
-        )
-        lines.append(
-            "- NPCs only hear spoken dialogue (quoted lines). They must not quote, answer, "
-            "or react to the words inside *...* or plain prose unless the player also "
-            "spoke those words in dialogue."
-        )
+        if player_only:
+            lines.append(
+                "- *...* / **...** = <player_prose> (gesture, staging, or private note). "
+                "NPCs may react only to what would be visibly shown; never treat the text "
+                "as spoken or mind-read private motive."
+            )
+            lines.append(
+                '- "..." = spoken dialogue (<player_dialogue>; NPCs can hear this).'
+            )
+        else:
+            lines.append('- "..." = spoken dialogue (NPCs can hear this).')
+            lines.append(
+                "- *...* = player prose / staging (not spoken dialogue). "
+                "NPCs hear only quoted dialogue; react to visible acts in prose, "
+                "not private motive."
+            )
     else:
         n_open, _ = wrap_pair(table.get("narration") or "")
         if not n_open:
@@ -164,7 +181,10 @@ def compose_prose_markers_prompt_block(raw: Any = None) -> str:
             open_s, close_s = wrap_pair(table.get(role) or "")
             if not open_s:
                 continue
-            blurb = _ROLE_BLURBS[role]
+            if role == "action":
+                blurb = "player prose / staging tagged <player_prose> (not spoken dialogue)"
+            else:
+                blurb = _ROLE_BLURBS[role]
             wrapped = f"{open_s}...{close_s}"
             lines.append(f"- {wrapped} = {role} ({blurb}).")
         t_open, _ = wrap_pair(table.get("thought") or "")
@@ -173,20 +193,24 @@ def compose_prose_markers_prompt_block(raw: Any = None) -> str:
         if t_open and a_open == "*" and d_open == '"':
             lines.append('- *"..."* = thought (nested form; not spoken).')
         if a_open == "*":
-            lines.append("- **...** = emphasized action (not spoken).")
+            lines.append('- **...** = emphasized <player_prose> (not spoken).')
     lines.append(
-        "When <user_action> contains <player_narration>, <player_thought>, "
-        "<player_dialogue>, or <player_action> tags, honor those roles over raw punctuation."
+        "When <user_action> contains <player_narration>, <player_prose>, "
+        "<player_dialogue>, or <player_thought> tags, honor those roles over raw "
+        "punctuation or leftover asterisks."
     )
     lines.append(
-        "Do not speak player_thought aloud. Do not invent, echo, or rephrase "
-        "dialogue beyond player_dialogue. Do not re-stage player_action or "
-        "player_narration — those already happened in <user_action>."
+        "Only <player_dialogue> is heard. NPCs may react to visible content in "
+        "<player_prose> or <player_narration>, but must not answer or quote private "
+        "motive or <player_thought> unless the same words appear in <player_dialogue>. "
+        "Do not invent or rephrase dialogue beyond player_dialogue. Do not re-stage "
+        "player_prose or player_narration — those already happened."
     )
-    lines.append(
-        "When mixing NPC thought or physical action into the narration field, use the same wrappers. "
-        "Spoken NPC lines belong in dialogue; if they appear inline, use the dialogue wrapper."
-    )
+    if not player_only:
+        lines.append(
+            "When mixing NPC thought or physical action into the narration field, use the same wrappers. "
+            "Spoken NPC lines belong in dialogue; if they appear inline, use the dialogue wrapper."
+        )
     lines.append("</prose_markers>")
     return "\n".join(lines)
 
@@ -239,27 +263,26 @@ def _narration_from_gap(raw_slice: str, has_prior: bool) -> Optional[Dict[str, s
     return _gap_segment(raw_slice, has_prior, "narration")
 
 
-def _strip_asterisk_thought(text: str) -> str:
+def _strip_asterisk_inner(text: str) -> str:
+    """Strip *...* or *\"...\"* wrappers to the inner text (default markers)."""
     t = str(text or "").strip()
     if t.startswith("*") and t.endswith("*") and len(t) >= 4:
         t = t[1:-1].strip()
     if len(t) >= 2 and t[0] in '"“' and t[-1] in '"”':
         return t[1:-1].strip()
-    return strip_user_thought_quotes(t)
+    return t
 
 
 def _sole_segment_type(src: str) -> str:
     t = str(src or "").strip()
     if DIALOGUE_TOKEN_RE.match(t):
         return "dialogue"
-    if ASTERISK_THOUGHT_TOKEN_RE.match(t):
-        return "thought"
     if THOUGHT_TOKEN_RE.match(t):
         return "thought"
     if ACTION_EMPHASIS_TOKEN_RE.match(t):
-        return "action_emphasis"
-    if ACTION_TOKEN_RE.match(t):
-        return "action"
+        return "prose_emphasis"
+    if ASTERISK_THOUGHT_TOKEN_RE.match(t) or ACTION_TOKEN_RE.match(t):
+        return "prose"
     return "narration"
 
 
@@ -282,14 +305,11 @@ def _build_default_user_token_re(table: Dict[str, str]) -> re.Pattern[str]:
 def _segment_from_token(tok: str, *, simple: bool = True) -> Optional[Dict[str, str]]:
     t = str(tok or "").strip()
     if ACTION_EMPHASIS_TOKEN_RE.match(t):
-        return {"type": "action_emphasis", "text": t[2:-2].strip()}
+        return {"type": "prose_emphasis", "text": t[2:-2].strip()}
     if ASTERISK_THOUGHT_TOKEN_RE.match(t):
-        inner = _strip_asterisk_thought(t)
-        if simple:
-            return {"type": "action", "text": inner}
-        return {"type": "thought", "text": inner}
+        return {"type": "prose", "text": _strip_asterisk_inner(t)}
     if ACTION_TOKEN_RE.match(t):
-        return {"type": "action", "text": t[1:-1].strip()}
+        return {"type": "prose", "text": t[1:-1].strip()}
     if DIALOGUE_TOKEN_RE.match(t):
         return {"type": "dialogue", "text": t[1:-1].strip()}
     if not simple and THOUGHT_TOKEN_RE.match(t):
@@ -325,13 +345,13 @@ def _custom_token_specs(markers: Dict[str, str]) -> List[Dict[str, Any]]:
                 "open": '*"',
                 "close": '"*',
                 "pattern": ASTERISK_THOUGHT_TOKEN_RE,
-                "strip": _strip_asterisk_thought,
+                "strip": _strip_asterisk_inner,
             }
         )
     if a_open == "*":
         specs.append(
             {
-                "kind": "action_emphasis",
+                "kind": "prose_emphasis",
                 "open": "**",
                 "close": "**",
                 "pattern": ACTION_EMPHASIS_TOKEN_RE,
@@ -368,7 +388,7 @@ def _custom_token_specs(markers: Dict[str, str]) -> List[Dict[str, Any]]:
         if role == "action" and open_s == "*":
             specs.append(
                 {
-                    "kind": "action",
+                    "kind": "prose",
                     "open": open_s,
                     "close": close_s,
                     "pattern": ACTION_TOKEN_RE,
@@ -376,11 +396,16 @@ def _custom_token_specs(markers: Dict[str, str]) -> List[Dict[str, Any]]:
                 }
             )
             continue
+        if role == "action":
+            # Custom action wrapper → catch-all player_prose (not spoken dialogue).
+            role_kind = "prose"
+        else:
+            role_kind = role
         inner = _inner_regex(close_s)
         compiled = re.compile(f"^{re.escape(open_s)}{inner}{re.escape(close_s)}$")
         specs.append(
             {
-                "kind": role,
+                "kind": role_kind,
                 "open": open_s,
                 "close": close_s,
                 "pattern": compiled,
@@ -421,7 +446,10 @@ def _segment_from_custom_token(tok: str, specs: List[Dict[str, Any]]) -> Optiona
     t = str(tok or "").strip()
     for spec in specs:
         if spec["pattern"].match(t):
-            return {"type": spec["kind"], "text": spec["strip"](t)}
+            kind = str(spec["kind"] or "narration")
+            if kind in {"action", "action_emphasis"}:
+                kind = "prose_emphasis" if kind == "action_emphasis" else "prose"
+            return {"type": kind, "text": spec["strip"](t)}
     return None
 
 
@@ -484,14 +512,13 @@ def parse_user_input_segments(
     if kind == "dialogue":
         return [{"type": "dialogue", "text": src[1:-1].strip()}]
     if kind == "thought":
-        if ASTERISK_THOUGHT_TOKEN_RE.match(src):
-            inner = _strip_asterisk_thought(src)
-            return [{"type": "action", "text": inner}]
         return [{"type": "thought", "text": strip_user_thought_quotes(src)}]
-    if kind == "action_emphasis":
-        return [{"type": "action_emphasis", "text": src[2:-2].strip()}]
-    if kind == "action":
-        return [{"type": "action", "text": src[1:-1].strip()}]
+    if kind == "prose_emphasis":
+        return [{"type": "prose_emphasis", "text": src[2:-2].strip()}]
+    if kind == "prose":
+        if ASTERISK_THOUGHT_TOKEN_RE.match(src):
+            return [{"type": "prose", "text": _strip_asterisk_inner(src)}]
+        return [{"type": "prose", "text": src[1:-1].strip()}]
     return [{"type": "narration", "text": src}]
 
 
@@ -542,8 +569,11 @@ _SEGMENT_TAG = {
     "narration": "player_narration",
     "thought": "player_thought",
     "dialogue": "player_dialogue",
-    "action": "player_action",
-    "action_emphasis": "player_action",
+    "prose": "player_prose",
+    "prose_emphasis": "player_prose",
+    # Legacy aliases from older parsers / callers.
+    "action": "player_prose",
+    "action_emphasis": "player_prose",
 }
 
 
@@ -554,17 +584,12 @@ def format_segments_for_prompt(
     markers: Optional[Dict[str, str]] = None,
 ) -> str:
     who = (speaker or "You").strip() or "You"
-    table = normalize_prose_markers(markers) if markers is not None else dict(DEFAULT_PROSE_MARKERS)
-    simple = is_simple_prose_markers(table)
     lines = [f"{who}:"]
     for seg in segments:
         kind = str(seg.get("type") or "narration")
-        if simple and kind in ("action", "action_emphasis"):
-            tag = "player_thought"
-        else:
-            tag = _SEGMENT_TAG.get(kind, "player_narration")
+        tag = _SEGMENT_TAG.get(kind, "player_narration")
         text = _escape_xml_text(seg.get("text") or "")
-        if kind == "action_emphasis":
+        if kind in {"prose_emphasis", "action_emphasis"}:
             lines.append(f'<{tag} emphasis="strong">{text}</{tag}>')
         else:
             lines.append(f"<{tag}>{text}</{tag}>")

@@ -2,7 +2,6 @@ from engine.user_input_segments import (
     format_segments_for_prompt,
     parse_user_input_segments,
     segments_have_markup,
-    strip_user_thought_quotes,
     user_body_for_play,
 )
 
@@ -17,7 +16,7 @@ def test_parse_mixed_line():
     )
     assert segs == [
         {"type": "narration", "text": "Jordan tenses."},
-        {"type": "action", "text": "I stumble back."},
+        {"type": "prose", "text": "I stumble back."},
         {"type": "narration", "text": " 'Don't pass out.'"},
         {"type": "dialogue", "text": "Hey—"},
     ]
@@ -33,7 +32,7 @@ def test_format_structured_prompt():
     segs = parse_user_input_segments('"Stop!" *I run.*')
     out = format_segments_for_prompt("Alex", segs)
     assert "<player_dialogue>Stop!</player_dialogue>" in out
-    assert "<player_thought>I run.</player_thought>" in out
+    assert "<player_prose>I run.</player_prose>" in out
     assert out.startswith("Alex:")
 
 
@@ -72,30 +71,71 @@ def test_parse_mid_sentence_thought():
     ]
 
 
-def test_action_emphasis():
+def test_prose_emphasis():
     assert parse_user_input_segments("**I slam the door.**") == [
-        {"type": "action_emphasis", "text": "I slam the door."}
+        {"type": "prose_emphasis", "text": "I slam the door."}
     ]
 
 
-def test_asterisk_quoted_thought():
+def test_asterisk_quoted_is_prose_catch_all():
     assert parse_user_input_segments('*"He will not last."*') == [
-        {"type": "action", "text": "He will not last."}
+        {"type": "prose", "text": "He will not last."}
     ]
 
 
-def test_asterisk_action_thought_dialogue():
+def test_asterisk_prose_and_dialogue():
     segs = parse_user_input_segments(
         '*Retsu lunges.* *"Too slow."* "You swung at wind."'
     )
     assert segs == [
-        {"type": "action", "text": "Retsu lunges."},
-        {"type": "action", "text": "Too slow."},
+        {"type": "prose", "text": "Retsu lunges."},
+        {"type": "prose", "text": "Too slow."},
         {"type": "dialogue", "text": "You swung at wind."},
     ]
+
+
+def test_asterisk_spans_are_all_prose():
+    segs = parse_user_input_segments(
+        '*I raise an eyebrow.* "Really?" *I ask, intrigued. She does know Scott the best, probably.*'
+    )
+    assert segs[0]["type"] == "prose"
+    assert segs[1]["type"] == "dialogue"
+    assert segs[2]["type"] == "prose"
+
+
+def test_internal_question_asterisks_are_prose():
+    segs = parse_user_input_segments(
+        '*Is that Kim...standing up for me?*\n'
+        '"You\'re leaving?"\n'
+        "*That's a bit rude, given that they're the ones that invited us.*"
+    )
+    assert [s["type"] for s in segs] == ["prose", "dialogue", "prose"]
 
 
 def test_plain_narration():
     assert parse_user_input_segments("Jordan scans the crowd.") == [
         {"type": "narration", "text": "Jordan scans the crowd."}
     ]
+
+
+def test_asleep_asterisk_block_is_prose():
+    s = (
+        "*I've already fallen asleep, so she's just rambling to herself. "
+        "I know she'll go back to sleep too, so I'm just fine.*"
+    )
+    segs = parse_user_input_segments(s)
+    assert len(segs) == 1
+    assert segs[0]["type"] == "prose"
+
+
+def test_analyst_turn_message_tags_prose_not_raw_asterisks():
+    from engine.analyst.context import assemble_analyst_turn_message
+
+    msg = assemble_analyst_turn_message(
+        "Joh",
+        '*Is that Kim?* "Hey."',
+        "Kim looks over.",
+        context={},
+    )
+    assert "<player_prose>Is that Kim?</player_prose>" in msg
+    assert "<player_dialogue>Hey.</player_dialogue>" in msg

@@ -59,6 +59,20 @@ def test_merge_systems_respects_advanced_overrides():
     assert merged["referenced_entities"] is True
 
 
+def test_merge_systems_accepts_encounter_tuning_ints():
+    """Deploy panel sends encounter caps as integers, not bool flags."""
+    merged = merge_systems(
+        PROFILE_ADAPTIVE,
+        {
+            "encounters": True,
+            "encounter_max_arrivals": 1,
+            "encounter_cooldown_turns": 12,
+        },
+    )
+    assert merged["encounter_max_arrivals"] == 1
+    assert merged["encounter_cooldown_turns"] == 12
+
+
 def test_semantic_forced_off_when_lane_r_off():
     merged = merge_systems(
         PROFILE_SIMULATION,

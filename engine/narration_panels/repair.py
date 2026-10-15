@@ -62,6 +62,38 @@ def extract_json_object_text(raw: str) -> Optional[str]:
     return text[start:].strip()
 
 
+def narrator_json_looks_truncated(raw: str) -> bool:
+    """True when model output looks like JSON cut off before a complete object."""
+    text = extract_json_object_text(raw)
+    if not text:
+        return False
+    depth = 0
+    in_str = False
+    escape = False
+    for ch in text:
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+    if depth != 0 or in_str:
+        return True
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    return False
+
+
 def looks_like_structured_output(raw: str) -> bool:
     """True when text is (possibly broken) narrator JSON rather than prose."""
     text = str(raw or "").lstrip()

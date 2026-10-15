@@ -69,7 +69,6 @@ class StateManager:
         wr = _flatten_world_json_sections(wr)
         # world_rules = world.json only; lorebooks are NCE/compiler canon, not merged here.
         self.world_rules = dict(wr)
-        self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.universe = get_universe_state(world_name)
         # Lane M - technique BM25 (canon lore is Lane A / NCE).

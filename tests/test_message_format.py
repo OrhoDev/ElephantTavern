@@ -15,13 +15,13 @@ def test_format_user_action_escapes_injection_without_markup():
 def test_format_user_action_structured_when_markup():
     out = format_user_action_for_prompt("Alex", '"Hey." *I wave.*')
     assert "<player_dialogue>Hey.</player_dialogue>" in out
-    assert "<player_thought>I wave.</player_thought>" in out
+    assert "<player_prose>I wave.</player_prose>" in out
     assert "Alex:" in out
 
 
-def test_format_user_action_asterisk_thought():
+def test_format_user_action_asterisk_is_prose():
     out = format_user_action_for_prompt("Alex", '*"Too slow."*')
-    assert "<player_thought>Too slow.</player_thought>" in out
+    assert "<player_prose>Too slow.</player_prose>" in out
 
 
 def test_normalize_prose_format():
@@ -40,8 +40,7 @@ def test_format_user_action_no_outer_quotes_on_plain():
 def test_message_format_block_mentions_structured_tags():
     block = MESSAGE_FORMAT_PROMPT_BLOCK.lower()
     assert "player_dialogue" in block
-    assert "player_thought" in block
-    assert "player_action" in block
+    assert "player_prose" in block
 
 
 def test_opening_message_splits_quotes_and_strips_orphan_asterisks():

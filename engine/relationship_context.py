@@ -21,7 +21,16 @@ def condense_backstory(text: str, max_len: int = 220) -> str:
         return ""
     if len(t) <= max_len:
         return t
-    return t[: max_len - 1].rstrip() + "…"
+    head = t[:max_len].rstrip()
+    sentence_end = -1
+    for i, ch in enumerate(head):
+        if ch in ".!?" and (i + 1 == len(head) or head[i + 1] in " \"'”’)"):
+            sentence_end = i
+    if sentence_end >= max(0, int(max_len * 0.5) - 1):
+        return head[: sentence_end + 1].rstrip()
+    if " " in head:
+        head = head.rsplit(" ", 1)[0].rstrip()
+    return head.rstrip(".,;:-") + "…"
 
 
 def backstory_from_triples(character: dict, target_name: str) -> str:

@@ -337,11 +337,14 @@ def build_decision_prompt(context, user_input):
         )
 
     # Planner IO contract: action/beat/target only. No message_format essay (narrator-owned).
-    prompt = f"""<scene>
-{context["scene"]}
-</scene>
+    scene_label = str(context.get("scene") or "").strip()
+    scene_block = ""
+    if scene_label:
+        from engine.prompt_markup import prompt_xml_block
 
-{history_block}<user_action>
+        scene_block = prompt_xml_block("scene", scene_label, trailing_newlines=2)
+
+    prompt = f"""{scene_block}{history_block}<user_action>
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 

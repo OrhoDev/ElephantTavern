@@ -16,7 +16,6 @@ from engine.context import (
     compile_system_prompt,
     get_active_character,
     get_decision_system_prompt,
-    prepend_style_reference,
 )
 from engine.llm_router import (
     ask as llm_ask,
@@ -48,7 +47,6 @@ class TurnContextState:
     
     state: Any = None
     ask: Any = None
-    validate: Any = None
     turn_p_tokens: int = 0
     turn_c_tokens: int = 0
     
@@ -85,6 +83,17 @@ class TurnContextState:
     #: Referee world-rules JSON (NCE). Built at most once per turn and shared
     #: between the skip check and the referee prompt.
     referee_world_rules_str: Optional[str] = None
+
+
+def derive_music_mood(context: Optional[Dict[str, Any]]) -> str:
+    """Deterministic BGM mood from live combat/DPR flags (not narrator output)."""
+    ctx = context or {}
+    mode = str(ctx.get("_dpr_mode") or "").lower()
+    if bool(ctx.get("combat_active")) or mode == "combat":
+        return "combat"
+    if mode == "social":
+        return "social"
+    return "downtime"
 
 
 def _rules_world_entity_id(tc: TurnContextState) -> Optional[int]:
@@ -171,9 +180,7 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             state = StateManager(world_name=world_hint)
             if bool(context.get("standalone")):
                 state.world_rules = {}
-            context["state_manager"] = state
-
-        ask, validate = get_engine(context)
+        ask, _validate = get_engine(context)
 
         try:
             routing_config = get_routing_config()
@@ -184,9 +191,8 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             user_input=user_input,
             context=context,
             sampling=sampling if isinstance(sampling, dict) else None,
-            state=state,
             ask=ask,
-            validate=validate,
+            state=state,
             routing_config=routing_config,
         )
         self._apply_player_ooc()
@@ -208,8 +214,23 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             tc.ooc_directive = ""
             tc.context.pop("_player_ooc", None)
 
+    async def _emit_play_stream_phase(self, phase: str, message: str = "") -> None:
+        if self.stream_events is None:
+            return
+        payload = {"phase": str(phase or "").strip() or "preparing"}
+        msg = str(message or "").strip()
+        if msg:
+            payload["message"] = msg
+        await self._emit_stream_event("stream_phase", **payload)
+
     async def run(self):
         llm_debug.begin_turn_log()
+        try:
+            self.tc.context["_turn_user_input"] = str(
+                self.tc.raw_user_input or self.tc.user_input or ""
+            )
+        except Exception:
+            pass
         self.tc.diagnostics["systems"] = dict(self.tc.context.get("systems") or {})
         try:
             from engine.model_config import load_routing_mode
@@ -228,6 +249,8 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             if self.tc.early_exit:
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
+
+            await self._emit_play_stream_phase("preparing", "Preparing turn…")
 
             from engine.turn_history import ingest_player_turn
             from engine.continuation import is_continuation_turn
@@ -281,6 +304,8 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
+            await self._emit_play_stream_phase("referee", "Resolving action…")
+
             t0 = time.monotonic()
             await self._stage_parallel_referee_intent()
             stage_timing_ms["pre_narration_llm_ms"] = int((time.monotonic() - t0) * 1000)
@@ -293,6 +318,8 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
                 self.tc.result = self._build_rule_blocked_turn()
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
+
+            await self._emit_play_stream_phase("narrator", "Composing scene…")
 
             t0 = time.monotonic()
             self.tc.context["_parsed_intent"] = self.tc.parsed_decisions

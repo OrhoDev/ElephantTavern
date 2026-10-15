@@ -130,6 +130,50 @@ def test_snapshot_is_strings_only_and_skips_absent_npcs():
     assert "<" not in str(snap["present"])
 
 
+def test_snapshot_player_style_from_history_only():
+    ctx = {
+        "user_character_label": "Ren",
+        "history": [
+            {"role": "player", "content": '*leans* "Hey."'},
+            {"role": "narrator", "content": "Nyx smirks."},
+            {"role": "player", "content": "*shrugs*"},
+        ],
+        "characters": [{"name": "Ren", "is_player": True}],
+    }
+    snap = snapshot_suggest_context(ctx)
+    assert "Nyx smirks" not in snap["player_style"]
+    assert "Hey" in snap["player_style"]
+    assert "shrugs" in snap["player_style"]
+
+
+def test_suggest_prompt_includes_player_style_block():
+    snap = snapshot_suggest_context({
+        "user_character": "ren",
+        "user_character_label": "Ren",
+        "history": [{"role": "player", "content": '*nods* "Ready."'}],
+        "characters": [
+            {"name": "Ren", "character_id": "ren", "is_player": True, "speech_style": "clipped"},
+        ],
+    })
+    prompt = build_suggest_prompt(snap, "")
+    assert "<player_style>" in prompt
+    assert "Ready" in prompt
+    assert "<voice>" in prompt
+    assert "clipped" in prompt
+
+
+def test_suggest_system_blends_voice_and_player_style():
+    snap = snapshot_suggest_context({
+        "user_character_label": "Ren",
+        "history": [{"role": "player", "content": "Hi."}],
+        "characters": [{"name": "Ren", "is_player": True}],
+    })
+    system = build_suggest_system(snap)
+    assert "player_style" in system.lower()
+    assert "voice" in system.lower()
+    assert "verbatim" in system.lower()
+
+
 def test_prompt_writes_as_player_not_storyteller():
     snap = snapshot_suggest_context({
         "user_character_label": "Ren",

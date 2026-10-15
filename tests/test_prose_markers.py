@@ -33,7 +33,7 @@ def test_parse_default_mixed_line_unchanged():
     )
     assert segs == [
         {"type": "narration", "text": "Jordan tenses."},
-        {"type": "action", "text": "I stumble back."},
+        {"type": "prose", "text": "I stumble back."},
         {"type": "narration", "text": " 'Don't pass out.'"},
         {"type": "dialogue", "text": "Hey—"},
     ]
@@ -57,7 +57,7 @@ def test_parse_custom_tilde_action():
     }
     segs = parse_user_input_segments('~I wave.~ "Hi."', markers)
     assert segs == [
-        {"type": "action", "text": "I wave."},
+        {"type": "prose", "text": "I wave."},
         {"type": "dialogue", "text": "Hi."},
     ]
 
@@ -70,7 +70,7 @@ def test_format_user_action_respects_custom_markers():
         "thought": "'",
     }
     out = format_user_action_for_prompt("Alex", '#I nod.# "Okay."', markers=markers)
-    assert "<player_action>I nod.</player_action>" in out
+    assert "<player_prose>I nod.</player_prose>" in out
     assert "<player_dialogue>Okay.</player_dialogue>" in out
 
 
@@ -100,4 +100,4 @@ def test_compile_system_prompt_includes_prose_markers():
     prompt = compile_system_prompt("tier2", "Player", context={})
     assert "<prose_markers>" in prompt
     assert "%%...%%" in prompt
-    assert "Marker meanings are in" in prompt
+    assert "Not your reply format" in prompt

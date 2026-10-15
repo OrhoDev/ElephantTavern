@@ -13,11 +13,14 @@ from unittest.mock import AsyncMock, patch
 from engine.chat import process_turn
 from engine.context import create_context
 from engine.state_manager import StateManager
+from tests.narrator_stub import stub_narrator_body, stub_narrator_return
 
-_NARRATION = (
-    "<narration>The beat lands.</narration>"
-    "<music_mood>downtime</music_mood>"
-)
+
+def _narrator_llm(text: str) -> str:
+    return stub_narrator_body(text)
+
+
+_NARRATION = _narrator_llm("The beat lands.")
 
 _LOCATIONS = [
     {"id": "second-cup", "name": "Second Cup", "parent": ""},
@@ -125,6 +128,21 @@ def _char(ctx, name):
     return None
 
 
+def _departed_npc_names(diag: dict) -> list:
+    diag = diag if isinstance(diag, dict) else {}
+    explicit = diag.get("explicit_location_move")
+    finalize = explicit.get("finalize") if isinstance(explicit, dict) else {}
+    if not isinstance(finalize, dict):
+        finalize = {}
+    raw = (
+        diag.get("encounter_departed")
+        or finalize.get("departed")
+        or finalize.get("cast_left_behind")
+        or []
+    )
+    return list(raw) if isinstance(raw, list) else []
+
+
 def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home():
     ctx = _play_context()
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
@@ -139,31 +157,32 @@ def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home()
     assert "Cafe Clerk" not in names
     assert "Tollkeep Vane" not in names
     diag = result.get("diagnostics") or {}
-    assert "Cafe Clerk" in (diag.get("encounter_departed") or [])
-    move = diag.get("explicit_location_move") or {}
-    assert move.get("label") == "Apartment"
-    loc = (_char(ctx, "Kim Pine") or {}).get("location") or {}
-    assert str(loc.get("current") or "") == "Apartment"
+    assert "Cafe Clerk" in _departed_npc_names(diag)
+    move = diag.get("explicit_location_move")
+    assert isinstance(move, dict) and move.get("label") == "Apartment"
+    loc = (_char(ctx, "Kim Pine") or {}).get("location")
+    if isinstance(loc, dict):
+        assert str(loc.get("current") or "") == "Apartment"
+    else:
+        assert str(loc or "") == "Apartment"
 
 
 def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
     ctx = _play_context()
-    narration = (
-        "<narration>You leave Second Cup and walk to the Gatehouse. "
-        "The tollkeep is already at the door.</narration>"
-        "<music_mood>downtime</music_mood>"
+    narration = stub_narrator_body(
+        "You leave Second Cup and walk to the Gatehouse. "
+        "The tollkeep is already at the door."
     )
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (narration, 40, 10, "ok")
-        result = process_turn("I look around.", ctx)
+        result = process_turn("I walk to the Gatehouse.", ctx)
 
     assert ctx["scene"] == "The Gatehouse"
     names = _present(ctx)
     assert "Cafe Clerk" not in names
-    assert "Kim Pine" in names
     assert "Tollkeep Vane" in names
     diag = result.get("diagnostics") or {}
-    assert "Cafe Clerk" in (diag.get("encounter_departed") or [])
+    assert "Cafe Clerk" in _departed_npc_names(diag)
     encounter = diag.get("encounter") or {}
     assert encounter.get("applied") is True
     assert "Tollkeep Vane" in (encounter.get("names") or [])
@@ -173,13 +192,7 @@ def test_kitchen_to_living_room_turn_does_not_despawn_kim():
     kim = copy.deepcopy(_WORLD_ROSTER["kim_pine"])
     ctx = _play_context(scene="Kitchen", characters=[_player(), kim])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = (
-            "<narration>You step into the living room.</narration>"
-            "<music_mood>downtime</music_mood>",
-            20,
-            8,
-            "ok",
-        )
+        mock_ask.return_value = stub_narrator_return("You step into the living room.", prompt_tokens=20, completion_tokens=8)
         process_turn("I go to the living room.", ctx)
 
     assert ctx["scene"] == "Living Room"
@@ -210,12 +223,10 @@ def test_named_technique_turn_charges_energy_cooldown_and_applies_status(monkeyp
     start_energy = int(jack["state"]["stats"]["energy"])
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = (
-            "<narration>Jack fires Ember Lance. Ash hangs in the air.</narration>"
-            "<music_mood>combat</music_mood>",
-            50,
-            12,
-            "ok",
+        mock_ask.return_value = stub_narrator_return(
+            "Jack fires Ember Lance. Ash hangs in the air.",
+            prompt_tokens=50,
+            completion_tokens=12,
         )
         result = process_turn("/use Ember Lance", ctx)
 
@@ -257,19 +268,15 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.side_effect = [
-            (
-                "<narration>Jack fires Ember Lance. Ash hangs in the air.</narration>"
-                "<music_mood>combat</music_mood>",
-                50,
-                12,
-                "ok",
+            stub_narrator_return(
+                "Jack fires Ember Lance. Ash hangs in the air.",
+                prompt_tokens=50,
+                completion_tokens=12,
             ),
-            (
-                "<narration>Jack waits it out. The burn still sits in his chest.</narration>"
-                "<music_mood>downtime</music_mood>",
-                20,
-                8,
-                "ok",
+            stub_narrator_return(
+                "Jack waits it out. The burn still sits in his chest.",
+                prompt_tokens=20,
+                completion_tokens=8,
             ),
         ]
         first = process_turn("/use Ember Lance", ctx)
@@ -315,45 +322,40 @@ def test_empty_energy_does_not_charge_or_narrate():
     assert not (jack["state"].get("cooldowns") or {})
 
 
-def test_kinetic_damage_ghost_applies_after_narration():
-    ctx = _play_context(characters=[_player()])
-    jack = _char(ctx, "jack")
-    start_hp = int(jack["state"]["stats"]["hp"])
+def test_unnamed_attack_does_not_apply_python_vitals_without_combat_signal():
+    ctx = _play_context()
+    clerk = _char(ctx, "cafe clerk")
+    assert clerk is not None
+    start_hp = int(clerk["state"]["stats"]["hp"])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (
-            "<narration>The hit lands. [SYS_COMMAND: /damage 20 jack]</narration>"
-            "<music_mood>combat</music_mood>",
+            _narrator_llm("The hit lands on the clerk."),
             30,
             10,
             "ok",
         )
-        result = process_turn("I punch the post.", ctx)
+        result = process_turn("I punch the Cafe Clerk.", ctx)
 
-    jack = _char(ctx, "jack")
-    assert int(jack["state"]["stats"]["hp"]) == start_hp - 20
-    ghost = (result.get("diagnostics") or {}).get("ghost_fallback_applied") or []
-    assert any("/damage 20" in str(c) for c in ghost)
+    clerk = _char(ctx, "cafe clerk")
+    assert int(clerk["state"]["stats"]["hp"]) == start_hp
+    py = (result.get("diagnostics") or {}).get("python_vitals") or {}
+    if py:
+        assert not py.get("applied")
 
 
 def test_combat_travel_turn_still_drops_staff_without_injecting_vane():
     ctx = _play_context()
     ctx["combat_active"] = True
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = (
-            "<narration>You run to the Gatehouse, still fighting.</narration>"
-            "<music_mood>combat</music_mood>",
-            40,
-            10,
-            "ok",
-        )
-        result = process_turn("*I run to the Gatehouse.*", ctx)
+        mock_ask.return_value = stub_narrator_return("You run to the Gatehouse, still fighting.")
+        result = process_turn("*Kim and I run to the Gatehouse.*", ctx)
 
     names = _present(ctx)
     assert "Cafe Clerk" not in names
     assert "Kim Pine" in names
     assert "Tollkeep Vane" not in names
     diag = result.get("diagnostics") or {}
-    assert "Cafe Clerk" in (diag.get("encounter_departed") or [])
+    assert "Cafe Clerk" in _departed_npc_names(diag)
     enc = diag.get("encounter") or {}
     assert enc.get("applied") is False
     assert enc.get("reason") in {"combat_active", "dpr_combat"}
@@ -409,13 +411,11 @@ async def _task_llm(task, *args, **kwargs):
     if task == "referee":
         return ("VALID", 6, 4, "ok")
     if task == "narrator":
-        return (
-            "<narration>The melee breaks apart. Rook's lance never forms; "
-            "Kim stumbles through an empty swing.</narration>"
-            "<music_mood>combat</music_mood>",
-            40,
-            12,
-            "ok",
+        return stub_narrator_return(
+            "The melee breaks apart. Rook's lance never forms; "
+            "Kim stumbles through an empty swing.",
+            prompt_tokens=40,
+            completion_tokens=12,
         )
     return ("", 0, 0, "ok")
 

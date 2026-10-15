@@ -17,14 +17,11 @@ from engine.context import (
     get_active_character,
     get_decision_system_prompt,
     normalize_intent_plan,
-    prepend_style_reference,
     user_character_label_for_prompt,
 )
 from engine.hard_rules import (
-    REF_VALIDATE_SYSTEM,
     UNVERIFIED_VERDICT,
     collect_hard_rules,
-    compose_validate_prompt,
     evaluate_triggered_hard_rules,
     format_hard_rules_block,
     parse_referee_verdict,
@@ -94,10 +91,24 @@ class RefereeStages:
         hard_rules_block = format_hard_rules_block(triggered_rules)
         # The referee is skippable and only sees triggered rules; the narrator writes NPC
         # actions the gate never inspected, so it gets the full active set.
-        from engine.hard_rules import format_hard_rules_narrator_block
+        from engine.hard_rules import (
+            filter_hard_rules_for_narrator_scene,
+            format_hard_rules_narrator_block,
+        )
 
-        tc.context["hard_rules_narrator_block"] = format_hard_rules_narrator_block(
+        roster_names = [
+            str(c.get("name") or "")
+            for c in (tc.context.get("characters") or [])
+            if isinstance(c, dict) and c.get("name")
+        ]
+        narrator_rules = filter_hard_rules_for_narrator_scene(
             all_hard_rules,
+            user_input=tc.user_input,
+            roster_names=roster_names,
+            scene=str(tc.context.get("scene") or ""),
+        )
+        tc.context["hard_rules_narrator_block"] = format_hard_rules_narrator_block(
+            narrator_rules,
             triggered_ids=[r.get("id") for r in triggered_rules],
         )
         tc.diagnostics["hard_rule_gate"] = {
@@ -137,9 +148,8 @@ class RefereeStages:
             val_prompt = ""
             v_p, v_c = 0, 0
             world_rules_str = "{}"
-        tc.context["system"] = prepend_style_reference(
-            compile_system_prompt(tc.tier, user_character_label_for_prompt(tc.context), tc.context, te),
-            tc.context.get("style_sample") or "",
+        tc.context["system"] = compile_system_prompt(
+            tc.tier, user_character_label_for_prompt(tc.context), tc.context, te
         )
 
         tc.diagnostics.update({

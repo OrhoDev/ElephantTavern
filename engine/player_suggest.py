@@ -18,7 +18,11 @@ from engine.context.roster_labels import (
     user_character_label_for_prompt,
 )
 from engine.message_format import compose_prose_markers_prompt_block, load_prose_markers
-from engine.turn_history import format_role_tagged_history, normalize_history_entry
+from engine.turn_history import (
+    ROLE_PLAYER,
+    format_role_tagged_history,
+    normalize_history_entry,
+)
 from engine.user_input_segments import (
     neutralize_prompt_markup,
     parse_user_input_segments,
@@ -30,6 +34,8 @@ SUGGEST_MAX_CHARS = 900
 SUGGEST_HISTORY_ENTRIES = 8
 SUGGEST_VOICE_CHARS = 480
 SUGGEST_HISTORY_CHARS = 3600
+SUGGEST_PLAYER_STYLE_ENTRIES = 10
+SUGGEST_PLAYER_STYLE_CHARS = 2400
 SUGGEST_MAX_TOKENS = 320
 SUGGEST_TEMPERATURE = 0.95
 SUGGEST_REROLL_TEMPERATURE = 1.2
@@ -45,11 +51,11 @@ SUGGEST_ANGLES = (
 _FENCE_OPEN_RE = re.compile(r"^```(?:\w+)?\s*", re.IGNORECASE)
 _JSON_KEYS = ("suggestion", "reply", "user_input", "player_action", "text")
 _THOUGHT_ATTRIB_RE = re.compile(
-    r"(?:,\s*)?\b(?:he|she|they|it)\s+thought\b(?:\s*,)?",
+    r"(?:,\s*)?(?:'[^']{1,320}'\s*,?\s*)?\b(?:he|she|they|it)\s+thought\b(?:\s*,)?",
     re.IGNORECASE,
 )
 _INTERNAL_MONOLOGUE_RE = re.compile(
-    r"(?:,\s*)?(?:her|his|their)\s+internal\s+monologue\b[^,.]*[.,]?",
+    r"(?:,\s*)?(?:her|his|their)\s+internal\s+monologue\b[^.]*(?:'[^']*')?[^.]*[.]?",
     re.IGNORECASE,
 )
 _INWARDLY_RE = re.compile(
@@ -214,6 +220,12 @@ def player_perceivable_narration(text: Any, markers: Any = None) -> str:
     out = _THOUGHT_ATTRIB_RE.sub("", out)
     out = _INTERNAL_MONOLOGUE_RE.sub("", out)
     out = _INWARDLY_RE.sub("", out)
+    if (
+        _THOUGHT_ATTRIB_RE.search(src)
+        or _INTERNAL_MONOLOGUE_RE.search(src)
+        or _INWARDLY_RE.search(src)
+    ):
+        out = re.sub(r"\s*'[^']{1,320}'", "", out)
     out = re.sub(r"\s+,", ",", out)
     out = re.sub(r",\s*,+", ",", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
@@ -236,6 +248,42 @@ def _player_pov_history(history: Any, player_label: str, markers: Any) -> str:
         max_entries=SUGGEST_HISTORY_ENTRIES,
         player_label=player_label,
     )
+
+
+def _player_style_samples(
+    history: Any,
+    *,
+    max_entries: int = SUGGEST_PLAYER_STYLE_ENTRIES,
+    max_chars: int = SUGGEST_PLAYER_STYLE_CHARS,
+) -> str:
+    """Recent player-typed lines only (newest first), for style matching."""
+    cap_entries = max(1, int(max_entries or SUGGEST_PLAYER_STYLE_ENTRIES))
+    cap_chars = max(200, int(max_chars or SUGGEST_PLAYER_STYLE_CHARS))
+    rows: List[str] = []
+    seen_lower: set[str] = set()
+    for index in range(len(history or []) - 1, -1, -1):
+        norm = normalize_history_entry((history or [])[index], index=index)
+        if str(norm.get("role") or "") != ROLE_PLAYER:
+            continue
+        content = str(norm.get("content") or "").strip()
+        if not content:
+            continue
+        key = content.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        rows.append(neutralize_prompt_markup(content))
+        if len(rows) >= cap_entries:
+            break
+    if not rows:
+        return ""
+    rows.reverse()
+    body = "\n---\n".join(rows)
+    if len(body) > cap_chars:
+        body = body[-cap_chars:].lstrip()
+        if body.startswith("---"):
+            body = body[3:].lstrip()
+    return body.strip()
 
 
 def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
@@ -274,8 +322,13 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
     if len(history) > SUGGEST_HISTORY_CHARS:
         history = history[-SUGGEST_HISTORY_CHARS:]
 
+    player_style = _player_style_samples(ctx.get("history") or [])
+
     scene = str(ctx.get("scene") or "").strip()
-    atmosphere = str(ctx.get("atmosphere") or ctx.get("weather") or "").strip()
+    sp = ctx.get("session_prefs") if isinstance(ctx.get("session_prefs"), dict) else {}
+    atmosphere = str(sp.get("weather") or ctx.get("atmosphere") or ctx.get("weather") or "").strip()
+    if not atmosphere and sp.get("temp"):
+        atmosphere = str(sp.get("temp") or "").strip()
     time_of_day = str(ctx.get("time_of_day") or "").strip()
 
     return {
@@ -286,6 +339,7 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
         "atmosphere": atmosphere,
         "time_of_day": time_of_day,
         "history": history,
+        "player_style": player_style,
         "pending_user": str(pending.get("user_input") or "").strip(),
         "pending_narration": player_perceivable_narration(
             pending.get("narration") or "",
@@ -308,6 +362,8 @@ def build_suggest_system(snapshot: Dict[str, Any]) -> str:
         f"no '{player}:' prefix, no slash commands.",
         "Do not write NPC dialogue, world outcomes, or other characters' thoughts.",
         "Do not decide mechanical results (damage, items appearing, HP). Propose the attempt.",
+        "Match both <voice> (authored character cues) and <player_style> / recent player lines in "
+        "<history>: markers, sentence length, and action-vs-dialogue mix. Blend them; do not copy verbatim.",
         "One beat: 1–4 short sentences mixing action, speech, and thought as needed.",
         compose_prose_markers_prompt_block(markers),
     ]
@@ -321,11 +377,13 @@ def build_suggest_prompt(
     *,
     seed: int = 0,
 ) -> str:
+    from engine.prompt_markup import prompt_xml_block
+
     player = neutralize_prompt_markup(snapshot.get("player_name") or "the player")
     blocks: List[str] = [f"<player>{player}</player>"]
     scene = neutralize_prompt_markup(snapshot.get("scene") or "")
     if scene:
-        blocks.append(f"<scene>{scene}</scene>")
+        blocks.append(prompt_xml_block("scene", scene, trailing_newlines=0))
     extras = []
     tod = neutralize_prompt_markup(snapshot.get("time_of_day") or "")
     atmo = neutralize_prompt_markup(snapshot.get("atmosphere") or "")
@@ -341,7 +399,16 @@ def build_suggest_prompt(
         blocks.append(f"<present>{names}</present>")
     voice = neutralize_prompt_markup(snapshot.get("voice") or "")
     if voice:
-        blocks.append(f"<voice>{voice}</voice>")
+        blocks.append(prompt_xml_block("voice", voice, trailing_newlines=0))
+    player_style = str(snapshot.get("player_style") or "").strip()
+    if player_style:
+        style_body = (
+            "Prior lines this player actually typed (match rhythm and markers; do not copy):\n"
+            + player_style
+        )
+        style_block = prompt_xml_block("player_style", style_body, trailing_newlines=0)
+        if style_block:
+            blocks.append(style_block)
     history = str(snapshot.get("history") or "").strip()
     blocks.append(f"<history>\n{history}\n</history>")
     pending_n = neutralize_prompt_markup(snapshot.get("pending_narration") or "")

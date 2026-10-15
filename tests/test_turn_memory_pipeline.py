@@ -83,6 +83,7 @@ def _memory_context():
     te = dict(ctx.get("token_economy") or {})
     te["memory_top_k"] = 8
     te["recall_top_k"] = 3
+    te["max_history_turns"] = 3
     ctx["token_economy"] = te
     ensure_memory_event_id(ctx)
     return ctx
@@ -102,8 +103,11 @@ def _offline_embeddings():
         yield
 
 
+from tests.narrator_stub import stub_narrator_return
+
+
 def _narration(text: str) -> str:
-    return f"<narration>{text}</narration><music_mood>downtime</music_mood>"
+    return stub_narrator_return(text)[0]
 
 
 def _run(ctx, user_input: str, narration: str, *, play: bool = True):

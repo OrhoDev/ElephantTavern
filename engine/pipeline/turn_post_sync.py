@@ -34,12 +34,82 @@ from engine.play_profile import enable_strict_analyst_runtime
 logger = logging.getLogger("engine.pipeline.turn")
 
 
+def _apply_closed_form_fallbacks(tc) -> None:
+    """Player-line clock and transfer mint after an analyst failure or a skip."""
+    from engine.analyst.time_skip import apply_closed_form_time_fallback
+    from engine.session_items import maybe_mint_player_line_transfer
+
+    ctx = getattr(tc, "context", None)
+    if not isinstance(ctx, dict):
+        return
+    user_input = str(getattr(tc, "user_input", "") or "")
+    diag = getattr(tc, "diagnostics", None)
+    if not isinstance(diag, dict):
+        diag = {}
+    time_fb = apply_closed_form_time_fallback(ctx, user_input)
+    if time_fb:
+        diag["time_fallback"] = time_fb
+    item_fb = maybe_mint_player_line_transfer(ctx, user_input)
+    if item_fb:
+        diag["item_fallback"] = item_fb
+
+
+def build_turn_panels_from_narration(tc) -> List[Dict[str, Any]]:
+    """Build chat panels from accepted narrator output (structured or legacy)."""
+    from engine.continuation import is_continuation_turn
+    from engine.narration_panels import narration_to_panels, panels_from_narration_response
+
+    if is_continuation_turn(tc.context):
+        return []
+    characters = tc.context.get("characters") or []
+    from engine.context import user_character_label_for_prompt
+
+    player_name = user_character_label_for_prompt(tc.context)
+    if tc.narration_segments:
+        return narration_to_panels("", segments=list(tc.narration_segments))
+    if tc.narration_document:
+        return narration_to_panels(
+            "",
+            narration_document=tc.narration_document,
+            characters=characters,
+        )
+    raw = str(tc.final_output or "").strip()
+    if raw:
+        salvaged = panels_from_narration_response(raw, characters=characters)
+        if salvaged:
+            return salvaged
+    return narration_to_panels(
+        raw,
+        characters=characters,
+        player_name=player_name,
+    )
+
+
 class PostSyncStages:
     """Post-turn synchronization after narration."""
 
     async def _stage_post_turn_sync(self):
-        tc = self.tc
+        from engine.continuation import is_continuation_turn
         from engine.presence import clear_pending_encounter
+        from engine.narration_prose_lint import lint_narrator_prose
+
+        tc = self.tc
+        cleaned, prose_lint = lint_narrator_prose(str(tc.final_output or ""))
+        if prose_lint.get("changed"):
+            tc.final_output = cleaned
+            if isinstance(tc.narration_document, dict):
+                tc.narration_document = dict(tc.narration_document)
+                tc.narration_document["narration"] = cleaned
+        if prose_lint.get("hits"):
+            tc.diagnostics["prose_lint"] = prose_lint
+
+        tc.panels = build_turn_panels_from_narration(tc)
+        if self.stream_events is not None:
+            await self._emit_stream_event(
+                "content_ready",
+                narration_text=str(tc.final_output or ""),
+                panels=list(tc.panels),
+            )
 
         # The arrival has been narrated; the directive must not repeat next turn.
         clear_pending_encounter(tc.context)
@@ -57,37 +127,6 @@ class PostSyncStages:
         tc.diagnostics["truth_checks"] = truth
 
         player_label = user_character_label_for_prompt(tc.context)
-        from engine.continuation import is_continuation_turn
-
-        if is_continuation_turn(tc.context):
-            tc.panels = []
-        else:
-            display_line = str(tc.user_input or "").strip()
-            # An OOC-only turn carries no in-character body; the renderers label
-            # it from the `ooc` field instead of a sentinel inside the text.
-            text = f"{player_label}: {display_line}" if display_line else f"{player_label}:"
-            ua = {"type": "user_action", "text": text}
-            if tc.ooc_directive:
-                ua["ooc"] = tc.ooc_directive
-            tc.panels = [ua]
-
-        from engine.narration_panels import narration_to_panels, segments_to_panels
-
-        if tc.narration_segments:
-            beat_panels = segments_to_panels(tc.narration_segments)
-        elif tc.narration_document:
-            beat_panels = narration_to_panels(
-                "",
-                player_name=player_label,
-                characters=tc.context.get("characters") or [],
-                narration_document=tc.narration_document,
-            )
-        else:
-            beat_panels = narration_to_panels(
-                tc.final_output,
-                player_name=player_label,
-                characters=tc.context.get("characters") or [],
-            )
 
         from engine.technique_mechanics import (
             player_unknown_technique_warning,
@@ -98,17 +137,15 @@ class PostSyncStages:
         # Surface technique gates before prose so the soft-fail is obvious.
         unknown_player = str(tc.diagnostics.get("unknown_player_technique") or "").strip()
         if unknown_player:
-            tc.panels.append({
+            tc.turn_events.append({
                 "type": "system",
-                "subtype": "technique_rejection",
                 "text": player_unknown_technique_warning(unknown_player),
             })
         for rej in tc.diagnostics.get("npc_technique_rejections") or []:
             if not isinstance(rej, dict):
                 continue
-            tc.panels.append({
+            tc.turn_events.append({
                 "type": "system",
-                "subtype": "technique_rejection",
                 "text": technique_rejection_warning(
                     actor=str(rej.get("npc") or "Someone"),
                     technique=str(rej.get("technique") or ""),
@@ -117,16 +154,13 @@ class PostSyncStages:
                 ),
             })
 
-        for panel in beat_panels:
-            tc.panels.append(panel)
-
         for evt in tc.turn_events:
             if evt.get("type") == "impact" and evt.get("text"):
-                tc.panels.append({"type": "impact", "text": str(evt["text"])})
+                continue
 
         if truth.get("enabled") and not truth.get("ok"):
             bits = [f"{v.get('character', '?')}: matched {v.get('match', '')!r} (state disallows this weapon class)" for v in truth.get("violations", [])]
-            tc.panels.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
+            tc.turn_events.append({"type": "system", "text": "⚠ GROUNDING CHECK: " + " | ".join(bits)})
 
         _update_seen_techniques(tc.user_input, tc.context)
 
@@ -175,6 +209,10 @@ class PostSyncStages:
         is_character_dm = is_character_dm_session(tc.context)
         run_sandbox_only_analyst = mem_isolated and is_character_dm
 
+        from engine.combat.turn_vitals import resolve_and_apply_combat_vitals
+
+        resolve_and_apply_combat_vitals(tc)
+
         fast_path_eligible = bool(
             (tc.diagnostics.get("fast_path") or {}).get("eligible")
         )
@@ -186,14 +224,16 @@ class PostSyncStages:
                 **tc.diagnostics,
                 "npc_decisions": tc.npc_decisions,
                 "turn_events": tc.turn_events,
-                "pending_ghost_commands": tc.pending_ghost_commands,
             },
         )
         tc.diagnostics["analyst_material"] = {
             "hit": material_hit,
             "reason": material_reason,
         }
-        from engine.continuation import is_continuation_turn
+        tc.context["_analyst_material"] = {
+            "hit": bool(material_hit),
+            "reason": str(material_reason or ""),
+        }
 
         skip_analyst, analyst_reason = _should_skip_analyst(
             systems,
@@ -202,6 +242,18 @@ class PostSyncStages:
             continuation_turn=is_continuation_turn(tc.context),
             command_mode=bool(tc.diagnostics.get("command_mode")),
         )
+        from engine.narration_quality import narration_ok_for_analyst
+
+        narr_ok, _narr_gate = narration_ok_for_analyst(
+            tc.context,
+            final_output=tc.final_output,
+            raw_response=str(tc.diagnostics.get("raw_response") or ""),
+            parse_diag=tc.diagnostics.get("narration_parse"),
+            structured_diag=tc.diagnostics.get("narration_structured"),
+        )
+        if not narr_ok and not skip_analyst:
+            skip_analyst = True
+            analyst_reason = "narration_inadequate"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         ref_skip = (tc.diagnostics.get("referee_skip") or {}).get("skipped", False)
         intent_skip = (tc.diagnostics.get("intent_skip") or {}).get("skipped", True)
@@ -217,21 +269,11 @@ class PostSyncStages:
             "total": tc.turn_p_tokens + tc.turn_c_tokens,
         }
 
-        # Scene travel and explicit time skips commit on live context before extract
-        # so analyst sees stamped scene/roster and redundant location.current can drop.
         try:
             tc.context["_turn_user_input"] = tc.user_input
             tc.context["_turn_narration"] = tc.final_output
-            from engine.analyst import apply_explicit_time_skip_to_context
-
-            skip_info = apply_explicit_time_skip_to_context(
-                tc.context,
-                user_input=tc.user_input,
-            )
-            if skip_info:
-                tc.diagnostics["explicit_time_skip"] = skip_info
-        except Exception as ex:
-            tc.diagnostics["explicit_time_skip"] = {"error": str(ex)}
+        except Exception:
+            pass
         try:
             from engine.memory_store import sync_world_clock_from_chrono
 
@@ -250,26 +292,18 @@ class PostSyncStages:
         )
         tc.diagnostics["combat_sync"] = {"post_narration": post_narration_combat}
 
-        def _apply_narrator_scene_safety_net(*, analyst_committed_location: bool = False) -> None:
-            from engine.location import try_narrator_scene_safety_net
+        def _apply_turn_scene_resolve(
+            *,
+            analyst_player_label: str = "",
+            allow_travel_regex: bool = False,
+        ) -> None:
+            from engine.location import sync_turn_scene_from_resolve
 
-            sn = try_narrator_scene_safety_net(
-                tc.context,
-                user_input=tc.user_input,
-                narration=tc.final_output,
-                analyst_committed_location=analyst_committed_location,
+            sync_turn_scene_from_resolve(
+                tc,
+                analyst_player_label=analyst_player_label,
+                allow_travel_regex=allow_travel_regex,
             )
-            if sn:
-                tc.diagnostics["narrator_scene_sync"] = sn
-                if sn.get("label") and not sn.get("skipped"):
-                    tc.turn_events.append(
-                        {"type": "system", "text": f"Location: {sn.get('label')}"}
-                    )
-                from engine.presence.preflight import apply_location_move_to_turn
-
-                apply_location_move_to_turn(
-                    tc, sn, diagnostics_key=None, system_location_event=False
-                )
 
         analyst_runnable = (
             execute_analyst_pipeline
@@ -302,29 +336,13 @@ class PostSyncStages:
                 "turn": int(tc.context.get("turn_count") or 0),
                 "message": defer_msg,
                 "intent_plan": intent_block,
-                "pending_ghost_commands": list(tc.pending_ghost_commands or []),
                 "user_input": tc.user_input,
                 "narration": tc.final_output,
                 "is_combat_move": bool(tc.is_combat),
             }
-            tc.diagnostics["vitals_applied"] = {}
-            tc.diagnostics["ghost_fallback_applied"] = []
-            if not tc.diagnostics.get("explicit_location_move"):
-                from engine.presence.preflight import (
-                    apply_explicit_move_with_occupancy,
-                    apply_location_move_to_turn,
-                )
-
-                loc_post = apply_explicit_move_with_occupancy(
-                    tc.context,
-                    user_input=tc.user_input,
-                    narration=tc.final_output,
-                    source="post_sync_explicit",
-                )
-                if loc_post:
-                    apply_location_move_to_turn(
-                        tc, loc_post, system_location_event=True
-                    )
+            tc.diagnostics.setdefault("vitals_applied", dict(tc.context.get("_turn_vitals_committed") or {}))
+            # Scene resolve runs in the deferred worker after extract so regex
+            # is a fallback when the analyst did not commit a player location.
         elif analyst_runnable:
             intent_block = (tc.npc_decisions or "").strip()
             player_label = user_character_label_for_prompt(tc.context)
@@ -375,19 +393,12 @@ class PostSyncStages:
                 tc.turn_p_tokens += int(_analyst_usage.get("prompt_tokens") or 0)
                 tc.turn_c_tokens += int(_analyst_usage.get("completion_tokens") or 0)
 
-            from engine.ese_apply import apply_ghost_commands_after_analyst
-
             vitals_map: Dict[str, set] = {}
-            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
+            for ent, kinds in (tc.context.get("_turn_vitals_committed") or {}).items():
                 vitals_map[str(ent).strip().lower()] = set(kinds)
-            ghost_applied, vitals_map = apply_ghost_commands_after_analyst(
-                tc.pending_ghost_commands or [],
-                tc.context,
-                vitals_map,
-                turn_events=tc.turn_events,
-            )
+            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
+                vitals_map.setdefault(str(ent).strip().lower(), set()).update(kinds)
             tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
-            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
             sync_combat_active_after_analyst(
                 tc.context,
                 [e for e in (analyst_out.get("extractions") or []) if e.get("committed")],
@@ -395,10 +406,50 @@ class PostSyncStages:
                 narration=tc.final_output,
                 is_combat_move=bool(tc.is_combat),
             )
-            from engine.location import extractions_committed_location
+            from engine.location import (
+                extractions_committed_location,
+                finalize_soft_travel_as_durable,
+                player_location_label_from_extractions,
+                scene_committed_this_turn,
+            )
 
-            if not extractions_committed_location(analyst_out.get("extractions")):
-                _apply_narrator_scene_safety_net(analyst_committed_location=False)
+            from engine.analyst.pipeline import analyst_commit_failed
+
+            travel_fallback = analyst_commit_failed(analyst_out)
+            if extractions_committed_location(analyst_out.get("extractions")):
+                tc.context.pop("_soft_travel_label", None)
+                if not scene_committed_this_turn(tc.context):
+                    try:
+                        tc.context["_explicit_location_move_turn"] = int(
+                            tc.context.get("turn_count") or 0
+                        )
+                    except (TypeError, ValueError):
+                        pass
+            elif travel_fallback:
+                soft_fin = finalize_soft_travel_as_durable(tc.context)
+                if soft_fin:
+                    tc.diagnostics["soft_travel_finalize"] = soft_fin
+                elif not scene_committed_this_turn(tc.context):
+                    analyst_loc = player_location_label_from_extractions(
+                        tc.context,
+                        analyst_out.get("extractions"),
+                        committed_only=True,
+                    )
+                    _apply_turn_scene_resolve(
+                        analyst_player_label=analyst_loc,
+                        allow_travel_regex=True,
+                    )
+            else:
+                tc.context.pop("_soft_travel_label", None)
+                if not scene_committed_this_turn(tc.context):
+                    analyst_loc = player_location_label_from_extractions(
+                        tc.context,
+                        analyst_out.get("extractions"),
+                        committed_only=True,
+                    )
+                    _apply_turn_scene_resolve(analyst_player_label=analyst_loc)
+            if travel_fallback:
+                _apply_closed_form_fallbacks(tc)
             try:
                 from engine.memory_store import sync_world_clock_from_chrono
 
@@ -409,12 +460,7 @@ class PostSyncStages:
         else:
             tc.diagnostics["analyst_pipeline"] = {"skipped": True}
             llm_debug.record_stage_skip("analyst", analyst_reason)
-            ghost_applied: List[str] = []
-            for cmd in tc.pending_ghost_commands or []:
-                handle_command(cmd, tc.context, tc.turn_events)
-                ghost_applied.append(cmd)
-            tc.diagnostics["vitals_applied"] = {}
-            tc.diagnostics["ghost_fallback_applied"] = ghost_applied
+            tc.diagnostics["vitals_applied"] = dict(tc.context.get("_turn_vitals_committed") or {})
             sync_combat_active_after_analyst(
                 tc.context,
                 [],
@@ -422,21 +468,42 @@ class PostSyncStages:
                 narration=tc.final_output,
                 is_combat_move=bool(tc.is_combat),
             )
-            if not tc.diagnostics.get("explicit_location_move"):
-                from engine.presence.preflight import (
-                    apply_travel_result_to_turn,
-                    run_travel_occupancy_cycle,
-                )
+            from engine.location import (
+                finalize_soft_travel_as_durable,
+                scene_committed_this_turn,
+            )
+            from engine.presence.preflight import (
+                apply_travel_result_to_turn,
+                run_travel_occupancy_cycle,
+            )
 
+            soft_move = tc.diagnostics.get("explicit_location_move")
+            if isinstance(soft_move, dict) and soft_move.get("durable") is False:
+                soft_fin = finalize_soft_travel_as_durable(tc.context)
+                if soft_fin:
+                    tc.diagnostics["soft_travel_finalize"] = soft_fin
+            elif not soft_move:
+                if not scene_committed_this_turn(tc.context):
+                    _apply_turn_scene_resolve(allow_travel_regex=True)
                 result = run_travel_occupancy_cycle(
                     tc.context,
                     user_input=tc.user_input,
                     early_drop_locals=False,
-                    run_tier_a=True,
+                    run_tier_a=not scene_committed_this_turn(tc.context),
+                    encounter_if_no_move=False,
+                    durable_tier_a=True,
+                )
+                apply_travel_result_to_turn(tc, result)
+            else:
+                result = run_travel_occupancy_cycle(
+                    tc.context,
+                    user_input=tc.user_input,
+                    early_drop_locals=False,
+                    run_tier_a=False,
                     encounter_if_no_move=False,
                 )
                 apply_travel_result_to_turn(tc, result)
-            _apply_narrator_scene_safety_net(analyst_committed_location=False)
+            _apply_closed_form_fallbacks(tc)
 
         tc.diagnostics["turn_rail"] = build_turn_rail(tc.diagnostics)
 
@@ -473,7 +540,15 @@ class PostSyncStages:
                     world_id=world_id_from_context(tc.context),
                 )
 
-        tc.context["_feedback_snapshot"] = {"user_input": tc.user_input, "narration_text": tc.final_output}
+        try:
+            _fb_turn = int(tc.context.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            _fb_turn = None
+        tc.context["_feedback_snapshot"] = {
+            "user_input": tc.user_input,
+            "narration_text": tc.final_output,
+            "turn_no": _fb_turn,
+        }
 
         before_time = dict(tc.context.get("chrono") or {})
         after_time = advance_chrono(tc.context, turns=1)
@@ -500,6 +575,10 @@ class PostSyncStages:
             hh = int((after_time or {}).get("minutes", 0)) // 60
             mm = int((after_time or {}).get("minutes", 0)) % 60
             tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)}, {hh:02d}:{mm:02d}"})
+
+        from engine.pipeline.turn import derive_music_mood
+
+        tc.music_mood = derive_music_mood(tc.context)
 
         tc.result = {
             "scene": tc.context["scene"],

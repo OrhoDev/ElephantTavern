@@ -48,3 +48,14 @@ def test_narration_length_from_verbosity_and_response_length():
     assert "brief" in brief.lower()
     vivid = _narration_length_hint({"response_length": "long"})
     assert "vivid" in vivid.lower()
+    rich = _narration_length_hint({"session_prefs": {"narration_verbosity": "rich"}})
+    assert "rich" in rich.lower()
+
+
+def test_cast_directives_in_hint():
+    from engine.narration_pacing import narration_cast_directives, prose_variety_cast_rule
+
+    act, _ = narration_cast_directives({"session_prefs": {"narration_cast": "ensemble"}})
+    assert "four" in act.lower()
+    rule = prose_variety_cast_rule({"session_prefs": {"narration_cast": "minimal"}})
+    assert "one" in rule.lower()

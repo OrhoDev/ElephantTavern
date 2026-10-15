@@ -282,14 +282,31 @@ def test_system_contract_matches_structured_mode():
     from engine.context.prompt_system import compile_system_prompt
 
     structured = compile_system_prompt("tier3", "Jack Doyle", context={})
-    assert "[[D<n>:<Speaker>]]" in structured
+    assert "[[D1:Name]]" in structured
     assert '"dialogue"' in structured
     assert "FORBIDDEN inside narration" in structured
     assert "Wrap spoken dialogue" not in structured
+    assert "Not your reply format" in structured
+    assert "use the dialogue wrapper" not in structured
+    assert "hazelnut" not in structured
+    assert "not X, but Y" in structured
+
+    light = compile_system_prompt(
+        "tier3",
+        "Jack Doyle",
+        context={},
+        economy={"light_dialogue_contract": True},
+    )
+    assert "[[D1:Dana]]" in light
+    assert "<style_constraints>" in light
+    assert "Sentence craft is in" not in light
+    assert len(light) < len(structured)
 
     legacy = compile_system_prompt("tier3", "Jack Doyle", context={"narration_structured_output": False})
     assert "[[D" not in legacy.split("<output_contract>")[1]
-    assert "Write natural, flowing prose." in legacy
+    assert "Write grounded, direct prose" in legacy
+    assert "not X, but Y" in legacy
+    assert "use the dialogue wrapper" in legacy
 
 
 GARAGE_ROSTER = ROSTER + [{"name": "Scott Pilgrim"}]
@@ -327,5 +344,23 @@ def test_normalize_hoists_mixed_legacy_dialogue_in_narration_field():
 def test_schema_dialogue_text_rejects_wrapping_quotes():
     schema = build_narration_schema(GARAGE_ROSTER)
     pattern = schema["properties"]["dialogue"]["items"]["properties"]["text"]["pattern"]
+    # Portable negated first-char class (no lookarounds — Groq/Cohere reject those).
+    # Must be real Unicode chars, not raw-string \uXXXX (RE2 rejects those escapes).
+    assert "(?!" not in pattern and "(?<" not in pattern
+    assert "\\u" not in pattern
+    assert "\u201c" in pattern and "\u00ab" in pattern
     assert re.fullmatch(pattern, "Hello there.") is not None
     assert re.fullmatch(pattern, '"Hello there."') is None
+    assert re.fullmatch(pattern, "\u201cHello there.\u201d") is None
+
+
+def test_normalize_dialogue_row_strips_wrapping_quotes():
+    from engine.narration_panels.schemas import normalize_dialogue_row
+
+    row, err = normalize_dialogue_row(
+        {"id": "D1", "speaker": "Kim Pine", "text": '"Deal."'},
+        active_roster=GARAGE_ROSTER,
+    )
+    assert err is None
+    assert row is not None
+    assert row["text"] == "Deal."

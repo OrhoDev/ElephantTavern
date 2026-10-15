@@ -35,6 +35,31 @@ def test_strip_injectable_drops_history_window_turns():
     assert list(trimmed.keys()) == [3]
 
 
+def test_pending_turn_shifts_history_window_back_one():
+    """After turn N finishes, history still ends at N-1 until the next submit."""
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+
+    hist = []
+    for _ in range(6):
+        hist.append(ingest_player_turn("beat"))
+        hist.append(ingest_narrator_turn("reply"))
+    ctx = {
+        "turn_count": 8,
+        "max_his_size": 12,
+        "history": hist,
+        "_pending_turn": {
+            "user_input": "You're leaving?",
+            "narration": "Ramona grabs her bag.",
+            "turn_number": 8,
+        },
+    }
+    excluded = history_window_turn_numbers(ctx)
+    assert excluded == [2, 3, 4, 5, 6, 7]
+    injectable = {1: {"content": "old"}, 2: {"content": "dup"}, 8: {"content": "pending"}}
+    trimmed = strip_injectable_history_overlap(injectable, ctx)
+    assert list(trimmed.keys()) == [1, 8]
+
+
 def test_offscene_relations_capped_at_twelve_lines():
     sid = normalize_memory_event_id("rel-cap")
     a = create_entity("Off A", "character", world_id="test")
