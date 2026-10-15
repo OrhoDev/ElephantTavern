@@ -1,0 +1,35 @@
+{
+  "_note": "Archived tier-keyed narrator examples (retired runtime path). See NARRATION_STYLE_AND_MODEL_ROUTING.md.",
+  "scaffold_defaults": {
+    "downtime": {
+      "input": "{character} says: \"Just taking a breath here.\"",
+      "output": "<narration>\nThe moment passes without escalation.\n</narration>"
+    },
+    "tier1": {
+      "input": "{character} commits to a decisive, high-cost action.",
+      "output": "<narration>\nThe scene pivots on a single major beat.\n</narration>"
+    },
+    "tier2": {
+      "input": "{character} presses an advantage in conflict.",
+      "output": "<narration>\nContact and consequence land in the same beat.\n</narration>"
+    },
+    "tier3": {
+      "input": "{character} holds position and observes.",
+      "output": "<narration>\nTension holds; no major technique fires.\n</narration>"
+    }
+  },
+  "scott_pilgrim_sample": {
+    "downtime": {
+      "input": "Player sits in awkward silence at the table.",
+      "output": "<narration>\nSteam rises from the mugs.\n\nKim Pine: \"This is fine.\"\n\nRamona Flowers: \"Totally normal.\"\n</narration>"
+    },
+    "tier1": {
+      "input": "Scott uses Bass Solo Assault on Matthew Patel.",
+      "output": "<narration>\nScott plugs in. The amp coughs. The bassline hits like a cartoon truck.\n\n**WHAM**\n\nMatthew skids backward in a spray of coins and wounded monologue.\n</narration>"
+    },
+    "tier2": {
+      "input": "Ramona opens the Subspace Suitcase during an argument.",
+      "output": "<narration>\nThe suitcase yawns. Cold light spills sideways.\n\nRamona Flowers: \"We are not finishing this fight in a kitchen.\"\n\nShe steps through. Toronto folds.\n</narration>"
+    }
+  }
+}

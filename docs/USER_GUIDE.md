@@ -81,7 +81,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Narration panels** | The narrator's output, broken into scene / dialogue / action panels |
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
 | **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
-| **Music mood** | The tag the narrator set in `<music_mood>` — `downtime`, `combat`, `social`, etc. |
+| **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat/DPR state (not narrator text). |
 | **Turn status strip** | Lightweight line above input: memories recalled, NCE lore loaded, world state updated |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
 | **Analyst log** | What the Analyst wrote to the database this turn |
@@ -141,8 +141,8 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | Command | Effect |
 |---------|--------|
 | `/ooc <instruction>` | Force a narrator/intent directive for **this turn** (not spoken in-world). Same as `(OOC: …)` or `[[ooc: …]]` inline. |
-| `/good` | Record positive feedback on the last narration (used to steer future turns) |
-| `/bad <optional note>` | Record negative feedback; note is used to steer away from patterns |
+| `/good [N\|@N]` | Save liked narration for this save (`/good 12`, `/good world`, `/good refresh`) |
+| `/bad [N\|@N] [note]` | Disliked sample for the style summary only (not a "don't" list in narration) |
 | `/save` | Force-save the current session (happens automatically each turn) |
 | `/help` | Show all available commands and their syntax |
 
@@ -213,10 +213,11 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 | **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
-| **Narration length** | Brief / normal / vivid for this session |
+| **Narration length** | Prose per turn: **Minimal → Brief → Normal → Rich → Vivid** (Customization → Presentation, or **Sampling** wing with −/+ steppers) |
+| **Cast & dialogue** | How many NPCs speak and how long lines run: **Minimal voices → Focused (1–2) → Social (2–3) → Ensemble** (same places) |
 | **Vitals color scheme** | HP/energy bar colors |
 
-These settings persist across saves for that world. Wrappers for action, speech, and thought are not here — they are app-wide under Settings → **Writing**.
+These settings persist across saves for that world. **Sampling** (right rail) mirrors prose and cast pacing with quick −/+ controls. Wrappers for action, speech, and thought are not here — they are app-wide under Settings → **Writing**.
 
 ## 4e. Writing markers
 
@@ -318,6 +319,14 @@ Settings → Models → Token budget is an expert ceiling for large API windows 
 turns, lore share, a 24k-character narrator cap). Small local models are
 fitted automatically and do not need those fields turned down.
 
+### Model lists (Settings → Models)
+
+On the **computer that runs the engine**, each provider row can **refresh** its model list from the provider API (OpenRouter, OpenAI, Groq, and others). Lists are fetched server-side using your saved keys, cached for about twelve minutes, and shown in a searchable dropdown — similar to SillyTavern’s Connect → model list. If a key is missing, the UI falls back to saved defaults until you add a key and refresh.
+
+**OpenRouter auto:** choose `openrouter/auto` as the primary model and OpenRouter picks a model per prompt. Prefer this for **Narrator**; avoid it on structured JSON jobs (Analyst, Intent, Referee, Classifier) where a fixed model is more reliable.
+
+**OpenRouter fallback stack:** when the provider is OpenRouter, **Add OpenRouter fallback model** builds an ordered list sent as OpenRouter’s `models[]` array (rate limits and provider errors try the next slug in one request). That is separate from ElephantTavern’s **next provider row** (for example Groq after OpenRouter), which still runs if the whole OpenRouter hop fails.
+
 World JSON may still include `system_runtime.token_economy` as a numeric overlay
 (`rag_max_chars`, and so on). A legacy preset string such as `"moderate"` is
 ignored.
@@ -326,13 +335,11 @@ ignored.
 
 ## 11. Music Moods
 
-The narrator emits a `<music_mood>` tag each turn. Values you may see:
+Each turn, the engine sets **music mood** from simulation state (combat flag and DPR mode), not from narrator output. Values you may see:
 
-- `downtime` — quiet, slice-of-life
-- `combat` — active fighting
-- `social` — dialogue-heavy
-- `tense` — building conflict, no combat yet
-- `resolution` — aftermath of combat or confrontation
+- `downtime` — no active combat and not in social DPR mode
+- `combat` — combat is active or the turn is in combat DPR mode
+- `social` — dialogue/social DPR mode without active combat
 
 **In the play UI:** with **Smart BGM** enabled (session preferences) and linked tracks that carry mood tags, ElephantTavern can auto-select a matching track from the world / library catalog. Mood does not change simulation rules — it drives ambiance only.
 
@@ -340,12 +347,14 @@ The narrator emits a `<music_mood>` tag each turn. Values you may see:
 
 ## 12. Feedback System
 
-After any turn you can type `/good` or `/bad [note]`. The engine stores your feedback linked to the world:
+After any turn you can type `/good` or `/bad [note]`. Use `/good 12` (or `/good @12`) to rate a past turn; the composer suggests recent turns.
 
-- **Good feedback** causes the engine to show snippets of liked narration in future turns as style anchors ("PLAYER-LIKED SNIPPETS").
-- **Bad feedback** with a note causes the engine to display the note as a warning ("PLAYER-DISLIKED PATTERNS") to steer the model away.
+- Ratings default to **this save**. Add `world` (`/good world`) to store a default shared by saves in that world.
+- After a few ratings (default three), a small background model writes a few style bullets (what to do or avoid). The narrator also sees one or two raw liked lines. Disliked narration text is not pasted verbatim, only fed into that summary step.
+- `/bad` is input to that summary only, so the summary does not copy patterns you disliked.
+- `/good refresh` forces a new summary. Look → Presentation can turn steering off or ignore world defaults.
 
-Feedback is per-world and accumulates across sessions.
+This is prompt steering, not model training.
 
 ---
 
@@ -369,7 +378,7 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 |---------|-------------|-----|
 | "ACCESS DENIED — technique on cooldown" | Your cooldown hasn't expired | Wait the stated number of turns |
 | Narration doesn't mention an item you have | Item not in `state.inventory` | Use Studio to add it |
-| NPC keeps repeating the same action | History loop in intent prompt | Use `/bad loop` to flag it |
+| NPC keeps repeating the same action | History loop in intent prompt | `/bad` notes the pattern for the next style summary |
 | "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
 | Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
 | Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
@@ -379,6 +388,22 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Phone says pairing needs HTTPS | Opened an HTTP Wi-Fi page | Scan the QR again (`https://…:8443`). Install **Certificate** / **iOS profile** from Settings → Phone on the computer if the phone refuses the cert. |
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
+
+### Dev-only Cursor SDK (rate-limit fallback)
+
+For local pipeline QA when Groq/Gemini are throttled, opt in to Cursor Agent for **narrator** / **analyst** (not the in-IDE chat):
+
+1. `pip install cursor-sdk` in the same venv that runs the API.
+2. Put in `.env` (no spaces around `=`):
+   - `CURSOR_API_KEY=…` from [Dashboard → API Keys](https://cursor.com/dashboard/api)
+   - `ET_ALLOW_DEV_CURSOR_LLM=1`
+   - Optional per task: `ET_CURSOR_LLM_MODEL_NARRATOR=auto`, `ET_CURSOR_LLM_MODEL_ANALYST=composer-2.5` (valid Cursor SDK slug; `composer-2.5-fast` is not offered)
+   - Speed: `ET_CURSOR_LLM_PRIMARY=1` skips failed cloud hops; `ET_CURSOR_LLM_WORKER_POOL=1` (default on Windows) keeps a warm bridge worker. Optional `ET_CURSOR_LLM_FAST=1` adds a “completion only” preamble; default is off.
+3. **Restart the API** after changing `.env`. Logs should show  
+   `cursor_dev=armed mode=… narrator=auto analyst=composer-2.5 pool=pool fast=False`.
+4. Default behavior: normal providers first; **Cursor runs only after the chain exhausts**. Set `ET_CURSOR_LLM_PRIMARY=1` to use Cursor first.
+5. Play UI shows a **Cursor** chip under the composer (calls + session tokens). Same data: `GET /api/api_status` → `cursor_dev`, or `GET /api/cursor_dev/quota`. USD is not returned by the SDK—use your [Cursor dashboard](https://cursor.com/dashboard) for billing.
+6. Long turns: `ET_CURSOR_LLM_TIMEOUT_S` (default 900). First call pays bridge startup; later pool calls are usually faster.
 
 ---
 

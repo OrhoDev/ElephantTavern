@@ -88,13 +88,15 @@ instead of migrating the 248 historical TEXT rows.
 `engine/context/session_persist.py` is the context-facing wrapper for save/load/list/
 export and for seeding roster `location.current` on a new play session.
 
+The live cast (`context["characters"]`) is a session projection of who is in the scene. When the session player commits to a new macro site, Python clears every active NPC except explicit co-travelers: a committed `location.current` or `spawn_entity` aimed at that destination, or a roster-keyed co-travel phrase in the player input. Moves that stay on the same site (a kitchen and a living room under one apartment) do not clear the cast. Dropped NPCs get durable `location.current` set to an authored home or workplace that belongs at the site they left, or to that departed site itself, so they remain in the world graph for a later encounter. Agendas already advance in SQLite; there is no separate off-scene tick.
+
 `engine/session_store.py:87-147` creates:
 
 - `save_sessions`: canonical serialized context, turn log, metadata, timestamps.
 - `sessions`: compatibility mirror for older foreign-key layouts.
 - `session_turns`: normalized searchable user/narration rows.
 - `turns_fts`: FTS5 projection of turn content.
-- `narration_feedback`: world-scoped feedback records.
+- `narration_feedback`: `/good` and `/bad` rows. `session_id` NULL is a world default; a set id is that save only. Optional `turn_no` records which `session_turns` row was rated when targeting a past turn. Derived `style_steering_cache` on the session document (prefer bullets only) is rebuildable from these rows.
 
 `POST /api/load` hydrates the full in-memory `GAME_SESSION["turn_log"]` from
 `save_sessions.turn_log_json`. The HTTP response sends only the latest window of
@@ -380,8 +382,11 @@ that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.
 
 ## Rewind and branching
 
-Event-sourced rewind removes forward events/checkpoints/scoped attributes, invalidates
-later replay-cache keys, and materializes state again. Session turn JSON and FTS are
+Rewind installs the anchor turn's stored draft slot (the same context draft select
+copies), then removes forward events/checkpoints/scoped attributes and replaces
+that turn's ledger from the slot. It does not reconstruct the turn from checkpoints
+when the slot or draft overlay exists. Replay remains only for a legacy anchor
+with neither, and a failure aborts the rewind. Session turn JSON and FTS are
 rebuilt separately.
 
 New event-sourced branches use parent lineage with a fork turn. Legacy branches copy

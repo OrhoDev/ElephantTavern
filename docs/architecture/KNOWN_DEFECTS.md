@@ -32,7 +32,7 @@ Status legend (historical, for the 2026-08-15 inspection): **CONFIRMED** /
 | D8 no concurrency guard | Fixed; timeline routes take the same lock | `api/state.py` — `session_mutation`, `api/routers/play.py`, `api/routers/session.py` |
 | D9 turn submission not idempotent | Fixed | `api/state.py` request recall, `frontend/src/hooks/useChatState.jsx` |
 | D10 deletion reads a missing column | Fixed | `engine/session_store.py` |
-| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/prompts.py` |
+| D11 prompt budget is not a cap | Fixed (block-aware user-message ceiling) | `engine/prompt_budget.py`, `engine/context/prompts/` |
 | D12 analyst fast path does not gate | Fixed, opt-in | `engine/pipeline/dpr.py`, play-profile system toggle |
 
 Regressions for the closed defects are in `tests/test_defect_regressions.py`,
@@ -335,36 +335,27 @@ latter must fail closed when relevant hard rules exist.
 
 ---
 
-## D6. Streaming drops the JSON schema on two providers — CONFIRMED, high
+## D6. Streaming drops the JSON schema on two providers — RESOLVED (2026-03)
 
-Anthropic and Ollama forward schema in their synchronous paths but not in `ask_stream`:
-Anthropic's stream omits `tools`/`tool_choice`; Ollama's stream payload omits `format`.
-Groq and Gemini do forward it.
+Anthropic `ask_stream` attaches `tools`/`tool_choice` and yields incremental
+`input_json_delta` fragments for structured narrator JSON (`engine/engine_anthropic.py`).
+Ollama `ask_stream` forwards `format` from `pop_json_schema_kwargs` (`engine/engine_local.py`).
 
-Compounding this, `capabilities.py` classifies `ollama` as incremental-JSON capable, so
-the router will choose the incremental branch for a provider that is receiving no
-schema at all.
-
-**Symptom.** Streamed narration on these providers relies purely on prompt compliance
-plus local repair. Malformed panels and repair fallbacks increase.
+**Residual (P2).** Groq Llama-class hops may still retry with `schema_dropped` and
+`json_object`; diagnostics record the hop guarantee. Mid-stream provider fallback
+still aborts with `stream_interrupted` rather than splicing a second answer.
 
 ---
 
-## D7. Structured-output tier is resolved from the primary, not the provider reached — CONFIRMED, high
+## D7. Structured-output tier vs streaming path — RESOLVED (2026-03)
 
-`structured_output.py` resolves the capability tier from `chain.assignments[0]` before
-routing, while `ask_stream` may fall through to a different provider and only records
-the actual route afterward.
+`structured_output._reachable_tier()` takes the **weakest** tier over reachable
+providers in the task chain (not assignment `[0]` only). `FORCED_TOOL_CALL` (Anthropic)
+is incremental-capable now that tool input streams incrementally.
 
-Concrete breakages on the default narrator chain (`anthropic → openai → gemini → groq → ollama`):
-
-- Anthropic primary marks the turn non-incremental, so a Groq/Gemini fallback that
-  *could* stream JSON is downgraded to a synchronous call.
-- A Groq-primary configuration marks the turn incremental, then falls back to Anthropic,
-  which streams with no schema at all (see D6).
-
-**Fix direction.** Resolve capability against the provider actually selected, or
-negotiate capability inside the router rather than above it.
+**Residual.** If a hop after partial output fails, `ask_stream` does not fall through;
+the turn records `diagnostics.stream_interrupted`. Unreachable fallbacks do not
+downgrade the guarantee (`test_unreachable_fallbacks_do_not_downgrade_the_guarantee`).
 
 ---
 

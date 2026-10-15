@@ -1,11 +1,15 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-09-25.
+Last verified against the working tree: 2026-10-08.
 
-This is the first architecture document coding agents should read. It describes the
-current implementation, not only the intended product design. Persistence and AI
-detail live beside this file:
+**Start here for navigation:** repo-root [`AGENTS.md`](../../AGENTS.md) and
+[`MODULE_MAP.md`](MODULE_MAP.md) (domain → path tables). This document is the
+invariant / turn-order essay.
 
+It describes the current implementation, not only the intended product design.
+Persistence and AI detail live beside this file:
+
+- `MODULE_MAP.md` — where modules live
 - `DATABASE_AND_STATE.md`
 - `AI_INTERACTIONS.md`
 - `TECHNOLOGY_BENCHMARK_2026.md`
@@ -14,7 +18,8 @@ detail live beside this file:
   remediation table).
 
 Do not treat deleted root docs (`SYSTEM_ARCHITECTURE.md`, `BACKEND_ARCHITECTURE.md`,
-`TECHNICAL_GUIDE.md`) as current. Verify claims against this directory and the
+`TECHNICAL_GUIDE.md`), root `AUDIT_REPORT.md`, or `docs/whitepaper/` as live
+architecture authority. Verify claims against this directory and the
 implementation.
 
 ## Product thesis
@@ -174,7 +179,7 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
 Canonical Python modules live under their public names: `engine/model_config.py`,
 `engine/prompt_budget.py`, `engine/dm_sandbox.py`, `engine/authoring.py`,
-`engine/chat_import.py`, `engine/chat_archives.py`, `engine/ingest.py`, `engine/st_folder_import.py`,
+`engine/importing/` (kept shims: `engine/chat_import.py`, `chat_archives.py`, `ingest.py`, `st_folder_import.py`),
 `engine/local_backends.py`, `engine/runtime_roster.py`,
 `engine/import_memory_scan.py`, `engine/gemini_safety.py`,
 `engine/provider_tests.py`, `engine/nce/models.py`. The package `engine.context`
@@ -250,7 +255,9 @@ The authoritative stage order is `TurnPipeline.run` in
    technique charge snapshots).
 9. Build the narrator prompt and request structured narration.
 10. Parse, repair, validate, and splice narration/dialogue panels.
-11. Run post-turn synchronization, including deterministic ticks and analyst setup.
+11. Run post-turn synchronization: Python combat vitals (HP/CE from DPR/kinetic/
+    technique/intent targets) when techniques are on, incapacitation sync, then
+    analyst setup (extract for mood, inventory, location, itinerary, residual vitals).
 12. Return a provisional turn to the API.
 13. Append and autosave the turn. Inline analyst (if any) may persist immediately;
     otherwise checkpoint waits for the deferred worker.
@@ -406,21 +413,29 @@ condition — and Python decides whether that resolves against authored content:
   `engine/presence/boundary.py::commit_scene_with_side_effects` (`commit_scene_move`
   then `apply_scene_side_effects`). That stamps the session player's
   `location.current` only. Other scene-roster members are not
-  relocated automatically; use analyst `location.current` or `despawn_entity`.
+  relocated automatically. `/remove` and God Mode despawn; site travel drops
+  non-travelers. Same-site exit prose does not.
   Rooms, doors, and bathrooms of the current site
   are not transfers. Analyst `location.current` on the session player follows
   `scene` via that same writer. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
 - `spawn_entity` is applied by occupancy, `/spawn`, or replay — not the extractor.
-  Analyst `despawn_entity` confirms walk-aways when occupancy did not drop someone.
+  `despawn_entity` is applied by `/remove`, God Mode, site-travel cast drop, or
+  replay of an already stored op — not by exit-prose regex.
   Unresolved spawn names are dropped; the play path does not mint entities.
 
 ### Occupancy encounters
 
-Pre-narrator travel and occupancy on combat turns use
-`engine/presence/preflight.py::run_travel_occupancy_cycle` and
-`apply_location_move_to_turn` for post-sync moves. Scene-exit despawn heuristics
-live in `engine/presence/despawn.py`.
+Pre-narrator travel does not move the scene when the analyst will run.
+`run_travel_occupancy_cycle` commits a catalog place from the player line only
+when that stage will not run. After an analyst error or timeout, the same
+closed-form travel may commit. An empty or successful extract that omits
+location does not. Same-site exit prose does not despawn, and a player-exit
+verb does not wipe the cast. Occupancy drops non-travelers only after a
+committed site change. Arrivals spawn only from an analyst `location.current`
+of the live scene. Phrase time skips and verb-list item mints do not write
+facts; a numeric or counted clock, and a handed/picked-up object, are fallbacks
+only after an analyst error or a stage that never ran.
 
 `engine/presence/` (barrel: `engine.presence`) decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
@@ -438,9 +453,12 @@ when **any** of those structured names belongs at the current site (priority ord
 wins when capped). Live `location.current` from analyst/memory overrides authored
 fields for eligibility when off the scene roster.
 
-On a site change, **occupancy-injected** locals of the *departed* site are removed
-from the active roster (deploy cast and `/spawn` entries stay until despawn; the
-session player is never dropped). Off-scene world-roster characters who belong at the
+On a site change, **occupancy-injected** locals of the *departed* site are removed,
+and the rest of the active cast is cleared except the session player and explicit
+co-travelers (committed destination `location.current`, `spawn_entity` this batch,
+or a roster-keyed phrase in the player input). Dropped NPCs get durable
+`location.current` restored so they leave the cast wing without freezing in place.
+Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
 new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
 occupant, nothing happens. There is no adjacency graph and no walking simulation.
@@ -468,7 +486,10 @@ not witnesses. Session discoveries live on `context["_secret_discoveries"]` and
 rewind with checkpoints. `tick_secret_reveals` is a deterministic lane for
 authored flag/location/trust conditions; it records a discovery for the player
 without exposing the secret body to the shared combat-intent prompt. Analyst
-`knowledge.<id>` maps onto the same id when it matches.
+`secret_discover` (entity + authored `secret_id`) writes discoveries only; session
+`knowledge.<slug>` attributes are wide durable facts (narrator `[knowledge]`) and do
+not unlock secret bodies. Legacy `knowledge.<secret_id>` extract rows normalize to
+`secret_discover` when the suffix matches an authored id.
 Empty new `witnesses_json` (`'[]'`) is nobody; NULL remains public for pre-migration
 rows.
 
@@ -572,8 +593,9 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
 When architecture changes:
 
 1. Update the relevant document in this directory in the same change.
-2. Update concise `.cursor/rules/*.mdc` guidance only when an invariant changes.
-3. Cite concrete source paths and distinguish implementation from recommendation.
-4. Do not copy large sections back into the older architecture documents.
-5. Re-verify `TurnPipeline.run`, API persistence ordering, and schema ownership
+2. Update `MODULE_MAP.md` (and root `AGENTS.md` if entry points moved).
+3. Update concise `.cursor/rules/*.mdc` guidance only when an invariant changes.
+4. Cite concrete source paths and distinguish implementation from recommendation.
+5. Do not copy large sections back into the older architecture documents.
+6. Re-verify `TurnPipeline.run`, API persistence ordering, and schema ownership
    directly; these are the highest-drift areas.

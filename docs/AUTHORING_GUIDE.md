@@ -276,7 +276,7 @@ Characters are the highest-leverage authored objects for dialogue quality.
 | Field | Priority | Guidance |
 |-------|----------|----------|
 | `name` | Required | Display name; stable id = filename stem |
-| `appearance` | High | Look + worn gear. Narrator is told **not to invent gear** outside appearance + inventory — list what they actually carry/wear. |
+| `appearance` | High | Body, face, and **worn clothes** only. Do not write kinetic prop poses (`holds…`, `carrying…`, `always nearby`). Carried or fight gear goes in `inventory`; narrator must not invent gear outside appearance + inventory. |
 | `speech_style` | **Critical** | Rhythm, diction, taboos, formality. One dense paragraph beats adjectives alone. |
 | `mes_example` / `example_dialogue` | **Critical** | Short `{{char}}` / `{{user}}` exchange showing voice. Strongest lever for dialogue quality. |
 | `personality` | High | Traits as they show in play |
@@ -286,7 +286,7 @@ Characters are the highest-leverage authored objects for dialogue quality.
 | `first_message` | Medium | Opening line for chats / intros; use `{{user}}` when useful |
 | `scenario` / `starting_scenarios` | Optional | Opening presets on the card |
 | `base_techniques` | If mechanics | Library technique ids (innate kit) |
-| `inventory` | If items | `[{ "id": "...", "qty": n }]` — align worn items with appearance |
+| `inventory` | If items | `[{ "id": "...", "qty": n }]` — carried gear and artifacts; worn clothes stay in appearance |
 | `agendas` | High for NPCs | Structured goals (see below); `goals` may be derived for compatibility |
 | `enemies` | Medium | Named threats / factions |
 | `secrets` | Medium | Private facts for intent — not open narration |
@@ -487,7 +487,7 @@ Keep text cost and `energy_cost` **aligned**. If mechanics are off, text still h
 | `effects` | Mechanical or usage note in plain language |
 | `tags` | Filtering / retrieval |
 
-**Gear lock:** if they wear or fight with it, put it in **inventory** and mention it in **appearance**.
+**Gear lock:** worn clothes and body in **appearance**; carried or fight props in **inventory** only (no `holds…` / `carrying…` poses in appearance). The narrator must not invent gear outside those two fields.
 
 Link ids in `config.items`. Character inventory uses library ids.
 
@@ -530,7 +530,7 @@ Write statuses as **named conditions the HUD and engine understand**, not as fre
 
 ## 12. Tracks
 
-Background music in `library/tracks` (+ catalog metadata). Give a clear name and tags (`combat`, `downtime`, `travel`). Link ids on `config.tracks`. Audio playback is device-local in Play; authoring is just catalog + allow-list.
+Background music in `library/tracks` (+ catalog metadata). Give a clear name and mood tags (`combat`, `social`, `downtime`). Link ids on `config.tracks`. Audio playback is device-local in Play; authoring is just catalog + allow-list.
 
 ---
 
@@ -600,9 +600,9 @@ Deploy picker presets. A picked scenario is shown as the session starting messag
 ]
 ```
 
-### Narrator examples (`examples.json`)
+### Narrator examples (`examples.json`) — **retired**
 
-Optional tiered few-shots (`downtime`, `tier1`, …) with `input` / `output` strings. Use when you need a strong house style for combat intensity.
+Tier-keyed world few-shots are no longer used at runtime. Use world `system_directive` / `narrator_style` and per-character `speech_style` + `mes_example` instead. Historical samples: [`docs/whitepaper/retired-tier-narrator-examples.json`](whitepaper/retired-tier-narrator-examples.json).
 
 ### Dialogue exchanges (`dialogue_exchanges.jsonl`)
 
@@ -678,7 +678,7 @@ Converters: infer schema from recurring infobox fields; do not invent a unique f
 | Mistake | Fix |
 |---------|-----|
 | Ability only in character bio | Create technique + grant + world allow-list |
-| Item in appearance only | Add inventory row (and world `items` id) |
+| Carried item only in appearance (kinetic pose) | Move to `inventory`; keep appearance to clothes/body |
 | Renamed character file / id | Keep filename stem = id; update all links |
 | Vague hard rules | Rewrite as enforceable sentences |
 | Lore never appears | Keywords in section text; save world; use `setting` for premise |

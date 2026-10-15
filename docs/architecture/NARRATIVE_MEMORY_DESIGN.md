@@ -2,6 +2,10 @@
 
 Last verified against `feat/narrative-memory`: 2026-09-20.
 
+> Design / branch-intent notes. For live navigation use
+> [`MODULE_MAP.md`](MODULE_MAP.md) and [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md).
+> Some path strings below are historical (`prompts.py`, `prompt_blocks.py`).
+
 This is **design plus the backend slice on this branch**, not a rewrite of
 `AGENT_ARCHITECTURE.md` / `AI_INTERACTIONS.md` / `DATABASE_AND_STATE.md`. Those
 files were owned by concurrent God Mode / Timeline work.
@@ -22,7 +26,7 @@ files were owned by concurrent God Mode / Timeline work.
    Studio may also write world-scoped `relations.memo` (`session_id` NULL).
    Analyst/God must not dual-write relationship flavor.
 3. **Guarded secrets.** `narrator_secret_lines` still returns one string so
-   `prompts.py` can keep wrapping `<known_secrets>`. Player/`world` audiences
+   `engine/context/prompts/` can keep wrapping `<known_secrets>`. Player/`world` audiences
    stay **Known secrets**. A scene NPC audience without the player gets a
    hide / deflect directive. `memory_isolated` is a cross-world leak firewall,
    not a secrets off switch — sandbox StateManager secrets still inject. Intent
@@ -139,11 +143,11 @@ stored as `current_turn + 1`. Console `TURN #N` is the post-increment number.
 ## Files this branch may touch
 
 `engine/memory/retrieval.py`, `engine/memory/attributes.py`,
-`engine/memory/schema.py`, `engine/context/prompt_blocks.py`,
+`engine/memory/schema.py`, `engine/context/prompts/blocks.py`,
 `engine/secrets.py`, `engine/session_store.py`, `engine/universe_manager.py`,
 `engine/witness_utils.py`, `engine/studio/world_authoring.py` (authored-only
 universe load), new tests, this file.
 
-Do not edit play UI, God Mode, Timeline, `prompts.py`, `analyst.py`,
-`ese_apply.py`, `library.yaml`, or the existing architecture docs from this
-branch.
+Historical branch note (do not treat as a current edit ban): play UI, God Mode,
+Timeline, prompt assembly, analyst, `ese_apply` shim, `library.yaml`, and the
+main architecture docs were owned by concurrent work at the time this was written.

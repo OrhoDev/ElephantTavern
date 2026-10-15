@@ -37,6 +37,16 @@ python scripts/render_gauntlet_scorecard.py --input docs/media/gauntlet-sample.j
 `docs/media/gauntlet-sample.json` is a checked-in fixture for the renderer unit test.
 Live CI does not run this gauntlet automatically.
 
+### Offline durable-gift gauntlet (pytest)
+
+Validates that analyst-shaped ESE (session `knowledge.*` attribute + milestone) commits
+to SQLite — the same durable path a “Jack bought Kim a sweater / it became her favorite”
+beat uses (inventory is a separate allowlisted prefix with stricter corroboration).
+
+```bash
+python -m pytest tests/gauntlets/test_durable_gift_gauntlet.py -q
+```
+
 ## Relation to product proof
 
 Player-visible proof of state and memory lives in the play UI (Recalled strip above

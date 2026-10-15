@@ -127,7 +127,7 @@ Most authoring happens **outside** the world form UI:
 1. **Library** — paste characters (`library/characters/<id>.json`), techniques, and items (Technique/Item library → JSON, or bulk import).
 2. **World shell** — create slug in Studio; paste `config.json` + `world.json` (Architect buttons or Simulation / Lore JSON).
 3. **Link** — world `config.techniques` / `config.items` lists + **Link library character** for cast; or paste keyed catalog JSON in world Techniques/Items (auto-import + link).
-4. **Optional layers** — `world_lore.json`, `examples.json`, patches (Entity triggers, Narrator examples, sparse technique/item overrides).
+4. **Optional layers** — `world_lore.json`, patches (Entity triggers, sparse technique/item overrides). (`examples.json` tier few-shots are retired.)
 5. **Persona** — library persona card + provision into world → edit mechanics patch.
 
 Copy the full wired example from `worlds/ashfall_crossing/` or re-seed with `python scripts/seed_ashfall_crossing.py`.
@@ -429,7 +429,7 @@ Copy the full character JSON into the world file and add `"is_override": true`. 
 | BGM | `library/tracks/` + `config.tracks` ids |
 | Hard rules | `worlds/<id>/hard_rules.json` (Studio → Hard rules) or character Rules API |
 | Multi-character banter | `worlds/<id>/dialogue_exchanges.jsonl` |
-| Style examples | `worlds/<id>/examples.json` (tiered narrator samples) |
+| Narrator voice | `config.json` `system_directive` / `narrator_style`; character `speech_style` + `mes_example` |
 | Per-world embeddings | `config.rag` (overrides Settings → Embeddings) |
 
 ### Hard rules (referee)
@@ -497,9 +497,9 @@ Optional opening presets players can pick from when deploying a world.
 
 **Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined. Chosen text becomes the visible `world_intro` and `starting_scenario` for turn 0. No pick keeps `world.json` `intro_message`.
 
-### `examples.json` (narrator style samples)
+### `examples.json` (retired)
 
-Optional per-world tiered examples (`downtime`, `tier1`, `tier2`, …). Each key holds `input` / `output` strings showing how narration should look at that intensity. Copy structure from `worlds/jjk/examples.json` if you want combat-heavy tone anchoring.
+Tier-keyed narrator few-shots are no longer read at runtime. See [`docs/whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md`](../whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md).
 
 ### `dialogue_exchanges.jsonl` (one line = one JSON object)
 

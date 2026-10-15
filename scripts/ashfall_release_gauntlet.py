@@ -738,10 +738,23 @@ def main() -> int:
     check(checks, "ping", code == 200 and bool((ping or {}).get("ok")), str(ping), "fail")
 
     code, status = client.request("GET", "/api/api_status")
-    groq = str((status or {}).get("groq") or "").upper()
+    provider_status = str((status or {}).get("groq") or "").upper()
     meta["api_status"] = status if isinstance(status, dict) else {}
-    check(checks, "provider_active", groq == "ACTIVE", f"groq={groq}", "fail")
-    if groq != "ACTIVE":
+    # Live turns may stamp CURSOR_DEV_OK (or other success tokens) into GLOBAL_STATUS.
+    provider_ok = provider_status in {"ACTIVE", "CURSOR_DEV_OK", "OK"} or (
+        provider_status.endswith("_OK") and "ERROR" not in provider_status and "FAIL" not in provider_status
+    )
+    cursor = (status or {}).get("cursor_dev") if isinstance(status, dict) else None
+    if isinstance(cursor, dict) and cursor.get("primary") and cursor.get("configured"):
+        provider_ok = True
+    check(
+        checks,
+        "provider_active",
+        provider_ok,
+        f"status={provider_status} cursor_primary={bool(isinstance(cursor, dict) and cursor.get('primary'))}",
+        "fail",
+    )
+    if not provider_ok:
         _, _, rc = write_reports(checks, turns, started, args, session_ids, abort=True, meta=meta)
         return rc
 

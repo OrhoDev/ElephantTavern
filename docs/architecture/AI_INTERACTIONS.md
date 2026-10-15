@@ -96,9 +96,10 @@ given one in order to be charged.
 
 ### 2b. Occupancy encounters
 
-Python applies unambiguous *site* travel (`enter the burger joint`, `walk into`,
+Python applies unambiguous *site* travel in **player input only** (`enter the burger joint`, `walk into`,
 `head to`, `get to the venue`, `park at`, `arrive at`, …) through `commit_scene_move` (`engine/location/travel.py`)
 to live `context["scene"]` and the **session player's** `location.current` *before* occupancy.
+Narrator prose is **not** scanned for travel regex scene commits (NPC/crowd verbs must not drag the HUD).
 Travel verbs only **detect** a move. Python commits a destination only when it is an
 authored catalog / session node, an allowlisted interior room, an allowlisted venue
 or dwelling (`diner`, `street`, `venue`, `club`, `apartment`, `house`, …), or a short
@@ -113,24 +114,32 @@ Bathrooms, doors, booths, and hallways of the
 current place are **not** transfers (`should_skip_location_transfer`). Habitable
 rooms (kitchen, bedroom, office, living room) **do** update `scene` / the HUD
 (displayed as `Site, Room` when nested); occupancy still treats sibling rooms as
-`same_site` under the parent. Signposts and "on the way" / "way back"
+`same_site` under the parent. Signposts, **lane**, **path**, **alley** (generic), and "on the way" / "way back"
 fragments are waypoints, not sites. Everyday *sites* the catalog never listed
-(diners, sidewalks, alleys) are registered on `context["session_locations"]` —
+(diners, sidewalks, named markets) are registered on `context["session_locations"]` —
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
-only injects catalogued occupants, and on a site change **drops only NPCs added by
-occupancy inject** at the departed site (co-travelers on the live roster stay).
-**Tier-A player-input regex** (`engine/presence/preflight.py::apply_tier_a_location_move`) may commit scene pre-narration
-(for `<encounter>`) and as fallback when analyst is skipped; when analyst is deferred it
-also runs once on player+narration after the narrator if pre-turn regex did not fire.
-**Primary:** analyst player `location.current` from the full turn message;
-`engine/presence/boundary.py::apply_player_location_follow` calls `commit_scene_move`
-then `apply_scene_side_effects` (occupancy via `after_scene_commit`) once.
-Tier-A and safety-net travel use the same `apply_scene_side_effects` helper.
-Post-turn sync does **not**
-run regex travel on narration before analyst. Redundant same-label `location.current`
-on the same turn is dropped (`scene_already_committed`). After inline analyst (or when
-analyst is skipped), **safety net** `try_narrator_scene_safety_net` may infer outdoor/indoor
-scene when extract commits no location. Deferred analyst evaluates location/time on the
+only injects catalogued occupants. On a macro site change it drops inject locals
+of the departed site and clears the rest of the active cast except explicit
+co-travelers (`sync_cast_on_player_site_change`). Interior `same_site` moves do not
+clear the cast.
+
+When the analyst will run, preflight does not move the scene. Player-line travel
+regex (`apply_tier_a_location_move` / `resolve_turn_scene_move(..., allow_travel_regex=True)`)
+commits only after an analyst error, a worker timeout, or a stage that never ran,
+and only when the destination is an existing catalog or session node. An empty
+extract or a successful extract that omits `location.current` does not move the
+scene. Outdoor and weather prose is not a location. `/location` and a locked
+scene stay command writers.
+**Unified resolve** (`engine/location/resolve.py::resolve_turn_scene_move`) picks one scene
+commit per turn when nothing committed yet: narrator `scene_update`
+label, then analyst player `location.current`, then player-line travel only when
+`allow_travel_regex` is set. Narrator `scene_update`
+still applies immediately at end of narration when present; post-sync and deferred analyst
+call the resolver only when `scene_committed_this_turn` is false. Analyst player
+`location.current` gap-fills when travel and narrator omitted a move; `apply_player_location_follow`
+runs from ESE only when the scene was not already committed this turn. Redundant same-label
+`location.current` on the same turn is dropped (`scene_already_committed`). Diagnostics
+record `location_resolve` with proposals and winner. Deferred analyst evaluates location/time on the
 full turn in the background worker.
 `engine/presence/occupancy.py::try_schedule_encounter` then runs after preflight and before any
 narrator prompt is built. Occupancy fires on a *site* change, not every room change:
@@ -234,25 +243,37 @@ path. The user prompt omits narrator `message_format` markup and is hard-capped
 
 ### 5. Retrieval plan and prompt assembly
 
-`engine/context/prompts.py::build_prompt` (implemented in
-`engine/context/prompt_assemble.py`, imported via `engine.context.runtime`)
+`engine/context/prompts/assemble.py::build_prompt` (package
+`engine/context/prompts/`; legacy shim `engine/context/prompt_assemble.py`;
+also imported via `engine.context.runtime`)
 applies token settings, builds deterministic
 state, fans out retrieval lanes, and assembles tagged narrator input.
 
 The prompt includes:
 
-- Stable system kernel, protocols, style, output contract from YAML, and an
-  app-wide `<prose_markers>` block (wrappers for narration / action / dialogue /
-  thought, from `GET/POST /api/settings/prose_markers`).
+- Stable system kernel, protocols, style, and one narration reply shape.
+  Structured turns ask for marker JSON only (`[[D1:Name]]` in `narration`,
+  spoken words in `dialogue[]`). `<prose_markers>` then describes how to read
+  the player's `<user_action>`, not how to write the reply. Legacy prose mode
+  still uses the wrappers as the reply format. Voice samples and dialogue-bank
+  lines are rendered as `[Name] words`, and prior narrator turns that were
+  stored as screenplay are replayed as the same JSON shape, so history does
+  not teach the format the contract forbids. Models at about 24B and under
+  (and any narrator whose context window already compacts the system prompt)
+  get a shorter contract and a one-beat few-shot via `light_dialogue_contract`.
+  Marker settings still come from `GET/POST /api/settings/prose_markers`.
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
 - Scene, atmosphere, chronology (`<world_time>` whenever chrono is enabled), inventory, and session snapshot.
-- Permission-gated techniques.
+- Permission-gated techniques (omitted from the narrator user prompt on social
+  DPR when combat is inactive; `physics_and_combat` world rules and combat
+  vitals/technique lines on character cards are masked the same way).
 - NCE lore.
 - Episodic memory and session recall.
 - Referenced/off-scene entity summaries.
-- Feedback and pinned memory.
+- Feedback and pinned memory. `/good` style steering shows liked turns as marker
+  JSON in `<style_steering>` (OOC asides stripped), not raw screenplay.
 - Recent role-tagged history.
 - Player action and OOC directive.
 - Resolved NPC intent.
@@ -275,7 +296,7 @@ edited. World `config.system_directive` (plus legacy
 blocks. Analyst
 extractor and validator system text plus mood intensity rules also load from that
 library (`get_analyst_extractor_system_prompt`, `get_analyst_validator_system_prompt`,
-`analyst_mood_social` / `analyst_mood_combat`). Prompt-budget
+`analyst_mood_base` + combat addon). Prompt-budget
 diagnostics report `system_chars` / `system_estimated_tokens` without capping the
 system field.
 
@@ -292,10 +313,13 @@ into `retrieve_memory_context` or NCE.
 
 `<user_action>` is treated as already committed: the narrator must not reprint,
 rephrase, or re-stage the player's dialogue, thoughts, or voluntary actions, and
-must not write in the player's first person. Kernel LAW 1 (`PLAYER AUTONOMY`),
-the turn-frame `PLAYER COMMIT` / `FORBIDDEN TO ACT/SPEAK` lines, and
-`<prose_markers>` carry that policy. Enforcement is prompt-side only (no
-post-check).
+must not write in the player's first person. Kernel law 1 (`PLAYER AUTONOMY`),
+the turn-frame `Kernel law 1` / `FORBIDDEN TO ACT/SPEAK` lines, and
+`<prose_markers>` carry that policy. Gear and inventory passivity live in kernel
+law 2 (`GEAR & STATE`) only — not repeated in the turn frame. Social narrator
+`<active_entities>` omits per-character inventory lists (analyst extract still
+sees bags); GEAR treats gear as stowed-by-default unless the beat or history
+draws it. Enforcement is prompt-side only (no post-check).
 
 The prompt order intentionally places relatively stable material before volatile
 turn data to improve provider prefix-cache reuse.
@@ -323,10 +347,12 @@ The narrator receives a roster-aware JSON Schema built by
    "Julie Powers"); an off-roster or malformed row is dropped together with its
    marker and listed under `diagnostics.narration_structured.dropped_dialogue`.
    The session player (`is_player` roster row) is not a schema speaker.
-6. Splices narration and dialogue into UI panels. Each row is used at most once
-   (duplicate markers do not replay a line), unresolvable markers are removed
-   without splitting the sentence, and orphan rows already quoted in the
-   narration are not appended again.
+6. Splices narration and dialogue into legacy display text (`narration_text` on each turn).
+   The storybook **panel** layout and beat-panel stream events are **retired**; the play UI
+   renders prose from `narration_text` (streaming uses `chunk` / `stream_clear` NDJSON only).
+   Optional `scene_update` in the JSON document (or a prose `<scene_update>` tag when structured
+   output is off) commits macro site changes at narration time; analyst `location.current`
+   gap-fills when travel regex and narrator both omit a player move (single resolve in post-sync).
 
 `structured_narration_enabled(context)` (`narration_panels/schemas.py`) is the
 single switch for the request schema, the system `<output_contract>` (marker +
@@ -378,7 +404,7 @@ attrs/moods are reused: `systems.analyst` off; opt-in `analyst_fast_path` on a
 short action-free line; continuation turns; or mechanical command turns
 (`command_mode`). The material-state regex (`analyst_material` on the turn) is
 **observability only** — stable social dialogue still runs extract unless one of
-those skip gates applies. Material signals (combat, spawn, ghost commands,
+those skip gates applies. Material signals (combat, spawn,
 resolved DO/BEAT intent, impact events, travel/place-shift language) remain
 documented for diagnostics, not for skipping. Everyday nouns that are the current venue or a room inside it
 (booth, diner, bathroom, door mentioned while already at the burger joint) are **not**
@@ -389,27 +415,21 @@ not material and must not skip the clock. Diagnostics record
 `analyst_material` (`hit` / `reason`).
 Social extractor prompts require NPC `status.mood` only on clear emotional beats;
 player mood is dropped (`player_mood_owned`) — the player owns inner state in
-their own lines. Banter should return `{"changes":[]}`. Elapsed story time: **Tier-A player-input regex**
-(`apply_tier_a_time_skip_to_context`) may commit before analyst inline when the skip
-language is only in the player line. **Primary:** analyst phase on the full turn
-(player + narration) via `time_skip` ESE rows and `maybe_inject_explicit_time_skip`.
-**Tier B** ambiguous phrases get a regex minute estimate (diagnostics only); the analyst extract may emit
-`time_skip` with **`elapsed`**: `next_phase` (one HUD band step) or `overnight` (next calendar Morning).
-Python ignores regex minutes for Tier-B commits. **`chrono.time_pressure`** (integer meter) gates the narrow
-Python montage heuristic when analyst is skipped; analyst affirmation bypasses pressure but still respects band caps.
-When extract omits `time_skip`
-after analyst ran, the clock does not advance (fail closed). When analyst is skipped,
-tier B may commit only via narrow Python montage heuristics or tier-A inject. The separate
-**elapsed-time classifier** LLM is not used on the play path. Post-turn sync does **not**
-run regex time tripwires on narration before analyst. `/pass`, `/time`, `/clock`, and ESE replay unchanged.
-**Tier A** patterns (montage spend-week/weekend, `until it's finally <weekday>`,
-guarded `until` clock landings, spend-day with sleep/wake cues) auto-commit without
-analyst. `/time`
+their own lines. Banter should return `{"changes":[]}`. Elapsed story time is an
+analyst `time_skip` row with a canonical **band id** (`morning`, `evening`, … from
+`engine/chrono/bands.py`), optional `day_delta`, and optional `weekday` — never
+raw minutes on the extract path. Python resolves `land_band` / `land_weekday` plans
+and commits chrono. An empty extract or a successful extract that omits `time_skip`
+leaves the clock. After an extractor error, a worker timeout, or a stage that never
+ran, closed-form fallback may synthesize the same band shape from a player-line
+numeric clock (`until 3:15`, `15:04`) or counted span (`three hours later`,
+`two days later`) only. Phrase-only skips without analyst or closed fallback do not
+move the clock. `/time`, `/pass`, and `/clock` stay command writers. The separate
+**elapsed-time classifier** LLM is not used on the play path. `/time`
 and `/clock` set an absolute clock through `commit_clock_set` (no skip marker). Both
 writers mirror the result into SQLite `world_clock`.
-Elapsed language advances **live** `chrono` in post-turn sync before the HTTP response
-returns when Tier A or affirmed Tier B commits, so the HUD does not wait on deferred
-extract. When the blob also names a weekday and/or clock ("until Thursday", "until past 1 AM",
+A committed `time_skip` advances live `chrono` before the HTTP response returns
+when the analyst ran inline. When that skip also names a weekday and/or clock ("until Thursday", "until past 1 AM",
 "seven o'clock", "seven-oh-two", "Thursday evening"), Python lands on that
 weekday and/or clock and sets `chrono.minutes`. "Until past 1 AM" from Evening
 is a clock landing (forward to 01:00, Late Night) and does **not** wait on the
@@ -438,11 +458,20 @@ The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
 `analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
 row, and `live_turn == turn_no`. If the player has flipped to another take of the
-same turn, the worker still writes `ese_ledger` and the post-analyst snapshot onto
-**that draft's slot** (`drafts[i]` + `_runtime.draft_contexts[i]`) and does not
-merge live SQLite. Draft select never waits on or launches an LLM: it restores the
+same turn (or regen bumped generation / nonce on the **active** draft), the worker
+still writes diagnostics and the post-analyst snapshot onto **that draft's slot**
+(`drafts[i]` + `_runtime.draft_contexts[i]`) and does not merge live SQLite. Slot
+writes only abort on session swap, turn advance, or a missing draft index — not
+because live `_regen_nonce` moved when the player selected a different take.
+Draft select never waits on or launches an LLM: it restores the
 stored slot and replays that take's ledger (or purges turn-N rows while the slot is
-still pending). Regen/rewind/load/init bump `analyst_generation`; draft select does
+still pending). Rewind uses that same slot. When the anchor turn has
+``draft_contexts`` or a draft overlay, Python installs that context and purges
+later rows; it does not reconstruct the turn from checkpoints. Replay remains
+only for a legacy anchor with neither snapshot nor overlay, and a replay failure
+aborts the rewind. Durable saves keep ``turn_log[..]._runtime`` for recent turns (same window
+as live RAM retention) so each draft slot restores from disk; older turns fall back to
+``drafts[i]`` plus ``coerce_latest_runtime`` rebuild. Regen/rewind/load/init bump `analyst_generation`; draft select does
 not. God Mode, character patch, and simulation play prefs bump after a Python write
 and do not wait for idle. Editing the latest turn's stored prose also bumps so an
 in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
@@ -476,12 +505,18 @@ Also wired into extract (via roster/schema blocks, not duplicated narrator promp
 - Existing scoped database attributes.
 
 It proposes typed changes such as vitals (residual injury only), attributes,
-relations, milestones, lore, agenda completion, and walk-away `despawn_entity`.
+relations, milestones, `secret_discover` (authored secret audiences), `lore_invalidate`
+(NCE mute by catalog id), agenda completion, and itinerary/time skips. Freeform
+`knowledge.*` attributes are not secret discovery.
 Python resolves entities, applies confidence/allowlist rules, validates changes,
 and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
-clock skips, and sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
-`_derive_combat_active` using turn evidence, not frozen `_dpr_mode`) are
-Python-owned and are not in the extractor JSON schema. Post-narration combat sync
+clock skips, sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
+`_derive_combat_active` using turn evidence, not frozen `_dpr_mode`), and
+same-site cast mutations are Python-owned and are not in the extractor JSON
+schema. After extract, the pipeline injects arrival `spawn_entity` only when the
+analyst set that NPC's `location.current` to the live scene and the turn names
+them (`engine/presence/arrival.py`). Arrival verbs do not spawn anyone.
+A milestone alone cannot join or clear cast. Post-narration combat sync
 runs on every turn (including deferred analyst); `engine/context/session_hygiene.py`
 reconciles stuck flags on session load and at turn end.
 `run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
@@ -493,20 +528,24 @@ are a separate typed API (`POST /api/god/edit`) and may skip the Analyst mood
 intensity clamp while still canonicalizing labels.
 
 The analyst is a judge and a witness, not an author. Its remit is soft state (mood,
-relations, knowledge, milestones) plus residual vitals and confirming walk-aways
-(`despawn_entity`). Concretely:
+relations, knowledge, rare climactic milestones) plus residual vitals. Same-site
+walk-away prose does not clear the roster. "I head out" without a committed
+site change does not clear the cast. Site travel drops NPCs who did not
+co-travel; `/remove` and God Mode call `remove_entity_from_active_scene`. Arrivals,
+party logistics, and mild social tension are
+**not** milestones — scene roster / occupancy / episodic memory own those; Python drops
+trivial milestone prose (`milestone_scene_chatter`). Concretely:
 
 - `inventory.<item_id>` is applied by `add_item` / `remove_item` against the
   effective item catalog (Studio `items_catalog` plus session-only rows in
-  `context["session_items"]`). Studio ids resolve first. When
-  `systems.inventory_emergent` is true (default; requires inventory), an
-  unresolvable id on a **gain** with a material transfer beat can mint a
-  session-only item (`session-*` id) — never `worlds/*/items.json`. When
-  emergent is off or the turn lacks transfer material, the change is dropped
-  (`item_not_in_catalog` / `item_not_material`). An **empty** Studio catalog
-  still allows session mint when emergent is on. A **loss** uses the same
-  `inventory.<item_id>` with `new_value` false/0 when the id resolves (catalog or
-  session row); no mint on remove. Manual `/take` applies the same stack rules.
+  `context["session_items"]`). A catalog id applies with no regex. An unknown id
+  from a successful or empty extract is dropped (`item_not_material`). A session
+  mint (`session-*` id, never `worlds/*/items.json`) happens only when the analyst
+  errored or never ran, emergent inventory is on, and the player line is a closed
+  transfer (`handed her the …`, `picked up the …`). `pay`, `take`, `key`, and
+  `ring` alone do not mint. A **loss** uses the same `inventory.<item_id>` with
+  `new_value` false/0 when the id resolves (catalog or session row); no mint on
+  remove. Manual `/take` applies the same stack rules.
 - `technique.<catalog_id>.unlock` with true appends to `state.unlocked_techniques`
   when the id exists in `techniques_catalog` and `systems.techniques` is on.
   With false, Python removes the id from **unlocked_techniques** only (never
@@ -548,9 +587,10 @@ relations, knowledge, milestones) plus residual vitals and confirming walk-aways
   `/spawn`. Prose arrival alone is not enough. Unresolved names are dropped
   (`entity_not_in_scene`); the play path does not mint entities.
 
-Narrator text is not a state channel for roster, inventory, or location.
-`[SYS_COMMAND]` and rogue slash lines other than `/damage` and `/heal` are
-discarded. `<scene_update>` is ignored unless the location index is empty or
+Narrator text is not a state channel for roster, inventory, location, or HP.
+`[SYS_COMMAND]` and rogue `/damage` / `/heal` lines in narration are stripped
+from display and never applied; combat HP uses Python `resolve_and_apply_combat_vitals`
+before analyst, and player `/damage` `/heal` only in command mode. `<scene_update>` is ignored unless the location index is empty or
 `resolve_location_node` matches.
 
 The extractor prompt uses a compact type list plus a minimal anonymous shape
@@ -731,8 +771,14 @@ to stuffing already-in-context details.
 
 **Single-source narrator context (assembly):**
 
-- **Voice:** Card example lines live in `<voice_reference>` only; pruned
-  `<active_entities>` profiles omit duplicate example dialogue when that block is present.
+- **Voice:** Each NPC keeps one `speech_style` line on the profile. Card example
+  lines live in `<voice_reference>` only when that NPC is named in `<user_action>`,
+  named in this turn’s NPC intent plan, or not yet mentioned in narrator `<history>`
+  (player rows do not count). Idle NPCs already heard drop their samples; profiles
+  never duplicate example dialogue when `<voice_reference>` is present.
+- **Few-shot:** Narrator uses a **generic format-only** spliced example (markers +
+  `dialogue[]`); world `examples.json` tier keys are **retired** — see
+  [`docs/whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md`](../whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md).
 - **Entity state:** On social DPR (non-combat), block `[2]` drops `status.*` and per-entity
   Voice verbosity lines already covered by profiles / voice reference; combat and dramatic
   turns keep the full block.
@@ -940,7 +986,8 @@ not reconstruct mechanics already known to Python.
 That shrink is already partly done: item grants, status effects, technique costs,
 scene occupancy (including arrivals), clock skips, and sticky combat mode are Python
 decisions. The extractor focuses on interpretation — mood, relations, knowledge,
-agenda, lore — plus residual vitals and despawn when someone leaves without a site change.
+agenda, lore — plus residual vitals. Leaving a site drops non-travelers in occupancy;
+same-site exit prose does not despawn.
 
 ## Observability
 
