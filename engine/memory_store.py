@@ -1,9 +1,9 @@
-"""
-ElephantTavern Deterministic State Layer (SQLite).
-Implementation of the Tier 1 Hard Structured memory system.
+"""PUBLIC BARREL → ``engine.memory``.
 
-This module is the public barrel. Implementation lives in ``engine.memory``:
-schema, identity, attributes, events. Tests monkeypatch ``DB_PATH`` here.
+ElephantTavern Deterministic State Layer (SQLite) — Tier 1 hard structured memory.
+Kept import path: ``engine.memory_store``. Implementation lives in ``engine.memory``
+(schema, identity, attributes, events). Tests monkeypatch ``DB_PATH`` here.
+Do not add new persistence logic here — edit ``engine.memory``.
 """
 from __future__ import annotations
 from typing import Optional, Dict, Any

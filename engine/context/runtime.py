@@ -1,7 +1,8 @@
-"""Compatibility aggregator for engine.context.runtime.
+"""COMPAT AGGREGATOR → prompts + roster_labels + session_lifecycle/persist.
 
-Implementation lives in roster_labels, prompts, and session_lifecycle.
-Callers and tests that import or patch this module keep working.
+Kept import path: ``engine.context.runtime``.
+Implementation lives in those modules; callers and tests that import or patch
+this module keep working. Do not add new behavior here — edit the parts.
 """
 
 from __future__ import annotations

@@ -1,4 +1,8 @@
-"""Compatibility alias — ``engine.context.prompts.assemble``."""
+"""SHIM → ``engine.context.prompts.assemble``.
+
+Kept import path: ``engine.context.prompt_assemble``.
+Do not add new behavior here — edit ``engine.context.prompts.assemble``.
+"""
 
 import sys
 from importlib import import_module
