@@ -74,6 +74,21 @@ async def import_chat_file(
             bind_char_id=str(char_id or "").strip(),
             bind_world_id=str(world_id or "standalone").strip() or "standalone",
         )
+        from api.state import GAME_SESSION
+        from engine.import_memory_scan import ImportMemoryScanError, start_import_memory_scan
+
+        scans = []
+        for row in out.get("sessions") or []:
+            if not isinstance(row, dict):
+                continue
+            sid = str(row.get("session_id") or "").strip()
+            if not sid:
+                continue
+            try:
+                scans.append(start_import_memory_scan(sid, live_session_fn=lambda: GAME_SESSION))
+            except ImportMemoryScanError as ex:
+                scans.append({"session_id": sid, "status": "failed", "error": str(ex)})
+        out["memory_scans"] = scans
     except ChatImportError as ex:
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except Exception as ex:
@@ -148,6 +163,34 @@ async def ingest_dropped_file(
         raise HTTPException(status_code=400, detail=str(ex)) from ex
     except Exception as ex:
         raise HTTPException(status_code=400, detail=f"Import failed: {ex}") from ex
+
+
+@router.post("/import/obsidian-scan")
+def obsidian_vault_scan(payload: dict, request: Request):
+    """Host-only dry-run of an Obsidian vault folder. Never writes."""
+    require_localhost(request)
+    from engine.importing.obsidian_vault import ObsidianVaultError, scan_obsidian_vault
+
+    try:
+        return scan_obsidian_vault(str((payload or {}).get("path") or ""))
+    except ObsidianVaultError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+
+
+@router.post("/import/obsidian-import")
+def obsidian_vault_import(payload: dict, request: Request):
+    """Host-only import of markdown notes into a world's lorebook."""
+    require_localhost(request)
+    from engine.importing.obsidian_vault import ObsidianVaultError, import_obsidian_vault
+
+    body = payload or {}
+    try:
+        return import_obsidian_vault(
+            str(body.get("path") or ""),
+            world_id=str(body.get("world_id") or "standalone"),
+        )
+    except ObsidianVaultError as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
 
 
 @router.post("/import/st-scan")

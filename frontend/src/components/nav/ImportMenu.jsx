@@ -4,13 +4,19 @@ import { useSpring, animated } from '@react-spring/web';
 import GhostButton from '../ui/GhostButton';
 import { SPRING_SNAPPY } from '../../springs';
 import { isHostBrowser } from '../../utils/pairToken';
+import { ST_EXTENSION_HOST_ENABLED } from '../../utils/stExtensionHost';
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
-/** @typedef {'card' | 'chat' | 'st'} ImportPick */
+/** @typedef {'card' | 'chat' | 'st' | 'obsidian' | 'ext'} ImportPick */
 
 const ITEMS = [
     { pick: 'card', label: 'Character card', hint: 'PNG or JSON' },
     { pick: 'chat', label: 'Chat export', hint: 'ST, C.ai, Janitor, Chub, Backyard' },
     { pick: 'st', label: 'SillyTavern folder', hint: 'Host PC only', hostOnly: true },
+    ...(ST_EXTENSION_HOST_ENABLED
+        ? [{ pick: 'ext', label: 'SillyTavern extension', hint: 'Folder or GitHub', hostOnly: true }]
+        : []),
+    { pick: 'obsidian', label: 'Obsidian vault', hint: 'Host PC only', hostOnly: true },
 ];
 
 /**
@@ -19,7 +25,8 @@ const ITEMS = [
 export default function ImportMenu({ open, anchorRef, onClose, onPick }) {
     const wrapRef = useRef(null);
     const host = isHostBrowser();
-    const visible = ITEMS.filter((row) => !row.hostOnly || host);
+    const narrow = useNarrowLayout();
+    const visible = ITEMS.filter((row) => !row.hostOnly || (host && !narrow));
 
     const spring = useSpring({
         opacity: open ? 1 : 0,
