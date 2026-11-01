@@ -48,24 +48,40 @@ _HARD_CAP_MARKER = "\n[... lower-priority context omitted by hard prompt cap ...
 # Lower number = keep first. History is last because Python owns simulation state.
 _BLOCK_PRIORITY = {
     "<context_manifest>": 1,
+    "<canon>": 2,
     "[1] STATIC WORLD STATE": 2,
-    "[2] DYNAMIC ENTITY STATE": 0,
+    "<offscene_relations>": 0,
     "[3] ACTIVE RELATIONS": 0,
     "<active_entities>": 0,
     "<logic_constraints>": 0,
+    "<now>": 0,
     "<session_snapshot>": 3,
     "<memory_context>": 4,
+    "<referenced_entities>": 4,
+    "<recall_context>": 4,
+    "<immediate_lore>": 4,
+    "<story_objects>": 4,
+    "<starting_scenario>": 4,
+    "<style_steering>": 6,
     "<history>": 9,
 }
 
 _BLOCK_MARKERS = (
     "<context_manifest>",
+    "<canon>",
     "[1] STATIC WORLD STATE",
-    "[2] DYNAMIC ENTITY STATE",
+    "<offscene_relations>",
     "[3] ACTIVE RELATIONS",
     "<active_entities>",
     "<logic_constraints>",
     "<memory_context>",
+    "<referenced_entities>",
+    "<recall_context>",
+    "<immediate_lore>",
+    "<story_objects>",
+    "<starting_scenario>",
+    "<style_steering>",
+    "<now>",
     "<session_snapshot>",
     "<history>",
 )
@@ -206,6 +222,59 @@ def _cut_tail(text: str, size: int) -> str:
     return tail
 
 
+_FRAME_BLOCKS_DROPPED_FIRST = ("encounter", "voice_reference", "ensemble")
+
+
+def narrator_user_char_cap(total_cap: int, system_prompt: str) -> int:
+    """Character budget left for the narrator user message after the system prompt."""
+    try:
+        cap = int(total_cap)
+    except (TypeError, ValueError):
+        cap = 0
+    remaining = cap - len(str(system_prompt or ""))
+    return max(1, remaining) if cap > 0 else 0
+
+
+def _strip_xml_block(text: str, name: str) -> str:
+    open_tag = f"<{name}>"
+    close_tag = f"</{name}>"
+    start = text.find(open_tag)
+    if start < 0:
+        return text
+    end = text.find(close_tag, start)
+    if end < 0:
+        return text
+    end += len(close_tag)
+    if end < len(text) and text[end] == "\n":
+        end += 1
+    return text[:start] + text[end:]
+
+
+def _drop_low_priority_frame_blocks(text: str, cap: int) -> tuple[str, list]:
+    """Drop whole turn-frame blocks before any character slice."""
+    dropped: list = []
+    for name in _FRAME_BLOCKS_DROPPED_FIRST:
+        if len(text) <= cap:
+            break
+        frame_at = text.find("<turn_frame>")
+        block_at = text.find(f"<{name}>")
+        if frame_at < 0 or block_at < frame_at:
+            continue
+        nxt = _strip_xml_block(text, name)
+        if nxt == text:
+            continue
+        text = nxt
+        dropped.append(name)
+    return text, dropped
+
+
+def _without_unclosed_tag(text: str) -> str:
+    """A cut that opens a tag and never closes it does not ship."""
+    if text.rfind("<") > text.rfind(">"):
+        return text[: text.rfind("<")]
+    return text
+
+
 def _split_critical_tail(critical_tail: str, cap: int, marker: str) -> str:
     """Head + marker + tail of the turn frame within ``cap``, with tags balanced across the cut."""
     names = _paired_tag_names(critical_tail)
@@ -225,41 +294,91 @@ def _split_critical_tail(critical_tail: str, cap: int, marker: str) -> str:
         capped = head + closers + marker + openers + tail
         over = len(capped) - cap
         if over <= 0 or (left <= 0 and right <= 0):
-            return capped if over <= 0 else marker[:cap]
+            shipped = _without_unclosed_tag(capped if over <= 0 else marker[:cap])
+            return shipped if len(shipped) <= cap else marker[:cap]
         cut_right = min(right, max(1, over // 4))
         right -= cut_right
         left = max(0, left - max(0, over - cut_right))
 
 
 _TURN_FRAME_MARKER = "<turn_frame>"
+# History grows every turn. The world head in front of it is the cacheable prefix.
+# A prompt with no history block still splits at the turn frame.
+_CACHE_SPLIT_MARKERS = ("<history>", _TURN_FRAME_MARKER)
+_ANALYST_CACHE_SPLIT_MARKERS = ("Message:",)
 
 
-def split_narrator_prompt_at_turn_frame(full: str) -> tuple[str, str, dict]:
-    """
-    Split capped narrator user prompt into cacheable prefix and volatile tail.
-
-    Volatile tail starts at ``<turn_frame>`` (regen nonce / avoid drafts live there).
-    If the marker is missing, the entire string is volatile (prefix cache disabled).
-    """
+def split_prompt_at_first_marker(
+    full: str,
+    markers: tuple[str, ...],
+    *,
+    default_marker: str = "",
+) -> tuple[str, str, dict]:
+    """Split ``full`` at the earliest marker. Missing markers leave the text volatile."""
     text = str(full or "")
     debug: Dict[str, Any] = {
-        "marker": _TURN_FRAME_MARKER,
+        "marker": default_marker or (markers[0] if markers else ""),
         "found": False,
         "stable_chars": 0,
         "volatile_chars": len(text),
     }
-    idx = text.find(_TURN_FRAME_MARKER)
+    idx = -1
+    used = ""
+    for marker in markers:
+        at = text.find(marker)
+        if at >= 0 and (idx < 0 or at < idx):
+            idx = at
+            used = marker
     if idx < 0:
         return "", text, {**debug, "reason": "marker_missing"}
     stable = text[:idx]
     volatile = text[idx:]
     debug.update(
         found=True,
+        marker=used,
         stable_chars=len(stable),
         volatile_chars=len(volatile),
         reason="ok",
     )
     return stable, volatile, debug
+
+
+def split_narrator_prompt_at_turn_frame(full: str) -> tuple[str, str, dict]:
+    """
+    Split capped narrator user prompt into cacheable prefix and volatile tail.
+
+    The tail starts at ``<history>`` when that block is present, so canon and
+    cast cards stay a reusable prefix while the transcript, clock, retrieval,
+    and ``<turn_frame>`` stay volatile. With no ``<history>``, the split falls
+    back to ``<turn_frame>``. If neither marker is present, the entire string
+    is volatile (prefix cache disabled).
+    """
+    return split_prompt_at_first_marker(
+        full,
+        _CACHE_SPLIT_MARKERS,
+        default_marker="<history>",
+    )
+
+
+def split_task_prompt_for_prefix_cache(task: str, full: str) -> tuple[str, str, dict]:
+    """Task-specific prefix split. Unknown tasks are fully volatile."""
+    name = str(task or "").strip().lower()
+    if name == "narrator":
+        return split_narrator_prompt_at_turn_frame(full)
+    if name == "analyst":
+        return split_prompt_at_first_marker(
+            full,
+            _ANALYST_CACHE_SPLIT_MARKERS,
+            default_marker="Message:",
+        )
+    text = str(full or "")
+    return "", text, {
+        "marker": "",
+        "found": False,
+        "stable_chars": 0,
+        "volatile_chars": len(text),
+        "reason": "task_not_cached",
+    }
 
 
 def hard_cap_prompt(
@@ -293,6 +412,19 @@ def hard_cap_prompt(
         "omitted_chars": 0,
     }
     if cap <= 0 or len(text) <= cap:
+        return text, debug
+
+    text, dropped_blocks = _drop_low_priority_frame_blocks(text, cap)
+    if dropped_blocks:
+        debug["dropped_frame_blocks"] = dropped_blocks
+    if len(text) <= cap:
+        debug.update(
+            final_chars=len(text),
+            truncated=True,
+            strategy="drop_frame_blocks",
+            reason="assembled_prompt_exceeded_cap",
+            omitted_chars=debug["original_chars"] - len(text),
+        )
         return text, debug
 
     marker = _HARD_CAP_MARKER

@@ -20,6 +20,36 @@ def test_dpr_unnamed_attack_does_not_set_combat_active_without_extract():
     assert tc.context.get("combat_active") is not True
 
 
+def test_sync_combat_active_manual_lock_survives_banter():
+    ctx = {
+        "combat_active": True,
+        "_combat_manual": True,
+        "_dpr_mode": "combat",
+    }
+    write = sync_combat_active_after_analyst(
+        ctx,
+        [],
+        user_input="How much does membership cost?",
+        narration="Kim shrugs and quotes a price.",
+    )
+    assert write is None
+    assert ctx["combat_active"] is True
+    assert ctx.get("_combat_manual") is True
+
+
+def test_explicit_combat_off_clears_manual_lock():
+    ctx = {"combat_active": True, "_combat_manual": True}
+    write = sync_combat_active_after_analyst(
+        ctx,
+        [{"type": "combat_state", "combat_active": False, "committed": True}],
+        user_input="We stop.",
+        narration="Matthew backs off.",
+    )
+    assert write is False
+    assert ctx["combat_active"] is False
+    assert "_combat_manual" not in ctx
+
+
 def test_sync_combat_active_clears_on_social_banter():
     ctx = {
         "combat_active": True,

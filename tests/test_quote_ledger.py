@@ -1,0 +1,132 @@
+"""Quote versus ledger: clock, fallback index, retrieved-quote scrub."""
+
+from __future__ import annotations
+
+from engine.context.prompts.blocks import build_now_read
+from engine.context.session_lifecycle import (
+    commit_episodic_for_pending_turn,
+    set_pending_turn,
+)
+from engine.memory.quote_scrub import scrub_retrieved_quote
+
+
+def test_clock_line_when_chrono_is_off():
+    text = build_now_read({"chrono": {"enabled": False}}, place_text="Place: Home")
+    assert "no in-world clock is advancing" in text
+    assert "Do not name a weekday or a clock time." in text
+    assert "Remembered dialogue does not change them." in text
+
+
+def test_clock_line_when_minutes_per_turn_is_zero():
+    text = build_now_read(
+        {
+            "chrono": {
+                "enabled": True,
+                "day": 2,
+                "minutes": 90,
+                "start_weekday": 0,
+                "minutes_per_turn": 0,
+            }
+        }
+    )
+    assert "no in-world clock is advancing" in text
+    assert "Day 2" not in text
+
+
+def test_fallback_take_is_not_indexed(monkeypatch):
+    deleted = {}
+
+    def fake_delete(session_id, turn_number):
+        deleted["session_id"] = session_id
+        deleted["turn_number"] = turn_number
+
+    def fail_replace(*_args, **_kwargs):
+        raise AssertionError("fallback take was indexed")
+
+    monkeypatch.setattr("engine.memory.events.delete_turn_episodic_event", fake_delete)
+    monkeypatch.setattr("engine.memory_store.replace_turn_episodic_event", fail_replace)
+    monkeypatch.setattr("engine.memory_store.resolve_memory_event_id", lambda _ctx: 42)
+
+    ctx = {
+        "systems": {"memory": True},
+        "user_character_label": "Jack",
+        "turn_count": 1,
+        "characters": [],
+        "_narration_fallback_used": True,
+    }
+    set_pending_turn(ctx, "Hey, Kim.", "Kim nods.", turn_number=1)
+    assert ctx["_pending_turn"]["degraded"] is True
+    assert ctx["_pending_turn"]["narration"] == "Kim nods."
+    assert "_narration_fallback_used" not in ctx
+    assert commit_episodic_for_pending_turn(ctx) is False
+    assert deleted == {"session_id": 42, "turn_number": 1}
+
+
+def test_primary_take_after_fallback_is_indexed(monkeypatch):
+    called = {}
+
+    monkeypatch.setattr(
+        "engine.memory_store.replace_turn_episodic_event",
+        lambda *args, **kwargs: called.update({"content": args[2]}) or 9,
+    )
+    monkeypatch.setattr("engine.memory_store.resolve_memory_event_id", lambda _ctx: 42)
+    monkeypatch.setattr(
+        "engine.context.session_lifecycle.enqueue_event_embedding",
+        lambda *_args, **_kwargs: None,
+    )
+
+    ctx = {
+        "systems": {"memory": True},
+        "memory_embeddings_enabled": False,
+        "user_character_label": "Jack",
+        "turn_count": 1,
+        "characters": [],
+    }
+    set_pending_turn(ctx, "Hey, Kim.", "Kim nods.", turn_number=1)
+    assert ctx["_pending_turn"]["degraded"] is False
+    assert commit_episodic_for_pending_turn(ctx) is True
+    assert "Kim nods." in called["content"]
+
+
+def test_retrieved_quote_drops_unheld_time_and_bond():
+    raw = (
+        "See you Thursday. The drums stayed in the corner. "
+        "Kim said they were dating. She kept the sticks."
+    )
+    cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
+    assert "Thursday" not in cleaned
+    assert "dating" not in cleaned
+    assert "drums stayed" in cleaned
+    assert "sticks" in cleaned
+
+
+def test_retrieved_quote_keeps_matching_weekday_and_ledger_bond(monkeypatch):
+    monkeypatch.setattr(
+        "engine.memory.attributes.get_active_relations",
+        lambda *_args, **_kwargs: [{"predicate": "dating", "subject": "Jack", "object": "Kim"}],
+    )
+    raw = "See you Thursday. Kim said they were dating."
+    cleaned = scrub_retrieved_quote(
+        raw,
+        {
+            "scene": "Second Cup",
+            "memory_session_id": "s1",
+            "chrono": {
+                "enabled": True,
+                "day": 5,
+                "minutes": 18 * 60,
+                "start_weekday": 0,
+                "minutes_per_turn": 15,
+            },
+        },
+    )
+    assert "Thursday" in cleaned
+    assert "dating" in cleaned
+
+
+def test_retrieved_quote_drops_arrival_at_another_place():
+    raw = "They walk to the park. The park was loud. She kept talking."
+    cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
+    assert "walk to the park" not in cleaned.lower()
+    assert "park was loud" in cleaned
+    assert "talking" in cleaned

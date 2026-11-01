@@ -27,10 +27,11 @@ def _apply_inventory_attribute(
     *,
     turn_number: int = 0,
 ) -> bool:
-    """Route an analyst ``inventory.<id>`` flag into the live inventory.
+    """Route an analyst ``inventory.<id>`` flag into the pocket and the card.
 
-    Returns False when the id is not already in the catalog or session rows.
-    Unknown ids are not minted from transfer verbs.
+    A concrete id the Analyst named is registered as a session row when it is
+    not already in the catalog. ``pay``, ``take``, ``key``, and ``ring`` alone
+    do not mint. The card and the pocket are the same apply.
     """
     from engine.context import get_active_character
     from engine.inventory import (
@@ -39,7 +40,12 @@ def _apply_inventory_attribute(
         remove_item,
         resolve_catalog_item_key,
     )
-    from engine.session_items import effective_items_catalog
+    from engine.session_items import (
+        effective_items_catalog,
+        inventory_emergent_enabled,
+        register_session_item,
+    )
+    from engine.story_objects import bare_mint_token
 
     token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
     if not token:
@@ -63,10 +69,18 @@ def _apply_inventory_attribute(
             item_id = resolve_catalog_item_key(base, token)
         elif wanted <= 0:
             return False
-        else:
+        elif bare_mint_token(token) or not inventory_emergent_enabled(context):
             change["flag"] = "item_not_material"
             return False
-    else:
+        else:
+            row = register_session_item(context, token, turn_number=turn_number)
+            if not row:
+                change["flag"] = "item_not_material"
+                return False
+            item_id = str(row.get("id") or "")
+            catalog = effective_items_catalog(context)
+            change["session_minted"] = True
+    if item_id:
         change["item_id"] = item_id
 
     if not item_id:
@@ -90,6 +104,16 @@ def _apply_inventory_attribute(
     else:
         remove_item(target, item_id, current - wanted)
         text = f"{who} no longer carries {label}."
+    from engine.story_objects import sync_pocket_card
+
+    sync_pocket_card(
+        context,
+        holder=target,
+        catalog_id=item_id,
+        label=label,
+        held=wanted > 0,
+        turn_number=turn_number,
+    )
     if turn_events is not None:
         turn_events.append({"type": "system", "text": text})
     return True

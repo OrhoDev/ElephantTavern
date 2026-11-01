@@ -13,8 +13,6 @@ from typing import Any, Dict, List, Optional
 
 # Exact keys the analyst may commit (category.attribute).
 ALLOWED_EXACT_KEYS = frozenset({
-    "status.emotional_state",
-    "status.mood",
     "status.condition",
     "status.form",
     "status.conditions",
@@ -445,63 +443,46 @@ def inventory_precondition_conflict(
     return None
 
 
+def _by_confidence(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return sorted(rows, key=lambda x: float(x.get("confidence") or 0), reverse=True)
+
+
+def split_capped_extractions(
+    changes: List[Dict[str, Any]],
+) -> tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Split a parsed extract into the rows that commit and the rows the cap cuts.
+
+    Winners are unchanged from ``cap_extractions``. Overflow is the same buckets,
+    in the same preference order, after each slice. Rows of an unknown type are
+    discarded: they never competed for a slot.
+    """
+    buckets: List[tuple[List[Dict[str, Any]], int]] = [
+        (_by_confidence([c for c in changes if c.get("type") == "combat_state"]), 1),
+        (_by_confidence([c for c in changes if c.get("type") == "time_skip"]), MAX_TIME_SKIP_CHANGES_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "spawn_entity"]), MAX_SPAWN_ENTITIES_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "despawn_entity"]), MAX_DESPAWN_ENTITIES_PER_TURN),
+        ([c for c in changes if c.get("type") == "complete_agenda"], MAX_COMPLETE_AGENDA_CHANGES_PER_TURN),
+        ([c for c in changes if c.get("type") == "itinerary"], MAX_ITINERARY_CHANGES_PER_TURN),
+        ([c for c in changes if c.get("type") == "milestone"], MAX_MILESTONE_CHANGES_PER_TURN),
+        ([c for c in changes if c.get("type") == "secret_discover"], MAX_SECRET_DISCOVER_CHANGES_PER_TURN),
+        ([c for c in changes if c.get("type") == "lore_invalidate"], MAX_MILESTONE_CHANGES_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "vitals_delta"]), MAX_VITALS_DELTAS_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "relation"]), MAX_RELATION_CHANGES_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "attribute"]), MAX_ATTRIBUTE_CHANGES_PER_TURN),
+    ]
+    kept: List[Dict[str, Any]] = []
+    overflow: List[Dict[str, Any]] = []
+    for rows, limit in buckets:
+        n = max(0, int(limit))
+        kept.extend(rows[:n])
+        overflow.extend(rows[n:])
+    return kept, overflow
+
+
 def cap_extractions(changes: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Limit per-turn analyst commits; prefer combat_state, time_skip, milestones, vitals, relations, attributes."""
-    combat_states = sorted(
-        [c for c in changes if c.get("type") == "combat_state"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    time_skips = sorted(
-        [c for c in changes if c.get("type") == "time_skip"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    milestones = [c for c in changes if c.get("type") == "milestone"]
-    complete_agendas = [c for c in changes if c.get("type") == "complete_agenda"]
-    itineraries = [c for c in changes if c.get("type") == "itinerary"]
-    lore_invalidates = [c for c in changes if c.get("type") == "lore_invalidate"]
-    secret_discovers = [c for c in changes if c.get("type") == "secret_discover"]
-    vitals = sorted(
-        [c for c in changes if c.get("type") == "vitals_delta"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    relations = sorted(
-        [c for c in changes if c.get("type") == "relation"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    attributes = sorted(
-        [c for c in changes if c.get("type") == "attribute"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    spawns = sorted(
-        [c for c in changes if c.get("type") == "spawn_entity"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-    despawns = sorted(
-        [c for c in changes if c.get("type") == "despawn_entity"],
-        key=lambda x: float(x.get("confidence") or 0),
-        reverse=True,
-    )
-
-    out: List[Dict[str, Any]] = []
-    out.extend(combat_states[:1])
-    out.extend(time_skips[:MAX_TIME_SKIP_CHANGES_PER_TURN])
-    out.extend(spawns[:MAX_SPAWN_ENTITIES_PER_TURN])
-    out.extend(despawns[:MAX_DESPAWN_ENTITIES_PER_TURN])
-    out.extend(complete_agendas[:MAX_COMPLETE_AGENDA_CHANGES_PER_TURN])
-    out.extend(itineraries[:MAX_ITINERARY_CHANGES_PER_TURN])
-    out.extend(milestones[:MAX_MILESTONE_CHANGES_PER_TURN])
-    out.extend(secret_discovers[:MAX_SECRET_DISCOVER_CHANGES_PER_TURN])
-    out.extend(lore_invalidates[:MAX_MILESTONE_CHANGES_PER_TURN])
-    out.extend(vitals[:MAX_VITALS_DELTAS_PER_TURN])
-    out.extend(relations[:MAX_RELATION_CHANGES_PER_TURN])
-    out.extend(attributes[:MAX_ATTRIBUTE_CHANGES_PER_TURN])
-    return out
+    kept, _overflow = split_capped_extractions(changes)
+    return kept
 
 
 def requires_validator_llm(ext: Dict[str, Any]) -> bool:

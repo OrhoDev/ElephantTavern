@@ -6,10 +6,8 @@ import json
 from typing import Any, Dict, List, Optional, Set
 
 from engine.analyst.attributes import (
-    clamp_mood_transition,
     is_allowed_analyst_attribute,
     is_mood_attribute,
-    normalize_mood_label,
 )
 from engine.memory_store import get_entity_id_by_name, world_id_from_context
 from engine.vitals_apply import apply_vitals_delta
@@ -27,7 +25,10 @@ def _finalize_player_site_cast(
     context: Dict[str, Any],
     applied_ops: List[Dict[str, Any]],
 ) -> List[str]:
-    """Clear the cast after the analyst batch so companion location ops can keep them."""
+    """Keep traveling companions after the analyst batch.
+
+    A missing location row does not drop someone who was already with the player.
+    """
     if int(context.get("_ese_apply_depth") or 0) != 1:
         return []
     batch = context.pop("_player_site_travel_batch", None)
@@ -150,6 +151,56 @@ def _apply_ese_ops_unlocked(
 
         if op_type == "attribute":
             attribute = str(change.get("attribute") or change.get("key") or "").strip()
+            from engine.story_objects import entity_belongs_to_session, is_story_object_attribute
+
+            if is_story_object_attribute(attribute):
+                eid = change.get("_entity_id") or change.get("entity_id")
+                ensure_label = str(change.get("_ensure_card_label") or change.get("entity") or "").strip()
+                if session_id and not context.get("memory_event_id"):
+                    context["memory_event_id"] = int(session_id)
+                if not eid and ensure_label:
+                    from engine.story_objects import bare_mint_token, resolve_story_object_target
+
+                    found, found_flag = resolve_story_object_target(ensure_label, context)
+                    if found:
+                        eid = found
+                    elif found_flag == "other_session" or bare_mint_token(ensure_label):
+                        ensure_label = ""
+                if not eid and ensure_label and session_id:
+                    from engine.story_objects import ensure_item_card
+
+                    eid = ensure_item_card(
+                        context,
+                        slug=ensure_label,
+                        label=ensure_label,
+                        turn_number=turn_no,
+                    )
+                    if eid:
+                        change["_entity_id"] = eid
+                if not eid or not session_id or not entity_belongs_to_session(int(eid), int(session_id)):
+                    change["committed"] = False
+                    change["flag"] = "entity_not_in_session"
+                    continue
+                new_val = change.get("new_value")
+                attr_batch.append(
+                    {
+                        "entity_id": eid,
+                        "key": attribute,
+                        "value": new_val,
+                        "value_type": "text",
+                        "confidence": float(change.get("confidence") or 1.0),
+                        "source": "analyst",
+                        "session_id": session_id,
+                        "turn_number": turn_no,
+                    }
+                )
+                change["_entity_id"] = eid
+                applied_ops.append(change)
+                continue
+            if is_mood_attribute(attribute):
+                change["committed"] = False
+                change["flag"] = "mood_not_stored"
+                continue
             if not is_allowed_analyst_attribute(attribute):
                 continue
             if attribute.lower() in ("status.condition", "status.conditions"):
@@ -159,30 +210,6 @@ def _apply_ese_ops_unlocked(
                     change["flag"] = "status_not_in_catalog"
                     continue
                 change["new_value"] = known
-            if is_mood_attribute(attribute):
-                from engine.context.runtime import is_session_player
-
-                target = get_active_character(context, str(change.get("entity") or ""))
-                if target and is_session_player(target, context):
-                    change["committed"] = False
-                    change["flag"] = "player_mood_owned"
-                    continue
-                db_old = change.get("_db_old_value")
-                if db_old is None:
-                    db_old = change.get("old_value")
-                clamped, clamp_flag = clamp_mood_transition(
-                    change.get("new_value"),
-                    db_old,
-                )
-                change["new_value"] = clamped
-                if clamp_flag:
-                    change["intensity_clamp"] = clamp_flag
-                canon_new, _, _ = normalize_mood_label(clamped)
-                canon_db, _, _ = normalize_mood_label(db_old)
-                if canon_new and canon_db and canon_new == canon_db:
-                    change["committed"] = False
-                    change["flag"] = "mood_unchanged"
-                    continue
             from engine.analyst.attributes import is_technique_unlock_key
 
             if is_technique_unlock_key(attribute):
@@ -260,9 +287,18 @@ def _apply_ese_ops_unlocked(
                 }
             )
             if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
+                from engine.context import get_active_character
                 from engine.location.resolve import scene_committed_this_turn
                 from engine.presence.boundary import apply_player_location_follow
 
+                who = get_active_character(context, str(change.get("entity") or ""))
+                if isinstance(who, dict):
+                    label = new_val.strip()
+                    loc = who.get("location")
+                    if isinstance(loc, dict):
+                        loc["current"] = label
+                    else:
+                        who["location"] = {"current": label}
                 if not scene_committed_this_turn(context):
                     apply_player_location_follow(
                         context, change.get("entity"), new_val.strip()
@@ -285,6 +321,8 @@ def _apply_ese_ops_unlocked(
                     "strength": float(change.get("strength", 0.5)),
                     "valence": change.get("valence", "neutral"),
                     "memo": change.get("memo", ""),
+                    "visibility": change.get("visibility"),
+                    "source_turn": turn_no,
                     "source": "analyst",
                     "session_id": session_id,
                 }

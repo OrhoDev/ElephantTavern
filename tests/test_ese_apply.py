@@ -132,7 +132,7 @@ class TestApplyEseOps(unittest.TestCase):
             persist_changes=True,
         )
         self.assertEqual(out["applied_ops"], [])
-        self.assertEqual(changes[0].get("flag"), "player_mood_owned")
+        self.assertEqual(changes[0].get("flag"), "mood_not_stored")
         mock_bulk.assert_not_called()
 
     @patch("engine.location.commit_scene_move")
@@ -182,6 +182,7 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertEqual(self.context["scene"], "Training hall")
+        self.assertEqual((gojo.get("location") or {}).get("current"), "Rooftop")
 
     @patch("engine.ese_apply.log_event")
     def test_time_skip_noops_when_python_already_applied(self, mock_log):
@@ -682,3 +683,25 @@ class TestDeferredAnalystPythonVitals(unittest.TestCase):
         self.assertLess(maki["state"]["stats"]["hp"], initial_hp)
         self.assertTrue((diag.get("python_vitals") or {}).get("applied"))
         self.assertEqual(diag.get("ghost_fallback_applied"), [])
+
+
+def test_combat_flag_entity_is_the_session_concept_not_the_scene():
+    from engine.ese.work import _resolve_session_entity_id
+
+    calls = {}
+
+    def _get(name, *, world_id, conn=None):
+        calls["get"] = name
+        return None
+
+    def _create(name, entity_type, is_player=False, *, world_id, conn=None):
+        calls["create"] = (name, entity_type)
+        return 44
+
+    with patch("engine.ese.work.get_entity_id_by_name", side_effect=_get), patch(
+        "engine.ese.work.create_entity", side_effect=_create
+    ), patch("engine.ese.work.world_id_from_context", return_value="scott_pilgrim"):
+        eid = _resolve_session_entity_id({"scene": "Lee's Palace"}, session_id=98034761)
+    assert eid == 44
+    assert calls["get"] == "session:98034761"
+    assert calls["create"] == ("session:98034761", "concept")

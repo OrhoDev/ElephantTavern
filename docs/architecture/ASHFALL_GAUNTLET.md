@@ -37,11 +37,22 @@ python scripts/render_gauntlet_scorecard.py --input docs/media/gauntlet-sample.j
 `docs/media/gauntlet-sample.json` is a checked-in fixture for the renderer unit test.
 Live CI does not run this gauntlet automatically.
 
+### Offline ship gate (pytest)
+
+The release gate is the ledger, not the live watchword script. A named inventory
+id becomes one card, an alias resolves “the gift” to that card’s visible metal,
+and rewind restores the earlier metal together with the pocket and the session row.
+
+```bash
+python -m pytest tests/test_story_objects.py::test_apply_joins_gift_and_rewind_restores_silver -q
+```
+
+The live script below stays optional. It is not the gate.
+
 ### Offline durable-gift gauntlet (pytest)
 
 Validates that analyst-shaped ESE (session `knowledge.*` attribute + milestone) commits
-to SQLite — the same durable path a “Jack bought Kim a sweater / it became her favorite”
-beat uses (inventory is a separate allowlisted prefix with stricter corroboration).
+to SQLite.
 
 ```bash
 python -m pytest tests/gauntlets/test_durable_gift_gauntlet.py -q

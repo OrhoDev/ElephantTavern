@@ -5,8 +5,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from engine.analyst.attributes import (
-    MAX_ATTRIBUTE_CHANGES_PER_TURN,
-    cap_extractions,
+    split_capped_extractions,
     is_allowed_analyst_attribute,
     is_location_value_sane,
 )
@@ -25,6 +24,14 @@ from engine.analyst.types import (
     _validate_change_item,
 )
 
+# Live analyst key grammar. Settings shows this string; the extractor prompt uses it.
+ANALYST_ATTRIBUTE_KEYS = (
+    "status.condition, status.form, location.current, "
+    "inventory.<item_id> bool (true gain / false|0 loss), label, material, alias.<word>, "
+    "knowledge.<topic> (not a prop and not a secret id — use secret_discover), "
+    "technique.<id>.level, technique.<id>.unlock (true grant / false revoke unlocked only)"
+)
+
 
 def parse_analyst_extraction(
     response: str,
@@ -33,6 +40,7 @@ def parse_analyst_extraction(
     *,
     social_mode: bool = False,
     context: Optional[Dict[str, Any]] = None,
+    overflow_out: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Parse extractor JSON with alias normalization; keep valid items only.
 
@@ -42,14 +50,19 @@ def parse_analyst_extraction(
     A well-formed ``{"changes": []}`` is success (nothing durable changed), not
     a validation failure.
     """
+    def _empty() -> List[Dict[str, Any]]:
+        if overflow_out is not None:
+            overflow_out.clear()
+        return []
+
     try:
         raw = json.loads(_clean_json(response))
     except (json.JSONDecodeError, ValueError):
-        return []
+        return _empty()
 
     changes = raw.get("changes", []) if isinstance(raw, dict) else []
     if not isinstance(changes, list):
-        return []
+        return _empty()
 
     known = frozenset(
         str(n).strip().lower() for n in (known_entities or []) if str(n or "").strip()
@@ -68,6 +81,11 @@ def parse_analyst_extraction(
             norm.get("entity"), known=known
         ):
             continue
+        if norm.get("type") == "attribute":
+            from engine.analyst.attributes import is_mood_attribute
+
+            if is_mood_attribute(str(norm.get("attribute") or "")):
+                continue
         if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
@@ -133,7 +151,11 @@ def parse_analyst_extraction(
         from engine.analyst.attributes import fill_attribute_baselines
 
         fill_attribute_baselines(parsed, db_state)
-    return cap_extractions(parsed)
+    kept, overflow = split_capped_extractions(parsed)
+    if overflow_out is not None:
+        overflow_out.clear()
+        overflow_out.extend(overflow)
+    return kept
 
 
 def _social_player_mood(row: Dict[str, Any], context: Optional[Dict[str, Any]]) -> bool:
@@ -148,6 +170,31 @@ def _social_player_mood(row: Dict[str, Any], context: Optional[Dict[str, Any]]) 
     from engine.analyst.validate import _is_player_owned_mood
 
     return _is_player_owned_mood(row, context)
+
+
+_NO_DELTA_PROSE = frozenset({
+    "no durable state changes",
+    "no durable changes",
+    "no state changes",
+    "there are no durable state changes",
+    "there are no durable changes",
+    "extractor returned no durable changes",
+    "extractor returned no durable state changes",
+    "no changes",
+})
+
+
+def _response_is_no_delta_prose(response: str) -> bool:
+    """True only when the whole reply is a known 'nothing changed' sentence.
+
+    Groq sometimes answers the analyst with that prose instead of ``{"changes":[]}``.
+    A longer paragraph is still invalid JSON.
+    """
+    text = str(response or "").replace("\u2026", "...").strip()
+    text = text.strip("\"'`")
+    text = re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"(?:\.\.\.|[.!?])+$", "", text).strip()
+    return text.lower() in _NO_DELTA_PROSE
 
 
 def _analyst_raw_claimed_changes(response: str) -> Optional[int]:
@@ -217,7 +264,7 @@ def material_empty_retry_feedback(material: Optional[Dict[str, Any]]) -> str:
     return (
         f"MATERIAL TURN ({reason}): the prior extract returned {{\"changes\":[]}}. "
         "Do not return empty. Emit 1-3 durable facts from <narrator_response> this turn only "
-        "(NPC status.mood on a clear beat, inventory change, new/moved relation, "
+        "(inventory change, new/moved relation, "
         "location.current for a macro-site move, or time_skip with band). "
         "No milestones for arrivals, parties, or mild tension."
     )
@@ -249,7 +296,10 @@ def _active_relations_prompt_block(extract_context: Optional[Dict[str, Any]]) ->
         except (TypeError, ValueError):
             strength = 0.5
         valence = str(row.get("valence") or "neutral").strip() or "neutral"
-        lines.append(f"- {sub} {pred} {obj} (strength {strength:.2f}, {valence})")
+        visibility = str(row.get("visibility") or "public").strip() or "public"
+        lines.append(
+            f"- {sub} {pred} {obj} (strength {strength:.2f}, {valence}, visibility {visibility})"
+        )
     if not lines:
         return ""
     return "\nACTIVE RELATIONS (omit unchanged edges):\n" + "\n".join(lines) + "\n"
@@ -291,54 +341,37 @@ def build_extractor_prompt(
     db_data: Dict[str, Any] = {}
     
     try:
-        from engine.analyst.attributes import (
-            is_mood_attribute,
-            mood_map_prompt_lines,
-            normalize_mood_label,
-        )
+        from engine.analyst.attributes import is_mood_attribute
 
         db_data = json.loads(relevant_db_state)
         schema_info = ""
         for ent, attrs in db_data.items():
             if not isinstance(attrs, dict):
                 continue
-            mood_parts: List[str] = []
             other_keys: List[str] = []
             for key in sorted(attrs.keys()):
                 k = str(key)
                 if is_mood_attribute(k):
-                    val = attrs.get(key)
-                    if val is not None and str(val).strip():
-                        _, tier, _ = normalize_mood_label(val)
-                        mood_parts.append(f"{k}={val} (tier {tier})")
-                else:
-                    other_keys.append(k)
+                    continue
+                other_keys.append(k)
             line = f"- {ent}:"
-            if mood_parts:
-                line += " " + ", ".join(mood_parts)
             if other_keys:
                 line += f" keys: {', '.join(other_keys)}"
-            elif not mood_parts:
+            else:
                 line += " (no attrs)"
             schema_info += line + "\n"
-        schema_info += "\n" + mood_map_prompt_lines() + "\n"
     except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
         schema_info = "No existing schema keys provided."
 
     roster_line = ""
     if roster:
-        roster_line = (
-            f"\nSCENE ROSTER (present this turn  -  may change attributes, vitals, relations): {', '.join(roster)}.\n"
-            "Do NOT copy names from this prompt template. Do NOT invent characters not in the message.\n"
-        )
+        roster_line = f"\nSCENE ROSTER: {', '.join(roster)}.\n"
 
     world_line = ""
     if world_roster:
         world_line = (
-            f"\nOFF-SCREEN CHARACTERS (in the world, not in SCENE ROSTER): {', '.join(world_roster)}.\n"
-            "You may reference them for relations or knowledge if the message supports it. "
-            "Do not invent new people. Do not record who walked in or out of the room; "
-            "only durable inventory, relations, knowledge, itinerary, and similar facts from this turn.\n"
+            f"\nOFF-SCREEN: {', '.join(world_roster)}. "
+            "Relations or knowledge only if this turn supports it. Do not record arrivals.\n"
         )
 
     object_line = ""
@@ -350,11 +383,7 @@ def build_extractor_prompt(
 
     witness_line = ""
     if witnesses:
-        witness_line = (
-            f"\n<active_witnesses>{', '.join(witnesses)}</active_witnesses>\n"
-            "Attribute/knowledge/vitals/relation subjects must be witnesses. "
-            "Do not update off-screen internals.\n"
-        )
+        witness_line = f"\nWITNESSES: {', '.join(witnesses)}. Subjects must be witnesses.\n"
 
     agenda_line = ""
     if active_agendas:
@@ -390,64 +419,23 @@ def build_extractor_prompt(
     social_turn = mode == "social"
 
     epistemic_block = ""
-    has_secrets = False
-    has_nce_lore = False
     if isinstance(extract_context, dict):
         from engine.analyst.epistemic_context import (
             build_nce_lore_prompt_block,
             build_secrets_prompt_block,
-            nce_lore_catalog,
-            authored_secret_catalog,
         )
 
-        has_secrets = bool(authored_secret_catalog(extract_context))
-        has_nce_lore = bool(nce_lore_catalog(extract_context))
         epistemic_block = build_secrets_prompt_block(extract_context) + build_nce_lore_prompt_block(
             extract_context
         )
 
-    type_lines = [
-        'attribute (allowlisted keys; max '
-        f'{MAX_ATTRIBUTE_CHANGES_PER_TURN}; includes status.mood and location.current)',
-        'relation (lasting social edge only - not mood; omit unchanged subject/predicate/object)',
-        'complete_agenda (authored arc finished on-screen; entity + agenda_key; max 2)',
-        'itinerary (set_stops / complete_stop / clear; max 2; labels from prose)',
-        'milestone (rare irreversible climax only - not arrivals, parties, or mild tension)',
-        'time_skip (performed elapsed time: band id + optional day_delta/weekday; never minutes)',
-    ]
-    if has_secrets:
-        type_lines.append(
-            "secret_discover (authored secret revealed to a character; entity + secret_id verbatim; max 1)"
-        )
-    if has_nce_lore:
-        type_lines.append(
-            "lore_invalidate (permanently contradict authored NCE entry; prefer entry_ids; max 1)"
-        )
-    if not social_turn:
-        type_lines.insert(
-            0,
-            'vitals_delta (residual injury not already applied by combat math; max 2)',
-        )
-
-    attr_keys = (
-        "status.mood (NPCs only), status.condition, status.form, location.current, "
-        "inventory.<item_id> bool (true gain / false|0 loss), knowledge.<topic> (wide durable facts; "
-        "not authored secret ids — use secret_discover for those), "
-        "technique.<id>.level, technique.<id>.unlock (true grant / false revoke unlocked only)"
-    )
-
     mood_rule = get_prompt_library_section(
         "analyst_mood_base",
         default=(
-            "MOOD: Emit status.mood only for NPCs on a clear emotional beat. "
-            "Never write the player character's mood. Still extract inventory, "
+            "Do not emit status.mood or emotional_state. Still extract inventory, "
             "location, and techniques when the narration shows them. "
             "Milestones only for irreversible climaxes — not arrivals or party beats."
         ),
-    )
-    example_changes = (
-        '[{"type":"attribute","entity":"<roster name>","attribute":"location.current",'
-        '"new_value":"<place>","confidence":0.9}]'
     )
     if social_turn:
         material = (
@@ -461,27 +449,17 @@ def build_extractor_prompt(
                 "do not return empty when narration clearly moved durable state."
             )
         else:
-            example_note = (
-                "Emit every clear durable delta (location.current, inventory, NPC mood beats, "
-                "relations that moved). Use [] only if nothing durable moved."
-            )
+            example_note = ""
     else:
         addon = get_prompt_library_section("analyst_mood_combat_addon", default="")
         if addon.strip():
             mood_rule = f"{mood_rule}\n{addon.strip()}"
-        example_note = (
-            "Combat turn: omit changes already committed by Python vitals. "
-            "Emit residual vitals_delta, mood, or other durable deltas the prose still shows."
-        )
-
-    frame_note = (
-        "The Message may include <canonical_frame>, <recent_history>, <analyst_episodic>, and <current_turn>. "
-        "Treat the frame as established truth; extract only deltas the narration actually changes. "
-        "Durable inventory/relations need support in <narrator_response> this turn, "
-        "or explicit /commands, not player intent alone."
-    )
+        example_note = ""
 
     relations_block = _active_relations_prompt_block(extract_context)
+    from engine.story_objects import analyst_card_hint
+
+    relations_block = relations_block + analyst_card_hint(extract_context)
     travel_hint = _travel_already_applied_hint(extract_context)
     vitals_hint = ""
     committed = (
@@ -496,46 +474,21 @@ def build_extractor_prompt(
             "unless prose shows additional injury not covered by combat resolution.\n"
         )
 
-    from engine.chrono.bands import CHRONO_BAND_IDS
-
-    time_skip_hint = (
-        "\nTIME SKIP: emit only when this turn's user_action + narrator_response perform "
-        "elapsed story time (sleep/wake, next morning, counted days later). "
-        "Reject plans, invitations, and scheduling. "
-        f"Bands: {', '.join(CHRONO_BAND_IDS)}. "
-        'Shape: {"type":"time_skip","band":"<id>","day_delta":0,"confidence":0.9} '
-        "(optional weekday sunday..saturday). End-state band (wake-up -> morning). "
-        "Never minutes_passed or elapsed.\n"
-    )
-
+    # Bytes before ``Message:`` are the prefix-cache head. Per-turn hints
+    # and the material empty-extract nudge stay in the volatile tail.
+    # Types, keys, and time_skip shape live in the JSON schema, not here.
     prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
-Every change: type + confidence; optional evidence. Invalid names/keys are discarded.
-Roster names only (never TargetNPC/Player). Use {{"changes":[]}} only if nothing durable moved.
-
-TYPES:
-- """ + "\n- ".join(type_lines) + f"""
-
-ATTRIBUTE KEYS: {attr_keys}
-Reuse Known Schema keys verbatim. Skip micro-narration (posture/eyes/grip).
+Names from the roster or this turn. Never TargetNPC or Player. Empty when nothing durable moved.
 {mood_rule}
-{travel_hint}{vitals_hint}{relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
+{relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
 Known Schema:
 {schema_info}
-{intent_block}{retry_block}{time_skip_hint}{frame_note}
 Message: {message}
+{travel_hint}{vitals_hint}{intent_block}{retry_block}
+{example_note}"""
 
-{example_note}
-{{
-  "changes": {example_changes}
-}}"""
+    from engine.model_context import fit_task_user_prompt
 
-    from engine.model_context import fit_task_user_prompt, plan_context_pack, task_completion_tokens
-    from engine.analyst.schema_context import analyst_extraction_schema_for_turn
-
-    pack = plan_context_pack(task="analyst")
-    if pack.window_tokens <= 2048:
-        # Keep the JSON contract and the turn message; drop the shape example.
-        prompt = prompt.replace(example_changes, "[]")
     prompt, _fit = fit_task_user_prompt(prompt, "analyst", system_text=system)
     return system, prompt, _fit if isinstance(_fit, dict) else {}
 
@@ -576,10 +529,8 @@ def run_extractor(
     )
     mode = str(extraction_mode or "combat").strip().lower()
 
-    from engine.model_context import plan_context_pack, task_completion_tokens
     from engine.analyst.schema_context import analyst_extraction_schema_for_turn
 
-    pack = plan_context_pack(task="analyst")
     extract_schema = analyst_extraction_schema_for_turn(
         extraction_mode=mode,
         schema_context=schema_context,
@@ -589,11 +540,10 @@ def run_extractor(
         db_data = json.loads(relevant_db_state)
     except (json.JSONDecodeError, TypeError, ValueError):
         db_data = {}
-    response, _, _, _ = ask_fn(
+    response, _, _, status = ask_fn(
         prompt,
         system,
         temperature=0.2,
-        max_tokens=task_completion_tokens("analyst", pack.window_tokens),
         **analyst_structured_kwargs(extraction_mode=mode, schema=extract_schema),
     )
     known_entities = [
@@ -606,16 +556,21 @@ def run_extractor(
         known_entities.extend(json.loads(relevant_db_state).keys())
     except (json.JSONDecodeError, ValueError, AttributeError, TypeError):
         pass
+    overflow: List[Dict[str, Any]] = []
     parsed = parse_analyst_extraction(
         response,
         known_entities=known_entities,
         db_state=db_data if isinstance(db_data, dict) else None,
         social_mode=(mode == "social"),
         context=extract_context if isinstance(extract_context, dict) else None,
+        overflow_out=overflow,
     )
     claimed = _analyst_raw_claimed_changes(response)
     if parsed:
         parse_kind = "ok"
+    elif claimed is None and _response_is_no_delta_prose(response):
+        parse_kind = "empty"
+        claimed = 0
     elif claimed is None:
         parse_kind = "invalid_json"
     elif claimed == 0:
@@ -625,9 +580,18 @@ def run_extractor(
     if extract_debug is not None:
         extract_debug["parse"] = parse_kind
         extract_debug["claimed"] = claimed
+        extract_debug["archive_overflow"] = overflow
         extract_debug["analyst_prompt_pack"] = _fit
         extract_debug["schema_mode"] = mode
         extract_debug["schema_dynamic"] = schema_context is not None
+        try:
+            from engine.prompt_prefix_cache import parse_cache_status
+
+            cache = parse_cache_status(str(status or ""))
+            if cache:
+                extract_debug["cache_telemetry"] = cache
+        except Exception:
+            pass
         if str(os.environ.get("ANALYST_LOG_RAW") or "").strip() in ("1", "true", "yes"):
             raw = str(response or "")
             extract_debug["raw_response_preview"] = raw[:8000]

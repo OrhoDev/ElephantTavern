@@ -23,10 +23,7 @@ def test_normalizes_state_change_alias_to_attribute():
       ]
     }"""
     parsed = parse_analyst_extraction(raw)
-    assert len(parsed) == 1
-    assert parsed[0]["type"] == "attribute"
-    assert parsed[0]["entity"] == "Hajime Kashimo"
-    assert parsed[0]["attribute"] == "status.emotional_state"
+    assert parsed == []
 
 
 def test_normalizes_relationship_change_alias_to_relation():
@@ -514,6 +511,56 @@ def test_time_skip_bypasses_validator_and_commits():
     assert ctx["chrono"]["day"] > 1
 
 
+def test_no_delta_analyst_prose_is_empty_skip():
+    from engine.analyst import execute_analyst_pipeline
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return "No durable state changes…", 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Lee's Palace",
+        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "turn_count": 20,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "I show Kim the text.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "skipped"
+    assert out.get("reason") == "Extractor returned no durable changes."
+
+
+def test_analyst_prose_paragraph_stays_invalid_json():
+    from engine.analyst import execute_analyst_pipeline
+
+    def ask_fn(prompt, system="", **kw):
+        if "Extract durable" in prompt:
+            return "No durable state changes. Kim took the parka and left for Cabbagetown.", 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    ctx = {
+        "scene": "Lee's Palace",
+        "characters": [{"name": "Kim Pine"}],
+        "turn_count": 23,
+        "memory_session_id": "1",
+        "_dpr_mode": "social",
+    }
+    out = execute_analyst_pipeline(
+        "I offer my parka.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "error"
+    assert out.get("reason") == "invalid_json"
+
+
 def test_malformed_extractor_json_is_error_not_empty_skip():
     from engine.analyst import execute_analyst_pipeline
 
@@ -594,9 +641,8 @@ def test_malformed_validator_json_does_not_commit_mood_or_relation():
     assert rel is not None
     assert rel.get("committed") is False
     mood = next((e for e in out.get("extractions") or [] if e.get("attribute") == "status.mood"), None)
-    assert mood is not None
-    assert mood.get("committed") is True
-    assert (out.get("validation_bypass") or {}).get("validator_parse") == "invalid_json"
+    assert mood is None
+    assert committed == []
 
 
 def test_ambiguous_validator_status_does_not_commit_attribute():

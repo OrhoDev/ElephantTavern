@@ -17,17 +17,26 @@ def _player_ctx(scene: str = "Second Cup"):
     }
 
 
-def test_analyst_accepts_label_not_spelled_in_prose():
+def test_analyst_rejects_place_the_player_did_not_establish():
     ctx = _player_ctx("Second Cup")
+    ctx["_turn_user_input"] = "Hey, Kim."
     turn = (
         "*We approach the bus.*\n"
         "Under the yellow streetlights, the idling TTC bus smells of diesel."
     )
     assert analyst_location_corroborated(
         ctx, "Jack Doyle", "Bloor Street", turn, is_player=True
-    ) is True
+    ) is False
     assert analyst_location_corroborated(
         ctx, "Kim Pine", "Bus stop", turn, is_player=False
+    ) is False
+
+
+def test_analyst_accepts_place_the_player_line_established():
+    ctx = _player_ctx("Second Cup")
+    ctx["_turn_user_input"] = "I walk to Bloor Street."
+    assert analyst_location_corroborated(
+        ctx, "Jack Doyle", "Bloor Street", "Cold air.", is_player=True
     ) is True
 
 
@@ -75,7 +84,7 @@ def test_location_extract_ungrounded_fixture_not_history():
     assert _location_extract_ungrounded(ext, ctx, message) is True
 
 
-def test_location_extract_allows_semantic_label_without_words_in_turn():
+def test_location_extract_rejects_place_only_the_reply_named():
     ext = {
         "type": "attribute",
         "attribute": "location.current",
@@ -83,7 +92,20 @@ def test_location_extract_allows_semantic_label_without_words_in_turn():
         "new_value": "Bus stop",
     }
     ctx = _player_ctx("Second Cup")
-    ctx["_turn_user_input"] = "*We approach the bus.*"
-    ctx["_turn_narration"] = "Cold air hits the group."
+    ctx["_turn_user_input"] = "Hey, Kim."
+    ctx["_turn_narration"] = "They reach the bus stop."
     message = "<recent_history>Second Cup</recent_history>"
-    assert _location_extract_ungrounded(ext, ctx, message) is False
+    assert _location_extract_ungrounded(ext, ctx, message) is True
+
+
+def test_location_extract_allows_player_travel():
+    ext = {
+        "type": "attribute",
+        "attribute": "location.current",
+        "entity": "Jack Doyle",
+        "new_value": "Bus stop",
+    }
+    ctx = _player_ctx("Second Cup")
+    ctx["_turn_user_input"] = "I walk to the bus stop."
+    ctx["_turn_narration"] = "Cold air hits the group."
+    assert _location_extract_ungrounded(ext, ctx, "") is False
