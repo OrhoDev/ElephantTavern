@@ -24,9 +24,14 @@ def test_cursor_dev_model_per_task(monkeypatch):
     monkeypatch.delenv("ET_CURSOR_LLM_MODEL_ANALYST", raising=False)
     monkeypatch.delenv("ET_CURSOR_LLM_MODEL_NARRATOR", raising=False)
     assert cursor_dev_model_id("narrator") == "auto"
-    assert cursor_dev_model_id("analyst") == "composer-2.5"
+    assert cursor_dev_model_id("analyst") == "auto"
+    assert cursor_dev_model_id("architect") == "auto"
     monkeypatch.setenv("ET_CURSOR_LLM_MODEL_ANALYST", "composer-2.5")
     assert cursor_dev_model_id("analyst") == "composer-2.5"
+    assert cursor_dev_model_id("architect") == "composer-2.5"
+    monkeypatch.setenv("ET_ALLOW_DEV_CURSOR_LLM", "1")
+    monkeypatch.setenv("CURSOR_API_KEY", "test-key")
+    assert cursor_dev_llm_enabled("architect") is True
 
 
 def test_cursor_dev_ask_when_enabled(monkeypatch):

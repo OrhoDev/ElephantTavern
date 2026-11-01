@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
-_ALLOWED_TASKS = frozenset({"narrator", "analyst", "style_steering"})
+_ALLOWED_TASKS = frozenset({"narrator", "analyst", "architect", "style_steering"})
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -58,14 +58,15 @@ def cursor_dev_primary() -> bool:
 
 
 def cursor_dev_model_id(task: str = "") -> str:
-    """Per-task model; analyst defaults to a lighter tier when unset."""
+    """Per-task model. Analyst uses the narrator class unless overridden."""
     t = str(task or "").strip().lower()
-    if t == "analyst":
+    if t in ("analyst", "architect"):
         return (
             os.environ.get("ET_CURSOR_LLM_MODEL_ANALYST")
+            or os.environ.get("ET_CURSOR_LLM_MODEL_NARRATOR")
             or os.environ.get("ET_CURSOR_LLM_MODEL")
-            or "composer-2.5"
-        ).strip() or "composer-2.5"
+            or "auto"
+        ).strip() or "auto"
     if t == "narrator":
         return (
             os.environ.get("ET_CURSOR_LLM_MODEL_NARRATOR")
@@ -110,11 +111,11 @@ def cursor_dev_status_line() -> str:
         import cursor_sdk  # noqa: F401
     except ImportError:
         return "cursor_dev=blocked (pip install cursor-sdk)"
-    mode = "primary" if cursor_dev_primary() else "fallback"
     pool = "pool" if _use_worker_pool() else ("subprocess" if _use_subprocess_isolation() else "inprocess")
     return (
-        f"cursor_dev=armed mode={mode} narrator={cursor_dev_model_id('narrator')} "
-        f"analyst={cursor_dev_model_id('analyst')} pool={pool} fast={_fast_mode()}"
+        f"cursor_dev=armed router=off narrator={cursor_dev_model_id('narrator')} "
+        f"analyst={cursor_dev_model_id('analyst')} "
+        f"architect={cursor_dev_model_id('architect')} pool={pool} fast={_fast_mode()}"
     )
 
 
@@ -157,9 +158,15 @@ def _build_agent_body(
         body += f"\n\n(Keep completion under ~{int(max_tokens)} tokens.)"
     if _fast_mode() and not json_schema:
         body = _FAST_PREAMBLE + body
-    if str(task or "").strip().lower() == "analyst":
+    task_l = str(task or "").strip().lower()
+    if task_l == "analyst":
         body = (
             "Extract durable simulation deltas only. Output JSON only.\n\n" + body
+        )
+    elif task_l == "architect":
+        body = (
+            "Studio Architect extraction only. Return JSON only. "
+            "Use names that appear in the source.\n\n" + body
         )
     return body
 
