@@ -252,16 +252,45 @@ def _find_relation_supersede_target(
         (subject_id, predicate, object_id),
     ).fetchone()
 
-def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None):
+def _coerce_source_turn(value: Any) -> Optional[int]:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _kept_relation_fields(db: sqlite3.Connection, old_rel: Optional[sqlite3.Row]) -> tuple:
+    if old_rel is None:
+        return None, None
+    prev = db.execute(
+        "SELECT visibility, source_turn FROM relations WHERE id = ?",
+        (old_rel["id"],),
+    ).fetchone()
+    if prev is None:
+        return None, None
+    return prev["visibility"], prev["source_turn"]
+
+
+def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None, visibility: Optional[str] = None, source_turn: Optional[int] = None):
+    from engine.relation_visibility import normalize_visibility
+
     session_id = coerce_scoped_session_id(session_id)
     ensure_schema()
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
         old_rel = _find_relation_supersede_target(conn, subject_id, predicate, object_id, session_id)
+        prev_visibility, prev_turn = _kept_relation_fields(conn, old_rel)
+        stored = visibility if visibility is not None else prev_visibility
+        stored = normalize_visibility(stored)
+        turn = _coerce_source_turn(source_turn)
+        if turn is None:
+            turn = _coerce_source_turn(prev_turn)
         cur = conn.execute(
-            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp())),
+            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at, visibility, source_turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (subject_id, predicate, object_id, strength, valence, memo, source, session_id, int(datetime.now().timestamp()), stored, turn),
         )
         new_id = cur.lastrowid
         if old_rel:
@@ -696,11 +725,6 @@ def _purge_entity_graph(conn: sqlite3.Connection, entity_ids: List[int]) -> Dict
         ),
         ("agendas", f"DELETE FROM agendas WHERE entity_id IN ({placeholders})", entity_ids),
         ("voices", f"DELETE FROM voices WHERE entity_id IN ({placeholders})", entity_ids),
-        (
-            "scene_summaries",
-            f"DELETE FROM scene_summaries WHERE location_id IN ({placeholders})",
-            entity_ids,
-        ),
         ("rules", f"DELETE FROM rules WHERE scope_id IN ({placeholders})", entity_ids),
     ]
     for label, sql, params in scoped:
@@ -845,7 +869,7 @@ def get_active_relations(session_id: Optional[Any] = None, context: Optional[dic
     ensure_schema()
     conn = _connect()
     try:
-        query = """SELECT s.name as subject, r.predicate, o.name as object, r.strength, r.valence, r.memo 
+        query = """SELECT s.name as subject, r.predicate, o.name as object, r.strength, r.valence, r.memo, r.visibility, r.source_turn
                    FROM relations r 
                    JOIN entities s ON r.subject_id = s.id 
                    JOIN entities o ON r.object_id = o.id 
@@ -893,6 +917,8 @@ def bulk_set_attributes(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Co
 def bulk_set_relations(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Connection] = None):
     if not changes:
         return
+    from engine.relation_visibility import normalize_visibility
+
     ensure_schema()
     with owned_write_conn(conn) as db:
         ts = int(datetime.now().timestamp())
@@ -909,10 +935,21 @@ def bulk_set_relations(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Con
             old_rel = _find_relation_supersede_target(
                 db, subject_id, predicate, object_id, session_id
             )
+            stored = row.get("visibility") if "visibility" in row else None
+            prev_visibility = None
+            prev_turn = None
+            if old_rel is not None:
+                prev_visibility, prev_turn = _kept_relation_fields(db, old_rel)
+            if stored is None:
+                stored = prev_visibility
+            stored = normalize_visibility(stored)
+            turn = _coerce_source_turn(row.get("source_turn")) if "source_turn" in row else None
+            if turn is None:
+                turn = _coerce_source_turn(prev_turn)
 
             cur = db.execute(
-                "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (subject_id, predicate, object_id, strength, valence, memo, source, session_id, ts)
+                "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, memo, source, session_id, created_at, visibility, source_turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (subject_id, predicate, object_id, strength, valence, memo, source, session_id, ts, stored, turn)
             )
             new_id = cur.lastrowid
 

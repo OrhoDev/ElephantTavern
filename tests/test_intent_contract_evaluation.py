@@ -71,7 +71,7 @@ def test_intent_v2_contract_across_roster_sizes(npc_count):
         row["actor_id"] for row in actors
     ]
     assert "<acting_npcs>" in prompt
-    assert "private code word" not in prompt
+    assert "private code word" in prompt
     assert "Witnessed memory" not in prompt
 
     raw = {

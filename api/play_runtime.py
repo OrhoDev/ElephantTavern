@@ -146,7 +146,7 @@ def _assistant_plain_from_panels(panels: Any) -> str:
     return "\n\n".join(lines)
 
 
-_PROMPT_DUMP_KEYS = ("narration_prompt", "prompt_blocks", "system_prompt")
+_PROMPT_DUMP_KEYS = ("narration_prompt", "decision_prompt", "prompt_blocks", "system_prompt")
 
 
 def _strip_prompt_dumps(obj: Any) -> None:
@@ -450,7 +450,30 @@ def public_turn_payload(turn_entry: Dict[str, Any]) -> Dict[str, Any]:
         out["draft_count"] = len(out["drafts"])
     else:
         out["draft_count"] = 0
+    # Keep prompt_blocks for the Logs wing; drop assembled prompts that can
+    # carry NPC-only secret bodies (intent) or private relation memos.
+    _strip_assembled_prompt_dumps(out)
     return out
+
+
+def _strip_assembled_prompt_dumps(obj: Any) -> None:
+    """Remove full assembled prompts from a client-bound turn payload.
+
+    ``prompt_blocks`` stay — Pulled Context parses those, and they do not
+    include ``known_secrets`` / ``private_knowledge``.
+    """
+    if not isinstance(obj, dict):
+        return
+    for key in ("narration_prompt", "decision_prompt", "system_prompt"):
+        obj.pop(key, None)
+    diagnostics = obj.get("diagnostics")
+    if isinstance(diagnostics, dict):
+        for key in ("narration_prompt", "decision_prompt", "system_prompt"):
+            diagnostics.pop(key, None)
+    drafts = obj.get("drafts")
+    if isinstance(drafts, list):
+        for draft in drafts:
+            _strip_assembled_prompt_dumps(draft)
 
 
 _public_turn_payload = public_turn_payload
@@ -510,6 +533,18 @@ def enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> D
         )
     if sid:
         payload["session_id"] = sid
+    try:
+        from engine.ledger_view import project_play_ledger
+
+        payload["ledger"] = project_play_ledger(ctx)
+    except Exception:
+        payload["ledger"] = None
+    try:
+        from engine.systems_view import project_play_systems
+
+        payload["systems_live"] = project_play_systems(ctx, payload.get("diagnostics"))
+    except Exception:
+        payload["systems_live"] = None
     return payload
 
 
@@ -539,6 +574,15 @@ def persist_turn_from_data(
     turn_log = GAME_SESSION.setdefault("turn_log", [])
 
     if command_mode:
+        # Canon slash writes through God helpers. Drop an in-flight analyst so
+        # the previous narration cannot merge over the correction.
+        invalidate_analyst = False
+        if isinstance(ctx, dict):
+            invalidate_analyst = bool(ctx.pop("_canon_override_applied", None))
+        if invalidate_analyst:
+            from api.state import bump_analyst_generation
+
+            bump_analyst_generation()
         sid = autosave_game_session_turn_log()
         write_mechanical_command_checkpoint(ctx)
         payload = {
@@ -552,6 +596,8 @@ def persist_turn_from_data(
 
     turn_no = next_story_turn_number(turn_log)
     ctx["turn_count"] = turn_no
+    if turn_log and isinstance(turn_log[-1], dict):
+        turn_log[-1].pop("story_choices", None)
     turn_entry = {
         "turn": turn_no,
         "user_input": "" if continuation else user_input,
@@ -722,6 +768,102 @@ def _draft_committed_player_location(analyst_out: Dict[str, Any], live_ctx: Dict
     return False
 
 
+def _apply_committed_ledger_to_live(
+    live_ctx: Dict[str, Any],
+    analyst_out: Dict[str, Any],
+    *,
+    turn_no: int,
+    started_scene: str,
+) -> None:
+    """Patch committed mood, place, and stance onto the live cast.
+
+    The worker snapshot is not copied over. A newer turn that already moved
+    the scene keeps that scene.
+    """
+    if not isinstance(live_ctx, dict):
+        return
+    ledger = analyst_out.get("ese_ledger") if isinstance(analyst_out, dict) else None
+    ops = (ledger or {}).get("applied_ops") if isinstance(ledger, dict) else None
+    if not isinstance(ops, list):
+        return
+    try:
+        live_turn = int(live_ctx.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        live_turn = 0
+    try:
+        move_turn = int(live_ctx.get("_explicit_location_move_turn"))
+    except (TypeError, ValueError):
+        move_turn = 0
+    live_scene = str(live_ctx.get("scene") or "").strip()
+    newer_owns_scene = live_turn > int(turn_no) and (
+        move_turn > int(turn_no)
+        or bool(started_scene and live_scene and live_scene != started_scene)
+    )
+    from engine.context import get_active_character
+
+    for op in ops:
+        if not isinstance(op, dict) or not op.get("committed"):
+            continue
+        op_type = str(op.get("type") or "").strip().lower()
+        if op_type == "combat_state" and "combat_active" in op:
+            live_ctx["combat_active"] = bool(op.get("combat_active"))
+            continue
+        if op_type == "relation":
+            name = str(op.get("subject") or op.get("entity") or "").strip()
+            stance = str(op.get("valence") or op.get("predicate") or "").strip()
+            if not name or not stance:
+                continue
+            who = get_active_character(live_ctx, name)
+            if not isinstance(who, dict):
+                continue
+            state = who.get("state")
+            if not isinstance(state, dict):
+                state = {}
+                who["state"] = state
+            status = state.get("status")
+            if not isinstance(status, dict):
+                status = {}
+                state["status"] = status
+            status["stance"] = stance
+            continue
+        if op_type != "attribute":
+            continue
+        attribute = str(op.get("attribute") or op.get("key") or "").strip()
+        name = str(op.get("entity") or "").strip()
+        if not attribute or not name:
+            continue
+        if attribute == "location.current" and newer_owns_scene:
+            continue
+        who = get_active_character(live_ctx, name)
+        if not isinstance(who, dict):
+            continue
+        new_val = op.get("new_value")
+        if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
+            label = new_val.strip()
+            loc = who.get("location")
+            if isinstance(loc, dict):
+                loc["current"] = label
+            else:
+                who["location"] = {"current": label}
+            if not newer_owns_scene:
+                from engine.presence.boundary import apply_player_location_follow
+
+                apply_player_location_follow(live_ctx, name, label)
+            continue
+        if attribute in ("status.mood", "status.emotional_state"):
+            continue
+        if attribute == "status.stance":
+            state = who.get("state")
+            if not isinstance(state, dict):
+                state = {}
+                who["state"] = state
+            status = state.get("status")
+            if not isinstance(status, dict):
+                status = {}
+                state["status"] = status
+            status["stance"] = new_val
+
+
 def _note_analyst_coalesced(*, dropped_turn: int, kept_turn: int) -> None:
     turn_log = GAME_SESSION.get("turn_log") or []
     if not turn_log:
@@ -772,7 +914,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
 
     from api.state import (
         analyst_worker_busy,
-        bump_analyst_generation,
         current_analyst_generation,
         mark_analyst_busy,
         mark_analyst_idle,
@@ -781,7 +922,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
     )
 
     if analyst_worker_busy():
-        bump_analyst_generation()
         dropped = set_coalesced_analyst(deferred_payload, context_snapshot, turn_no)
         if dropped is not None and int(dropped) != int(turn_no):
             _note_analyst_coalesced(dropped_turn=int(dropped), kept_turn=int(turn_no))
@@ -810,51 +950,69 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             return False
         return str(live_ctx.get("memory_session_id") or "") == launch_memory_sid
 
+    def _turn_log_row() -> Optional[Dict[str, Any]]:
+        for row in GAME_SESSION.get("turn_log") or []:
+            if isinstance(row, dict) and int(row.get("turn") or 0) == int(turn_no):
+                return row
+        return None
+
+    def _row_draft_index(row: Optional[Dict[str, Any]]) -> int:
+        try:
+            return int((row or {}).get("active_draft_index") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _identity_allows_extract(live_ctx: Any) -> bool:
+        """True when this beat is still in the log, even if the player already sent again."""
+        if not _still_same_session(live_ctx):
+            return False
+        row = _turn_log_row()
+        if row is None:
+            return False
+        drafts = row.get("drafts")
+        if isinstance(drafts, list) and drafts and not (0 <= launch_draft_index < len(drafts)):
+            return False
+        return True
+
     def _identity_allows_draft_slot(live_ctx: Any) -> bool:
         """True when this job may still fill ``drafts[launch_draft_index]``.
 
         Per-draft snapshots must survive draft select and regen on the same turn:
         live ``_regen_nonce`` / analyst generation track the *active* take, not
-        every in-flight worker. Only session swap, turn advance, or a missing
-        draft slot aborts the slot write.
+        every in-flight worker. Only session swap, a missing row, or a missing
+        draft slot aborts the slot write. A later send does not.
         """
-        if not _still_same_session(live_ctx):
+        if not _identity_allows_extract(live_ctx):
             return False
         if int(live_ctx.get("turn_count") or 0) != int(turn_no):
             return False
-        turn_log = GAME_SESSION.get("turn_log") or []
-        if not turn_log:
-            return False
-        latest = turn_log[-1]
-        if int(latest.get("turn") or 0) != int(turn_no):
-            return False
-        drafts = latest.get("drafts")
-        if isinstance(drafts, list) and drafts:
-            if not (0 <= launch_draft_index < len(drafts)):
-                return False
         return True
 
     def _identity_allows_slot_write(live_ctx: Any) -> bool:
         return _identity_allows_draft_slot(live_ctx)
 
     def _identity_allows_commit(live_ctx: Any) -> bool:
-        """Live RAM + SQLite merge only when the player is still on this draft take."""
-        if not _identity_allows_draft_slot(live_ctx):
+        """Live merge for this take, including after the player has sent the next line.
+
+        A regenerate of this same turn still refuses: generation and regen nonce
+        must match while the player is on the turn. A later turn does not.
+        """
+        if not _identity_allows_extract(live_ctx):
             return False
-        if current_analyst_generation() != launch_generation:
+        row = _turn_log_row()
+        if _row_draft_index(row) != launch_draft_index:
             return False
-        if str(live_ctx.get("_regen_nonce") or "") != launch_regen_nonce:
+        try:
+            live_turn = int(live_ctx.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            live_turn = 0
+        if live_turn < int(turn_no):
             return False
-        turn_log = GAME_SESSION.get("turn_log") or []
-        if turn_log:
-            latest = turn_log[-1]
-            if int(latest.get("turn") or 0) == int(turn_no):
-                try:
-                    live_draft = int(latest.get("active_draft_index") or 0)
-                except (TypeError, ValueError):
-                    live_draft = 0
-                if live_draft != launch_draft_index:
-                    return False
+        if live_turn == int(turn_no):
+            if current_analyst_generation() != launch_generation:
+                return False
+            if str(live_ctx.get("_regen_nonce") or "") != launch_regen_nonce:
+                return False
         return True
 
     def _worker():
@@ -907,7 +1065,7 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
             )
 
             live_at_start = GAME_SESSION.get("context")
-            if not _identity_allows_slot_write(live_at_start):
+            if not _identity_allows_extract(live_at_start):
                 console_outcome = "aborted_stale_identity"
                 return
 
@@ -984,8 +1142,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
 
             narrator_scene_sync = None
             from engine.analyst.pipeline import analyst_commit_failed
-            from engine.analyst.time_skip import apply_closed_form_time_fallback
-            from engine.session_items import maybe_mint_player_line_transfer
 
             deferred_user = str(deferred_payload.get("user_input") or "")
             travel_fallback = analyst_commit_failed(analyst_out)
@@ -1013,7 +1169,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         user_input=deferred_user,
                         narration=str(deferred_payload.get("narration") or ""),
                         analyst_player_label=analyst_loc,
-                        allow_travel_regex=True,
                     )
                     narrator_scene_sync = apply_resolved_turn_scene_move(
                         context_snapshot, resolved
@@ -1037,13 +1192,6 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                         context_snapshot, resolved
                     )
                     analyst_out["location_resolve"] = resolved
-            if travel_fallback:
-                time_fb = apply_closed_form_time_fallback(context_snapshot, deferred_user)
-                if time_fb:
-                    analyst_out["time_fallback"] = time_fb
-                item_fb = maybe_mint_player_line_transfer(context_snapshot, deferred_user)
-                if item_fb:
-                    analyst_out["item_fallback"] = item_fb
             # Roster merge copies snapshot scene onto live. When this draft did not
             # commit location, keep the pipeline seed (pre-turn / regen baseline), not
             # a stale label left on the worker snapshot from another draft's analyst.
@@ -1112,46 +1260,58 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                     if persist_ok and _identity_allows_commit(GAME_SESSION.get("context")):
                         live_ctx = GAME_SESSION.get("context")
                         checkpoint_ctx = live_ctx
-                        merge_character_roster_from_snapshot(
-                            live_ctx,
-                            context_snapshot,
-                            turn_no=int(turn_no),
-                        )
-                        if (
-                            pipeline_scene
-                            and not _draft_committed_player_location(analyst_out, live_ctx)
-                            and not (
-                                narrator_scene_sync
-                                and narrator_scene_sync.get("source") == "safety_net"
-                                and not narrator_scene_sync.get("skipped")
+                        try:
+                            live_turn_now = int(live_ctx.get("turn_count") or 0)
+                        except (TypeError, ValueError):
+                            live_turn_now = 0
+                        if live_turn_now > int(turn_no):
+                            _apply_committed_ledger_to_live(
+                                live_ctx,
+                                analyst_out,
+                                turn_no=int(turn_no),
+                                started_scene=pipeline_scene,
                             )
-                        ):
-                            live_ctx["scene"] = pipeline_scene
-                            context_snapshot["scene"] = pipeline_scene
-                        snap_mutes = context_snapshot.get("nce_muted_entries")
-                        if isinstance(snap_mutes, dict) and snap_mutes:
-                            from engine.nce.session_overrides import merge_mute_maps
-
-                            live_ctx["nce_muted_entries"] = merge_mute_maps(
-                                live_ctx.get("nce_muted_entries"), snap_mutes
+                        else:
+                            merge_character_roster_from_snapshot(
+                                live_ctx,
+                                context_snapshot,
+                                turn_no=int(turn_no),
                             )
-                        if is_character_dm:
-                            try:
-                                from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
-
-                                sandbox_out = maybe_promote_sandbox_lore(
-                                    live_ctx, list(analyst_out.get("extractions") or [])
+                            if (
+                                pipeline_scene
+                                and not _draft_committed_player_location(analyst_out, live_ctx)
+                                and not (
+                                    narrator_scene_sync
+                                    and narrator_scene_sync.get("source") == "safety_net"
+                                    and not narrator_scene_sync.get("skipped")
                                 )
-                                scene_label = str(live_ctx.get("scene") or "").strip()
-                                if scene_label:
-                                    maybe_mint_sandbox_location(live_ctx, scene_label)
-                                for ext in analyst_out.get("extractions") or []:
-                                    if not isinstance(ext, dict) or not ext.get("committed"):
-                                        continue
-                                    if str(ext.get("attribute") or "") == "location.current":
-                                        maybe_mint_sandbox_location(live_ctx, str(ext.get("new_value") or ""))
-                            except Exception as ex:
-                                sandbox_out = {"error": str(ex)}
+                            ):
+                                live_ctx["scene"] = pipeline_scene
+                                context_snapshot["scene"] = pipeline_scene
+                            snap_mutes = context_snapshot.get("nce_muted_entries")
+                            if isinstance(snap_mutes, dict) and snap_mutes:
+                                from engine.nce.session_overrides import merge_mute_maps
+
+                                live_ctx["nce_muted_entries"] = merge_mute_maps(
+                                    live_ctx.get("nce_muted_entries"), snap_mutes
+                                )
+                            if is_character_dm:
+                                try:
+                                    from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
+
+                                    sandbox_out = maybe_promote_sandbox_lore(
+                                        live_ctx, list(analyst_out.get("extractions") or [])
+                                    )
+                                    scene_label = str(live_ctx.get("scene") or "").strip()
+                                    if scene_label:
+                                        maybe_mint_sandbox_location(live_ctx, scene_label)
+                                    for ext in analyst_out.get("extractions") or []:
+                                        if not isinstance(ext, dict) or not ext.get("committed"):
+                                            continue
+                                        if str(ext.get("attribute") or "") == "location.current":
+                                            maybe_mint_sandbox_location(live_ctx, str(ext.get("new_value") or ""))
+                                except Exception as ex:
+                                    sandbox_out = {"error": str(ex)}
                         try:
                             from engine.memory_store import sync_world_clock_from_chrono
 
@@ -1163,6 +1323,9 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                     "analyst_pipeline": analyst_out,
                     "vitals_applied": analyst_out.get("vitals_applied") or {},
                 }
+                from engine.prompt_prefix_cache import merge_analyst_cache_into_diagnostics
+
+                merge_analyst_cache_into_diagnostics(latest_diag, analyst_out)
                 if narrator_scene_sync:
                     latest_diag["narrator_scene_sync"] = narrator_scene_sync
                 if sandbox_out is not None:
@@ -1219,12 +1382,17 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 except Exception:
                     pass
                 pending = take_coalesced_analyst()
-                if pending:
+                while pending:
+                    expected_sid = pending.get("session_id")
+                    if expected_sid is not None and GAME_SESSION.get("session_id") != expected_sid:
+                        pending = take_coalesced_analyst()
+                        continue
                     launch_deferred_analyst(
                         pending["deferred_payload"],
                         pending["context_snapshot"],
                         int(pending["turn_no"]),
                     )
+                    break
 
     try:
         threading.Thread(target=_worker, daemon=True).start()

@@ -274,6 +274,35 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
     assert "Private knowledge" not in prompt
 
 
+def test_build_decision_prompt_includes_secret_for_one_npc():
+    from engine.context import build_decision_prompt
+
+    ctx = {
+        "scene": "Garage",
+        "user_character": "scott",
+        "characters": [
+            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {
+                "name": "Kim Pine",
+                "goals": [],
+                "state": {},
+                "psychology_and_rp": "Sarcastic drummer.",
+                "secrets": [
+                    {
+                        "id": "kim-watchword",
+                        "body": "cinder-nine is Kim's private watchword",
+                        "audiences": ["Kim Pine"],
+                    }
+                ],
+            },
+        ],
+        "history": [],
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    prompt = build_decision_prompt(ctx, "Kim, cover me.")
+    assert "cinder-nine" in prompt.lower()
+
+
 def test_event_is_scene_public_requires_every_scene_member():
     from engine.witness_utils import event_is_scene_public
 

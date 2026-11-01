@@ -295,6 +295,11 @@ class RefereeStages:
                 normalize_intent_plan(parsed)
                 tc.parsed_decisions = parsed
                 self._apply_npc_technique_rules(parsed)
+                from engine.secrets import apply_intent_discloses
+
+                unlocked = apply_intent_discloses(tc.context, parsed)
+                if unlocked:
+                    tc.diagnostics["secret_discloses"] = unlocked
                 tc.npc_decisions = format_npc_decisions_for_narrator(parsed)
             except Exception:
                 tc.diagnostics["intent_parse"] = tc.diagnostics.get("intent_parse") or "failed"

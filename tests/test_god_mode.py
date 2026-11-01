@@ -1,7 +1,7 @@
 """God Mode apply + session forest."""
 
 from engine.context import create_context
-from engine.god_mode import apply_god_ops, canonical_mood_label, god_snapshot
+from engine.god_mode import apply_god_ops, god_snapshot
 from engine.memory_store import get_entity_id_by_name, world_id_from_context
 from engine.state_manager import StateManager
 from engine.timeline_ops import post_turn_snapshot_from_entry
@@ -21,12 +21,7 @@ def _ctx():
     return sm, ctx
 
 
-def test_canonical_mood_label():
-    assert canonical_mood_label("Annoyed") == "annoyed"
-    assert canonical_mood_label("quietly furious") == "furious"
-
-
-def test_god_mood_jumps_without_analyst_clamp():
+def test_god_mood_is_not_stored():
     sm, ctx = _ctx()
     kim = sm.get_character("kim_pine") or sm.get_character("Kim Pine")
     if kim:
@@ -38,10 +33,12 @@ def test_god_mood_jumps_without_analyst_clamp():
         {"op": "mood", "entity": target, "value": "annoyed"},
         {"op": "mood", "entity": target, "value": "terrified"},
     ])
-    assert out["errors"] == []
+    assert out["errors"]
+    assert all("mood is not stored" in str(err) for err in out["errors"])
     snap = god_snapshot(ctx)
     row = next(r for r in snap["characters"] if r["name"].lower() == target.lower())
-    assert row["mood"] == "terrified"
+    assert "mood" not in row
+    assert "status.mood" not in (row.get("attributes") or {})
 
 
 def test_god_location_uses_scene_writer():

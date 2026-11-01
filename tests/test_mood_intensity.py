@@ -124,7 +124,7 @@ def test_ese_apply_mood_unchanged_after_clamp():
         persist_changes=False,
     )
     assert changes[0].get("committed") is False
-    assert changes[0].get("flag") == "mood_unchanged"
+    assert changes[0].get("flag") == "mood_not_stored"
 
 
 def test_restated_false_when_mood_key_missing_from_state():
@@ -153,7 +153,6 @@ def test_extractor_schema_lists_mood_tier_and_map():
         extraction_mode="social",
     )
     prompt = captured["prompt"]
-    assert "status.mood=irritated (tier 1)" in prompt
-    assert "MOOD LABELS" in prompt
-    assert "tier 1:" in prompt
-    assert "copy from Known Schema" in prompt.lower() or "Known Schema" in prompt
+    assert "MOOD LABELS" not in prompt
+    assert "Do not emit status.mood" in prompt
+    assert "location.current" in prompt

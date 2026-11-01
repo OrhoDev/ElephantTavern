@@ -1,7 +1,7 @@
 """GM writes against live context + SQLite. Frontend stays a projection.
 
-God Mode may jump mood intensity (the Analyst clamp is for model proposals).
 Session-staged NPCs live on this save's roster only — never authored world JSON.
+Mood is not a stored stat.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from engine.analyst.attributes import MOOD_TIER_BY_LABEL, is_mood_attribute
+from engine.analyst.attributes import is_mood_attribute
 from engine.memory_store import (
     create_entity,
     ensure_memory_event_id,
@@ -22,27 +22,6 @@ from engine.memory_store import (
 )
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
-
-
-def canonical_mood_label(value: Any) -> str:
-    raw = str(value or "").strip()
-    if not raw:
-        return ""
-    low = raw.lower()
-    if low in MOOD_TIER_BY_LABEL:
-        return low
-    for known in sorted(MOOD_TIER_BY_LABEL, key=len, reverse=True):
-        if known in low:
-            return known
-    return raw[:80]
-
-
-def mood_options() -> List[str]:
-    seen = []
-    for label in sorted(MOOD_TIER_BY_LABEL, key=lambda k: (MOOD_TIER_BY_LABEL[k], k)):
-        if label not in seen:
-            seen.append(label)
-    return seen
 
 
 def _world_id(context: Dict[str, Any]) -> str:
@@ -71,19 +50,6 @@ def _ensure_entity(name: str, context: Dict[str, Any], *, entity_type: str = "ch
     if eid:
         return int(eid)
     return int(create_entity(token, entity_type, world_id=wid))
-
-
-def _set_live_mood(char: Dict[str, Any], value: str) -> None:
-    st = char.setdefault("state", {})
-    if not isinstance(st, dict):
-        char["state"] = {"status": {"mood": value, "emotional_state": value}}
-        return
-    status = st.get("status")
-    if not isinstance(status, dict):
-        st["status"] = {"mood": value, "emotional_state": value}
-        return
-    status["mood"] = value
-    status["emotional_state"] = value
 
 
 def _set_live_location(char: Dict[str, Any], label: str) -> None:
@@ -146,11 +112,8 @@ def god_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
         name = str(char.get("name") or "").strip()
         eid = name_to_eid.get(name)
         attrs = dict(attrs_by_eid.get(eid) or {}) if eid else {}
-        mood = (
-            attrs.get("status.mood")
-            or attrs.get("status.emotional_state")
-            or ((char.get("state") or {}).get("status") or {}).get("mood")
-        )
+        attrs.pop("status.mood", None)
+        attrs.pop("status.emotional_state", None)
         stats = (char.get("state") or {}).get("stats") or {}
         loc = ""
         loc_obj = char.get("location")
@@ -159,7 +122,6 @@ def god_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
         loc = str(attrs.get("location.current") or loc or "").strip()
         characters.append({
             "name": name,
-            "mood": str(mood or "").strip(),
             "location": loc,
             "hp": stats.get("hp"),
             "max_hp": stats.get("max_hp"),
@@ -190,7 +152,6 @@ def god_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
         "relations": relations,
         "agendas": agendas,
         "catalog": catalog_spawn_names(context),
-        "mood_options": mood_options(),
         "chrono": context.get("chrono") or {},
         "weather": str((context.get("session_prefs") or {}).get("weather") or ""),
     }
@@ -203,10 +164,7 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
         return False, "attribute needs entity and key"
     value = op.get("value")
     if is_mood_attribute(key):
-        value = canonical_mood_label(value)
-        if not value:
-            return False, "mood value required"
-        key = "status.mood"
+        return False, "mood is not stored"
     char = _char_by_name(context, entity)
     eid = _ensure_entity(entity, context)
     if not eid:
@@ -230,8 +188,6 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
         session_id=sid,
         turn_number=turn,
     )
-    if char and is_mood_attribute(key):
-        _set_live_mood(char, str(value))
     if char and key == "location.current":
         label = str(value or "").strip()
         if label:
@@ -258,6 +214,7 @@ def _apply_relation(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
     if valence not in {"positive", "negative", "neutral"}:
         valence = "neutral"
     memo = str(op.get("memo") or "").strip() or None
+    visibility = op.get("visibility")
     set_relation(
         subj_id,
         predicate,
@@ -267,6 +224,8 @@ def _apply_relation(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
         memo=memo,
         source="god",
         session_id=_session_event_id(context),
+        visibility=str(visibility).strip() if visibility else None,
+        source_turn=context.get("turn_count"),
     )
     _set_live_relation(context, subject, predicate, obj)
     return True, predicate
@@ -349,9 +308,6 @@ def _apply_stage(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str
             "status": {},
         },
     }
-    mood = canonical_mood_label(op.get("mood"))
-    if mood:
-        _set_live_mood(char, mood)
     context.setdefault("characters", []).append(char)
     staged = context.setdefault("session_staged_npcs", [])
     if isinstance(staged, list) and name not in staged:
@@ -359,8 +315,6 @@ def _apply_stage(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str
     eid = _ensure_entity(name, context)
     sid = _session_event_id(context)
     turn = int(context.get("turn_count") or 0)
-    if eid and mood:
-        set_attribute(eid, "status.mood", mood, "str", source="god", session_id=sid, turn_number=turn)
     if eid and scene:
         set_attribute(eid, "location.current", scene, "str", source="god", session_id=sid, turn_number=turn)
     if bool(op.get("combat")):
@@ -390,6 +344,12 @@ def _apply_despawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, s
 def _apply_combat(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
     active = bool(op.get("active") if "active" in op else op.get("combat_active"))
     context["combat_active"] = active
+    # Manual /combat on stays through peaceful turns. /combat off clears the lock.
+    # An explicit analyst combat_state of false also clears it.
+    if active:
+        context["_combat_manual"] = True
+    else:
+        context.pop("_combat_manual", None)
     return True, "on" if active else "off"
 
 

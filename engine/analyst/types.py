@@ -257,6 +257,7 @@ class RelationChange(BaseModel):
     object: str
     strength: float = 0.5
     valence: str = 'neutral'
+    visibility: Optional[str] = None
     confidence: float
     memo: Optional[str] = None
 

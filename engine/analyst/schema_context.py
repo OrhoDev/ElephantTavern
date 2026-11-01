@@ -82,7 +82,11 @@ class AnalystSchemaContext:
                 nce_lore_catalog,
             )
 
-            secret_ids = [row["id"] for row in authored_secret_catalog(context)]
+            secret_ids = [
+                str(row.get("token") or "").strip()
+                for row in authored_secret_catalog(context)
+                if str(row.get("token") or "").strip()
+            ]
             include_lore = bool(nce_lore_catalog(context))
 
         return cls(

@@ -142,10 +142,6 @@ def sanitize_characters_for_client(
                         )
                     except Exception:
                         row["current_location_display"] = loc
-                attrs = location_by_eid.get(eid) or {}
-                mood = attrs.get("status.mood") or attrs.get("status.emotional_state")
-                if mood:
-                    row["mood"] = str(mood)
                 rel_chip = ""
                 st = row.get("state") if isinstance(row.get("state"), dict) else {}
                 rels = st.get("relationships") if isinstance(st.get("relationships"), dict) else {}
@@ -158,12 +154,6 @@ def sanitize_characters_for_client(
         from engine.character_storage import sync_character_relationship_fields
 
         row = sync_character_relationship_fields(row)
-        if not row.get("mood"):
-            st = row.get("state") if isinstance(row.get("state"), dict) else {}
-            status = st.get("status") if isinstance(st.get("status"), dict) else {}
-            live_mood = status.get("mood") or status.get("emotional_state")
-            if live_mood:
-                row["mood"] = str(live_mood)
         if play_context and graph_ok:
             from engine.secrets import visible_secrets_for_client
 

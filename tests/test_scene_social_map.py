@@ -48,4 +48,16 @@ def test_decision_prompt_includes_social_map_block():
     prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")
     assert "<social_map>" in prompt
     assert "Ryomen Sukuna" in prompt
-    assert "OBEY <social_map>" in prompt
+    assert "Enemies / <social_map>" in prompt
+
+
+def test_decision_prompt_omits_empty_social_map():
+    chars = [
+        {"name": "Ryomen Sukuna", "character_id": "sukuna", "state": {}},
+        {"name": "Yuta Okkotsu", "character_id": "yuta", "state": {}},
+    ]
+    prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")
+    assert "<social_map>" not in prompt
+    assert "Enemies / <social_map>" not in prompt
+    assert "Obey <player_directive>" not in prompt
+    assert "Only this person knows" not in prompt

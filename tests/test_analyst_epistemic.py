@@ -35,6 +35,29 @@ def _nce_with_entries():
     )
 
 
+def test_authored_secret_catalog_is_token_only():
+    from engine.analyst.epistemic_context import (
+        authored_secret_catalog,
+        build_secrets_prompt_block,
+    )
+
+    body = "KIM_STASH_BODY_MUST_NOT_REACH_EXTRACTOR"
+    ctx = {
+        "state_manager": type(
+            "SM",
+            (),
+            {"secrets": [{"id": "kitchen-stash", "body": body, "audiences": ["Kim Pine"]}]},
+        )(),
+        "characters": [],
+    }
+    rows = authored_secret_catalog(ctx)
+    assert rows == [{"id": "kitchen-stash", "token": "s1"}]
+    block = build_secrets_prompt_block(ctx)
+    assert "s1" in block
+    assert "kitchen-stash" not in block
+    assert body not in block
+
+
 def test_knowledge_freeform_not_secret_slug():
     rows = parse_analyst_extraction(
         json.dumps(

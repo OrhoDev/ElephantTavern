@@ -89,9 +89,11 @@ def test_intent_contains_secret_only_for_audience():
     assert KITCHEN_BODY in kim_lines
     assert KITCHEN_BODY not in maki_lines
     prompt = build_decision_prompt(ctx, "What now?")
-    # Shared planner still does not receive secret bodies. Per-NPC lines stay
-    # on intent_secret_lines_for_npc so a later isolated intent path can use them.
-    assert KITCHEN_BODY not in prompt
+    kim_at = prompt.find("## Kim Pine")
+    maki_at = prompt.find("## Maki Zenin")
+    assert kim_at != -1 and maki_at > kim_at
+    assert KITCHEN_BODY in prompt[kim_at:maki_at]
+    assert KITCHEN_BODY not in prompt[maki_at:]
 
 
 def test_narrator_does_not_see_npc_only_secret():
@@ -122,7 +124,12 @@ def test_narrator_does_not_see_npc_only_secret():
     play["characters"] = [player, npc]
     prompt = build_prompt(play, "Hey Kim", npc_decisions="- Kim Pine: DO nods | BEAT dry | AT Joh")
     assert KITCHEN_BODY not in prompt
-    assert "must NOT reveal" in prompt
+    assert "Guarded secrets" in prompt
+    assert "Kim Pine knows a private fact" in prompt
+    from engine.private_knowledge import holder_private_text, narrator_private_knowledge
+
+    assert KITCHEN_BODY in holder_private_text(play, npc)
+    assert KITCHEN_BODY not in narrator_private_knowledge(play)
 
 
 def test_narrator_sees_player_audience_secret():

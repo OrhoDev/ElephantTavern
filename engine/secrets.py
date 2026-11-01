@@ -6,6 +6,7 @@ of text. Session discoveries are a small ledger on context and rewind with check
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Iterable, List, Optional
 
 SECRET_DISCOVERIES_KEY = "_secret_discoveries"
@@ -237,13 +238,62 @@ def session_player_character(context: Optional[dict]) -> Optional[dict]:
     return None
 
 
-def format_secret_lines(secrets: List[Dict[str, Any]], *, heading: str) -> str:
+_REDACT_MIN_BODY = 12
+
+
+def redact_secret_bodies(text: str, context: Optional[dict]) -> str:
+    """Strip authored secret bodies from narrator-facing card text.
+
+    Intent keeps the holder's copy. Exact body match only — paraphrases in
+    psychology are authoring, not a second secrets table.
+    """
+    raw = str(text or "")
+    if not raw or not isinstance(context, dict):
+        return raw
+    out = raw
+    for secret in authored_secrets(context):
+        body = str(secret.get("body") or "").strip()
+        if len(body) < _REDACT_MIN_BODY:
+            continue
+        pattern = re.compile(re.escape(body), re.IGNORECASE)
+        out = pattern.sub("", out)
+    return re.sub(r"[ \t]{2,}", " ", out).strip()
+
+
+def match_secret_id_from_text(context: Optional[dict], text: str) -> Optional[str]:
+    """Clerk match: one authored body inside the quote/narration."""
+    blob = str(text or "").lower()
+    if len(blob) < _REDACT_MIN_BODY or not isinstance(context, dict):
+        return None
+    hits: List[str] = []
+    for secret in authored_secrets(context):
+        body = str(secret.get("body") or "").strip().lower()
+        sid = str(secret.get("id") or "").strip()
+        if not sid or len(body) < _REDACT_MIN_BODY:
+            continue
+        if body in blob:
+            hits.append(sid)
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+
+def format_secret_lines(
+    secrets: List[Dict[str, Any]],
+    *,
+    heading: str,
+    token_by_id: Optional[Dict[str, str]] = None,
+) -> str:
     lines = []
+    tokens = token_by_id or {}
     for secret in secrets:
         body = str(secret.get("body") or "").strip().replace("\n", " ")
         if not body:
             continue
-        lines.append(f"- {body}")
+        sid = str(secret.get("id") or "").strip()
+        token = str(tokens.get(sid) or "").strip()
+        prefix = f"[{token}] " if token else ""
+        lines.append(f"- {prefix}{body}")
     if not lines:
         return ""
     return f"**{heading}:**\n" + "\n".join(lines)
@@ -254,21 +304,31 @@ def intent_secret_lines_for_npc(context: dict, npc: Optional[dict]) -> str:
     return format_secret_lines(secrets, heading="Private knowledge")
 
 
-def narrator_secret_lines(context: dict) -> str:
-    """Narrator-known facts plus hide-directives for NPC-only secrets in scene.
+def _join_person_names(names: List[str]) -> str:
+    cleaned = [str(n).strip() for n in names if str(n or "").strip()]
+    if not cleaned:
+        return "Someone"
+    if len(cleaned) == 1:
+        return cleaned[0]
+    if len(cleaned) == 2:
+        return f"{cleaned[0]} and {cleaned[1]}"
+    return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
 
-    Player or ``world`` audience bodies stay under Known secrets (no guardrail).
-    A scene NPC who is an audience while the player is not gets a do-not-reveal
-    directive (no secret body) so ``prompts.py`` can keep wrapping
-    ``<known_secrets>`` without leaking the fact into player-facing prose.
+
+def narrator_secret_lines(context: dict) -> str:
+    """Known bodies plus a hide-brief grouped by who shares each locked fact.
+
+    Player or ``world`` audience bodies stay under Known secrets. Several
+    scene NPCs can share one secret; the brief names that group, not one
+    holder per line. No bodies.
     """
     from engine.context.runtime import is_session_player
 
     player = session_player_character(context)
     discoveries = discoveries_from_context(context)
     known: List[Dict[str, Any]] = []
-    guarded: List[tuple] = []
-    seen_guarded: set[tuple] = set()
+    # One brief per in-scene holder set (several secrets, same people → one line).
+    holder_groups: Dict[frozenset, List[str]] = {}
     for secret in authored_secrets(context):
         audiences = effective_audiences(secret, discoveries)
         player_knows = is_world_audience(audiences) or character_is_audience(
@@ -277,38 +337,132 @@ def narrator_secret_lines(context: dict) -> str:
         if player_knows:
             known.append(secret)
             continue
+        holders: List[str] = []
+        seen_names: set[str] = set()
         for char in context.get("characters") or []:
-            if not isinstance(char, dict):
-                continue
-            if is_session_player(char, context):
+            if not isinstance(char, dict) or is_session_player(char, context):
                 continue
             if not character_is_audience(secret, char, discoveries=discoveries):
                 continue
             name = str(char.get("name") or "").strip()
-            sid = str(secret.get("id") or "")
-            key = (name.lower(), sid.lower())
-            if key in seen_guarded:
+            if not name or name.lower() in seen_names:
                 continue
-            seen_guarded.add(key)
-            guarded.append((name, secret))
+            seen_names.add(name.lower())
+            holders.append(name)
+        if not holders:
+            continue
+        key = frozenset(seen_names)
+        holder_groups.setdefault(key, holders)
     parts: List[str] = []
     known_text = format_secret_lines(known, heading="Known secrets")
     if known_text:
         parts.append(known_text)
-    if guarded:
+    if holder_groups:
         lines = ["**Guarded secrets:**"]
-        for name, secret in guarded:
-            who = name or "NPC"
+        for holders in holder_groups.values():
+            who = _join_person_names(holders)
+            if len(holders) == 1:
+                lines.append(
+                    f"- {who} knows a private fact the player does not."
+                )
+            else:
+                lines.append(
+                    f"- {who} share a private fact the player does not."
+                )
             lines.append(
-                f"- {who} is actively hiding a private fact the player does not know."
+                "- They may deflect, stall, or get sharp to keep it. "
+                "Do not state, hint at, or confirm the fact itself. "
+                "Do not let anyone not named here act as if they know it exists."
             )
-            lines.append(
-                f"- DIRECTIVE: {who} must NOT reveal, hint at, or confirm that fact. "
-                "If asked about it, they must deflect, change the subject, or get angry to protect it."
-            )
-        if len(lines) > 1:
-            parts.append("\n".join(lines))
+        parts.append("\n".join(lines))
     return "\n".join(parts)
+
+
+def scene_has_unrevealed_holder_secret(context: Optional[dict]) -> bool:
+    """True when a scene NPC holds a secret the player does not."""
+    if not isinstance(context, dict):
+        return False
+    from engine.context.runtime import is_session_player
+
+    player = session_player_character(context)
+    discoveries = discoveries_from_context(context)
+    for secret in authored_secrets(context):
+        audiences = effective_audiences(secret, discoveries)
+        player_knows = is_world_audience(audiences) or character_is_audience(
+            secret, player, discoveries=discoveries
+        )
+        if player_knows:
+            continue
+        for char in context.get("characters") or []:
+            if not isinstance(char, dict) or is_session_player(char, context):
+                continue
+            if character_is_audience(secret, char, discoveries=discoveries):
+                return True
+    return False
+
+
+def apply_intent_discloses(context: dict, parsed: Optional[dict]) -> List[str]:
+    """Stamp the player as audience when a holder discloses a token this turn.
+
+    Returns unlocked secret ids. Call before narrator prompt assembly so
+    ``narrator_secret_lines`` can carry the body on the same tick.
+    """
+    if not isinstance(context, dict) or not isinstance(parsed, dict):
+        return []
+    player = session_player_character(context)
+    player_name = str((player or {}).get("name") or "").strip()
+    if not player_name:
+        return []
+    from engine.analyst.epistemic_context import authored_secret_id_map
+
+    id_map = authored_secret_id_map(context)
+    rows = parsed.get("actions")
+    if not isinstance(rows, list):
+        rows = [
+            dec
+            for key, dec in parsed.items()
+            if key != "environment_event" and isinstance(dec, dict)
+        ]
+    unlocked: List[str] = []
+    for dec in rows:
+        if not isinstance(dec, dict):
+            continue
+        raw = str(dec.get("disclose") or "").strip()
+        if not raw:
+            continue
+        canon = id_map.get(raw.lower())
+        if not canon:
+            continue
+        actor = _character_for_intent_row(context, dec)
+        if actor is None:
+            continue
+        secret = next(
+            (row for row in authored_secrets(context) if str(row.get("id") or "") == canon),
+            None,
+        )
+        if not secret:
+            continue
+        if not character_is_audience(
+            secret, actor, discoveries=discoveries_from_context(context)
+        ):
+            continue
+        record_discovery(context, canon, player_name)
+        if canon not in unlocked:
+            unlocked.append(canon)
+    return unlocked
+
+
+def _character_for_intent_row(context: dict, dec: Dict[str, Any]) -> Optional[dict]:
+    actor_id = str(dec.get("actor_id") or "").strip()
+    actor_name = str(dec.get("actor_name") or "").strip()
+    for char in context.get("characters") or []:
+        if not isinstance(char, dict):
+            continue
+        if actor_id and token_matches_character(actor_id, char):
+            return char
+        if actor_name and token_matches_character(actor_name, char):
+            return char
+    return None
 
 
 def visible_secrets_for_client(context: Optional[dict], character: Optional[dict]) -> List[Dict[str, str]]:

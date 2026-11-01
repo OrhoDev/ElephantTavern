@@ -1,4 +1,4 @@
-"""Narrator secret lines: known facts vs NPC hide-directives. No prompts.py edits."""
+"""Narrator secret lines: known bodies vs hide-brief. No secret body on the brief."""
 
 from engine.secrets import narrator_secret_lines, record_discovery
 
@@ -39,30 +39,47 @@ def _ctx(audiences, *, isolated=False, discoveries=None):
     return ctx
 
 
-def test_scene_npc_only_secret_gets_hide_directive():
+def test_scene_npc_only_secret_gets_hide_brief_without_body():
     text = narrator_secret_lines(_ctx(["Kim Pine"]))
     assert "Guarded secrets" in text
-    assert "Kim Pine is actively hiding" in text
+    assert "Kim Pine knows a private fact" in text
     assert KITCHEN_BODY not in text
-    assert "must NOT reveal" in text
+    assert "Do not state" in text
     assert "Known secrets" not in text
+
+
+def test_shared_secret_names_the_group_not_two_solo_facts():
+    joh = {"name": "Joh", "character_id": "joh", "state": {}}
+    kim = {"name": "Kim Pine", "character_id": "kim", "state": {}}
+    scott = {"name": "Scott Pilgrim", "character_id": "scott", "state": {}}
+    ctx = {
+        "state_manager": _sm(["Kim Pine", "Scott Pilgrim"]),
+        "characters": [joh, kim, scott],
+        "user_character": "joh",
+        "scene": "Hallway",
+    }
+    text = narrator_secret_lines(ctx)
+    assert "Kim Pine and Scott Pilgrim share a private fact" in text
+    assert text.count("private fact the player does not") == 1
+    assert "Kim Pine knows a private fact" not in text
+    assert KITCHEN_BODY not in text
 
 
 def test_player_audience_is_known_not_guarded():
     text = narrator_secret_lines(_ctx(["Joh"]))
     assert "Known secrets" in text
     assert KITCHEN_BODY in text
-    assert "must NOT reveal" not in text
     assert "Guarded secrets" not in text
+    assert "private fact the player does not" not in text
 
 
-def test_player_discovery_drops_guardrail():
+def test_player_discovery_drops_hide_brief():
     ctx = _ctx(["Kim Pine"])
     record_discovery(ctx, "eviction", "Joh")
     text = narrator_secret_lines(ctx)
     assert "Known secrets" in text
     assert KITCHEN_BODY in text
-    assert "must NOT reveal" not in text
+    assert "Guarded secrets" not in text
 
 
 def test_isolated_context_uses_sandbox_secrets():
@@ -70,4 +87,3 @@ def test_isolated_context_uses_sandbox_secrets():
     text = narrator_secret_lines(_ctx(["Kim Pine"], isolated=True))
     assert "Guarded secrets" in text
     assert KITCHEN_BODY not in text
-    assert "must NOT reveal" in text

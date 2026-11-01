@@ -384,8 +384,9 @@ def intent_schema_v2(actors: Iterable[Dict[str, str]]) -> Dict[str, Any]:
                         "action": {"type": "string"},
                         "beat": {"type": "string"},
                         "target_id": {"type": ["string", "null"]},
+                        "disclose": {"type": ["string", "null"]},
                     },
-                    "required": ["actor_id", "action", "beat", "target_id"],
+                    "required": ["actor_id", "action", "beat", "target_id", "disclose"],
                     "additionalProperties": False,
                 },
             },
@@ -411,7 +412,7 @@ def intent_json_template_v2(actors: Iterable[Dict[str, str]]) -> str:
     ]
     return (
         '{"environment":"","actions":[{"actor_id":"<acting id>",'
-        '"action":"...","beat":"...","target_id":null}]}\n'
+        '"action":"...","beat":"...","target_id":null,"disclose":null}]}\n'
         "Acting NPC IDs (at most one row each; defeated NPCs cannot act): "
         + (", ".join(labels) if labels else "(none)")
     )
@@ -448,9 +449,12 @@ def parse_intent_output_v2(
         seen_actor_ids: set[str] = set()
         issues: List[str] = []
         for item in parsed["actions"]:
-            if not isinstance(item, dict) or set(item) != {
-                "actor_id", "action", "beat", "target_id"
-            }:
+            allowed = {"actor_id", "action", "beat", "target_id", "disclose"}
+            if (
+                not isinstance(item, dict)
+                or not {"actor_id", "action", "beat", "target_id"} <= set(item)
+                or set(item) - allowed
+            ):
                 issues.append("malformed_action")
                 continue
             actor_id = str(item.get("actor_id") or "").strip()
@@ -473,6 +477,9 @@ def parse_intent_output_v2(
             row = _row(action, str(item.get("beat") or ""), str(target or ""))
             row["actor_id"] = actor_id
             row["actor_name"] = actor_name
+            disclose = item.get("disclose")
+            if disclose is not None and str(disclose).strip():
+                row["disclose"] = str(disclose).strip()
             rows.append(row)
         plan = {
             "environment_event": _clean(parsed.get("environment")),

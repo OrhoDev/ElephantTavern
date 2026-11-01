@@ -23,14 +23,20 @@ def authored_secret_catalog(context: Optional[Dict[str, Any]]) -> List[Dict[str,
         sid = str(row.get("id") or "").strip()
         if not sid:
             continue
-        body = str(row.get("body") or "").strip()
-        label = (body[:72] + "…") if len(body) > 72 else body
-        out.append({"id": sid, "label": label or sid})
+        # Opaque token for the model. Chatty authored ids stay off the prompt.
+        out.append({"id": sid, "token": f"s{len(out) + 1}"})
     return out
 
 
 def authored_secret_id_map(context: Optional[Dict[str, Any]]) -> Dict[str, str]:
-    return {row["id"].lower(): row["id"] for row in authored_secret_catalog(context)}
+    mapping: Dict[str, str] = {}
+    for row in authored_secret_catalog(context):
+        sid = row["id"]
+        mapping[sid.lower()] = sid
+        token = str(row.get("token") or "").strip()
+        if token:
+            mapping[token.lower()] = sid
+    return mapping
 
 
 def nce_lore_catalog(context: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
@@ -61,11 +67,11 @@ def build_secrets_prompt_block(context: Optional[Dict[str, Any]]) -> str:
     if not rows:
         return ""
     lines = [
-        "\nAUTHORED SECRETS (use secret_discover when prose clearly reveals one to a character; "
-        "secret_id verbatim):\n"
+        "\nAUTHORED SECRETS (use secret_discover when prose clearly reveals one; "
+        "secret_id is the token below, not a name):\n"
     ]
     for row in rows[:120]:
-        lines.append(f"- {row['id']}" + (f" — {row['label']}" if row.get("label") else ""))
+        lines.append(f"- {row['token']}")
     return "\n".join(lines) + "\n"
 
 
