@@ -41,9 +41,12 @@ def apply_player_location_follow(
 
     Only the player drags the scene: an NPC walking out must not relocate it.
     Scene commit stamps the session player's ``location.current`` only.
-    Other cast members stay when this batch commits their destination
-    ``location.current`` or ``spawn_entity``, or the player input names them;
-    everyone else leaves the cast wing with a durable off-scene location.
+    Other cast members who were already traveling with the player stay.
+    A missing location row is not a departure. Occupancy locals and people
+    added at the site being left stay behind unless this batch commits their
+    destination ``location.current`` or ``spawn_entity``, or the player input
+    brings them. Someone the extract places elsewhere, or the line names as
+    left behind, leaves the cast wing with a durable off-scene location.
     """
     name = str(entity_name or "").strip()
     if not name:

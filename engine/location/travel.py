@@ -260,7 +260,11 @@ def analyst_location_corroborated(
     *,
     is_player: bool,
 ) -> bool:
-    """Structural rejects only; semantic proof is the extractor LLM, not word overlap."""
+    """A new place commits only when the player line established it.
+
+    Same-scene restatements stay ungrounded. A soft travel label already set
+    from that player line still matches. Narration alone does not.
+    """
     _ = entity_name, turn_text, is_player
     new = str(new_label or "").strip()
     if not new:
@@ -269,14 +273,17 @@ def analyst_location_corroborated(
         return False
     scene = ""
     soft = ""
+    user = ""
     if isinstance(context, dict):
         scene = str(context.get("scene") or "").strip()
         soft = str(context.get("_soft_travel_label") or "").strip()
+        user = str(context.get("_turn_user_input") or "")
+    if soft and same_location_label(soft, new):
+        return True
     if scene and same_location_label(scene, new):
-        if soft and same_location_label(soft, new):
-            return True
         return False
-    return True
+    established = turn_establishes_place(user, context if isinstance(context, dict) else None)
+    return bool(established and same_location_label(established, new))
 
 
 def _label_has_hint(label: str, hints: tuple[str, ...]) -> bool:

@@ -329,6 +329,87 @@ def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str
     return found
 
 
+def _presence_origin(row: Any) -> str:
+    raw = str((row or {}).get("_presence_origin") or "").strip().lower() if isinstance(row, dict) else ""
+    if raw in ("spawn", "occupancy"):
+        return raw
+    return "session"
+
+
+def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
+    """Roster names the player line explicitly leaves at the old site."""
+    from engine.context import is_session_player
+
+    blob = str(user_input or "").strip()
+    if not blob:
+        return set()
+    roster = [
+        str(c.get("name") or "").strip()
+        for c in (context.get("characters") or [])
+        if isinstance(c, dict)
+        and str(c.get("name") or "").strip()
+        and not is_session_player(c, context)
+    ]
+    found: set[str] = set()
+    for name in roster:
+        tokens = [name]
+        first = name.split()[0] if name else ""
+        if first and first.lower() != name.lower():
+            tokens.append(first)
+        for token in tokens:
+            esc = re.escape(token)
+            if re.search(rf"(?ix)\b(?:leave|leaving|left)(?:\s+behind)?\s+{esc}\b", blob):
+                found.add(name.lower())
+            elif re.search(rf"(?ix)\bwithout\s+{esc}\b", blob):
+                found.add(name.lower())
+            elif re.search(rf"(?ix)\b{esc}\s+stays?\b", blob):
+                found.add(name.lower())
+    return found
+
+
+def _locations_elsewhere(
+    context: Dict[str, Any],
+    applied_ops: Optional[List[Dict[str, Any]]],
+    *,
+    dest: str,
+    index: Dict[str, Dict[str, Any]],
+) -> Dict[str, str]:
+    """Lowercase names the extract placed on a different macro site."""
+    from engine.context import get_active_character, is_session_player
+
+    out: Dict[str, str] = {}
+    for op in applied_ops or []:
+        if not isinstance(op, dict):
+            continue
+        if str(op.get("type") or "").strip().lower() != "attribute":
+            continue
+        if str(op.get("attribute") or "").strip() != "location.current":
+            continue
+        entity_name = str(op.get("entity") or "").strip()
+        loc = str(op.get("new_value") or "").strip()
+        if not entity_name or not loc or not dest or same_site(loc, dest, index):
+            continue
+        char = get_active_character(context, entity_name)
+        if char and is_session_player(char, context):
+            continue
+        shown = str((char or {}).get("name") or entity_name).strip().lower()
+        if shown:
+            out[shown] = loc
+    return out
+
+
+def _stamp_companion_location(context: Dict[str, Any], row: Dict[str, Any], label: str) -> None:
+    shown = str(row.get("name") or "").strip()
+    loc = row.get("location")
+    if isinstance(loc, dict):
+        loc["current"] = label
+    else:
+        row["location"] = {"current": label}
+    row["_presence_origin"] = "session"
+    if shown:
+        _restore_leaver_location(context, shown, label)
+
+
 def _roster_npc_candidates(context: Dict[str, Any]) -> List[tuple[str, str]]:
     from engine.context import is_session_player
 
@@ -412,10 +493,11 @@ def sync_cast_on_player_site_change(
     applied_ops: Optional[List[Dict[str, Any]]] = None,
     user_input: str = "",
 ) -> List[str]:
-    """Drop active NPCs who did not travel with the player to a new macro site.
+    """Keep people already traveling with the player across a macro site change.
 
-    Interior ``same_site`` moves are a no-op. Removed NPCs get durable
-    ``location.current`` restored so they stay in the world graph off the cast wing.
+    A missing ``location.current`` is not a departure. Occupancy locals and
+    characters added at the site being left stay behind unless the line or the
+    extract brings them. Interior ``same_site`` moves are a no-op.
     """
     previous = str(previous or "").strip()
     new_label = str(new_label or "").strip()
@@ -431,18 +513,39 @@ def sync_cast_on_player_site_change(
         applied_ops=applied_ops,
         user_input=ui,
     )
+    left_by_line = _left_behind_names(ui, context)
+    elsewhere = _locations_elsewhere(
+        context, applied_ops, dest=new_label, index=index
+    )
+    from engine.context import get_active_character
+
     sm = context.get("state_manager")
     world_roster = getattr(sm, "characters", None) or {}
     removed: List[str] = []
     for name, key in _roster_npc_candidates(context):
-        if name.strip().lower() in keep:
+        low = name.strip().lower()
+        row = get_active_character(context, name)
+        origin = _presence_origin(row if isinstance(row, dict) else {})
+        if low in elsewhere:
+            restore = elsewhere[low]
+        elif low in left_by_line:
+            record = world_roster.get(key) if key else None
+            restore = _cast_drop_restore_label(
+                record if isinstance(record, dict) else {},
+                previous,
+                index,
+            )
+        elif origin == "session" or low in keep:
+            if isinstance(row, dict):
+                _stamp_companion_location(context, row, new_label)
             continue
-        record = world_roster.get(key) if key else None
-        restore = _cast_drop_restore_label(
-            record if isinstance(record, dict) else {},
-            previous,
-            index,
-        )
+        else:
+            record = world_roster.get(key) if key else None
+            restore = _cast_drop_restore_label(
+                record if isinstance(record, dict) else {},
+                previous,
+                index,
+            )
         ok, shown = remove_entity_from_active_scene(key or name, context)
         if not ok:
             continue
@@ -512,7 +615,7 @@ def _commit_arrival(
     ids: List[str] = []
     allowed = context.setdefault("_turn_allowed_spawns", [])
     for key, display in occupants:
-        ok, name = add_entity_to_active_scene(key, context)
+        ok, name = add_entity_to_active_scene(key, context, origin="occupancy")
         if ok:
             shown = str(name or display)
             arrived.append(shown)

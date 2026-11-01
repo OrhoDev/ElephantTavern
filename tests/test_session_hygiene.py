@@ -23,6 +23,27 @@ def test_scan_detects_stuck_combat_from_turn_log():
     assert "stuck_combat_active" in codes
 
 
+def test_reconcile_keeps_manual_combat_and_clears_spawn_allowlist():
+    ctx = {
+        "combat_active": True,
+        "_combat_manual": True,
+        "_turn_allowed_spawns": ["matthew patel"],
+    }
+    turn_log = [
+        {
+            "turn": 10,
+            "user_input": "This is not a fight.",
+            "narration_text": "Kim keeps eating.",
+        }
+    ]
+    out = reconcile_simulation_hygiene(ctx, apply=True, turn_log=turn_log)
+    assert ctx["combat_active"] is True
+    assert ctx.get("_combat_manual") is True
+    assert "_turn_allowed_spawns" not in ctx
+    codes = [i["code"] for i in out["issues"]]
+    assert "stuck_combat_active" not in codes
+
+
 def test_reconcile_clears_stuck_combat_on_load():
     ctx = {
         "combat_active": True,

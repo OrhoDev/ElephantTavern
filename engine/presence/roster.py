@@ -55,7 +55,12 @@ def is_entity_in_active_scene(entity_ref: str, context: Dict[str, Any]) -> bool:
     return get_active_character(context, name) is not None
 
 
-def add_entity_to_active_scene(entity_ref: str, context: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+def add_entity_to_active_scene(
+    entity_ref: str,
+    context: Dict[str, Any],
+    *,
+    origin: str = "spawn",
+) -> Tuple[bool, Optional[str]]:
     """Append a world character to context['characters'] (same effect as /spawn)."""
     sm = context.get("state_manager")
     key = resolve_world_entity_key(entity_ref, context)
@@ -66,7 +71,10 @@ def add_entity_to_active_scene(entity_ref: str, context: Dict[str, Any]) -> Tupl
         return False, None
     if is_entity_in_active_scene(key, context):
         return False, str(char.get("name") or key)
-    context.setdefault("characters", []).append(copy.deepcopy(char))
+    row = copy.deepcopy(char)
+    if origin:
+        row["_presence_origin"] = str(origin)
+    context.setdefault("characters", []).append(row)
     return True, str(char.get("name") or key)
 
 

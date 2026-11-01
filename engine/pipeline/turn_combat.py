@@ -66,8 +66,10 @@ class CombatStages:
         tc.tech_name = tech_name
         systems = tc.context.get("systems") or {}
         if is_combat and systems.get("techniques") is False:
-            tc.result = {"error": "Techniques/mechanics are disabled for this session."}
-            tc.early_exit = True
+            # Techniques stay in the catalog. A named move must not consume the turn.
+            tc.diagnostics["player_technique_skipped"] = "techniques_disabled"
+            tc.is_combat = False
+            tc.tech_name = None
             return
 
         if is_combat:
@@ -92,9 +94,14 @@ class CombatStages:
 
             active_char = get_active_character(tc.context, tc.context['user_character'])
             if active_char is None:
-                tc.result = {"error": f"Character '{tc.context['user_character']}' not found in scene."}
-                tc.early_exit = True; return
-                
+                tc.diagnostics["player_technique_rejection"] = {
+                    "tech": tech_name,
+                    "reason": f"Character '{tc.context['user_character']}' not found in scene.",
+                }
+                tc.is_combat = False
+                tc.tech_name = None
+                return
+
             from engine.technique_mechanics import commit_technique_use, snapshot_technique_charge_state
 
             tc.technique_charge_snapshots.append(
@@ -108,8 +115,14 @@ class CombatStages:
                 turn_events=tc.turn_events,
             )
             if not ok:
-                tc.result = {"error": blocker}
-                tc.early_exit = True; return
+                # Gate records the miss. Narration still runs, and nothing is charged.
+                tc.diagnostics["player_technique_rejection"] = {
+                    "tech": tech_name,
+                    "reason": str(blocker or "blocked"),
+                }
+                tc.is_combat = False
+                tc.tech_name = None
+                return
             return
 
         # Soft warn when the player names a Title-Case move that isn't in the catalog.
@@ -149,15 +162,16 @@ class CombatStages:
             and not is_continuation_turn(tc.context)
             and not bool(tc.diagnostics.get("command_mode"))
         )
-        # Scene moves wait for the analyst. Closed-form travel runs only when
-        # that stage will not run (off, continuation, or a command turn).
+        # Player-line travel updates the scene before narration. When the
+        # analyst will run, the stamp stays soft until that extract commits
+        # a place or soft-travel finalize writes the player.
         result = run_travel_occupancy_cycle(
             tc.context,
             user_input=tc.user_input,
             early_drop_locals=not analyst_likely,
-            run_tier_a=not analyst_likely,
+            run_tier_a=True,
             encounter_if_no_move=True,
-            durable_tier_a=True,
+            durable_tier_a=not analyst_likely,
         )
         apply_travel_result_to_turn(tc, result)
 

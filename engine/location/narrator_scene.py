@@ -33,6 +33,15 @@ def scene_label_from_raw_response(raw: str) -> str:
     return label
 
 
+def _player_line_established_place(context: dict, label: str) -> bool:
+    """True when this turn's player line, not the reply, names the destination."""
+    from engine.location.travel import same_location_label, turn_establishes_place
+
+    user = str((context or {}).get("_turn_user_input") or "")
+    established = turn_establishes_place(user, context)
+    return bool(established and same_location_label(established, label))
+
+
 def apply_narrator_scene_update(
     context: dict,
     *,
@@ -52,6 +61,16 @@ def apply_narrator_scene_update(
     new_scene = str(label or "").strip()
     if not new_scene:
         return None
+    if not _player_line_established_place(context, new_scene):
+        info = {
+            "skipped": True,
+            "reason": "player_did_not_travel",
+            "label": new_scene,
+            "source": "narrator",
+        }
+        if isinstance(diagnostics, dict):
+            diagnostics["narrator_scene_update"] = info
+        return info
 
     from engine.dm_sandbox import is_character_dm_session
 

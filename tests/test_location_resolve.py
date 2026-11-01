@@ -22,7 +22,7 @@ class _TurnStub:
         self.narration_document = None
 
 
-def test_resolve_priority_narrator_beats_player_travel_language():
+def test_resolve_priority_player_travel_beats_a_different_narrator_place():
     ctx = {"scene": "Crossing Gate", "turn_count": 3, "session_locations": []}
     resolved = resolve_turn_scene_move(
         ctx,
@@ -32,8 +32,8 @@ def test_resolve_priority_narrator_beats_player_travel_language():
         analyst_player_label="Ledger",
         allow_travel_regex=True,
     )
-    assert resolved["winner"]["source"] == "narrator_scene_update"
-    assert resolved["winner"]["label"] == "Ledger"
+    assert resolved["winner"]["source"] == "player_travel"
+    assert "Ember Market" in resolved["winner"]["label"]
 
 
 def test_resolve_travel_regex_only_when_analyst_failed():
@@ -56,16 +56,16 @@ def test_resolve_travel_regex_only_when_analyst_failed():
     assert "Ember Market" in allowed["winner"]["label"]
 
 
-def test_resolve_narrator_beats_analyst_when_travel_empty():
+def test_resolve_narrator_place_ignored_when_player_did_not_travel():
     ctx = {"scene": "Crossing Gate", "turn_count": 2, "session_locations": []}
     resolved = resolve_turn_scene_move(
         ctx,
         user_input="What do you think?",
-        narration="They talk.",
+        narration="They arrive at Ember Market.",
         narrator_label="Ember Market",
         analyst_player_label="Ember Market",
     )
-    assert resolved["winner"]["source"] == "narrator_scene_update"
+    assert resolved["winner"] is None
 
 
 def test_resolve_analyst_fills_when_higher_sources_empty():
@@ -76,18 +76,21 @@ def test_resolve_analyst_fills_when_higher_sources_empty():
         "characters": [{"name": "Jordan", "is_player": True, "state": {"attributes": {}}}],
         "user_character": "Jordan",
     }
-    turn_text = (
-        "Jordan: I'll go alone.\n"
-        "Narrator: Jordan arrives at Ember Market while Ren stays at the gate."
+    denied = resolve_turn_scene_move(
+        ctx,
+        user_input="I'll go alone.",
+        narration="Jordan arrives at Ember Market while Ren stays at the gate.",
+        narrator_label="",
+        analyst_player_label="Ember Market",
     )
-    with patch("engine.location.resolve.turn_establishes_place", return_value=None):
-        resolved = resolve_turn_scene_move(
-            ctx,
-            user_input=turn_text.split("\n")[0],
-            narration=turn_text.split("\n")[1],
-            narrator_label="",
-            analyst_player_label="Ember Market",
-        )
+    assert denied["winner"] is None
+    resolved = resolve_turn_scene_move(
+        ctx,
+        user_input="I walk to Ember Market.",
+        narration="Ren stays at the gate.",
+        narrator_label="",
+        analyst_player_label="Ember Market",
+    )
     assert resolved["winner"]["source"] == "analyst_location"
 
 

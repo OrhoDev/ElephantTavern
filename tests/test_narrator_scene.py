@@ -35,6 +35,41 @@ def test_resolve_and_apply_prefers_document_over_tag():
         assert mock_apply.call_args.kwargs["label"] == "Park"
 
 
+class _SM:
+    def __init__(self):
+        self.characters = {}
+        self.world_name = "test"
+        self.locations = []
+
+
+def test_scene_update_ignored_when_player_did_not_travel():
+    ctx = {
+        "scene": "Home",
+        "_turn_user_input": "Hey, Kim.",
+        "state_manager": _SM(),
+        "characters": [],
+    }
+    diag = {}
+    out = apply_narrator_scene_update(ctx, label="Video Store", diagnostics=diag)
+    assert out and out.get("reason") == "player_did_not_travel"
+    assert ctx["scene"] == "Home"
+
+
+def test_scene_update_applies_when_player_walks_there():
+    ctx = {
+        "scene": "Home",
+        "_turn_user_input": "I walk to the video store.",
+        "user_character": "Jack Doyle",
+        "characters": [{"name": "Jack Doyle", "state": {}, "location": {"current": "Home"}}],
+        "state_manager": _SM(),
+        "session_locations": [{"name": "Home"}, {"name": "Video Store"}],
+    }
+    diag = {}
+    out = apply_narrator_scene_update(ctx, label="Video Store", diagnostics=diag)
+    assert out and not out.get("skipped")
+    assert ctx["scene"] == "Video Store"
+
+
 def test_apply_respects_location_lock():
     ctx = {}
     diag = {}

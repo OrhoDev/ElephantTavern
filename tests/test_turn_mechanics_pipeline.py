@@ -80,9 +80,11 @@ def _player():
 
 
 def _live_cafe_cast():
+    clerk = copy.deepcopy(_WORLD_ROSTER["clerk"])
+    clerk["_presence_origin"] = "occupancy"
     return [
         _player(),
-        copy.deepcopy(_WORLD_ROSTER["clerk"]),
+        clerk,
         copy.deepcopy(_WORLD_ROSTER["kim_pine"]),
     ]
 
@@ -165,6 +167,32 @@ def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home()
         assert str(loc.get("current") or "") == "Apartment"
     else:
         assert str(loc or "") == "Apartment"
+
+
+def test_analyst_on_player_walk_moves_scene_without_scene_update():
+    ctx = _play_context()
+    ctx["systems"]["analyst"] = True
+    narration = stub_narrator_body("Kim keeps talking. Nobody names a new place.")
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
+        mock_ask.return_value = (narration, 40, 10, "ok")
+        result = process_turn("I walk to the Gatehouse.", ctx)
+
+    assert "error" not in result
+    assert "<scene_update>" not in narration
+    assert ctx["scene"] == "The Gatehouse"
+    assert "Tollkeep Vane" in _present(ctx)
+
+
+def test_greeting_does_not_move_the_scene():
+    ctx = _play_context()
+    ctx["systems"]["analyst"] = True
+    narration = stub_narrator_body("Kim looks up.")
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
+        mock_ask.return_value = (narration, 40, 10, "ok")
+        result = process_turn("Hey, Kim.", ctx)
+
+    assert "error" not in result
+    assert ctx["scene"] == "Second Cup"
 
 
 def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():

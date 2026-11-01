@@ -87,7 +87,7 @@ def _write_combat_active_attr(
     """Persist ``session.combat_active`` without assigning RAM combat state."""
     if not session_id:
         return
-    entity_id = _resolve_session_entity_id(context, conn=conn)
+    entity_id = _resolve_session_entity_id(context, conn=conn, session_id=session_id)
     if not entity_id:
         return
     bulk_set_attributes(
@@ -130,9 +130,14 @@ def _derive_combat_active(
             hostile_relation = True
 
     if explicit is not None:
+        if explicit is False:
+            context.pop("_combat_manual", None)
         return explicit
     if combat_signal:
         return True
     if social_mode and not hostile_relation:
+        # /combat on is sticky until /combat off or an explicit combat_state false.
+        if context.get("_combat_manual"):
+            return None
         return False
     return None

@@ -368,6 +368,19 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     if not names:
         return 0
 
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        loc = row.get("location")
+        if isinstance(loc, dict):
+            if str(loc.get("current") or "").strip():
+                continue
+            loc["current"] = scene
+            continue
+        if isinstance(loc, str) and loc.strip():
+            continue
+        row["location"] = {"current": scene}
+
     try:
         world_id = world_id_from_context(context)
     except ValueError:

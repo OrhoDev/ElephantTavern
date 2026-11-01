@@ -8,6 +8,7 @@ _EPHEMERAL_KEYS = (
     "_combat_technique_turn",
     "_parsed_intent",
     "_fast_path",
+    "_turn_allowed_spawns",
 )
 
 
@@ -87,7 +88,7 @@ def scan_simulation_hygiene(
     if not isinstance(context, dict):
         return {"issues": issues, "fixes_applied": []}
 
-    if context.get("combat_active"):
+    if context.get("combat_active") and not context.get("_combat_manual"):
         user_in, narr = _turn_text_for_hygiene(
             context,
             turn_log=turn_log,

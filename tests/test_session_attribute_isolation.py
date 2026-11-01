@@ -67,6 +67,26 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
     )
     kim_row = next(r for r in out if r["name"] == "Kim Pine")
     assert kim_row.get("current_location") == "Jack and Kim's apartment"
+    kim_live = next(c for c in new_ctx["characters"] if c["name"] == "Kim Pine")
+    assert (kim_live.get("location") or {}).get("current") == "Jack and Kim's apartment"
+
+
+def test_scene_commit_does_not_drag_someone_who_already_has_a_place(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    from engine.location.travel import commit_scene_move
+
+    ctx = _ctx("session_stay", "Apartment")
+    ctx["characters"][0]["location"] = {"current": "Kitchen"}
+    ensure_memory_event_id(ctx)
+    seed_session_roster_locations(ctx)
+    kim = next(c for c in ctx["characters"] if c["name"] == "Kim Pine")
+    assert kim["location"]["current"] == "Kitchen"
+    commit_scene_move(ctx, "The Park")
+    assert kim["location"]["current"] == "Kitchen"
+    jack = next(c for c in ctx["characters"] if c["name"] == "Jack Doyle")
+    assert jack["location"]["current"] == "Apartment"
 
 
 def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):

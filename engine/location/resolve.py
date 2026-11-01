@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from engine.location.travel import (
     player_location_extract_is_actionable,
+    same_location_label,
     should_skip_location_transfer,
     turn_establishes_place,
 )
@@ -63,6 +64,8 @@ def _propose_player_travel(
 def _propose_narrator_scene(
     context: dict,
     narrator_label: str,
+    *,
+    user_input: str = "",
 ) -> Optional[Dict[str, Any]]:
     from engine.session_locks import is_location_locked
 
@@ -70,6 +73,10 @@ def _propose_narrator_scene(
         return None
     target = _canonical_narrator_label(narrator_label, context)
     if not target or should_skip_location_transfer(target, context):
+        return None
+    user = str(user_input or context.get("_turn_user_input") or "")
+    established = turn_establishes_place(user, context)
+    if not established or not same_location_label(established, target):
         return None
     return {"label": target, "source": "narrator_scene_update"}
 
@@ -108,7 +115,7 @@ def resolve_turn_scene_move(
     or a stage that never ran. Narrator ``scene_update`` and analyst
     ``location.current`` stay ahead of it. Outdoor prose is not a location.
     """
-    del include_safety_net
+    del include_safety_net, narration
     out: Dict[str, Any] = {"proposals": [], "winner": None, "skipped_commit": None}
     if not isinstance(context, dict):
         return out
@@ -116,13 +123,14 @@ def resolve_turn_scene_move(
         out["skipped_commit"] = {"reason": "scene_already_committed"}
         return out
 
-    turn_text = f"{user_input or ''}\n{narration or ''}".strip()
     builders = [
-        lambda: _propose_narrator_scene(context, narrator_label),
+        lambda: _propose_narrator_scene(
+            context, narrator_label, user_input=str(user_input or "")
+        ),
         lambda: _propose_analyst_player_location(
             context,
             analyst_player_label=analyst_player_label,
-            turn_text=turn_text,
+            turn_text=str(user_input or ""),
         ),
     ]
     if allow_travel_regex:
