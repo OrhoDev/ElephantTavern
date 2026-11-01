@@ -1,7 +1,8 @@
 """Scan and import a SillyTavern ``data/<user>/`` folder in place.
 
 Host-only. Never ZIP. Live play context is not assigned. Regex, instruct
-presets, World Info scripts, swipes, group-glue, and extensions are not imported.
+presets, World Info scripts, swipes, and group-glue are not imported.
+Extension folders are found separately and are not copied into the library.
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from engine.card_parser import PNG_SIGNATURE, CardParseError
 
 LOSS_NOTES = (
     "People, chats, and lore text came across. "
-    "Regex, instruct/context presets, World Info scripts, swipes, group-glue, "
-    "and extensions did not and will not run."
+    "Regex, instruct/context presets, World Info scripts, swipes, and group-glue do not run. "
+    "Extensions are not copied into the library."
 )
 
 MAX_SCAN_FILES = 4000

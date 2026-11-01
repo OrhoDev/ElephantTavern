@@ -4,7 +4,10 @@ import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import ModalCloseButton from '../../components/ui/ModalCloseButton';
 import CustomSelect from '../../components/ui/CustomSelect';
+import StExtensionTry, { adoptAndActivate } from '../../home/StExtensionTry';
 import { isHostBrowser } from '../../utils/pairToken';
+import { ST_EXTENSION_HOST_ENABLED } from '../../utils/stExtensionHost';
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
 function chatFormatLabel(fmt) {
     if (fmt === 'cai_tools') return 'CAI Tools JSON';
@@ -26,6 +29,12 @@ function worldIdOf(entry) {
     return String(entry.id || entry.world_id || '').trim();
 }
 
+function worldLabelOf(entry) {
+    if (!entry) return '';
+    if (typeof entry === 'string') return entry.trim();
+    return String(entry.display_name || entry.name || entry.id || entry.world_id || '').trim();
+}
+
 function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onClose }) {
     const [path, setPath] = useState('');
     const [preview, setPreview] = useState(null);
@@ -37,6 +46,8 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
         personas: true,
     });
     const [collision, setCollision] = useState('rename');
+    const [discovered, setDiscovered] = useState(null);
+    const [extPaths, setExtPaths] = useState([]);
 
     const scan = async (nextPath) => {
         const folder = String(nextPath || path || '').trim();
@@ -47,15 +58,28 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
         setBusy(true);
         setErr('');
         try {
-            const r = await fetch(`${base}/api/import/st-scan`, {
+            const cardRes = await fetch(`${base}/api/import/st-scan`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: folder }),
             });
-            const data = await r.json().catch(() => ({}));
-            if (!r.ok) {
-                setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
+            const extRes = ST_EXTENSION_HOST_ENABLED
+                ? await fetch(`${base}/api/extensions/st-discover`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: folder }),
+                })
+                : null;
+            const data = await cardRes.json().catch(() => ({}));
+            const extData = extRes ? await extRes.json().catch(() => ({})) : {};
+            const found = extRes?.ok && Array.isArray(extData.extensions) ? extData.extensions : [];
+            setDiscovered(found);
+            if (!cardRes.ok) {
                 setPreview(null);
+                if (!found.length) {
+                    setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${cardRes.status}`);
+                }
+                setPath(folder);
                 return;
             }
             setPath(data.root || folder);
@@ -105,6 +129,14 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
                 setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
                 return;
             }
+            if (ST_EXTENSION_HOST_ENABLED && extPaths.length) {
+                const loaded = await adoptAndActivate(extPaths);
+                if (!loaded.ok) {
+                    setErr(loaded.error || 'Folder imported, but extensions did not load');
+                    onImportedFolder?.(data);
+                    return;
+                }
+            }
             onImportedFolder?.(data);
             onClose?.();
         } catch (e) {
@@ -117,21 +149,20 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
     const counts = preview?.counts || {};
     return (
         <div className="et-studio-import-body">
-            <p className="et-studio-import-drop__hint">
-                Point at SillyTavern&apos;s data folder on this computer (usually data\default-user). We scan in place so cards are not uploaded through the browser.
-            </p>
-            <label className="et-studio-import-lbl" htmlFor="et-st-folder-path">Folder path</label>
-            <input
-                id="et-st-folder-path"
-                className="et-studio-input"
-                value={path}
-                disabled={busy}
-                placeholder="C:\SillyTavern\data\default-user"
-                onChange={(e) => setPath(e.target.value)}
-            />
-            <div className="et-studio-import-preview__row">
-                <GhostButton type="button" disabled={busy} onClick={() => browse()}>Browse…</GhostButton>
-                <GhostButton type="button" disabled={busy || !path.trim()} onClick={() => scan()}>Scan</GhostButton>
+            <div className="et-studio-import-folder-pick">
+                <label className="et-studio-import-lbl" htmlFor="et-st-folder-path">Folder path</label>
+                <input
+                    id="et-st-folder-path"
+                    className="et-studio-input"
+                    value={path}
+                    disabled={busy}
+                    placeholder="C:\SillyTavern\data\default-user"
+                    onChange={(e) => setPath(e.target.value)}
+                />
+                <div className="et-studio-import-actions">
+                    <GhostButton type="button" disabled={busy} onClick={() => browse()}>Browse…</GhostButton>
+                    <GhostButton type="button" disabled={busy || !path.trim()} onClick={() => scan()}>Scan</GhostButton>
+                </div>
             </div>
             {err ? <p className="et-studio-import-err">{err}</p> : null}
             {preview ? (
@@ -162,11 +193,201 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
                             { value: 'overwrite', label: 'Overwrite' },
                         ]}
                     />
-                    <p className="et-studio-import-drop__hint">{preview.loss}</p>
                 </div>
+            ) : null}
+            {ST_EXTENSION_HOST_ENABLED ? (
+                <StExtensionTry
+                    variant="scan"
+                    discovered={discovered}
+                    busy={busy}
+                    onSelectionChange={setExtPaths}
+                />
             ) : null}
             <PrimaryButton type="button" disabled={busy || !preview} onClick={() => runImport()}>
                 {busy ? 'Working…' : 'Import folder'}
+            </PrimaryButton>
+        </div>
+    );
+}
+
+function ExtensionImportTab({ base, busy, setBusy }) {
+    const [path, setPath] = useState('');
+    const [discovered, setDiscovered] = useState(null);
+    const [err, setErr] = useState('');
+
+    const scan = async (nextPath) => {
+        const folder = String(nextPath || path || '').trim();
+        if (!folder) {
+            setErr('Pick a folder first.');
+            return;
+        }
+        setBusy(true);
+        setErr('');
+        try {
+            const r = await fetch(`${base}/api/extensions/st-discover`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: folder }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
+                setDiscovered([]);
+                return;
+            }
+            setPath(data.source || folder);
+            setDiscovered(Array.isArray(data.extensions) ? data.extensions : []);
+        } catch (e) {
+            setErr(String(e.message || e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const browse = async () => {
+        setErr('');
+        try {
+            const r = await fetch(`${base}/api/import/st-browse`, { method: 'POST' });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setErr(typeof data.detail === 'string' ? data.detail : 'Could not open a folder dialog.');
+                return;
+            }
+            if (data.path) {
+                setPath(data.path);
+                await scan(data.path);
+            }
+        } catch (e) {
+            setErr(String(e.message || e));
+        }
+    };
+
+    return (
+        <div className="et-studio-import-body">
+            <div className="et-studio-import-folder-pick">
+                <label className="et-studio-import-lbl" htmlFor="et-st-ext-folder">Folder</label>
+                <input
+                    id="et-st-ext-folder"
+                    className="et-studio-input"
+                    value={path}
+                    disabled={busy}
+                    placeholder="C:\SillyTavern"
+                    onChange={(e) => setPath(e.target.value)}
+                />
+                <div className="et-studio-import-actions">
+                    <GhostButton type="button" disabled={busy} onClick={() => browse()}>Browse…</GhostButton>
+                    <GhostButton type="button" disabled={busy || !path.trim()} onClick={() => scan()}>Scan</GhostButton>
+                </div>
+            </div>
+            {err ? <p className="et-studio-import-err">{err}</p> : null}
+            <StExtensionTry discovered={discovered} busy={busy} />
+        </div>
+    );
+}
+
+function ObsidianVaultTab({ base, worldId, busy, setBusy, onImportedFolder, onClose }) {
+    const [path, setPath] = useState('');
+    const [preview, setPreview] = useState(null);
+    const [err, setErr] = useState('');
+
+    const scan = async (nextPath) => {
+        const folder = String(nextPath || path || '').trim();
+        if (!folder) {
+            setErr('Paste the path to the vault folder.');
+            return;
+        }
+        setBusy(true);
+        setErr('');
+        try {
+            const r = await fetch(`${base}/api/import/obsidian-scan`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: folder }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
+                setPreview(null);
+                return;
+            }
+            setPath(data.root || folder);
+            setPreview(data);
+        } catch (e) {
+            setErr(String(e.message || e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const browse = async () => {
+        setErr('');
+        try {
+            const r = await fetch(`${base}/api/import/st-browse`, { method: 'POST' });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setErr(typeof data.detail === 'string' ? data.detail : 'Could not open a folder dialog. Paste the path instead.');
+                return;
+            }
+            if (data.path) {
+                setPath(data.path);
+                await scan(data.path);
+            }
+        } catch (e) {
+            setErr(String(e.message || e));
+        }
+    };
+
+    const runImport = async () => {
+        if (!path || busy) return;
+        setBusy(true);
+        setErr('');
+        try {
+            const r = await fetch(`${base}/api/import/obsidian-import`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path, world_id: worldId }),
+            });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setErr(typeof data.detail === 'string' ? data.detail : data.error || `HTTP ${r.status}`);
+                return;
+            }
+            onImportedFolder?.(data);
+            onClose?.();
+        } catch (e) {
+            setErr(String(e.message || e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const count = preview?.counts?.notes || 0;
+    return (
+        <div className="et-studio-import-body">
+            <div className="et-studio-import-folder-pick">
+                <label className="et-studio-import-lbl" htmlFor="et-obsidian-path">Vault folder</label>
+                <input
+                    id="et-obsidian-path"
+                    className="et-studio-input"
+                    value={path}
+                    disabled={busy}
+                    placeholder="C:\Users\me\Documents\MyVault"
+                    onChange={(e) => setPath(e.target.value)}
+                />
+                <div className="et-studio-import-actions">
+                    <GhostButton type="button" disabled={busy} onClick={() => browse()}>Browse…</GhostButton>
+                    <GhostButton type="button" disabled={busy || !path.trim()} onClick={() => scan()}>Scan</GhostButton>
+                </div>
+            </div>
+            {err ? <p className="et-studio-import-err">{err}</p> : null}
+            {preview ? (
+                <p className="et-studio-import-lbl">
+                    {count} note{count === 1 ? '' : 's'}
+                    {preview.truncated ? ' (first 400)' : ''}
+                </p>
+            ) : null}
+            <PrimaryButton type="button" disabled={busy || !preview} onClick={() => runImport()}>
+                {busy ? 'Working…' : 'Import vault'}
             </PrimaryButton>
         </div>
     );
@@ -185,6 +406,8 @@ export default function CharacterImportModal({
     initialTab = '',
 }) {
     const base = apiBase.replace(/\/$/, '');
+    const narrow = useNarrowLayout();
+    const pcHostImports = isHostBrowser() && !narrow;
     const [tab, setTab] = useState('card');
     const [worldId, setWorldId] = useState('standalone');
     const [file, setFile] = useState(null);
@@ -209,8 +432,12 @@ export default function CharacterImportModal({
 
     useEffect(() => {
         if (!open) return;
-        setWorldId(defaultWorldId && String(defaultWorldId).trim() ? String(defaultWorldId).trim() : 'standalone');
-        const allowed = new Set(['chat', 'paste', 'card', 'st']);
+        setWorldId('standalone');
+        const allowed = new Set(
+            pcHostImports
+                ? ['chat', 'paste', 'card', 'st', 'obsidian', ...(ST_EXTENSION_HOST_ENABLED ? ['ext'] : [])]
+                : ['chat', 'paste', 'card'],
+        );
         const startTab = allowed.has(initialTab) ? initialTab : 'card';
         setTab(startTab);
         setFile(startTab === 'card' ? initialFile : null);
@@ -224,20 +451,20 @@ export default function CharacterImportModal({
         setChatSelected([]);
         setBusy(false);
         setReplaceExisting(false);
-    }, [open, defaultWorldId, initialFile, initialTab]);
+    }, [open, initialFile, initialTab, pcHostImports]);
 
     const worldOptions = useMemo(() => {
-        const s = new Set();
+        const extras = [];
+        const seen = new Set();
         for (const w of worlds || []) {
             const id = worldIdOf(w);
-            if (id) s.add(id);
+            if (!id || id === 'standalone' || seen.has(id)) continue;
+            seen.add(id);
+            extras.push({ label: worldLabelOf(w) || id, value: id });
         }
-        if (defaultWorldId && String(defaultWorldId).trim()) {
-            s.add(String(defaultWorldId).trim());
-        }
-        s.add('standalone');
-        return [...s].sort((a, b) => String(a).localeCompare(String(b))).map((w) => ({ label: w, value: w }));
-    }, [worlds, defaultWorldId]);
+        extras.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+        return [{ label: 'None', value: 'standalone' }, ...extras];
+    }, [worlds]);
 
     const runCardPreview = useCallback(
         async (f) => {
@@ -455,33 +682,79 @@ export default function CharacterImportModal({
                     <span className="et-studio-import-title">Import</span>
                     <ModalCloseButton disabled={busy} className="et-studio-import-close" onClick={() => onClose?.()} />
                 </div>
-                {tab !== 'chat' ? (
+                {tab !== 'chat' && tab !== 'ext' ? (
                     <div className="et-studio-import-world">
-                        <span className="et-studio-import-lbl">Target world</span>
+                        <span className="et-studio-import-lbl">Also add to a world</span>
                         <CustomSelect
                             value={worldId}
                             onChange={(v) => setWorldId(v || 'standalone')}
                             options={worldOptions}
-                            searchable={worldOptions.length > 4}
-                            sortOptions
+                            placeholder="None"
+                            searchable={worldOptions.length > 5}
                             searchPlaceholder="Search worlds…"
                         />
                     </div>
                 ) : null}
-                <div className="et-studio-import-tabs">
-                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'card' ? 'active' : ''}`} onClick={() => setTab('card')}>
+                <div className="et-studio-import-tabs" role="tablist" aria-label="Import">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === 'card'}
+                        className={`et-studio-import-tab et-btn${tab === 'card' ? ' active' : ''}`}
+                        onClick={() => setTab('card')}
+                    >
                         Upload card
-                    </GhostButton>
-                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'chat' ? 'active' : ''}`} onClick={() => setTab('chat')}>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === 'chat'}
+                        className={`et-studio-import-tab et-btn${tab === 'chat' ? ' active' : ''}`}
+                        onClick={() => setTab('chat')}
+                    >
                         Import chat
-                    </GhostButton>
-                    <GhostButton type="button" className={`et-studio-import-tab ${tab === 'paste' ? 'active' : ''}`} onClick={() => setTab('paste')}>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={tab === 'paste'}
+                        className={`et-studio-import-tab et-btn${tab === 'paste' ? ' active' : ''}`}
+                        onClick={() => setTab('paste')}
+                    >
                         Paste text
-                    </GhostButton>
-                    {isHostBrowser() ? (
-                        <GhostButton type="button" className={`et-studio-import-tab ${tab === 'st' ? 'active' : ''}`} onClick={() => setTab('st')}>
+                    </button>
+                    {pcHostImports ? (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'st'}
+                            className={`et-studio-import-tab et-btn${tab === 'st' ? ' active' : ''}`}
+                            onClick={() => setTab('st')}
+                        >
                             SillyTavern folder
-                        </GhostButton>
+                        </button>
+                    ) : null}
+                    {pcHostImports && ST_EXTENSION_HOST_ENABLED ? (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'ext'}
+                            className={`et-studio-import-tab et-btn${tab === 'ext' ? ' active' : ''}`}
+                            onClick={() => setTab('ext')}
+                        >
+                            Extensions
+                        </button>
+                    ) : null}
+                    {pcHostImports ? (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={tab === 'obsidian'}
+                            className={`et-studio-import-tab et-btn${tab === 'obsidian' ? ' active' : ''}`}
+                            onClick={() => setTab('obsidian')}
+                        >
+                            Obsidian vault
+                        </button>
                     ) : null}
                 </div>
                 {tab === 'card' ? (
@@ -509,7 +782,6 @@ export default function CharacterImportModal({
                             <span className="et-studio-import-drop__title">
                                 {file ? file.name : 'Drop a PNG or JSON card'}
                             </span>
-                            <span className="et-studio-import-drop__hint">PNG or JSON card</span>
                         </label>
                         {cardErr ? <p className="et-studio-import-err">{cardErr}</p> : null}
                         {preview ? (
@@ -535,14 +807,14 @@ export default function CharacterImportModal({
                                     <span>{pv.has_portrait ? 'PNG card art' : 'none'}</span>
                                 </div>
                                 {pv.collision ? (
-                                    <label className="et-studio-import-drop__hint">
+                                    <label>
                                         <input
                                             type="checkbox"
                                             checked={replaceExisting}
                                             onChange={(e) => setReplaceExisting(e.target.checked)}
                                         />
                                         {' '}
-                                        Replace existing character `{pv.planned_char_id}`
+                                        Replace existing `{pv.planned_char_id}`
                                     </label>
                                 ) : null}
                             </div>
@@ -576,9 +848,6 @@ export default function CharacterImportModal({
                             <span className="et-studio-import-drop__title">
                                 {chatFile ? chatFile.name : 'Drop a chat export'}
                             </span>
-                            <span className="et-studio-import-drop__hint">
-                                SillyTavern / Chub JSONL, C.ai (CAI Tools or GDPR zip), Janitor JSON, Backyard ChatItems or .byaf, OpenAI/ChatGPT JSON, or a Name: transcript
-                            </span>
                         </label>
                         {chatErr ? <p className="et-studio-import-err">{chatErr}</p> : null}
                         {chatPreview ? (
@@ -588,8 +857,8 @@ export default function CharacterImportModal({
                                     <span>{chatFormatLabel(chatPreview.format)}</span>
                                 </div>
                                 {chatPreview.needs_selection ? (
-                                    <p className="et-studio-import-drop__hint">
-                                        {chatPreview.archive_chat_count || chatRows.length} chats in this archive. Select which to import (up to {MAX_CHAT_IMPORT}). Import will not silently take the first {MAX_CHAT_IMPORT}.
+                                    <p className="et-studio-import-lbl">
+                                        {chatPreview.archive_chat_count || chatRows.length} chats. Select up to {MAX_CHAT_IMPORT}.
                                     </p>
                                 ) : null}
                                 {chatRows.length > 1 || chatPreview.needs_selection ? (
@@ -625,6 +894,17 @@ export default function CharacterImportModal({
                     </div>
                 ) : tab === 'st' ? (
                     <StFolderImportTab
+                        base={base}
+                        worldId={worldId}
+                        busy={busy}
+                        setBusy={setBusy}
+                        onImportedFolder={onImportedFolder}
+                        onClose={onClose}
+                    />
+                ) : tab === 'ext' ? (
+                    <ExtensionImportTab base={base} busy={busy} setBusy={setBusy} />
+                ) : tab === 'obsidian' ? (
+                    <ObsidianVaultTab
                         base={base}
                         worldId={worldId}
                         busy={busy}

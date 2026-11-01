@@ -1,0 +1,7 @@
+/**
+ * Generated SillyTavern compatibility surface for /scripts/util/SimpleMutex.js.
+ * Names only — delegates implemented hooks to /et-st/impl.js and stubs the rest.
+ */
+import * as __impl from "/et-st/impl.js";
+
+export const SimpleMutex = __impl.__etStub("scripts/util/SimpleMutex.js", "SimpleMutex");
