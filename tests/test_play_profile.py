@@ -35,6 +35,7 @@ def test_legacy_aliases_share_adaptive_systems():
     assert "agendas" not in adaptive
     assert adaptive["referenced_entities"] is True
     assert adaptive["referenced_entities_semantic"] is False
+    assert adaptive["social_stage"] is True
 
 
 def test_character_dm_isolation_not_a_quality_mode():

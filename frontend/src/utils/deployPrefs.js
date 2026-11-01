@@ -1,4 +1,5 @@
 import { ADAPTIVE_SYSTEMS, PROFILE_ADAPTIVE } from './playProfile';
+import { atmosphereFieldsFromDeploy } from './chronoBand';
 
 export const LS_DEPLOY_PREFS = 'et_deploy_prefs';
 
@@ -132,6 +133,7 @@ export function buildWorldLaunchOverrides({
     const personaKey = String(personaId || '').trim().toLowerCase();
     const pcKey = String(pcWorldCharId || '').trim().toLowerCase();
     const npcList = [...new Set((npcKeys || []).map((k) => String(k).trim().toLowerCase()).filter(Boolean))];
+    const atmosphere = atmosphereFieldsFromDeploy(loadDeployPrefs(wid));
 
     if (pcKey) {
         const roster = [...new Set([pcKey, ...npcList].filter((k) => k && k !== pcKey))];
@@ -144,6 +146,7 @@ export function buildWorldLaunchOverrides({
             systems,
             play_profile: playProfile,
             skipRosterCheck: true,
+            ...atmosphere,
         };
     }
 
@@ -157,6 +160,7 @@ export function buildWorldLaunchOverrides({
         systems,
         play_profile: playProfile,
         skipRosterCheck: true,
+        ...atmosphere,
     };
 }
 

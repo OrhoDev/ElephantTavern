@@ -28,6 +28,9 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "encounters": True,
     "referenced_entities": True,
     "referenced_entities_semantic": False,
+    "story_choices": False,
+    "scene_plan": False,
+    "social_stage": True,
 }
 
 _CASUAL_SYSTEMS = _ADAPTIVE_SYSTEMS
@@ -101,7 +104,7 @@ def merge_systems(
 
 
 def apply_analyst_strict_guards(systems: Dict[str, bool]) -> None:
-    """In-place: Strict Mode keeps the analyst on and turns the fast skip off."""
+    """In-place: Strict Mode keeps the analyst on and turns the opt-in skip off."""
     if not systems.get("analyst_strict"):
         return
     systems["analyst"] = True

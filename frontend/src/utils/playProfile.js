@@ -22,6 +22,9 @@ export const ADAPTIVE_SYSTEMS = {
     encounter_cooldown_turns: 8,
     referenced_entities: true,
     referenced_entities_semantic: false,
+    story_choices: false,
+    scene_plan: false,
+    social_stage: true,
 };
 
 /** @deprecated Use ADAPTIVE_SYSTEMS. */

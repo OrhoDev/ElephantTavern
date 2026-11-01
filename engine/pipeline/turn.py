@@ -319,7 +319,20 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
                 self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
                 return self.tc.result
 
+            from engine.scene_plan import apply_scene_plan, scene_plan_enabled
+
+            if scene_plan_enabled(self.tc.context):
+                await self._emit_play_stream_phase("planning", "Planning the beat…")
+            apply_scene_plan(self.tc.context)
+            plan_text = str(self.tc.context.get("_scene_plan") or "").strip()
+            if plan_text:
+                self.tc.diagnostics["scene_plan"] = True
+
             await self._emit_play_stream_phase("narrator", "Composing scene…")
+
+            from engine.extensions.host import dispatch_turn, narration_accepted
+
+            dispatch_turn("before_generation", self.tc.context)
 
             t0 = time.monotonic()
             self.tc.context["_parsed_intent"] = self.tc.parsed_decisions
@@ -337,16 +350,28 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             stage_timing_ms["sync_math_ms"] = int(self.tc.diagnostics.get("sync_math_ms") or 0)
             stage_timing_ms["total_ms"] = int((time.monotonic() - t_pipeline) * 1000)
             self.tc.diagnostics["stage_timing_ms"] = stage_timing_ms
+            result = self.tc.result if isinstance(self.tc.result, dict) else None
+            if narration_accepted(
+                early_exit=bool(self.tc.early_exit),
+                final_output=str(self.tc.final_output or ""),
+                result=result,
+            ):
+                dispatch_turn("narration_done", self.tc.context)
             return self.tc.result
 
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
             print(f"[PIPELINE] [ERROR] Turn failed:\n{tb}")
+            detail = str(e).strip().replace("\n", " ")
+            if len(detail) > 300:
+                detail = detail[:299].rstrip() + "…"
+            label = f"{type(e).__name__}: {detail}" if detail else type(e).__name__
             return {
-                "error": f"Pipeline error: {type(e).__name__}",
+                "error": f"Pipeline error: {label}",
                 "diagnostics": {
                     "error_type": type(e).__name__,
+                    "error_message": detail,
                     "llm_raw_responses": self.tc.diagnostics.get("llm_raw_responses", []),
                 },
             }

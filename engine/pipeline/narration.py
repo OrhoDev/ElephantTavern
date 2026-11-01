@@ -9,7 +9,16 @@ _NARRATION_OPEN_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _STREAM_ERROR_RE = re.compile(r"\[Stream Error:[^\]]*\]", re.IGNORECASE)
-_AUX_NARRATOR_TAG_NAMES = ("scene_update", "world_update", "analysis")
+_AUX_NARRATOR_TAG_NAMES = (
+    "scene_update",
+    "world_update",
+    "analysis",
+    "resolved_npc_actions",
+    "user_action",
+    "turn_frame",
+    "social_take",
+    "social_stage",
+)
 
 
 def _strip_auxiliary_narrator_tags(text: str) -> str:
@@ -51,11 +60,11 @@ def _extract_narration_from_response(response: str) -> tuple[str, dict]:
     parse_diag: dict = {}
     narration_match = _NARRATION_BLOCK_RE.search(cleaned)
     if narration_match:
-        return narration_match.group(1).strip(), parse_diag
+        return _strip_auxiliary_narrator_tags(narration_match.group(1)), parse_diag
     narration_open = _NARRATION_OPEN_RE.search(cleaned)
     if narration_open:
         parse_diag = {"partial": True, "reason": "missing_closing_narration_tag"}
-        return narration_open.group(1).strip(), parse_diag
+        return _strip_auxiliary_narrator_tags(narration_open.group(1)), parse_diag
     if _is_provider_error_text(cleaned):
         parse_diag = {"error": "provider_error", "raw": cleaned[:500]}
         return cleaned, parse_diag

@@ -34,26 +34,6 @@ from engine.play_profile import enable_strict_analyst_runtime
 logger = logging.getLogger("engine.pipeline.turn")
 
 
-def _apply_closed_form_fallbacks(tc) -> None:
-    """Player-line clock and transfer mint after an analyst failure or a skip."""
-    from engine.analyst.time_skip import apply_closed_form_time_fallback
-    from engine.session_items import maybe_mint_player_line_transfer
-
-    ctx = getattr(tc, "context", None)
-    if not isinstance(ctx, dict):
-        return
-    user_input = str(getattr(tc, "user_input", "") or "")
-    diag = getattr(tc, "diagnostics", None)
-    if not isinstance(diag, dict):
-        diag = {}
-    time_fb = apply_closed_form_time_fallback(ctx, user_input)
-    if time_fb:
-        diag["time_fallback"] = time_fb
-    item_fb = maybe_mint_player_line_transfer(ctx, user_input)
-    if item_fb:
-        diag["item_fallback"] = item_fb
-
-
 def build_turn_panels_from_narration(tc) -> List[Dict[str, Any]]:
     """Build chat panels from accepted narrator output (structured or legacy)."""
     from engine.continuation import is_continuation_turn
@@ -97,9 +77,29 @@ class PostSyncStages:
         cleaned, prose_lint = lint_narrator_prose(str(tc.final_output or ""))
         if prose_lint.get("changed"):
             tc.final_output = cleaned
-            if isinstance(tc.narration_document, dict):
-                tc.narration_document = dict(tc.narration_document)
-                tc.narration_document["narration"] = cleaned
+        from engine.director import apply_social_take, veto_social_take
+
+        stage = tc.context.get("_social_stage")
+        raw_take = str(tc.context.get("_social_take_raw") or "none")
+        kept_take = veto_social_take(
+            raw_take, stage if isinstance(stage, dict) else None
+        )
+        social_applied = apply_social_take(
+            tc.context, kept_take, user_input=tc.user_input
+        )
+        tc.diagnostics["social_take"] = {
+            "raw": raw_take,
+            "kept": kept_take,
+            "applied": social_applied,
+        }
+        from engine.systems_view import snapshot_social_stage
+
+        tc.diagnostics["social_stage"] = snapshot_social_stage(
+            stage if isinstance(stage, dict) else None
+        )
+        if prose_lint.get("changed") and isinstance(tc.narration_document, dict):
+            tc.narration_document = dict(tc.narration_document)
+            tc.narration_document["narration"] = cleaned
         if prose_lint.get("hits"):
             tc.diagnostics["prose_lint"] = prose_lint
 
@@ -141,6 +141,17 @@ class PostSyncStages:
                 "type": "system",
                 "text": player_unknown_technique_warning(unknown_player),
             })
+        player_rej = tc.diagnostics.get("player_technique_rejection")
+        if isinstance(player_rej, dict):
+            tc.turn_events.append({
+                "type": "system",
+                "text": technique_rejection_warning(
+                    actor=player_label,
+                    technique=str(player_rej.get("tech") or ""),
+                    reason=str(player_rej.get("reason") or ""),
+                    catalog=catalog if isinstance(catalog, dict) else None,
+                ),
+            })
         for rej in tc.diagnostics.get("npc_technique_rejections") or []:
             if not isinstance(rej, dict):
                 continue
@@ -175,6 +186,11 @@ class PostSyncStages:
             turn_number=tc.context.get("turn_count", 0),
             witnesses=turn_witnesses,
         )
+        from engine.context.session_lifecycle import commit_episodic_for_pending_turn
+
+        # Search sees this take now. History still waits for the next player input.
+        # A regenerate calls this again and replaces the same turn row.
+        commit_episodic_for_pending_turn(tc.context)
         tc.diagnostics["continuation_turn"] = bool(is_continuation_turn(tc.context))
 
         event_log = tc.context.setdefault("event_log", [])
@@ -235,26 +251,29 @@ class PostSyncStages:
             "reason": str(material_reason or ""),
         }
 
+        take_is_speech = str(
+            (tc.diagnostics.get("social_take") or {}).get("kept") or "none"
+        ) == "none"
+        social_speech_only = (
+            (systems.get("social_stage") is not False)
+            and take_is_speech
+            and not material_hit
+            and str(tc.context.get("_dpr_mode") or "").lower() == "social"
+        )
         skip_analyst, analyst_reason = _should_skip_analyst(
             systems,
             fast_path_eligible=fast_path_eligible,
             material_change=material_hit,
             continuation_turn=is_continuation_turn(tc.context),
             command_mode=bool(tc.diagnostics.get("command_mode")),
+            same_turn_regen=bool(tc.context.get("_analyst_regen")),
+            social_speech_only=social_speech_only,
         )
-        from engine.narration_quality import narration_ok_for_analyst
-
-        narr_ok, _narr_gate = narration_ok_for_analyst(
-            tc.context,
-            final_output=tc.final_output,
-            raw_response=str(tc.diagnostics.get("raw_response") or ""),
-            parse_diag=tc.diagnostics.get("narration_parse"),
-            structured_diag=tc.diagnostics.get("narration_structured"),
-        )
-        if not narr_ok and not skip_analyst:
-            skip_analyst = True
-            analyst_reason = "narration_inadequate"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
+        if analyst_reason == "ledger_frozen":
+            tc.context["_ledger_frozen"] = True
+        elif not skip_analyst:
+            tc.context.pop("_ledger_frozen", None)
         ref_skip = (tc.diagnostics.get("referee_skip") or {}).get("skipped", False)
         intent_skip = (tc.diagnostics.get("intent_skip") or {}).get("skipped", True)
         tc.diagnostics["llm_stages"] = {
@@ -311,6 +330,26 @@ class PostSyncStages:
             and not skip_analyst
             and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
         )
+        try:
+            launch_turn = int(tc.context.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            launch_turn = 0
+        regen_take = bool(tc.context.pop("_analyst_regen", False))
+        try:
+            stamped = tc.context.get("_analyst_last_turn")
+            stamped_turn = int(stamped) if stamped is not None else None
+        except (TypeError, ValueError):
+            stamped_turn = None
+        if analyst_runnable and not regen_take and stamped_turn == launch_turn:
+            analyst_runnable = False
+            analyst_reason = "analyst_inflight"
+            tc.diagnostics["analyst_skip"] = {
+                "skipped": True,
+                "reason": analyst_reason,
+                "last_turn": stamped_turn,
+            }
+        elif analyst_runnable:
+            tc.context["_analyst_last_turn"] = launch_turn
         if analyst_runnable and self.defer_analyst:
             tc.diagnostics["analyst_pipeline"] = {
                 "deferred": True,
@@ -373,6 +412,9 @@ class PostSyncStages:
                 )
                 tc.diagnostics["analyst_pipeline"] = analyst_out
                 apply_classification_to_diagnostics(tc.diagnostics, analyst_out)
+                from engine.prompt_prefix_cache import merge_analyst_cache_into_diagnostics
+
+                merge_analyst_cache_into_diagnostics(tc.diagnostics, analyst_out)
                 if is_character_dm:
                     try:
                         from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
@@ -429,27 +471,17 @@ class PostSyncStages:
                 soft_fin = finalize_soft_travel_as_durable(tc.context)
                 if soft_fin:
                     tc.diagnostics["soft_travel_finalize"] = soft_fin
+            else:
+                soft_fin = finalize_soft_travel_as_durable(tc.context)
+                if soft_fin:
+                    tc.diagnostics["soft_travel_finalize"] = soft_fin
                 elif not scene_committed_this_turn(tc.context):
                     analyst_loc = player_location_label_from_extractions(
                         tc.context,
                         analyst_out.get("extractions"),
                         committed_only=True,
                     )
-                    _apply_turn_scene_resolve(
-                        analyst_player_label=analyst_loc,
-                        allow_travel_regex=True,
-                    )
-            else:
-                tc.context.pop("_soft_travel_label", None)
-                if not scene_committed_this_turn(tc.context):
-                    analyst_loc = player_location_label_from_extractions(
-                        tc.context,
-                        analyst_out.get("extractions"),
-                        committed_only=True,
-                    )
                     _apply_turn_scene_resolve(analyst_player_label=analyst_loc)
-            if travel_fallback:
-                _apply_closed_form_fallbacks(tc)
             try:
                 from engine.memory_store import sync_world_clock_from_chrono
 
@@ -483,15 +515,13 @@ class PostSyncStages:
                 if soft_fin:
                     tc.diagnostics["soft_travel_finalize"] = soft_fin
             elif not soft_move:
-                if not scene_committed_this_turn(tc.context):
-                    _apply_turn_scene_resolve(allow_travel_regex=True)
                 result = run_travel_occupancy_cycle(
                     tc.context,
                     user_input=tc.user_input,
                     early_drop_locals=False,
-                    run_tier_a=not scene_committed_this_turn(tc.context),
+                    run_tier_a=False,
                     encounter_if_no_move=False,
-                    durable_tier_a=True,
+                    durable_tier_a=False,
                 )
                 apply_travel_result_to_turn(tc, result)
             else:
@@ -503,7 +533,6 @@ class PostSyncStages:
                     encounter_if_no_move=False,
                 )
                 apply_travel_result_to_turn(tc, result)
-            _apply_closed_form_fallbacks(tc)
 
         tc.diagnostics["turn_rail"] = build_turn_rail(tc.diagnostics)
 
@@ -594,4 +623,5 @@ class PostSyncStages:
             "diagnostics": tc.diagnostics,
             "chrono": tc.context.get("chrono", {}),
             "global_inventory": tc.context.get("global_inventory", []),
+            "scene_plan": str(tc.context.get("_scene_plan") or "").strip(),
         }

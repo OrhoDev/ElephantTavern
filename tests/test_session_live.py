@@ -96,6 +96,8 @@ def test_session_live_pending_analyst_and_diagnostics():
         assert body["play_profile"] == "casual"
         assert len(body["characters"]) == 1
         assert body["turn_diagnostics"]["memory_retrieval"]["bm25_hits"] == 2
+        assert "systems_live" in body
+        assert "social" in body["systems_live"]
         assert body["turn_diagnostics"]["memory_retrieval"]["hits"][0]["snippet"].startswith("Hero entered")
         assert body["turn_diagnostics"]["waterfall"]["nce_budget"] == 4000
         assert body["analyst"]["status"] == "pending"

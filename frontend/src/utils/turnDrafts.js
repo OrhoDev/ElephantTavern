@@ -12,6 +12,7 @@ export const TURN_DRAFT_FIELDS = [
     'diagnostics',
     'chrono',
     'global_inventory',
+    'scene_plan',
     'blocked',
     'reason',
     'rule',
@@ -52,4 +53,14 @@ export function readActiveDraft(turn) {
     const raw = Number(turn.active_draft_index ?? 0);
     const idx = Number.isFinite(raw) ? Math.max(0, Math.min(turn.drafts.length - 1, raw)) : 0;
     return { draft: turn.drafts[idx] || null, idx };
+}
+
+/** Right-arrow on the last stored take generates another. Earlier takes only cycle. */
+export function nextDraftAction(activeIdx, draftCount) {
+    const total = Number(draftCount) || 0;
+    if (total <= 0) return 'none';
+    const current = Number(activeIdx);
+    const idx = Number.isFinite(current) ? current : 0;
+    if (idx >= total - 1) return 'generate';
+    return 'select';
 }

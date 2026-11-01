@@ -37,6 +37,9 @@ SUGGEST_HISTORY_CHARS = 3600
 SUGGEST_PLAYER_STYLE_ENTRIES = 10
 SUGGEST_PLAYER_STYLE_CHARS = 2400
 SUGGEST_MAX_TOKENS = 320
+SUGGEST_CHOICE_COUNT = 3
+SUGGEST_CHOICE_MAX = 5
+SUGGEST_CHOICE_MAX_TOKENS = 480
 SUGGEST_TEMPERATURE = 0.95
 SUGGEST_REROLL_TEMPERATURE = 1.2
 SUGGEST_REROLL_PRESENCE_PENALTY = 0.45
@@ -349,25 +352,42 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
     }
 
 
-def build_suggest_system(snapshot: Dict[str, Any]) -> str:
+def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> str:
     player = str(snapshot.get("player_name") or "the player").strip() or "the player"
     markers = snapshot.get("markers")
+    count = max(0, int(choice_count or 0))
+    if count:
+        output_rule = (
+            f"Output ONLY {count} player lines. Wrap each line in backticks. "
+            "One sentence each. Vary the tactic. No numbering, no labels, no extra text."
+        )
+    else:
+        output_rule = (
+            "Output ONLY that composer text. No JSON, no markdown fences, no labels, "
+            f"no '{player}:' prefix, no slash commands."
+        )
     parts = [
         "You fill the player's chat composer. You are not the narrator.",
         f"Write the next in-character line as {player} would type it.",
         f"You only know what {player} could perceive: spoken words, visible action, "
         "and the environment. NPC thoughts, internal monologue, and unread minds "
         "are not audible — do not answer, quote, or react to them.",
-        "Output ONLY that composer text. No JSON, no markdown fences, no labels, "
-        f"no '{player}:' prefix, no slash commands.",
+        output_rule,
         "Do not write NPC dialogue, world outcomes, or other characters' thoughts.",
         "Do not decide mechanical results (damage, items appearing, HP). Propose the attempt.",
         "Match both <voice> (authored character cues) and <player_style> / recent player lines in "
         "<history>: markers, sentence length, and action-vs-dialogue mix. Blend them; do not copy verbatim.",
-        "One beat: 1–4 short sentences mixing action, speech, and thought as needed.",
-        compose_prose_markers_prompt_block(markers),
+        "One beat: 1–4 short sentences mixing action, speech, and thought as needed."
+        if not count
+        else (
+            "Each choice is a single sentence the player might type. "
+            "Use their usual *action*, \"speech\", 'thought' wrappers if needed. "
+            "No XML, no <player_thought> or other tags, no labels."
+        ),
     ]
-    return "\n".join(parts)
+    if not count:
+        parts.append(compose_prose_markers_prompt_block(markers))
+    return "\n".join(p for p in parts if p)
 
 
 def build_suggest_prompt(
@@ -376,6 +396,7 @@ def build_suggest_prompt(
     avoid: Union[str, Sequence[str], None] = "",
     *,
     seed: int = 0,
+    choice_count: int = 0,
 ) -> str:
     from engine.prompt_markup import prompt_xml_block
 
@@ -426,14 +447,8 @@ def build_suggest_prompt(
         draft_text = ""
     angle = _pick_angle(len(avoided), int(seed or 0))
     blocks.append(f"<angle>{angle}</angle>")
-    if draft_text and not is_mechanical_slash(draft_text):
-        blocks.append(
-            "<draft>\n"
-            f"{neutralize_prompt_markup(draft_text)}\n"
-            "</draft>\n"
-            "Rewrite or complete that draft as the player's next line. Keep their intent."
-        )
-    elif avoided:
+    count = max(0, int(choice_count or 0))
+    if avoided:
         listed = "\n---\n".join(neutralize_prompt_markup(line) for line in avoided)
         blocks.append(
             "<avoid>\n"
@@ -441,12 +456,61 @@ def build_suggest_prompt(
             "</avoid>\n"
             "Write a different player line. Do not repeat or lightly paraphrase any avoided text."
         )
+    if count:
+        blocks.append(
+            f"Write {count} different next lines for the player. "
+            "Each is one sentence they would type. Wrap every line in backticks. "
+            "Vary the tactic: ease the tension, raise it, or change what they do."
+        )
+    elif draft_text and not is_mechanical_slash(draft_text):
+        blocks.append(
+            "<draft>\n"
+            f"{neutralize_prompt_markup(draft_text)}\n"
+            "</draft>\n"
+            "Rewrite or complete that draft as the player's next line. Keep their intent."
+        )
     else:
         blocks.append(
             "Write the player's next line that answers the latest narration. "
             "Do not repeat their last action. React only to what they could perceive."
         )
     return "\n".join(blocks)
+
+
+_PLAYER_XML_BLOCK_RE = re.compile(
+    r"<player_(thought|dialogue|prose|narration|action)>([\s\S]*?)</player_\1>",
+    re.IGNORECASE,
+)
+_PLAYER_XML_LOOSE_RE = re.compile(r"</?player_[a-z_]+>", re.IGNORECASE)
+_XML_ROLE = {
+    "thought": "thought",
+    "dialogue": "dialogue",
+    "prose": "action",
+    "action": "action",
+    "narration": None,
+}
+
+
+def _unwrap_player_xml(text: str, markers: Any = None) -> str:
+    """Turn leaked <player_thought> markup into composer wrappers."""
+    from engine.user_input_segments import DEFAULT_PROSE_MARKERS, normalize_prose_markers, wrap_pair
+
+    table = normalize_prose_markers(markers) if markers is not None else DEFAULT_PROSE_MARKERS
+
+    def _repl(match: re.Match[str]) -> str:
+        role = _XML_ROLE.get(str(match.group(1) or "").lower())
+        inner = str(match.group(2) or "").strip()
+        if not inner:
+            return ""
+        if not role:
+            return inner
+        open_s, close_s = wrap_pair(table.get(role) or "")
+        if not open_s:
+            return inner
+        return f"{open_s}{inner}{close_s}"
+
+    out = _PLAYER_XML_BLOCK_RE.sub(_repl, str(text or ""))
+    return _PLAYER_XML_LOOSE_RE.sub("", out)
 
 
 def sanitize_suggested_reply(raw: Any, player_name: str = "", markers: Any = None) -> str:
@@ -459,6 +523,7 @@ def sanitize_suggested_reply(raw: Any, player_name: str = "", markers: Any = Non
         if text.endswith("```"):
             text = text[: -3].strip()
     text = _maybe_unwrap_json(text)
+    text = _unwrap_player_xml(text, markers)
     text = user_body_for_play(text, player_name, markers=markers)
     text = text.strip()
     if len(text) > SUGGEST_MAX_CHARS:
@@ -534,3 +599,99 @@ async def generate_suggested_reply(
             status_code=502,
         )
     return cleaned
+
+
+_CHOICE_TAG_RE = re.compile(
+    r"<(?:suggestion|option|choice)_\d+>([\s\S]*?)</(?:suggestion|option|choice)_\d+>",
+    re.IGNORECASE,
+)
+_CHOICE_BACKTICK_RE = re.compile(r"`([^`\n]+)`")
+_CHOICE_QUOTE_RE = re.compile(r'^"([^"]+)"$', re.MULTILINE)
+_CHOICE_NUM_RE = re.compile(r"^\d+[.)]\s+(.+)$", re.MULTILINE)
+_CHOICE_BULLET_RE = re.compile(r"^[-*]\s+(.+)$", re.MULTILINE)
+
+
+def parse_story_choices(
+    raw: Any,
+    *,
+    limit: int = SUGGEST_CHOICE_MAX,
+    player_name: str = "",
+    markers: Any = None,
+) -> List[str]:
+    """Pull player lines from tags, backticks, quotes, numbers, or bullets."""
+    text = str(raw or "")
+    if not text.strip():
+        return []
+    cap = max(1, min(SUGGEST_CHOICE_MAX, int(limit or SUGGEST_CHOICE_MAX)))
+    candidates: List[str] = []
+    for pattern in (
+        _CHOICE_TAG_RE,
+        _CHOICE_BACKTICK_RE,
+        _CHOICE_QUOTE_RE,
+        _CHOICE_NUM_RE,
+        _CHOICE_BULLET_RE,
+    ):
+        found = [m.group(1).strip() for m in pattern.finditer(text) if m.group(1).strip()]
+        if found:
+            candidates = found
+            break
+    if not candidates:
+        one = sanitize_suggested_reply(text, player_name, markers=markers)
+        candidates = [one] if one else []
+    out: List[str] = []
+    seen: set[str] = set()
+    for item in candidates:
+        cleaned = sanitize_suggested_reply(item, player_name, markers=markers)
+        key = cleaned.lower()
+        if not cleaned or key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
+        if len(out) >= cap:
+            break
+    return out
+
+
+async def generate_story_choices(
+    snapshot: Dict[str, Any],
+    avoid: Union[str, Sequence[str], None] = "",
+) -> List[str]:
+    """Quiet narrator call. Returns player lines and writes nothing."""
+    from engine.llm_router import ask
+
+    avoided = _avoid_lines(avoid)
+    seed = secrets.randbelow(2_147_483_646) + 1
+    temperature = SUGGEST_TEMPERATURE if not avoided else SUGGEST_REROLL_TEMPERATURE
+    system = build_suggest_system(snapshot, choice_count=SUGGEST_CHOICE_COUNT)
+    prompt = build_suggest_prompt(
+        snapshot,
+        "",
+        avoid=avoided,
+        seed=seed,
+        choice_count=SUGGEST_CHOICE_COUNT,
+    )
+    ask_kw: Dict[str, Any] = {
+        "temperature": temperature,
+        "max_tokens": SUGGEST_CHOICE_MAX_TOKENS,
+        "seed": seed,
+    }
+    if avoided:
+        ask_kw["presence_penalty"] = SUGGEST_REROLL_PRESENCE_PENALTY
+    content, _, _, _status = await ask(
+        SUGGEST_TASK,
+        prompt,
+        system=system,
+        routing_config=routing_for_suggest(),
+        **ask_kw,
+    )
+    failed = _llm_failure_text(content)
+    if failed:
+        raise SuggestReplyError(
+            _user_visible_llm_error(failed),
+            status_code=suggest_error_http_status(failed),
+        )
+    return parse_story_choices(
+        content,
+        player_name=str(snapshot.get("player_name") or ""),
+        markers=snapshot.get("markers"),
+    )

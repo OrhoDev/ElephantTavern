@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTurn, readActiveDraft, withActiveDraftApplied } from './turnDrafts.js';
+import { nextDraftAction, normalizeTurn, readActiveDraft, withActiveDraftApplied } from './turnDrafts.js';
 
 describe('turnDrafts', () => {
     it('promotes panels into drafts', () => {
@@ -31,5 +31,12 @@ describe('turnDrafts', () => {
     it('skips error turns without drafts', () => {
         const err = normalizeTurn({ isError: true, text: 'fail' });
         expect(err.drafts).toBeUndefined();
+    });
+
+    it('right arrow generates on the last take and cycles earlier takes', () => {
+        expect(nextDraftAction(0, 1)).toBe('generate');
+        expect(nextDraftAction(1, 2)).toBe('generate');
+        expect(nextDraftAction(0, 2)).toBe('select');
+        expect(nextDraftAction(0, 0)).toBe('none');
     });
 });

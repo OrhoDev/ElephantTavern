@@ -70,7 +70,7 @@ _ANALYST_WAIT_TIMEOUT_DETAIL = (
     "Deferred analyst is still running; retry after it finishes."
 )
 
-REGEN_MUTATION_WAIT_S = 5.0
+REGEN_MUTATION_WAIT_S = 30.0
 _REGEN_LOCK_TIMEOUT_DETAIL = (
     "World state is still saving for the previous draft. Try regenerate again in a moment."
 )
@@ -345,6 +345,76 @@ async def suggest_player_reply(req: SuggestReplyRequest):
     return {"status": "ok", "suggestion": suggestion}
 
 
+class StoryChoicesRequest(BaseModel):
+    reroll: bool = False
+
+
+def _story_choices_enabled(ctx: Any) -> bool:
+    systems = ctx.get("systems") if isinstance(ctx, dict) else None
+    return bool(isinstance(systems, dict) and systems.get("story_choices"))
+
+
+@router.post("/turn/choices")
+async def story_choices(req: StoryChoicesRequest):
+    """Propose player lines after a narration. Does not run a turn or write the ledger."""
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+
+    from engine.player_suggest import (
+        SuggestReplyError,
+        generate_story_choices,
+        snapshot_suggest_context,
+    )
+
+    try:
+        acquire_session_mutation("story choices")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        ctx = GAME_SESSION.get("context") or {}
+        if not _story_choices_enabled(ctx):
+            return {"status": "ok", "choices": []}
+        turn_log = GAME_SESSION.get("turn_log") or []
+        if not turn_log or not isinstance(turn_log[-1], dict):
+            return {"status": "ok", "choices": []}
+        latest = turn_log[-1]
+        diagnostics = latest.get("diagnostics") if isinstance(latest.get("diagnostics"), dict) else {}
+        if diagnostics.get("command_mode"):
+            return {"status": "ok", "choices": []}
+        avoid = list(latest.get("story_choices") or []) if req.reroll else []
+        snapshot = snapshot_suggest_context(ctx)
+        turn_no = latest.get("turn")
+    finally:
+        release_session_mutation()
+
+    try:
+        choices = await generate_story_choices(snapshot, avoid=avoid)
+    except SuggestReplyError as ex:
+        raise HTTPException(status_code=ex.status_code, detail=str(ex))
+
+    try:
+        acquire_session_mutation("story choices")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        turn_log = GAME_SESSION.get("turn_log") or []
+        if not turn_log or not isinstance(turn_log[-1], dict):
+            return {"status": "ok", "choices": []}
+        latest = turn_log[-1]
+        if latest.get("turn") != turn_no:
+            return {"status": "ok", "choices": []}
+        latest["story_choices"] = choices
+        sid = _autosave_game_session_turn_log()
+        return {
+            "status": "ok",
+            "choices": choices,
+            "turn": latest.get("turn"),
+            "session_id": sid,
+        }
+    finally:
+        release_session_mutation()
+
+
 @router.post("/turn")
 async def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
@@ -358,7 +428,10 @@ async def play_turn(req: TurnRequest):
             )
         return cached
 
-    await _invalidate_stale_analyst_before_turn()
+    # The kept reply's extract must commit or be discarded before this line writes.
+    # Streaming of the new reply still starts only after that, inside the pipeline.
+    await _await_prior_analyst()
+
     try:
         acquire_session_mutation("a turn")
     except SessionBusyError as ex:
@@ -596,10 +669,12 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     regen_seed = random.randint(1, 2_147_483_647)
     regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
     runtime["regen_attempt"] = regen_attempt
-    # Stronger than normal turns: seed alone is not enough when the prompt is identical.
-    from engine.narration_pacing import clamp_narration_temperature
+    # The prompt text is the same on every swipe. A new seed under the normal
+    # temperature ceiling collapses to one line. Regen draws run hotter, and
+    # the penalty / top-k fields below have to be forwarded to the provider.
+    from engine.narration_pacing import clamp_regen_narration_temperature
 
-    nar_temp = clamp_narration_temperature(base_nar + random.uniform(0.05, 0.12))
+    nar_temp = clamp_regen_narration_temperature(base_nar + random.uniform(0.1, 0.4))
     dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
     fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
     if top_p_f is not None:
@@ -616,6 +691,10 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     inf_out["failure_temperature"] = fail_temp
     inf_out["top_p"] = top_p_adj
     base_ctx["_regen_nonce"] = f"{regen_seed}-{regen_attempt}"
+    base_ctx.pop("_analyst_last_turn", None)
+    base_ctx.pop("_social_stage", None)
+    base_ctx.pop("_social_take_raw", None)
+    base_ctx["_analyst_regen"] = True
 
     sampling = {
         "regenerate": True,
@@ -626,9 +705,10 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
         "decision_temperature": dec_temp,
         "failure_temperature": fail_temp,
         "top_p": top_p_adj,
-        # Light nudge away from the prior take — keep close to normal-turn cost.
-        "frequency_penalty": random.uniform(0.05, 0.12),
-        "presence_penalty": random.uniform(0.06, 0.14),
+        # These only change the draw when the provider actually sends them.
+        "frequency_penalty": random.uniform(0.35, 0.8),
+        "presence_penalty": random.uniform(0.45, 1.0),
+        "top_k": random.randint(40, 80),
         "reasoning_effort": "low",
     }
     return user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt
@@ -649,6 +729,7 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     latest_entry.setdefault("drafts", []).append(new_draft)
     latest_entry["active_draft_index"] = len(latest_entry["drafts"]) - 1
     latest_entry["timestamp"] = datetime.now().isoformat()
+    latest_entry["story_choices"] = []
     _sync_turn_entry_active_fields(latest_entry)
     turn_log[-1] = latest_entry
     GAME_SESSION["turn_log"] = turn_log
@@ -924,7 +1005,7 @@ def select_turn_draft(req: TurnDraftSelectRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     try:
-        acquire_session_mutation("draft select", blocking=True, timeout=5.0)
+        acquire_session_mutation("draft select", blocking=True, timeout=REGEN_MUTATION_WAIT_S)
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex)) from ex
     try:
@@ -955,7 +1036,12 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
         raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
 
+    previous = int(latest_entry.get("active_draft_index") or 0)
+    if previous != idx:
+        # The extract still reading the take we are leaving must not commit onto this one.
+        bump_analyst_generation()
     latest_entry["active_draft_index"] = idx
+    latest_entry["story_choices"] = []
     _sync_turn_entry_active_fields(latest_entry)
     turn_log[-1] = latest_entry
     GAME_SESSION["turn_log"] = turn_log
