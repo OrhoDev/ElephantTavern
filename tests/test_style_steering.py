@@ -68,8 +68,8 @@ def test_block_includes_bullets_and_raw_example():
     )
     assert "<style_steering>" in block
     assert "WRITE LIKE" in block
-    assert "EXAMPLES" in block
-    assert "Order the dark roast." in block
+    assert "EXAMPLES" not in block
+    assert "Order the dark roast." not in block
     assert "Do not stack three-word zingers." in block
     assert "AVOID" not in block
     assert "DISLIKED" not in block

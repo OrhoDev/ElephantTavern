@@ -53,7 +53,7 @@ def test_kernel_is_storyteller_without_sys_command():
     prompt = compile_system_prompt("tier2", "Player", context={})
     assert "storyteller" in prompt.lower()
     assert "PLAYER AUTONOMY" in prompt
-    assert "gear is stowed by" in prompt.lower()
+    assert "gear stays stowed" in prompt.lower()
     assert "[SYS_COMMAND]" not in prompt
     assert "<analysis>" not in prompt
 
@@ -72,9 +72,11 @@ def test_world_system_directive_is_injected_into_system_prompt():
     assert "<world_narrator_orders>" in prompt
     assert "Awkward sincerity" in prompt
     assert "storyteller" in prompt.lower()
-    # Laws stay ahead of world voice.
-    assert prompt.lower().index("storyteller") < prompt.index("<world_narrator_orders>")
-    assert prompt.index("</world_narrator_orders>") < prompt.index("SCENE: SOCIAL")
+    # Laws and protocol stay ahead of the world-orders block; format contract stays last.
+    # Kernel names the tag before the wrapper exists, so match the closing tag.
+    assert prompt.lower().index("storyteller") < prompt.index("</world_narrator_orders>")
+    assert prompt.index("SCENE: SOCIAL") < prompt.index("</world_narrator_orders>")
+    assert prompt.index("</world_narrator_orders>") < prompt.index("<output_contract>")
 
 
 def test_normalize_sys_command_key_value_format():

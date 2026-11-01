@@ -38,7 +38,7 @@ def test_social_narrator_omits_inventory_from_character_block():
     assert "splintered" not in block.lower()
 
 
-def test_combat_narrator_keeps_inventory_on_character_block():
+def test_inventory_stays_off_the_character_card():
     char = _char_with_inventory()
     ctx = {
         "user_character": "player",
@@ -61,19 +61,50 @@ def test_combat_narrator_keeps_inventory_on_character_block():
         )(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
-    assert "**Inventory:**" in block
-    assert "Splintered drumsticks" in block or "splintered" in block.lower()
+    assert "**Inventory:**" not in block
 
 
-def test_social_narrator_omits_global_inventory_block():
+def test_now_read_hides_stowed_bags_on_a_social_turn():
+    from engine.context.prompts.blocks import build_now_read
+
+    char = _char_with_inventory()
     ctx = {
-        "_dpr_mode": "social",
+        "user_character": "player",
+        "characters": [char],
         "use_inventory": True,
         "systems": {"inventory": True},
-        "global_inventory": [{"id": "ember-salt", "qty": 1}],
-        "state_manager": type("SM", (), {"items_catalog": {}})(),
+        "_dpr_mode": "social",
+        "rp_style": "romance",
+        "scene": "The stall",
+        "global_inventory": [{"id": "ember-salt", "qty": 1, "name": "Ember salt"}],
+        "session_prefs": {"weather": "Rain"},
+        "chrono": {"enabled": True, "day": 2, "minutes": 90, "start_weekday": 0},
+        "state_manager": type(
+            "SM",
+            (),
+            {
+                "world_name": "test",
+                "items_catalog": {
+                    "splintered-drumsticks": {
+                        "id": "splintered-drumsticks",
+                        "name": "Splintered drumsticks",
+                    }
+                },
+            },
+        )(),
     }
-    assert global_inventory_prompt_block(ctx) == ""
+    char["state"]["status_effects"] = {"Soaked": 2}
+    text = build_now_read(ctx, place_text="Place: The stall", characters=[char])
+    assert "The stall" in text
+    assert "Day 2" in text
+    assert "Monday" in text
+    assert "Weather: Rain" in text
+    assert "splintered" not in text.lower()
+    assert "ember salt" not in text.lower()
+    assert "Soaked" in text
+    ctx["_turn_user_input"] = "She reaches for the splintered drumsticks."
+    named = build_now_read(ctx, place_text="Place: The stall", characters=[char])
+    assert "splintered" in named.lower()
 
 
 def test_expand_st_placeholders():
@@ -140,6 +171,7 @@ def test_world_fields_in_narrator_when_lore_on():
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "**Curse Grade:** Special Grade" in block
     assert "**Clan:** Zenin" in block
+    assert '<character name="Maki Zenin">' in block
 
 
 def test_world_fields_inject_when_lore_flag_is_off():
@@ -208,6 +240,7 @@ def test_example_dialogue_in_player_narrator_block():
     block = _char_to_narrator_block(char, turn_count=0, context=ctx)
     assert "Example dialogue" in block
     assert "Flat delivery" in block
+    assert '<character name="player">' in block
 
 
 def test_voice_reference_examples_only_no_speech_style_duplicate():
@@ -274,6 +307,20 @@ def test_npc_examples_go_to_voice_reference_not_profile():
     voice = build_npc_voice_reference_block([char], user="player", world="test")
     assert "<voice_reference>" in voice
     assert "Flat delivery" in voice
+
+
+def test_example_dialogue_dict_rows_become_cadence_lines():
+    char = {
+        "name": "Mira Ashford",
+        "example_dialogue": [
+            {"speaker": "Mira Ashford", "text": "Don't say that name at the gate."},
+            {"speaker": "Mira Ashford", "text": "Mask on. Fog thickens north."},
+        ],
+    }
+    out = character_example_dialogue_for_prompt(char, cadence=True)
+    assert "Don't say that name at the gate." in out
+    assert "[Mira Ashford]" in out
+    assert "{'speaker'" not in out
 
 
 def test_dialogue_templates_list_coerced():

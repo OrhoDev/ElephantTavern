@@ -53,9 +53,11 @@ def test_compact_narration_system_shortens_compiled_prompt():
         context={},
         economy={"compact_narration_system": True},
     )
-    assert "Write like competent fiction" in full
-    assert "Write like competent fiction" not in compact
-    assert "Positive form" in compact
+    assert "Write what these people do next." in full
+    assert "Idle roster can stay silent" in full
+    assert "Idle roster can stay silent" not in compact
+    assert "Write what these people do next." in compact
+    assert "Do not copy <voice_reference>" not in compact
     assert len(compact) < len(full)
 
 

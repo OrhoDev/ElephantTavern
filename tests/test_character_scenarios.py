@@ -69,25 +69,54 @@ def test_analyst_runs_unless_systems_toggle_off():
 
 
 def test_analyst_skipped_when_systems_analyst_off():
-    assert _should_skip_analyst({"analyst": False}) == (True, "systems_analyst_off")
+    assert _should_skip_analyst({"analyst": False}) == (True, "ledger_frozen")
 
 
-def test_analyst_fast_path_gate_is_functional_and_opt_in():
+def test_analyst_fast_path_does_not_skip_a_narrated_beat():
     assert _should_skip_analyst(
         {"analyst": True, "analyst_fast_path": True},
         fast_path_eligible=True,
-    ) == (True, "opt_in_fast_path")
+    ) == (False, "analyst_enabled")
     assert _should_skip_analyst(
         {"analyst": True, "analyst_fast_path": True},
         fast_path_eligible=False,
     ) == (False, "analyst_enabled")
 
 
-def test_explicit_analyst_off_wins_over_fast_path():
+def test_analyst_fast_path_skips_speech_only():
+    assert _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True},
+        social_speech_only=True,
+    ) == (True, "social_take_speech")
+    assert _should_skip_analyst(
+        {"analyst": True},
+        social_speech_only=True,
+    ) == (False, "analyst_enabled")
+
+
+def test_explicit_analyst_off_is_a_visible_freeze():
     assert _should_skip_analyst(
         {"analyst": False, "analyst_fast_path": True},
         fast_path_eligible=True,
-    ) == (True, "systems_analyst_off")
+    ) == (True, "ledger_frozen")
+
+
+def test_empty_line_still_runs_analyst():
+    assert _should_skip_analyst(
+        {"analyst": True},
+        fast_path_eligible=True,
+        material_change=False,
+    ) == (False, "analyst_enabled")
+    assert _should_skip_analyst(
+        {"analyst": True},
+        fast_path_eligible=True,
+        material_change=True,
+    ) == (False, "analyst_enabled")
+    assert _should_skip_analyst(
+        {"analyst": True},
+        fast_path_eligible=False,
+        material_change=False,
+    ) == (False, "analyst_enabled")
 
 
 def test_analyst_strict_keeps_analyst_on_despite_fast_path():

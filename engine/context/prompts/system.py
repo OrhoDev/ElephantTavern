@@ -57,6 +57,7 @@ def apply_token_budget(context: dict) -> None:
     """Apply DB token-budget caps to context before prompt assembly."""
     te = context.get("token_economy") or {}
     te.setdefault("always_pruned_character_profiles", True)
+    te.setdefault("skip_narration_few_shot", True)
     context["token_economy"] = te
 
     budget = _load_budget()
@@ -198,29 +199,15 @@ def _output_contract_narration(
             "(not asterisk wrappers — those are for <player_prose> in <user_action>)."
         )
         if light:
-            craft = (
-                "One or two speakers. Ordinary concerns. No sitcom zingers.\n"
-                f"{staging}\n"
-            )
-            example = (
-                'Example: {"narration": "Dana folds the receipt once and leaves it on the chair arm. [[D1:Dana]]", '
-                '"dialogue": [{"id": "D1", "speaker": "Dana", "text": "They said twenty minutes. It\'s been forty."}]}'
-            )
+            craft = f"{staging}\n"
         else:
-            craft = (
-                "Sentence craft is in <style_constraints>. Do not restate it here.\n"
-                f"{staging} No labels, headers, or meta commentary.\n"
-            )
-            example = (
-                'Example: {"narration": "Dana folds the receipt once, thumb on the crease, and does not look up. [[D1:Dana]]", '
-                '"dialogue": [{"id": "D1", "speaker": "Dana", "text": "They said twenty minutes. It\'s been forty."}]}'
-            )
+            craft = f"{staging} No labels, headers, or meta commentary.\n"
         return f"""<output_contract>
 Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
 - narration: staging and timing. Each spoken line is a marker [[D1:Name]], [[D2:Name]], counting from 1; Name must match the roster speaker string exactly (e.g. [[D1:Kim Pine]]). Spoken words do not go in narration.
 - dialogue: one row per marker, same order — {{"id": "D1", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
 {scene_json}FORBIDDEN inside narration: screenplay lines (a name, a colon, then a quote) and standalone quoted speech.
-{craft}{example}
+{craft}
 Clothing and body from Appearance stay true (look and worn clothes, not a mandate to keep held props in hand). A portrait pose is not an action this turn. Do not put an inventory item in someone's hands unless <user_action>, <history>, or combat already has it out.
 Speakers are NPCs from <active_entities> or Narrator, never the player.
 </output_contract>"""
@@ -229,18 +216,9 @@ Speakers are NPCs from <active_entities> or Narrator, never the player.
     else:
         speak = "Spoken dialogue is unmarked prose."
     return f"""<output_contract>
-Write grounded, direct prose with Strunk-style density: omit needless words, keep functional grammar.
 {speak} {thought} {action}
 Inside the prose itself: no headers, labels, markup, or meta commentary.
-CORE STYLE RULES:
-1. Omit needless words. Ban arbitrary similes ("like a [noun] that [verbs]"). Describe physical reality directly.
-2. Do not break sentences in two. Avoid choppy disconnected shorts; link related actions with conjunctions and relative clauses.
-3. Vary sentence architecture. Alternate longer compounds and direct assertions.
-4. Positive form. Ban "not X, but Y". State what is done.
-5. Emphatic ends. Place the operative noun or kinetic verb at the end of the sentence.
-6. Authentic dialogue. Ban screenplay one-liners, meta-commentary, and rapid-fire banter ping-pong. Characters speak with personal agendas, casual disfluencies, and mundane concerns.
-{scene_tag}Clothing and body from Appearance stay true (look and worn clothes, not a mandate to keep held props in hand). A portrait pose is not an action this turn. Do not put an inventory item in someone's hands unless <user_action>, <history>, or combat already has it out.
-</output_contract>"""
+{scene_tag}</output_contract>"""
 
 
 def _narrator_brief_from_context(context: Optional[dict] = None) -> str:
@@ -276,6 +254,42 @@ def _protocol_key_for_turn(tier: str, context: Optional[dict]) -> str:
     return "combat"
 
 
+_KERNEL_VOICE_LAW = re.compile(
+    r"6\.\s+VOICE\.\s+Follow <world_narrator_orders> for how the prose should sound\."
+    r"(?:\s+Use <style_constraints> only for what those orders do not cover\.)?",
+    re.MULTILINE,
+)
+
+
+def _voice_law_for_injected_blocks(kernel: str, *, brief: bool, inject_style: bool) -> str:
+    """Name only the voice blocks this compile actually emits."""
+    if not kernel:
+        return kernel
+    if brief and inject_style:
+        return kernel
+    if brief:
+        replacement = "6. VOICE. Follow <world_narrator_orders> for how the prose should sound."
+    elif inject_style:
+        replacement = "6. VOICE. Use <style_constraints> for how the prose should sound."
+    else:
+        replacement = ""
+    updated, n = _KERNEL_VOICE_LAW.subn(replacement, kernel, count=1)
+    if n:
+        return re.sub(r"\n{3,}", "\n\n", updated)
+    return kernel
+
+
+def _library_section_text(lib: dict, name: str) -> str:
+    block = lib.get(name) or {}
+    if isinstance(block, dict):
+        shipped = str(block.get("content") or "").strip()
+    else:
+        shipped = str(block or "").strip()
+    from engine.prompt_overrides import resolve_section
+
+    return resolve_section(name, shipped).strip()
+
+
 def _compile_system_prompt(
     tier: str,
     user_char: str,
@@ -289,37 +303,51 @@ def _compile_system_prompt(
     light: bool = False,
 ) -> str:
     """System text with a single active protocol block (no protocol bleed)."""
+    from engine.prompt_overrides import section_is_customized
+    from engine.user_input_segments import DEFAULT_PROSE_MARKERS, normalize_prose_markers
+
     lib = _load_prompt_library()
-    kernel = lib["kernel"]["content"].replace("{user_character}", user_char)
-    style = lib["style"]["content"]
-    proto_map = {
-        "social": lib["social"]["content"],
-        "combat": lib["combat"]["content"],
-        "dramatic": lib["dramatic"]["content"],
-    }
-    protocol = proto_map.get(protocol_key, lib["combat"]["content"])
-    parts = [kernel]
+    kernel = _library_section_text(lib, "kernel").replace("{user_character}", user_char)
+    style = _library_section_text(lib, "style")
+    protocol = _library_section_text(lib, protocol_key)
+    if not protocol:
+        protocol = _library_section_text(lib, "combat")
     brief = str(world_brief or "").strip()
-    if brief:
-        # After engine laws so hard rules stay authoritative; before protocol/style
-        # so world voice steers tone for the active scene state.
-        parts.append(f"<world_narrator_orders>\n{brief}\n</world_narrator_orders>")
-    parts.append(
-        compose_prose_markers_prompt_block(
-            markers,
-            audience="player" if structured else "output",
-        )
+    inject_style = True
+    if brief and not section_is_customized("style"):
+        # World orders own voice; shipped style only restates kernel laws.
+        inject_style = False
+    # Compact/light compiles omit the shipped style block. Recap lives in kernel rule 7.
+    style_text = ""
+    if inject_style:
+        if (compact or light) and not section_is_customized("style"):
+            style_text = ""
+        elif style:
+            style_text = style
+    kernel = _voice_law_for_injected_blocks(
+        kernel, brief=bool(brief), inject_style=bool(style_text)
     )
-    parts.append(protocol)
-    if compact:
-        parts.append(
-            "<style_constraints>\n"
-            "Positive form; no sitcom ping-pong or meta-banter; no em dashes. "
-            "Uneven, mundane dialogue.\n"
-            "</style_constraints>"
+    parts: list[str] = []
+    if kernel:
+        parts.append(kernel)
+    # Default quote/asterisk markers are already parsed into <user_action> XML.
+    # Only teach a legend when the host customized wrappers.
+    marker_table = normalize_prose_markers(markers)
+    if marker_table != normalize_prose_markers(DEFAULT_PROSE_MARKERS):
+        markers_block = compose_prose_markers_prompt_block(
+            marker_table,
+            audience="player",
         )
-    else:
-        parts.append(style)
+        if markers_block.strip():
+            parts.append(markers_block)
+    if protocol:
+        parts.append(protocol)
+    if style_text:
+        parts.append(style_text)
+    if brief:
+        # After engine style so world voice wins density/tone; before the
+        # output contract so format rules stay last.
+        parts.append(f"<world_narrator_orders>\n{brief}\n</world_narrator_orders>")
     parts.append(
         _output_contract_narration(
             markers,
@@ -367,9 +395,7 @@ def compile_system_prompt(
     protocol_key = _protocol_key_for_turn(tier, context)
     world_brief = _narrator_brief_from_context(context)
     markers = load_prose_markers()
-    from engine.narration_panels.schemas import structured_narration_enabled
-
-    structured = structured_narration_enabled(context)
+    structured = False
     allow_scene_update = False
     if context:
         try:
@@ -389,8 +415,11 @@ def compile_system_prompt(
         allow_scene_update,
         str((context or {}).get("_narration_output_mode") or ""),
         bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
-        12,  # bump when narration output contract / library.yaml revision changes
+        26,  # bump when narration output contract / library.yaml revision changes
     )
+    from engine.prompt_overrides import overrides_fingerprint
+
+    cache_key = cache_key + (overrides_fingerprint(),)
     cached = _SYSTEM_PROMPT_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -407,6 +436,19 @@ def compile_system_prompt(
         allow_scene_update=allow_scene_update,
         light=light,
     )
+    from engine.narration_panels.tagged_prose import (
+        compose_tagged_prose_output_contract,
+        replace_output_contract,
+    )
+
+    roster = (context or {}).get("characters") or []
+    contract = compose_tagged_prose_output_contract(
+        roster,
+        allow_scene_update=allow_scene_update,
+        light=light,
+        player_name=user_char,
+    )
+    result = replace_output_contract(result, contract)
     _SYSTEM_PROMPT_CACHE[cache_key] = result
     return result
 
@@ -423,7 +465,7 @@ def _baseline_world_rules_text(
     """Full static world.json string fields in sorted key order (deterministic baseline)."""
     rules = getattr(state, "world_rules", None) or {}
     if not rules:
-        return "No world-rule context loaded."
+        return ""
     skip = omit_keys or frozenset()
     chunks = []
     for key in sorted(rules.keys()):
@@ -432,7 +474,7 @@ def _baseline_world_rules_text(
         val = rules[key]
         if isinstance(val, str) and val.strip():
             chunks.append(f"## {key}\n{val.strip()}")
-    text = "\n\n".join(chunks) if chunks else "No world-rule context loaded."
+    text = "\n\n".join(chunks) if chunks else ""
     if max_chars is not None and len(text) > max_chars:
         return text[: max_chars - 40].rstrip() + "\n\n[… world rules truncated …]"
     return text
@@ -518,23 +560,25 @@ def _clamp_plain_text(text: str, max_chars: Optional[int]) -> str:
 
 
 def get_decision_system_prompt() -> str:
-    """Load NPC decision system prompt from engine/prompts/library.yaml."""
-    lib = _load_prompt_library()
-    decision_block = lib.get("decision") or {}
-    if isinstance(decision_block, dict):
-        return str(decision_block.get("content") or "").strip()
-    return str(decision_block).strip()
+    """NPC decision system prose, with host overrides applied."""
+    return get_prompt_library_section("decision")
 
 
 def get_prompt_library_section(name: str, *, default: str = "") -> str:
-    """Load a named ``content`` block from engine/prompts/library.yaml."""
+    """Named prose block: host override, else library.yaml, else ``default``."""
     lib = _load_prompt_library()
     block = lib.get(name) or {}
     if isinstance(block, dict):
         text = str(block.get("content") or "").strip()
     else:
         text = str(block or "").strip()
-    return text or default
+    shipped = text or default
+    from engine.prompt_overrides import SECTION_IDS, resolve_section
+
+    resolved = resolve_section(name, shipped).strip()
+    if name in SECTION_IDS:
+        return resolved
+    return resolved or default
 
 
 def get_prose_craft_authoring_prompt() -> str:
@@ -573,8 +617,8 @@ def get_time_elapsed_classifier_system_prompt() -> str:
     return get_prompt_library_section(
         "time_elapsed_classifier",
         default=(
-            "You classify whether narrative story time actually advanced this turn. "
-            "Return ONLY valid JSON with story_time_advanced, confidence, and reason."
+            "Affirm only when the prose performs a time cut or montage. "
+            "Reject plans, invitations, hypotheticals, questions, and scheduling."
         ),
     )
 
@@ -591,7 +635,7 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     preamble = (
         "This opening was already shown to the player as the session start. "
         "Continue from that situation; do not reprint or re-stage it.\n"
-        "Honor CURRENT LOCATION in <session_snapshot> for continuity. "
+        "Honor the place in <now> for continuity. "
         "If the beat clearly happens elsewhere, describe that place consistently in your narration."
     )
     return prompt_xml_block("starting_scenario", text, preamble=preamble, trailing_newlines=2)

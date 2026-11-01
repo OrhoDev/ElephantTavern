@@ -145,20 +145,61 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     assert "No additional technique constraints loaded." not in prompt
     assert "SCENE ROSTER (not a speaking checklist)" in prompt
     assert "ALLOWED TO ACT/SPEAK:" not in prompt
-    assert "Match <voice_reference>" in prompt
+    assert "Honor" in prompt and "<user_action>" in prompt
     assert "1d. DECISION:" not in prompt
     assert "Kernel law 1" not in prompt
     sample = "Don't say that name at the gate."
-    assert prompt.count(sample) == 1, "voice sample should appear once (voice_reference only)"
+    assert prompt.count(sample) == 0, "example lines are not injected"
     assert prompt.count("**Speech Style:**") >= 1
-    assert "<voice_reference>" in prompt
-    assert "**Speech style:**" not in prompt.split("<voice_reference>")[-1]
+    assert '<character name="Mira Ashford">' in prompt
+    assert "<voice_reference>" not in prompt
+    assert "[{'speaker'" not in prompt
+    assert "rp_style=" not in prompt
+    assert "DIRECTIVE: RESOLVE STATE" not in prompt
+    assert "No world-rule context loaded." not in prompt
+    assert prompt.count("Focus on 1-2 characters") == 1
     ren_sample = "Ash fog hides pickpockets"
     assert ren_sample not in prompt, "idle NPC already in narrator history should drop voice sample"
     assert len(prompt) < 22000, f"narrator user too large: {len(prompt)}"
     dbg = ctx.get("_last_prompt_budget_debug") or {}
     assert "estimated_tokens" in dbg
     assert "system_chars" in dbg
+
+
+def test_forbidden_speak_tail_defaults_on_and_drops_when_omitted(monkeypatch):
+    """The tail is the only player-autonomy ban left in the user prompt.
+
+    ET_NARRATOR_OMIT_FORBIDDEN_SPEAK=1 removes that one line and nothing else,
+    so a regen of the same beat can show whether the tail changes the prose.
+    """
+    monkeypatch.delenv("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK", raising=False)
+    social = build_prompt(_ashfallish_ctx(combat=False), "I ask Mira about the toll argument.")
+    combat = build_prompt(
+        _ashfallish_ctx(combat=True),
+        "I hold the runner.",
+        npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
+    )
+    for prompt in (social, combat):
+        assert prompt.count("FORBIDDEN TO ACT/SPEAK:") == 1
+        assert "FORBIDDEN TO ACT/SPEAK: Jordan Reed" in prompt
+
+    monkeypatch.setenv("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK", "0")
+    assert "FORBIDDEN TO ACT/SPEAK:" in build_prompt(
+        _ashfallish_ctx(combat=False), "I ask Mira about the toll argument."
+    )
+
+    monkeypatch.setenv("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK", "1")
+    social_off = build_prompt(_ashfallish_ctx(combat=False), "I ask Mira about the toll argument.")
+    combat_off = build_prompt(
+        _ashfallish_ctx(combat=True),
+        "I hold the runner.",
+        npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
+    )
+    for prompt in (social_off, combat_off):
+        assert "FORBIDDEN TO ACT/SPEAK:" not in prompt
+        assert "<user_action>" in prompt
+    assert social.replace("FORBIDDEN TO ACT/SPEAK: Jordan Reed\n", "") == social_off
+    assert combat.replace("FORBIDDEN TO ACT/SPEAK: Jordan Reed\n", "") == combat_off
 
 
 def test_narrator_combat_with_intent_keeps_allowed_act_line():
@@ -172,7 +213,7 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     assert "<combat_status>" in prompt
     assert "SCENE ROSTER (not a speaking checklist)" not in prompt
     assert "FORBIDDEN TO ACT/SPEAK:" in prompt
-    assert "Never write as the player" in prompt or "Kernel law 1" in prompt
+    assert "dodges it" in prompt
 
 
 def test_social_turn_frame_shorter_than_combat_with_intent():

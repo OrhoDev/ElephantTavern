@@ -8,18 +8,22 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 
-def test_split_at_turn_frame_regen_nonce_in_volatile():
+def test_split_keeps_world_head_stable_and_history_volatile():
     from engine.prompt_budget import split_narrator_prompt_at_turn_frame
 
-    stable_body = "<history>\nold\n</history>\n"
-    volatile_body = "<turn_frame>\n_regen_nonce=abc\n</turn_frame>"
-    full = stable_body + volatile_body
-    stable, volatile, dbg = split_narrator_prompt_at_turn_frame(full)
+    head = "<canon>\nsetting\n</canon>\n"
+    history = "<history>\nold\n</history>\n"
+    frame = "<turn_frame>\n_regen_nonce=abc\n</turn_frame>"
+    stable, volatile, dbg = split_narrator_prompt_at_turn_frame(head + history + frame)
     assert dbg["found"] is True
-    assert stable == stable_body
-    assert volatile == volatile_body
-    assert "_regen_nonce=abc" in volatile
+    assert dbg["marker"] == "<history>"
+    assert stable == head
+    assert volatile == history + frame
     assert "_regen_nonce" not in stable
+
+    longer = "<history>\nold\nnew\n</history>\n<turn_frame>\nother\n</turn_frame>"
+    stable_2, _, _ = split_narrator_prompt_at_turn_frame(head + longer)
+    assert stable_2 == stable
 
 
 def test_split_missing_marker_all_volatile():
@@ -41,7 +45,9 @@ def test_hard_cap_then_split_preserves_turn_frame():
     capped, _ = hard_cap_prompt(full, len(full) - 50)
     stable, volatile, dbg = split_narrator_prompt_at_turn_frame(capped)
     assert dbg["found"] is True
-    assert volatile.startswith("<turn_frame>")
+    assert "<turn_frame>" in volatile
+    assert "volatile tail" in volatile
+    assert "<turn_frame>" not in stable
 
 
 def test_fingerprint_stable_for_same_prefix_changes_with_history():
@@ -86,11 +92,21 @@ def test_narrator_prefix_kwargs_for_hop_resplit():
 
     hop = "sim<history></history><turn_frame>x</turn_frame>"
     kw = narrator_prefix_kwargs_for_hop("narrator", hop)
-    assert kw["prompt_stable"] == "sim<history></history>"
-    assert kw["prompt_volatile"] == "<turn_frame>x</turn_frame>"
+    assert kw["prompt_stable"] == "sim"
+    assert kw["prompt_volatile"] == "<history></history><turn_frame>x</turn_frame>"
     assert kw["enable_prefix_cache"] is True
     empty = narrator_prefix_kwargs_for_hop("intent", hop)
     assert empty == {}
+
+
+def test_analyst_prefix_kwargs_split_at_message():
+    from engine.prompt_prefix_cache import narrator_prefix_kwargs_for_hop
+
+    hop = "TYPES and Known Schema\nMessage: <current_turn>go</current_turn>"
+    kw = narrator_prefix_kwargs_for_hop("analyst", hop)
+    assert kw["prompt_stable"] == "TYPES and Known Schema\n"
+    assert kw["prompt_volatile"].startswith("Message:")
+    assert kw["enable_prefix_cache"] is True
 
 
 def test_should_use_prefix_cache_disabled_with_few_shot():
@@ -150,6 +166,19 @@ def test_gemini_registry_reuses_fingerprint(monkeypatch):
     assert dbg2.get("cache_hit") is True
     assert client.caches.create.call_count == 1
     clear_gemini_registry_for_tests()
+
+
+def test_merge_analyst_cache_keeps_narrator_hits():
+    from engine.prompt_prefix_cache import merge_analyst_cache_into_diagnostics
+
+    diag = {"cache_telemetry": {"cache_hit_tokens": 900}}
+    merge_analyst_cache_into_diagnostics(
+        diag,
+        {"extract_debug": {"cache_telemetry": {"cache_hit_tokens": 1200, "cache_miss_tokens": 80}}},
+    )
+    assert diag["cache_telemetry"]["cache_hit_tokens"] == 900
+    assert diag["cache_telemetry"]["analyst_cache_hit_tokens"] == 1200
+    assert diag["cache_telemetry"]["analyst_cache_miss_tokens"] == 80
 
 
 def test_openai_cache_status_json():

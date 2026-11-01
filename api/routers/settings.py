@@ -330,7 +330,9 @@ async def test_provider_route(provider: str, request: Request):
         test_anthropic,
         test_cerebras,
         test_cohere,
+        test_deepseek,
         test_gemini,
+        test_qwen,
         test_github_models,
         test_groq,
         test_mistral,
@@ -351,6 +353,8 @@ async def test_provider_route(provider: str, request: Request):
         "mistral": test_mistral,
         "github_models": test_github_models,
         "cohere": test_cohere,
+        "deepseek": test_deepseek,
+        "qwen": test_qwen,
         "ollama": test_ollama,
     }
 
@@ -448,12 +452,12 @@ def get_embedding_health(deep: bool = False):
     """Resolved embedding provider, fallback chain, and optional live probe."""
     from engine.model_config import load_embedding_config
     from engine.embedding import (
-        SQLITE_VEC_DIM,
         embed_text_with_meta,
         embedding_attempt_chain,
         resolve_embedding_settings,
         vec_dim_ok,
     )
+    from engine.memory.vec_index import index_status
 
     emb = load_embedding_config()
     cfg = {
@@ -484,11 +488,16 @@ def get_embedding_health(deep: bool = False):
             message = str(ex)
 
     expected = int(settings.dimensions or 0)
-    vec_indexable = expected == SQLITE_VEC_DIM
-    if configured and not vec_indexable and not message:
+    live = index_status()
+    live_width = int(live.get("width") or 0)
+    vec_indexable = bool(live_width) and expected == live_width and not live.get("rebuilding")
+    if live.get("rebuilding"):
+        target = int(live.get("target_width") or live_width or expected)
+        message = f"Rebuilding the semantic index at {target} dimensions."
+    elif configured and live_width and expected and expected != live_width and not message:
         message = (
-            f"Semantic index is {SQLITE_VEC_DIM}-d only. {expected}d vectors are stored "
-            "as metadata and skipped in event_vec until a rebuild."
+            f"Semantic index is {live_width}-d. "
+            f"A {expected}-d embedder rebuilds it from stored turns."
         )
 
     return {
@@ -500,7 +509,7 @@ def get_embedding_health(deep: bool = False):
         "deep": bool(deep),
         "dimensions": dim or settings.dimensions,
         "expected_dimensions": settings.dimensions,
-        "vec_index_dimensions": SQLITE_VEC_DIM,
+        "vec_index_dimensions": live_width,
         "vec_indexable": vec_indexable,
         "message": message,
         "chain": [s.model_key for s in chain],
@@ -528,4 +537,36 @@ def post_prose_markers(payload: dict):
             if role in body:
                 current[role] = body.get(role)
     return {"status": "ok", "markers": save_prose_markers(current)}
+
+
+@router.get("/settings/prompt_overrides")
+def get_prompt_overrides(request: Request):
+    """Host-local prose overrides for the prompt library."""
+    require_localhost(request)
+    from engine.prompt_overrides import public_payload
+
+    return {"status": "ok", **public_payload()}
+
+
+@router.post("/settings/prompt_overrides")
+def post_prompt_overrides(payload: dict, request: Request):
+    """Save or reset one prompt section. Blank text omits that block."""
+    require_localhost(request)
+    from engine.prompt_overrides import public_payload, reset_section, save_section
+
+    body = payload or {}
+    section = str(body.get("section") or "").strip()
+    try:
+        if body.get("reset"):
+            reset_section(section)
+        else:
+            if "text" not in body:
+                raise ValueError("text required")
+            text = body.get("text")
+            if text is None:
+                text = ""
+            save_section(section, text)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    return {"status": "ok", **public_payload()}
 

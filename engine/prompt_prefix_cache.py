@@ -37,7 +37,9 @@ def prompt_library_version() -> str:
         mtime = int(lib_path.stat().st_mtime)
     except OSError:
         mtime = 0
-    return f"{ENGINE_USER_PROMPT_FORMAT}:{mtime}"
+    from engine.prompt_overrides import overrides_fingerprint
+
+    return f"{ENGINE_USER_PROMPT_FORMAT}:{mtime}:{overrides_fingerprint()}"
 
 
 def prefix_cache_fingerprint(
@@ -90,13 +92,13 @@ def narrator_prefix_kwargs_for_hop(
     *,
     enable_prefix_cache: bool = True,
 ) -> dict:
-    """Re-split hop-capped narrator prompt for provider prefix caching."""
+    """Re-split hop-capped narrator or analyst prompt for provider prefix caching."""
     name = str(task or "").strip().lower()
-    if name != "narrator":
+    if name not in {"narrator", "analyst"}:
         return {}
-    from engine.prompt_budget import split_narrator_prompt_at_turn_frame
+    from engine.prompt_budget import split_task_prompt_for_prefix_cache
 
-    stable, volatile, dbg = split_narrator_prompt_at_turn_frame(hop_prompt)
+    stable, volatile, dbg = split_task_prompt_for_prefix_cache(name, hop_prompt)
     out: dict = {"enable_prefix_cache": bool(enable_prefix_cache)}
     if dbg.get("found"):
         out["prompt_stable"] = stable
@@ -104,22 +106,69 @@ def narrator_prefix_kwargs_for_hop(
     return out
 
 
+def merge_analyst_cache_into_diagnostics(
+    diagnostics: Optional[Dict[str, Any]],
+    analyst_out: Optional[Dict[str, Any]],
+) -> None:
+    """Copy extractor cache telemetry onto turn diagnostics without clobbering narrator hits."""
+    if not isinstance(diagnostics, dict) or not isinstance(analyst_out, dict):
+        return
+    debug = analyst_out.get("extract_debug")
+    cache = debug.get("cache_telemetry") if isinstance(debug, dict) else None
+    if not isinstance(cache, dict) or not cache:
+        return
+    tel = diagnostics.get("cache_telemetry")
+    merged = dict(tel) if isinstance(tel, dict) else {}
+    for key, value in cache.items():
+        dest = key if str(key).startswith("analyst_") else f"analyst_{key}"
+        merged[dest] = value
+    diagnostics["cache_telemetry"] = merged
+
+
+def _usage_attr(usage, name: str):
+    if isinstance(usage, dict):
+        return usage.get(name)
+    return getattr(usage, name, None)
+
+
+def _usage_int(usage, *names: str) -> int | None:
+    for name in names:
+        raw = _usage_attr(usage, name)
+        if raw is None or isinstance(raw, bool):
+            continue
+        if not isinstance(raw, (int, float, str)):
+            continue
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if n >= 0:
+            return n
+    return None
+
+
 def openai_usage_cache_fields(usage) -> dict:
     if not usage:
         return {}
-    details = getattr(usage, "prompt_tokens_details", None)
-    if not details:
-        return {}
-    cached = getattr(details, "cached_tokens", None)
-    if cached is None:
-        return {}
-    try:
-        n = int(cached)
-    except (TypeError, ValueError):
-        return {}
-    if n <= 0:
-        return {}
-    return {"cache_read_tokens": n}
+    out: dict = {}
+    hit = _usage_int(usage, "prompt_cache_hit_tokens", "cache_hit_tokens")
+    miss = _usage_int(usage, "prompt_cache_miss_tokens", "cache_miss_tokens")
+    details = _usage_attr(usage, "prompt_tokens_details")
+    cached = None
+    if details is not None:
+        cached = _usage_attr(details, "cached_tokens")
+        try:
+            cached = int(cached) if cached is not None else None
+        except (TypeError, ValueError):
+            cached = None
+    if hit is None and cached is not None and cached > 0:
+        hit = cached
+    if hit is not None and hit > 0:
+        out["cache_read_tokens"] = hit
+        out["cache_hit_tokens"] = hit
+    if miss is not None:
+        out["cache_miss_tokens"] = miss
+    return out
 
 
 def openai_cache_status_json(usage) -> str:
@@ -152,6 +201,8 @@ def merge_cache_telemetry(*status_strings: str) -> dict:
         for key in (
             "cache_creation_tokens",
             "cache_read_tokens",
+            "cache_hit_tokens",
+            "cache_miss_tokens",
             "cached_content_tokens",
             "cache_hit",
             "prefix_cache_skipped",

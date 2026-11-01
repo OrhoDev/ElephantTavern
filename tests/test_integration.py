@@ -101,8 +101,7 @@ class TestInjectionLayer:
         
         prompt = build_prompt(ctx, "Hello", npc_decisions="")
         
-        assert "[1] STATIC WORLD STATE" in prompt
-        assert "[2] DYNAMIC ENTITY STATE" in prompt
-        # Attributes render grouped by prefix.
-        assert "Mira: [vitals] health=100" in prompt
-        assert "[3] ACTIVE RELATIONS" in prompt
+        assert "<canon>" in prompt
+        assert "[2] DYNAMIC ENTITY STATE" not in prompt
+        assert "<now>" in prompt
+        assert "Forest" in prompt

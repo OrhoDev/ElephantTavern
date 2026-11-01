@@ -68,7 +68,7 @@ def test_social_map_omits_backstory_when_target_off_scene():
     ]
     smap = _build_scene_social_map(_ctx(chars))
     assert "Scott left for Toronto" not in smap
-    assert "No established relationships" in smap or "infer hostility" in smap
+    assert not str(smap or "").strip()
 
 
 def test_resolve_backstory_prefers_triples():

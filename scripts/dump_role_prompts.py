@@ -42,14 +42,6 @@ def _tag_sizes(text: str) -> Dict[str, int]:
     out: Dict[str, int] = {}
     for m in _TAG_RE.finditer(text or ""):
         out[m.group("tag").lower()] = len((m.group(2) or "").strip())
-    for key, marker in (
-        ("static_world_state", "[1] STATIC WORLD STATE"),
-        ("dynamic_entity_state", "[2] DYNAMIC ENTITY STATE"),
-        ("active_relations", "[3] ACTIVE RELATIONS"),
-    ):
-        block = _section_after(text, marker)
-        if block:
-            out[key] = len(block)
     return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
 

@@ -225,6 +225,16 @@ def build_decision_prompt(context, user_input):
 
     social_map = _build_scene_social_map(context)
     user_cn = user_character_label_for_prompt(context)
+    social_map_block = ""
+    social_map_rule = ""
+    if str(social_map or "").strip():
+        from engine.prompt_markup import prompt_xml_block
+
+        social_map_block = prompt_xml_block("social_map", social_map, trailing_newlines=2)
+        social_map_rule = (
+            f"- Enemies / <social_map>: marked enemies stay hostile; do not befriend {user_cn} "
+            "without support; do not attack allies unless betrayal is authored.\n"
+        )
 
     npc_blocks = []
     from engine.model_context import intent_text_limits, plan_context_pack
@@ -301,6 +311,16 @@ def build_decision_prompt(context, user_input):
         witnessed = witnessed_by_npc.get(npc_name, "")
         if witnessed:
             lines.append(_clamp_plain_text(witnessed, limits.get("history_chars", 800)))
+        from engine.private_knowledge import holder_private_text
+
+        # One shared prompt. Secret bodies stay only when a single NPC is in it.
+        private = holder_private_text(
+            context,
+            npc,
+            include_secret_bodies=len(scene_npcs) <= 1,
+        )
+        if private:
+            lines.append("**Only this person knows:**\n" + private)
         npc_blocks.append("\n".join(lines))
 
     npc_text = "\n\n".join(npc_blocks)
@@ -323,6 +343,9 @@ def build_decision_prompt(context, user_input):
         max_chars=int(limits["history_chars"]),
     )
 
+    from engine.ooc import author_note_prompt_block
+
+    author_block = author_note_prompt_block(context)
     ooc_note = str(context.get("_player_ooc") or "").strip()
     player_directive_block = ""
     if ooc_note:
@@ -344,15 +367,29 @@ def build_decision_prompt(context, user_input):
 
         scene_block = prompt_xml_block("scene", scene_label, trailing_newlines=2)
 
+    private_rule = (
+        '- A note under "Only this person knows" may shape that person\'s act only. '
+        "Do not give it to anyone else. To keep a fact private, encode concealment "
+        "in action/beat — do not quote the fact. To tell the player this turn, set "
+        "disclose to that fact's token (s1). Leave disclose null to keep it private.\n"
+        if "Only this person knows" in npc_text
+        else ""
+    )
+    combat_rule = (
+        "- Combat: damaged/energy-spent cast = tactical; Incapacitated = defeated (stop attacking them).\n"
+        if str(combat_status_text or "").strip()
+        else ""
+    )
+    directive_close = (
+        "Obey <player_directive>. Output ONLY the JSON object below:"
+        if ooc_note
+        else "Output ONLY the JSON object below:"
+    )
     prompt = f"""{scene_block}{history_block}<user_action>
 {format_user_action_for_prompt(user_cn, user_input)}
 </user_action>
 
-{player_directive_block}<social_map>
-{social_map}
-</social_map>
-
-<npcs>
+{author_block}{player_directive_block}{social_map_block}<npcs>
 {npc_text}
 </npcs>
 
@@ -363,12 +400,10 @@ def build_decision_prompt(context, user_input):
 {combat_status_text}
 
 [PLANNER CHECKLIST]
-- Enemies / <social_map>: marked enemies stay hostile; do not befriend {user_cn} without support; do not attack allies unless betrayal is authored.
-- Combat: damaged/energy-spent cast = tactical; Incapacitated = defeated (stop attacking them).
-- Progression / anti-loop: advance the beat; do not repeat approach/closing-in or the same action from <recent_history>.
+{social_map_rule}{private_rule}{combat_rule}- Progression / anti-loop: advance the beat; do not repeat approach/closing-in or the same action from <recent_history>.
 - Every `actor_id` must be copied exactly from <acting_npcs>. At most one action per actor.
 - BEAT: one plain note (tone/subtext/stakes) for the narrator. No quoted lines. No dialogue/speech/line fields.
-- Obey <player_directive> when present. Output ONLY the JSON object below:
+- {directive_close}
   {json_template}
 """
     from engine.model_context import fit_task_user_prompt

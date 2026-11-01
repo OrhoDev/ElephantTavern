@@ -218,36 +218,20 @@ def build_style_steering_block(
     context: Optional[dict],
     *,
     prefer: Optional[List[str]] = None,
-    exemplars: Optional[List[dict]] = None,
+    exemplars: Optional[List[dict]] = None,  # accepted for call-compat; not injected
 ) -> str:
-    """Narrator block: affirmative bullets plus raw liked pairs. Never /bad text."""
+    """Narrator block: affirmative prefer-bullets only. Liked turns are not few-shot."""
     if not steering_enabled(context):
         return ""
     ctx = context if isinstance(context, dict) else {}
     cache = ctx.get("style_steering_cache") if isinstance(ctx.get("style_steering_cache"), dict) else {}
     bullets = sanitize_prefer_bullets(prefer if prefer is not None else cache.get("prefer"))
-    pairs = exemplars
-    if pairs is None:
-        pairs = _load_exemplars(ctx, limit=2 if bullets else 1)
-    if not bullets and not pairs:
+    if not bullets:
         return ""
     lines = ["<style_steering>"]
-    if bullets:
-        lines.append("WRITE LIKE (from this player's feedback):")
-        for bullet in bullets:
-            lines.append(f"- {bullet}")
-        lines.append("")
-    if pairs:
-        lines.append("EXAMPLES (cadence only; new scene; do not copy plot, names, or props):")
-        for index, pair in enumerate(pairs, start=1):
-            user = str(pair.get("user_input") or "").strip()
-            narr = _exemplar_narration_for_prompt(str(pair.get("narration") or ""))
-            if user:
-                lines.append(f'[{index}] Player: "{user}"')
-            else:
-                lines.append(f"[{index}] Player: (unstated)")
-            if narr:
-                lines.append(f"    Reply: {narr}")
+    lines.append("WRITE LIKE (from this player's feedback):")
+    for bullet in bullets:
+        lines.append(f"- {bullet}")
     lines.append("</style_steering>")
     return "\n".join(lines) + "\n\n"
 

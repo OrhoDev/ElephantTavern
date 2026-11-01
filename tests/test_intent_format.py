@@ -106,7 +106,7 @@ def test_build_decision_prompt_includes_bounded_history():
     assert prompt.index("<recent_history>") < prompt.index("What now?")
 
 
-def test_build_prompt_includes_voice_reference_for_npcs():
+def test_build_prompt_omits_voice_sample_lines():
     sm = StateManager(world_name="standalone")
     player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
     kim_line = "Great. Another one of Scott's historical anomalies has arrived to break our windows."
@@ -134,7 +134,8 @@ def test_build_prompt_includes_voice_reference_for_npcs():
         "Hey Kim",
         npc_decisions=f"- Kim Pine: DO nods | BEAT {beat} | AT Joh",
     )
-    assert "<voice_reference>" in prompt
-    assert kim_line in prompt
+    assert "<voice_reference>" not in prompt
+    assert kim_line not in prompt
+    assert "Deadpan, sarcastic." in prompt
     assert "BEAT" in prompt.split("<resolved_npc_actions>")[-1]
     assert beat in prompt

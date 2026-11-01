@@ -28,6 +28,14 @@ def test_prompt_xml_block_omits_empty_body():
     out = prompt_xml_block("encounter", "Ren arrives.", trailing_newlines=0)
     assert out == "<encounter>\nRen arrives.\n</encounter>"
     assert prompt_xml_block("", "x") == ""
+    named = prompt_xml_block(
+        "character",
+        "**Psychology:** Dry.",
+        attrs={"name": 'Kim "Pine"'},
+        trailing_newlines=0,
+    )
+    assert named.startswith('<character name="Kim &quot;Pine&quot;">')
+    assert "**Psychology:** Dry." in named
 
 
 def test_narrator_turn_zero_starting_scenario_no_empty_pairs():

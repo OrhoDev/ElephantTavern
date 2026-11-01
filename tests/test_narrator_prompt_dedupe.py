@@ -125,7 +125,8 @@ def test_slim_deterministic_state_omits_status_and_voice(monkeypatch):
     }
     full = _build_deterministic_state_block(ctx, slim_for_narrator=False)
     slim = _build_deterministic_state_block(ctx, slim_for_narrator=True)
-    assert "status" in full.lower() or "mood" in full.lower()
+    assert "mood" not in full.lower()
+    assert "knowledge" in full.lower()
     assert "Voice [" in full
     assert "mood" not in slim.lower()
     assert "Voice [" not in slim

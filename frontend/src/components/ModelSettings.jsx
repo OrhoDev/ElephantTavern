@@ -4,7 +4,12 @@ import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import ProseMarkersFields from './play/ProseMarkersFields';
+import PromptLibraryFields from './play/PromptLibraryFields';
+import PromptGuidePanel from './settings/PromptGuidePanel';
 import { useNotifications } from '../context/NotificationContext';
+import StExtensionTry from '../home/StExtensionTry';
+import { isHostBrowser } from '../utils/pairToken';
+import { ST_EXTENSION_HOST_ENABLED } from '../utils/stExtensionHost';
 import {
     providerOptions,
 } from '../utils/modelGuide';
@@ -66,7 +71,7 @@ const TASK_LABELS = {
 
 const ALLOWED_PROVIDERS = [
     'cerebras', 'groq', 'sambanova', 'openrouter', 'mistral', 'github_models', 'cohere',
-    'gemini', 'ollama', 'anthropic', 'openai',
+    'deepseek', 'qwen', 'gemini', 'ollama', 'anthropic', 'openai',
 ];
 const CUSTOM_MODEL_VALUE = '__custom__';
 
@@ -168,6 +173,7 @@ function validateAssignments(task, assignments) {
 
 const EMBEDDING_PROVIDERS = [
     { id: 'auto', label: 'Auto' },
+    { id: 'bundled', label: 'Built-in' },
     { id: 'ollama', label: 'Ollama' },
     { id: 'openai', label: 'OpenAI' },
     { id: 'gemini', label: 'Gemini' },
@@ -175,6 +181,7 @@ const EMBEDDING_PROVIDERS = [
 
 const EMBEDDING_MODEL_DEFAULTS = {
     auto: '',
+    bundled: 'nomic-embed-text-v1.5-Q',
     ollama: 'nomic-embed-text',
     openai: 'text-embedding-3-small',
     gemini: 'gemini-embedding-001',
@@ -349,7 +356,7 @@ function AssignmentRow({
                     max={32000}
                     value={a.max_tokens}
                     onChange={(e) => onChange({ ...a, max_tokens: parseInt(e.target.value, 10) || 0 })}
-                    title="Max output tokens"
+                    title="Max output tokens. 0 means no cap."
                     aria-label="Max output tokens"
                 />
                 <input
@@ -401,7 +408,11 @@ const KEY_ORDER = [
     'CEREBRAS_API_KEY',
     'SAMBANOVA_API_KEY',
     'COHERE_API_KEY',
+    'DEEPSEEK_API_KEY',
+    'QWEN_API_KEY',
+    'QWEN_BASE_URL',
     'GITHUB_MODELS_TOKEN',
+    'ELEVENLABS_API_KEY',
     'OLLAMA_BASE_URL',
 ];
 
@@ -414,6 +425,8 @@ function providerStatusFromKeys(keysData, testFailures = {}) {
         mistral: { state: 'missing', detail: 'No API key.' },
         github_models: { state: 'missing', detail: 'No API key.' },
         cohere: { state: 'missing', detail: 'No API key.' },
+        deepseek: { state: 'missing', detail: 'No API key.' },
+        qwen: { state: 'missing', detail: 'No API key.' },
         gemini: { state: 'missing', detail: 'No API key.' },
         anthropic: { state: 'missing', detail: 'No API key.' },
         openai: { state: 'missing', detail: 'No API key.' },
@@ -585,7 +598,11 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                 {KEY_ORDER.map((keyName) => {
                     const row = keys[keyName] || {};
                     const provider = row.provider || '';
-                    const isUrl = keyName === 'OLLAMA_BASE_URL';
+                    const isUrl = keyName === 'OLLAMA_BASE_URL' || keyName === 'QWEN_BASE_URL';
+                    const urlPlaceholder = keyName === 'QWEN_BASE_URL'
+                        ? 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'
+                        : 'http://localhost:11434';
+                    const canTest = keyName !== 'QWEN_BASE_URL';
                     const isEditing = editing === keyName;
                     const isConfirming = confirmClear === keyName;
                     const flash = testFlash[provider];
@@ -609,7 +626,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                                 setDraft('');
                                             }
                                         }}
-                                        placeholder={isUrl ? 'http://localhost:11434' : 'Paste API key…'}
+                                        placeholder={isUrl ? urlPlaceholder : 'Paste API key…'}
                                         autoFocus
                                     />
                                 ) : (
@@ -618,7 +635,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                         className="et-ms-keys-preview-btn"
                                         onClick={() => {
                                             setEditing(keyName);
-                                            setDraft(isUrl ? (row.preview || 'http://localhost:11434') : '');
+                                            setDraft(isUrl ? (row.preview || urlPlaceholder) : '');
                                         }}
                                         title={row.set || isUrl ? 'Click to edit' : 'Click to set'}
                                     >
@@ -646,6 +663,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                     </>
                                 ) : (
                                     <>
+                                        {canTest ? (
                                         <GhostButton
                                             className="et-ms-keys-action"
                                             onClick={() => runTest(provider)}
@@ -653,6 +671,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                         >
                                             {testing[provider] ? '…' : 'Test'}
                                         </GhostButton>
+                                        ) : null}
                                         {row.set && !isUrl ? (
                                             isConfirming ? (
                                                 <>
@@ -666,7 +685,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                         ) : !row.set ? (
                                             <GhostButton
                                                 className="et-ms-keys-action"
-                                                onClick={() => { setEditing(keyName); setDraft(isUrl ? (row.preview || 'http://localhost:11434') : ''); }}
+                                                onClick={() => { setEditing(keyName); setDraft(isUrl ? (row.preview || urlPlaceholder) : ''); }}
                                             >
                                                 Set
                                             </GhostButton>
@@ -705,6 +724,7 @@ function TaskRow({
 }) {
     const { notify } = useNotifications();
     const [assignments, setAssignments] = useState(chain.assignments);
+    const [open, setOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [msg, setMsg] = useState('');
 
@@ -760,9 +780,24 @@ function TaskRow({
         }
     };
 
+    const costText = costLabel.kind === 'local'
+        ? 'local'
+        : costLabel.kind === 'free'
+            ? '$0'
+            : costLabel.text;
+
     return (
-        <div className="et-ms-task-row et-ms-task-row--open">
-            <div className="et-ms-task-title">
+        <div className={`et-ms-task-row${open ? ' et-ms-task-row--open' : ''}`}>
+            <button
+                type="button"
+                className="et-ms-task-head"
+                onClick={() => setOpen((value) => !value)}
+                aria-expanded={open}
+            >
+                <Icons.ChevronRight
+                    className={`et-select-arrow et-ms-task-arrow${open ? ' et-select-arrow--open' : ''}`}
+                    aria-hidden
+                />
                 <span className="et-ms-task-label">
                     {TASK_LABELS[task] || task}
                     {showHealth ? (
@@ -771,16 +806,15 @@ function TaskRow({
                         </span>
                     ) : null}
                 </span>
-                <span className="et-ms-task-cost">
-                    {costLabel.kind === 'local' ? (
-                        <span className="et-ms-free">local</span>
-                    ) : costLabel.kind === 'free' ? (
-                        <span className="et-ms-free">$0</span>
-                    ) : (
-                        costLabel.text
-                    )}
+                <span className="et-ms-task-model">
+                    <span className="et-ms-task-model__name">{primary.model || '—'}</span>
                 </span>
-            </div>
+                <span className="et-ms-task-fallbacks">{primary.provider || ''}</span>
+                <span className="et-ms-task-cost">
+                    {costLabel.kind === 'paid' ? costText : <span className="et-ms-free">{costText}</span>}
+                </span>
+            </button>
+            {open ? (
             <div className="et-ms-task-editor">
                 <div className="et-ms-assign-head" aria-hidden>
                     <span />
@@ -835,6 +869,7 @@ function TaskRow({
                     {msg ? <span className="et-ms-msg">{msg}</span> : null}
                 </div>
             </div>
+            ) : null}
         </div>
     );
 }
@@ -937,7 +972,6 @@ function BudgetSection({
     if (embedded) {
         return (
             <div className="et-ms-budget et-ms-budget--embedded">
-                <h4 className="et-ms-subsection-title">Token budget</h4>
                 {fields}
             </div>
         );
@@ -1094,60 +1128,15 @@ function EmbeddingSection({ apiBase, providerKeyStatus, hideTitle = false }) {
     );
 }
 
-function CostSummary({ config, embedded = false, localMode = false }) {
-    const rows = VISIBLE_TASKS
-        .map((task) => {
-            const chain = config[task];
-            if (!chain) return null;
-            const primary = chain.assignments[0];
-            const label = assignmentCostLabel(task, primary, localMode);
-            const numeric = assignmentIsLocal(primary, localMode) ? 0 : taskCost(task, primary);
-            return { task, label, numeric };
-        })
-        .filter(Boolean);
-
-    const total = rows.reduce((s, r) => s + r.numeric, 0);
-
-    const body = (
-        <>
-            {embedded ? <h4 className="et-ms-subsection-title">Estimated cost per turn</h4> : null}
-            <table className="et-ms-cost-table">
-                <tbody>
-                    {rows.map(({ task, label }) => (
-                        <tr key={task}>
-                            <td className="et-ms-cost-task">{TASK_LABELS[task]}</td>
-                            <td className="et-ms-cost-val">
-                                {label.kind !== 'paid' ? (
-                                    <span className="et-ms-free">{label.text}</span>
-                                ) : (
-                                    label.text
-                                )}
-                            </td>
-                        </tr>
-                    ))}
-                    <tr className="et-ms-cost-total">
-                        <td>Total per turn</td>
-                        <td className="et-ms-cost-val">{localMode ? <span className="et-ms-free">local</span> : fmt$(total)}</td>
-                    </tr>
-                    <tr className="et-ms-cost-total">
-                        <td>Per 100 turns</td>
-                        <td className="et-ms-cost-val">{localMode ? <span className="et-ms-free">local</span> : fmt$(total * 100)}</td>
-                    </tr>
-                </tbody>
-            </table>
-        </>
-    );
-
-    if (embedded) {
-        return <div className="et-ms-cost et-ms-cost--embedded">{body}</div>;
+function turnEstimate(taskSource, localMode) {
+    if (localMode) return 'local';
+    let total = 0;
+    for (const task of VISIBLE_TASKS) {
+        const primary = taskSource?.[task]?.assignments?.[0];
+        if (!primary || assignmentIsLocal(primary, localMode)) continue;
+        total += taskCost(task, primary);
     }
-
-    return (
-        <div className="et-ms-cost">
-            <h3 className="et-ms-section-title">Estimated cost per turn</h3>
-            {body}
-        </div>
-    );
+    return `${fmt$(total)} per turn`;
 }
 
 function MsCollapsiblePanel({
@@ -1189,6 +1178,23 @@ function MsCollapsiblePanel({
     );
 }
 
+const SETTINGS_TABS = [
+    { id: 'writing', label: 'Writing' },
+    { id: 'prompts', label: 'Prompts' },
+    { id: 'models', label: 'Models' },
+    ...(isHostBrowser() && ST_EXTENSION_HOST_ENABLED ? [{ id: 'extensions', label: 'Extensions' }] : []),
+];
+
+function initialSettingsTab() {
+    try {
+        const saved = sessionStorage.getItem('et-settings-tab');
+        if (SETTINGS_TABS.some((tab) => tab.id === saved)) return saved;
+    } catch {
+        /* ignore */
+    }
+    return 'writing';
+}
+
 export default function ModelSettings({
     apiBase,
     onResetSetup = null,
@@ -1200,6 +1206,8 @@ export default function ModelSettings({
     const [freeTierMsg, setFreeTierMsg] = useState('');
     const [switchingLocal, setSwitchingLocal] = useState(false);
     const [applyingFree, setApplyingFree] = useState(false);
+    const [promptGuideOpen, setPromptGuideOpen] = useState(false);
+    const [settingsTab, setSettingsTab] = useState(initialSettingsTab);
     const { catalogs, loading: catalogLoading, fetchCatalog } = useProviderModelCatalog(base);
 
     const handleTestResult = useCallback((provider, result) => {
@@ -1214,6 +1222,36 @@ export default function ModelSettings({
             void fetchCatalog(p, { refresh: true });
         }
     }, [fetchCatalog]);
+
+    const selectSettingsTab = useCallback((next) => {
+        if (!SETTINGS_TABS.some((tab) => tab.id === next)) return;
+        setSettingsTab(next);
+        try {
+            sessionStorage.setItem('et-settings-tab', next);
+        } catch {
+            /* ignore */
+        }
+    }, []);
+
+    useEffect(() => {
+        const onTab = (event) => {
+            selectSettingsTab(event.detail);
+        };
+        window.addEventListener('et-settings-tab', onTab);
+        return () => window.removeEventListener('et-settings-tab', onTab);
+    }, [selectSettingsTab]);
+
+    useEffect(() => {
+        if (settingsTab !== 'extensions' || !config) return undefined;
+        const mount = document.getElementById('et-st-extension-mount');
+        const dock = document.getElementById('et-st-extension-dock');
+        const home = document.getElementById('et-st-extension-home');
+        if (!mount || !dock) return undefined;
+        dock.appendChild(mount);
+        return () => {
+            if (home && mount.parentElement === dock) home.appendChild(mount);
+        };
+    }, [settingsTab, config]);
 
     const loadConfig = useCallback(async () => {
         try {
@@ -1273,23 +1311,68 @@ export default function ModelSettings({
     const taskSource = routingTaskSource(config);
 
     return (
-        <div className="et-ms-root">
-            <MsCollapsiblePanel title="Writing style" tourKey="settings-prose-markers" defaultOpen>
-                <ProseMarkersFields />
-            </MsCollapsiblePanel>
+        <div className={`et-ms-root${settingsTab === 'prompts' ? ' et-ms-root--prompts' : ''}`}>
+            <div className="et-ms-tabbar">
+                <div className="et-settings-tabs" role="tablist" aria-label="Settings">
+                    {SETTINGS_TABS.map((tab) => (
+                        <button
+                            key={tab.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={settingsTab === tab.id}
+                            className={`et-settings-tab et-btn${settingsTab === tab.id ? ' active' : ''}`}
+                            onClick={() => selectSettingsTab(tab.id)}
+                        >
+                            {tab.label}
+                        </button>
+                    ))}
+                </div>
+            </div>
 
-            <MsCollapsiblePanel title="API keys" tourKey="settings-keys">
+            {settingsTab === 'writing' ? (
+                <div data-et-tour="settings-prose-markers">
+                    <ProseMarkersFields />
+                </div>
+            ) : null}
+
+            {settingsTab === 'prompts' ? (
+                <div className="et-ms-tabpanel--prompts">
+                    <PromptLibraryFields
+                        apiBase={base}
+                        onGuide={() => setPromptGuideOpen(true)}
+                    />
+                </div>
+            ) : null}
+
+            {settingsTab === 'extensions' ? (
+                <div className="et-ms-extensions">
+                    <StExtensionTry />
+                    <section className="et-ms-extensions__settings">
+                        <h3 className="et-ms-subsection-title">Extension settings</h3>
+                        <div id="et-st-extension-dock" className="et-ms-extensions__dock" />
+                    </section>
+                </div>
+            ) : null}
+            <PromptGuidePanel open={promptGuideOpen} onClose={() => setPromptGuideOpen(false)} />
+
+            {settingsTab === 'models' ? (
+            <div className="et-ms-models">
+            <section data-et-tour="settings-keys">
+                <h3 className="et-ms-subsection-title">API keys</h3>
                 <ApiKeysSection
                     apiBase={base}
                     onKeysChanged={setKeysSnapshot}
                     onTestResult={handleTestResult}
                     hideTitle
                 />
-            </MsCollapsiblePanel>
+            </section>
 
-            <MsCollapsiblePanel title="Models" tourKey="settings-assign" defaultOpen>
-                <div className="et-ms-block">
-                    {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
+            <section data-et-tour="settings-assign">
+                <div className="et-ms-jobs-head">
+                    <div className="et-ms-jobs-title">
+                        <h3 className="et-ms-subsection-title">Jobs</h3>
+                        <span className="et-ms-cost-note">{turnEstimate(taskSource, localMode)}</span>
+                    </div>
                     <div className="et-ms-section-actions">
                         <GhostButton
                             type="button"
@@ -1305,62 +1388,54 @@ export default function ModelSettings({
                             disabled={applyingFree || switchingLocal || localMode}
                             onClick={() => applyFreeTier()}
                         >
-                            {applyingFree ? 'Applying…' : 'Use cheaper/free models'}
+                            {applyingFree ? 'Applying…' : 'Cheaper models'}
                         </GhostButton>
-                    </div>
-                </div>
-
-                <div className="et-ms-block et-ms-block--jobs">
-                    <div className="et-ms-jobs-head">
-                        <h4 className="et-ms-subsection-title">Jobs</h4>
                         <GhostButton type="button" onClick={refreshAllCatalogs}>
-                            Refresh model lists
+                            Refresh lists
                         </GhostButton>
                     </div>
-                    {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
-                        <TaskRow
-                            key={task}
-                            task={task}
-                            chain={taskSource[task]}
-                            config={config}
-                            apiBase={base}
-                            providerKeyStatus={providerKeyStatus}
-                            localMode={localMode}
-                            catalogs={catalogs}
-                            fetchCatalog={fetchCatalog}
-                            catalogLoading={catalogLoading}
-                            onSaved={loadConfig}
-                            onReset={loadConfig}
-                        />
-                    ))}
                 </div>
-
-                <div className="et-ms-block">
-                    <h4 className="et-ms-subsection-title">Embeddings</h4>
-                    <EmbeddingSection
+                {freeTierMsg ? <p className="et-ms-cost-note">{freeTierMsg}</p> : null}
+                {VISIBLE_TASKS.filter((t) => taskSource[t]).map((task) => (
+                    <TaskRow
+                        key={task}
+                        task={task}
+                        chain={taskSource[task]}
+                        config={config}
                         apiBase={base}
                         providerKeyStatus={providerKeyStatus}
-                        hideTitle
+                        localMode={localMode}
+                        catalogs={catalogs}
+                        fetchCatalog={fetchCatalog}
+                        catalogLoading={catalogLoading}
+                        onSaved={loadConfig}
+                        onReset={loadConfig}
                     />
-                    <div className="et-ms-usage-grid">
-                        <CostSummary config={taskSource} embedded localMode={localMode} />
-                        <BudgetSection
-                            apiBase={base}
-                            embedded
-                        />
-                    </div>
-                    {typeof onResetSetup === 'function' ? (
-                        <div className="et-ms-section-actions">
-                                <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: false })}>
-                                    Show Setup again
-                                </GhostButton>
-                                <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: true })}>
-                                    Clear keys &amp; Setup
-                                </GhostButton>
-                        </div>
-                    ) : null}
-                </div>
+                ))}
+            </section>
+
+            <MsCollapsiblePanel title="Embeddings" defaultOpen={false}>
+                <EmbeddingSection
+                    apiBase={base}
+                    providerKeyStatus={providerKeyStatus}
+                    hideTitle
+                />
             </MsCollapsiblePanel>
+            <MsCollapsiblePanel title="Context" defaultOpen={false}>
+                <BudgetSection apiBase={base} embedded />
+                {typeof onResetSetup === 'function' ? (
+                    <div className="et-ms-section-actions">
+                        <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: false })}>
+                            Show Setup again
+                        </GhostButton>
+                        <GhostButton type="button" onClick={() => onResetSetup({ clearKeys: true })}>
+                            Clear keys and Setup
+                        </GhostButton>
+                    </div>
+                ) : null}
+            </MsCollapsiblePanel>
+            </div>
+            ) : null}
         </div>
     );
 }

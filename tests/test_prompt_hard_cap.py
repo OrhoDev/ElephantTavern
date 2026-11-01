@@ -1,12 +1,12 @@
 """Final narrator prompt hard-cap regressions (D11)."""
 
-from engine.prompt_budget import hard_cap_prompt
+from engine.prompt_budget import hard_cap_prompt, narrator_user_char_cap
 
 
 def _prompt(middle: str) -> str:
     return (
         "<context_manifest>\nworld=test\n</context_manifest>\n"
-        "[1] STATIC WORLD STATE\nThe sky is red.\n"
+        "<canon>\nThe sky is red.\n</canon>\n"
         f"{middle}\n"
         "<turn_frame>\n"
         "<user_action>\nI open the sealed door.\n</user_action>\n"
@@ -72,12 +72,12 @@ def test_zero_cap_retains_legacy_unlimited_semantics():
 def _assembled_prompt() -> str:
     return (
         "<context_manifest>\nworld=ashfall_crossing\n</context_manifest>\n"
-        "[1] STATIC WORLD STATE\nThe caldera glows.\n"
-        "[2] DYNAMIC ENTITY STATE\nJordan Reed: [vitals] hp=40, energy=12\n"
-        "[3] ACTIVE RELATIONS\nJordan Reed -> Mira Ashford: wary\n"
+        "<canon>\nThe caldera glows.\n</canon>\n"
+        "<offscene_relations>\nJordan Reed -> Mira Ashford: wary\n</offscene_relations>\n"
         "<active_entities>\nJordan Reed — weary courier\n</active_entities>\n"
         "<logic_constraints>\nemember-lance requires line of sight\n</logic_constraints>\n"
         "<history>\n" + ("old turn prose\n" * 4_000) + "</history>\n"
+        "<now>\nPlace: The stall\nJordan Reed carrying the brass key\n</now>\n"
         "<turn_frame>\n"
         "<user_action>\nI open the sealed door.\n</user_action>\n"
         "[DIRECTIVE: RESOLVE STATE]\n"
@@ -91,8 +91,8 @@ def test_hard_cap_preserves_deterministic_state_over_history():
     capped, debug = hard_cap_prompt(prompt, 2_200)
 
     assert debug["truncated"] is True
-    assert "[2] DYNAMIC ENTITY STATE" in capped
-    assert "hp=40" in capped
+    assert "<now>" in capped
+    assert "brass key" in capped
     assert "<logic_constraints>" in capped
     assert "</logic_constraints>" in capped
     assert "<active_entities>" in capped
@@ -100,3 +100,48 @@ def test_hard_cap_preserves_deterministic_state_over_history():
     assert "I open the sealed door." in capped
     assert capped.count("<active_entities>") == capped.count("</active_entities>")
     assert capped.count("<logic_constraints>") == capped.count("</logic_constraints>")
+
+
+def test_retrieval_after_history_drops_before_state():
+    lore = "<immediate_lore>\n" + ("vow\n" * 3_000) + "</immediate_lore>\n"
+    prompt = (
+        "<canon>\nThe caldera glows.\n</canon>\n"
+        "<active_entities>\nJordan\n</active_entities>\n"
+        "<history>\nold\n</history>\n"
+        "<now>\nPlace: stall\n</now>\n"
+        + lore
+        + "<turn_frame>\n<user_action>\nI wait.\n</user_action>\n</turn_frame>\n"
+    )
+    capped, debug = hard_cap_prompt(prompt, 800)
+
+    assert debug["truncated"] is True
+    assert "<canon>" in capped
+    assert "<now>" in capped
+    assert "I wait." in capped
+    assert "<immediate_lore>" not in capped
+
+
+def test_system_prompt_consumes_the_narrator_window():
+    system = "S" * 18_000
+    assert narrator_user_char_cap(24_000, system) == 6_000
+    assert narrator_user_char_cap(100, "x" * 500) == 1
+
+
+def test_oversized_turn_frame_drops_whole_blocks_before_slicing():
+    bulky = "note " * 800
+    prompt = (
+        "<turn_frame>\n"
+        "<user_action>\nI wait.\n</user_action>\n"
+        f"<encounter>\n{bulky}</encounter>\n"
+        f"<voice_reference>\n{bulky}</voice_reference>\n"
+        f"<ensemble>\n{bulky}</ensemble>\n"
+        "[DIRECTIVE: RESOLVE STATE]\n"
+        "</turn_frame>\n"
+    )
+    capped, debug = hard_cap_prompt(prompt, 400)
+    assert len(capped) <= 400
+    assert "dropped_frame_blocks" in debug
+    assert "<encounter>" not in capped
+    assert capped.count("<turn_frame>") == capped.count("</turn_frame>")
+    assert capped.count("<user_action>") == capped.count("</user_action>")
+    assert "<" not in capped[capped.rfind(">") + 1 :] if ">" in capped else True

@@ -67,6 +67,14 @@ _export_module(_prompt_system)
 _export_module(_prompt_decision)
 _export_module(_prompt_assemble)
 
+from engine.context.prompts.blocks import (  # noqa: E402
+    _build_deterministic_state_block,
+    build_now_read,
+    global_inventory_prompt_block as _global_inventory_prompt_block,
+    narration_length_hint as _narration_length_hint,
+    session_atmosphere_block as _session_atmosphere_block,
+)
+
 # Must remain this module's binding so runtime._install_runtime_patch_bridge
 # can wrap it. Import after sibling export so assemble cannot overwrite it.
 from engine.session_store import search_session_turns  # noqa: F401

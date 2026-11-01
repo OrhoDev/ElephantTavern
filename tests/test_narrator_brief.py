@@ -35,4 +35,6 @@ def test_compile_injects_narrator_brief_as_world_orders():
     assert "Bryan Lee O'Malley cadence" in prompt
     assert "<world_narrator_orders>" in prompt
     assert "storyteller" in prompt.lower()
-    assert prompt.lower().index("storyteller") < prompt.index("<world_narrator_orders>")
+    assert prompt.lower().index("storyteller") < prompt.index("</world_narrator_orders>")
+    assert "<style_constraints>" not in prompt
+    assert prompt.index("</world_narrator_orders>") < prompt.index("<output_contract>")
