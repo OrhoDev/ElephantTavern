@@ -185,7 +185,11 @@ async def test_ollama() -> dict:
 
 async def test_openai_compat(provider: str) -> dict:
     """Test an OpenAI-compatible free-tier provider with a 1-token completion."""
-    from engine.openai_compat_config import get_openai_compat_provider
+    from engine.openai_compat_config import (
+        get_openai_compat_provider,
+        resolve_openai_compat_base_url,
+        resolve_openai_compat_model,
+    )
 
     spec = get_openai_compat_provider(provider)
     if not spec:
@@ -194,17 +198,21 @@ async def test_openai_compat(provider: str) -> dict:
     if not key:
         return {"ok": False, "error": "No API key configured"}
 
-    url = spec.base_url.rstrip("/") + "/chat/completions"
+    url = resolve_openai_compat_base_url(spec) + "/chat/completions"
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
         **dict(spec.extra_headers or {}),
     }
     payload = {
-        "model": spec.default_model,
+        "model": resolve_openai_compat_model(spec),
         "max_tokens": 8,
         "messages": [{"role": "user", "content": "Reply with exactly: ok"}],
     }
+    if str(provider or "").strip().lower() == "deepseek":
+        payload["thinking"] = {"type": "disabled"}
+    if str(provider or "").strip().lower() == "qwen":
+        payload["enable_thinking"] = False
     try:
         async with httpx.AsyncClient(timeout=API_TIMEOUT) as client:
             resp = await client.post(url, headers=headers, json=payload)
@@ -245,6 +253,14 @@ async def test_cohere() -> dict:
     return await test_openai_compat("cohere")
 
 
+async def test_deepseek() -> dict:
+    return await test_openai_compat("deepseek")
+
+
+async def test_qwen() -> dict:
+    return await test_openai_compat("qwen")
+
+
 async def test_all() -> dict:
     """Run all provider tests concurrently."""
     providers = [
@@ -258,6 +274,8 @@ async def test_all() -> dict:
         "mistral",
         "github_models",
         "cohere",
+        "deepseek",
+        "qwen",
         "ollama",
     ]
     coros = [
@@ -271,6 +289,8 @@ async def test_all() -> dict:
         test_mistral(),
         test_github_models(),
         test_cohere(),
+        test_deepseek(),
+        test_qwen(),
         test_ollama(),
     ]
     results = await asyncio.gather(*coros, return_exceptions=True)

@@ -189,7 +189,7 @@ def _rejects_sampling_params(model_id: str) -> bool:
 def _build_config(
     system: str,
     temperature: float,
-    max_tokens: int,
+    max_tokens: int | None,
     top_p=None,
     *,
     model_id: str = "",
@@ -198,11 +198,15 @@ def _build_config(
     from google.genai import types
     from engine.provider_json_schema import coerce_gemini_json_schema, pop_json_schema_kwargs
 
-    mt = max(int(max_tokens), 256)
     config_kw: dict = {
-        "max_output_tokens": mt,
         "safety_settings": _safety_settings(),
     }
+    try:
+        cap = int(max_tokens) if max_tokens is not None else 0
+    except (TypeError, ValueError):
+        cap = 0
+    if cap > 0:
+        config_kw["max_output_tokens"] = cap
     if not _rejects_sampling_params(model_id):
         config_kw["temperature"] = float(temperature)
         if top_p is not None:
@@ -232,6 +236,16 @@ def _build_config(
             config_kw["seed"] = int(seed)
         except (TypeError, ValueError):
             pass
+    # Flash rejects frequency_penalty / presence_penalty ("Penalty is not enabled").
+    kwargs.pop("frequency_penalty", None)
+    kwargs.pop("presence_penalty", None)
+    if not _rejects_sampling_params(model_id):
+        raw_k = kwargs.pop("top_k", None)
+        if raw_k is not None:
+            try:
+                config_kw["top_k"] = max(1, int(raw_k))
+            except (TypeError, ValueError):
+                pass
     return types.GenerateContentConfig(**config_kw)
 
 
@@ -341,6 +355,8 @@ def ask(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
+    if mt <= 0:
+        mt = None
     kw_copy = dict(kwargs)
     user_prompt, cache_name, cache_debug = _prepare_gemini_prefix_request(
         client,
@@ -405,6 +421,8 @@ async def ask_stream(
     model_id = (model or "").strip() or DEFAULT_MODEL
     temp = TEMPERATURE if temperature is None else float(temperature)
     mt = 1024 if max_tokens is None else int(max_tokens)
+    if mt <= 0:
+        mt = None
     kw_copy = dict(kwargs)
     user_prompt, cache_name, _cache_debug = _prepare_gemini_prefix_request(
         client,

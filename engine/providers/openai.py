@@ -1,4 +1,4 @@
-﻿"""
+"""
 OpenAI provider - thin wrapper around the OpenAI Chat Completions API.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as engine_groq and engine_local so all callers are uniform.
@@ -47,8 +47,13 @@ def _build_params(
         "model": model,
         "messages": messages,
         "temperature": float(temperature),
-        "max_tokens": int(max_tokens),
     }
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        cap = 0
+    if cap > 0:
+        params["max_tokens"] = cap
     if top_p is not None:
         params["top_p"] = float(top_p)
     if seed is not None:

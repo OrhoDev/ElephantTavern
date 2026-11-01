@@ -16,6 +16,7 @@ from engine.openai_compat_config import (
     STORY_MODELS,
     all_chat_providers,
     get_openai_compat_provider,
+    resolve_openai_compat_base_url,
 )
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,14 @@ _STATIC_OPENAI = (
     "text-embedding-3-small",
 )
 
+_STATIC_DEEPSEEK = (
+    "deepseek-flash",
+)
+
+_STATIC_QWEN = (
+    "qwen3.7-flash",
+)
+
 _STATIC_GROQ = (
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b",
@@ -118,6 +127,10 @@ def _static_catalog(provider: str, *, error: str | None = None) -> dict:
         ids.extend(x for x in _STATIC_OPENAI if x not in ids)
     elif p == "groq":
         ids.extend(x for x in _STATIC_GROQ if x not in ids)
+    elif p == "deepseek":
+        ids.extend(x for x in _STATIC_DEEPSEEK if x not in ids)
+    elif p == "qwen":
+        ids.extend(x for x in _STATIC_QWEN if x not in ids)
     models = [_model_row(i) for i in ids if i]
     if p == "openrouter":
         models = list(OPENROUTER_SYNTHETIC) + models
@@ -180,7 +193,7 @@ async def _fetch_openai_compat_models(provider: str, *, openrouter_query: str = 
     if not key and provider != "openrouter":
         return _static_catalog(provider, error="No API key configured")
 
-    url = spec.base_url.rstrip("/") + "/models"
+    url = resolve_openai_compat_base_url(spec) + "/models"
     if openrouter_query:
         url = f"{url}?{openrouter_query.lstrip('?')}"
     headers = {

@@ -256,6 +256,25 @@ def test_gemini_quota_exhausted_uses_long_cooldown():
     clear_provider_cooldown()
 
 
+def test_gemini_penalty_rejection_cools_the_provider():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        is_hard_client_schema_error,
+        note_provider_failure,
+        provider_in_cooldown,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "[Stream Error: 400 INVALID_ARGUMENT. {'error': {'code': 400, "
+        "'message': 'Penalty is not enabled for this model'}}]"
+    )
+    assert is_hard_client_schema_error(blob)
+    assert note_provider_failure("gemini", blob) is not None
+    assert provider_in_cooldown("gemini")
+    clear_provider_cooldown()
+
+
 def test_groq_schema_error_triggers_client_schema_cooldown():
     from engine.llm_router.cooldowns import (
         clear_provider_cooldown,
@@ -384,4 +403,67 @@ def test_ask_sync_exhausted_includes_exact_provider_errors():
     assert "RESOURCE_EXHAUSTED" in content
     assert "402" in content or "Payment required" in content
     assert "gemini" in content.lower()
+    assert "cursor" not in content.lower()
+    clear_provider_cooldown()
+
+
+def test_ask_sync_does_not_call_cursor_when_chain_fails():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "narrator": FallbackChain(
+            [ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=100, temperature=0.7)]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        return "API Error: 429 RESOURCE_EXHAUSTED", 0, 0, ""
+
+    with patch("engine.llm_router._provider_available", return_value=True), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ), patch("engine.dev_cursor_llm.cursor_dev_primary", return_value=True), patch(
+        "engine.dev_cursor_llm.cursor_dev_ask",
+        return_value=("Cursor must not run", 1, 1, "cursor_dev_ok"),
+    ) as cursor_ask:
+        content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
+
+    cursor_ask.assert_not_called()
+    assert content.startswith("[All providers failed for task 'narrator']")
+    clear_provider_cooldown()
+
+
+def test_ask_stream_does_not_call_cursor_when_chain_fails():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "narrator": FallbackChain(
+            [ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=100, temperature=0.7)]
+        )
+    }
+
+    async def gemini_fail():
+        yield "\n[Stream Error: 429 RESOURCE_EXHAUSTED]"
+
+    async def fake_call(assignment, prompt, system, **kw):
+        return gemini_fail()
+
+    async def _run():
+        with patch("engine.llm_router._provider_available", return_value=True), patch(
+            "engine.llm_router._call_provider_stream", side_effect=fake_call
+        ), patch("engine.dev_cursor_llm.cursor_dev_primary", return_value=True), patch(
+            "engine.dev_cursor_llm.cursor_dev_ask",
+            return_value=("Cursor must not run", 1, 1, "cursor_dev_ok"),
+        ) as cursor_ask:
+            chunks = []
+            async for piece in ask_stream("narrator", "prompt", routing_config=chain):
+                chunks.append(piece)
+        return chunks, cursor_ask
+
+    chunks, cursor_ask = asyncio.run(_run())
+    cursor_ask.assert_not_called()
+    text = "".join(chunks)
+    assert text.startswith("[All providers failed for task 'narrator']")
+    assert "Cursor must not run" not in text
     clear_provider_cooldown()

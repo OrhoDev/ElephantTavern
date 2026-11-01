@@ -102,6 +102,7 @@ def is_hard_client_schema_error(text: str) -> bool:
             "pattern uses unsupported regex",
             "pattern_unsupported_feature",
             "invalid request: response_format",
+            "penalty is not enabled",
         )
     )
 

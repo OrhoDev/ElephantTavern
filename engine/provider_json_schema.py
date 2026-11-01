@@ -98,9 +98,84 @@ def strip_lookaround_patterns(schema: Any) -> Any:
     return schema
 
 
+_WIRE_SIZE_CONSTRAINTS = frozenset({"minLength", "maxLength", "minItems", "maxItems"})
+_WIRE_NUMERIC_CONSTRAINTS = frozenset({"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"})
+_ANY_JSON_VALUE = {"type": ["string", "number", "boolean", "null", "object", "array"]}
+
+
+def strip_wire_size_constraints(schema: Any) -> Any:
+    """Drop length/item caps that Cohere rejects on json_schema.
+
+    Python still enforces narration length and the analyst extraction cap.
+    """
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for key, value in schema.items():
+            if key in _WIRE_SIZE_CONSTRAINTS or key in _WIRE_NUMERIC_CONSTRAINTS:
+                continue
+            out[key] = strip_wire_size_constraints(value)
+        return out
+    if isinstance(schema, list):
+        return [strip_wire_size_constraints(item) for item in schema]
+    return schema
+
+
+def strip_wire_patterns(schema: Any) -> Any:
+    """Drop ``pattern`` — Cohere rejects many RE2 patterns (dialogue ids, quotes).
+
+    Python still validates dialogue marker ids and quote-free speech text.
+    """
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for key, value in schema.items():
+            if key == "pattern":
+                continue
+            out[key] = strip_wire_patterns(value)
+        return out
+    if isinstance(schema, list):
+        return [strip_wire_patterns(item) for item in schema]
+    return schema
+
+
+def ensure_property_types(schema: Any) -> Any:
+    """Give every property schema a ``type`` (or anyOf/oneOf/$ref).
+
+    Empty ``{}`` property nodes make Cohere return
+    ``missing required field 'type'`` (e.g. analyst ``old_value``).
+    """
+    if isinstance(schema, dict):
+        out: Dict[str, Any] = {}
+        for key, value in schema.items():
+            out[key] = ensure_property_types(value)
+        props = out.get("properties")
+        if isinstance(props, dict):
+            fixed: Dict[str, Any] = {}
+            for name, node in props.items():
+                if not isinstance(node, dict):
+                    fixed[name] = node
+                    continue
+                if node.get("type") or node.get("anyOf") or node.get("oneOf") or node.get("$ref"):
+                    fixed[name] = node
+                elif not node:
+                    fixed[name] = dict(_ANY_JSON_VALUE)
+                else:
+                    typed = dict(node)
+                    typed["type"] = list(_ANY_JSON_VALUE["type"])
+                    fixed[name] = typed
+            out["properties"] = fixed
+        return out
+    if isinstance(schema, list):
+        return [ensure_property_types(item) for item in schema]
+    return schema
+
+
 def sanitize_openai_compatible_schema(schema: Dict[str, Any]) -> Dict[str, Any]:
     """Schema shape safe for Groq / Cohere / SambaNova / Cerebras json_schema mode."""
-    return strip_lookaround_patterns(schema)
+    return ensure_property_types(
+        strip_wire_patterns(
+            strip_wire_size_constraints(strip_lookaround_patterns(schema))
+        )
+    )
 
 
 def coerce_gemini_json_schema(schema: Any) -> Any:
@@ -159,11 +234,18 @@ def apply_groq_schema(
 
 
 def groq_json_schema_retry_payload(payload: dict) -> bool:
-    """Switch a failed json_schema request to json_object mode. Returns True if mutated."""
+    """Switch a failed json_schema request to json_object mode. Returns True if mutated.
+
+    Mutates only this request payload. The process flag is cleared at the start of
+    the next router hop so the downgrade does not replace that hop's json_schema.
+    """
     fmt = payload.get("response_format") or {}
-    if fmt.get("type") != "json_schema":
+    if not isinstance(fmt, dict) or fmt.get("type") != "json_schema":
         return False
-    payload["response_format"] = {"type": "json_object"}
+    updated = dict(payload)
+    updated["response_format"] = {"type": "json_object"}
+    payload.clear()
+    payload.update(updated)
     _schema_dropped.set(True)
     return True
 

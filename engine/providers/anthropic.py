@@ -1,4 +1,4 @@
-﻿"""
+"""
 Anthropic provider - thin wrapper around the Anthropic Messages API.
 Returns the same 4-tuple (content, prompt_tokens, completion_tokens, status)
 as engine_groq and engine_local so all callers are uniform.
@@ -19,6 +19,17 @@ import logging
 from engine.keys import get_key
 
 logger = logging.getLogger(__name__)
+
+# The Messages API requires max_tokens. 0 from routing means no product cap.
+_UNCAPPED_MAX_TOKENS = 32000
+
+
+def _required_max_tokens(max_tokens: int) -> int:
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        cap = 0
+    return cap if cap > 0 else _UNCAPPED_MAX_TOKENS
 
 
 def _stream_event_type(event) -> str:
@@ -155,7 +166,7 @@ def ask(
     schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
     create_kw: dict = {
         "model": model,
-        "max_tokens": int(max_tokens),
+        "max_tokens": _required_max_tokens(max_tokens),
         "temperature": float(temperature),
         "system": system_payload,
         "messages": messages,
@@ -245,7 +256,7 @@ async def ask_stream(
     schema, schema_name, _strict = pop_json_schema_kwargs(kwargs)
     stream_kw: dict = {
         "model": model,
-        "max_tokens": int(max_tokens),
+        "max_tokens": _required_max_tokens(max_tokens),
         "temperature": float(temperature),
         "system": system_payload,
         "messages": messages,

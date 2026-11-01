@@ -190,7 +190,7 @@ def test_schema_dropped_answer_kept_when_no_stronger_hop():
 def test_openai_compat_providers_are_not_prompt_only():
     from engine.llm_router.capabilities import StructuredOutputTier, resolve_tier
 
-    for prov in ("cerebras", "openrouter", "sambanova", "mistral"):
+    for prov in ("cerebras", "openrouter", "sambanova", "mistral", "deepseek", "qwen"):
         assert resolve_tier(prov, "any-model") == StructuredOutputTier.JSON_OBJECT
 
 

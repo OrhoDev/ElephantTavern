@@ -38,6 +38,28 @@ def test_gemini_36_config_omits_rejected_fields():
     assert dumped_ok.get("thinking_config", {}).get("include_thoughts") is False
 
 
+def test_gemini_35_forwards_regen_sampling():
+    from engine.engine_gemini import _build_config
+
+    cfg = _build_config(
+        "sys",
+        1.0,
+        400,
+        top_p=0.95,
+        model_id="gemini-3.5-flash",
+        seed=7,
+        frequency_penalty=0.5,
+        presence_penalty=0.8,
+        top_k=64,
+    )
+    dumped = cfg.model_dump(exclude_none=True)
+    assert dumped.get("temperature") == 1.0
+    assert dumped.get("seed") == 7
+    assert dumped.get("top_k") == 64
+    assert "frequency_penalty" not in dumped
+    assert "presence_penalty" not in dumped
+
+
 def test_extract_visible_text_skips_thought_parts_without_sdk_text():
     from types import SimpleNamespace
 

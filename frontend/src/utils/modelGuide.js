@@ -8,6 +8,8 @@ export const PROVIDER_OPTIONS = [
     { value: 'mistral', label: 'Mistral' },
     { value: 'github_models', label: 'GitHub Models' },
     { value: 'cohere', label: 'Cohere' },
+    { value: 'deepseek', label: 'DeepSeek' },
+    { value: 'qwen', label: 'Qwen' },
     { value: 'gemini', label: 'Google AI Studio' },
     { value: 'ollama', label: 'Ollama (local)' },
     { value: 'anthropic', label: 'Anthropic' },
@@ -226,6 +228,14 @@ export const MODEL_GUIDE = {
     'command-a-plus-05-2026': {
         user: 'Cohere Command A+',
         technical: 'Cohere compatibility API. Trial key, 1k calls/month.',
+    },
+    'deepseek-flash': {
+        user: 'DeepSeek Flash (paid)',
+        technical: 'DeepSeek V4.1 Flash. Optional story hop; thinking disabled on narrator by default.',
+    },
+    'qwen3.7-flash': {
+        user: 'Qwen 3.7 Flash (paid)',
+        technical: 'Alibaba Model Studio. Optional story hop; thinking disabled by default. Set QWEN_BASE_URL to the same region as the key.',
     },
 };
 

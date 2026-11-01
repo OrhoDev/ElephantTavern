@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 _last_llm_route: ContextVar[Optional[dict[str, Any]]] = ContextVar(
     "last_llm_route", default=None
 )
-_last_stream_usage: ContextVar[Optional[tuple[int, int]]] = ContextVar(
+_last_stream_usage: ContextVar[Optional[tuple]] = ContextVar(
     "last_stream_usage", default=None
 )
 # Optional async callable(dict) for live NDJSON status during long failover waits.
@@ -96,16 +96,33 @@ def _set_last_llm_route(
     })
 
 
-def set_last_stream_usage(prompt_tokens: int, completion_tokens: int) -> None:
+def set_last_stream_usage(
+    prompt_tokens: int,
+    completion_tokens: int,
+    cache: Optional[dict] = None,
+) -> None:
     """Providers set this after a streamed completion (usage may arrive on the final chunk)."""
-    _last_stream_usage.set((max(0, int(prompt_tokens or 0)), max(0, int(completion_tokens or 0))))
+    _last_stream_usage.set(
+        (
+            max(0, int(prompt_tokens or 0)),
+            max(0, int(completion_tokens or 0)),
+            dict(cache or {}),
+        )
+    )
 
 
 def get_last_stream_usage() -> tuple[int, int]:
     usage = _last_stream_usage.get()
     if usage:
-        return usage
+        return int(usage[0]), int(usage[1])
     return 0, 0
+
+
+def get_last_stream_cache() -> dict:
+    usage = _last_stream_usage.get()
+    if usage and len(usage) > 2 and isinstance(usage[2], dict):
+        return dict(usage[2])
+    return {}
 
 
 def clear_last_stream_usage() -> None:
@@ -184,6 +201,11 @@ def _provider_configured(provider: str, kwargs: dict) -> bool:
         return bool((get_key(spec.env_key) or "").strip())
     if provider == "ollama":
         return _ollama_available()
+    if provider == "local_openai":
+        from engine.local_state import acceptance
+
+        row = acceptance()
+        return bool(row.get("ready") and str(row.get("provider") or "") == "local_openai")
     return False
 
 
@@ -256,6 +278,32 @@ def _record_provider_failure(provider: str, error: str) -> None:
     note_provider_failure(provider, error)
 
 
+_SCHEMA_KW_KEYS = ("json_schema", "json_schema_name", "json_schema_strict")
+
+
+def _schema_kw_snapshot(kwargs: dict) -> dict:
+    return {key: kwargs[key] for key in _SCHEMA_KW_KEYS if key in kwargs}
+
+
+def _restore_schema_kw(kwargs: dict, snap: dict) -> None:
+    """Put the caller's schema request back and clear a prior hop's Groq downgrade."""
+    for key, value in snap.items():
+        kwargs[key] = value
+    try:
+        from engine.provider_json_schema import reset_schema_dropped
+
+        reset_schema_dropped()
+    except Exception:
+        pass
+
+
+def _narration_partial_acceptable(text: str) -> bool:
+    from engine.narration_panels.quality import narration_turn_acceptance
+
+    ok, _reason = narration_turn_acceptance({}, final_output=text, raw_response=text)
+    return bool(ok)
+
+
 _STREAM_ERROR_SUFFIX_RE = re.compile(r"\n?\[Stream Error:[^\]]*\]\s*$", re.IGNORECASE)
 
 
@@ -318,8 +366,17 @@ def _call_provider_sync(
         from engine.engine_groq import ask as _ask
         return _ask(prompt, system, **call_kwargs)
 
+    if provider in ("ollama", "local_openai"):
+        from engine.local_accept import base_url_for
+
+        base = base_url_for(provider, str(assignment.model or ""))
+        if base:
+            call_kwargs["base_url"] = base
     if provider == "ollama":
         from engine.engine_local import ask as _ask
+        return _ask(prompt, system, **call_kwargs)
+    if provider == "local_openai":
+        from engine.providers.local_openai import ask as _ask
         return _ask(prompt, system, **call_kwargs)
 
     if provider == "anthropic":
@@ -339,90 +396,6 @@ def _call_provider_sync(
         return _ask_compat(prompt, system, provider=provider, **call_kwargs)
 
     raise ValueError(f"Unknown provider: {provider!r}")
-
-
-def _try_cursor_dev_ask(
-    task: str,
-    prompt: str,
-    system: str,
-    kwargs: dict,
-    *,
-    require_ok: bool = True,
-) -> Optional[tuple[str, int, int, str]]:
-    """Call Cursor when configured. If require_ok, only return successful replies."""
-    from engine.dev_cursor_llm import cursor_dev_llm_enabled, cursor_dev_ask, cursor_dev_model_id
-
-    if not cursor_dev_llm_enabled(task):
-        return None
-    js = kwargs.get("json_schema") if isinstance(kwargs.get("json_schema"), dict) else None
-    out = cursor_dev_ask(
-        task,
-        prompt,
-        system,
-        max_tokens=kwargs.get("max_tokens"),
-        json_schema=js,
-    )
-    if require_ok and (not out or out[3] != "cursor_dev_ok"):
-        status = out[3] if out else "cursor_dev_failed"
-        logger.warning(
-            "[llm_router] task=%r cursor_dev unavailable (%s); continuing provider chain",
-            task,
-            status,
-        )
-        return None
-    return out
-
-
-def _finish_cursor_dev(
-    task: str,
-    content: str,
-    p: int,
-    c: int,
-    status: str,
-    *,
-    skipped: Optional[list] = None,
-    failed: Optional[list] = None,
-) -> tuple[str, int, int, str]:
-    from engine.dev_cursor_llm import cursor_dev_model_id
-
-    model = cursor_dev_model_id(task)
-    skipped = list(skipped or [])
-    failed = list(failed or [])
-    logger.info(
-        "[llm_router] task=%r using cursor_dev/%s%s",
-        task,
-        model,
-        f" (after: {', '.join(failed)})" if failed else "",
-    )
-    _set_last_llm_route(
-        "cursor_dev",
-        model,
-        task=task,
-        skipped=skipped,
-        failed=failed,
-        structured_output="cursor_dev",
-        schema_dropped=False,
-    )
-    try:
-        from engine.llm_debug import record_llm_response
-
-        record_llm_response(
-            task,
-            content,
-            p,
-            c,
-            status,
-            provider="cursor_dev",
-            model=model,
-            skipped=skipped,
-            failed=failed,
-            fallback_used=bool(skipped or failed),
-            structured_output="cursor_dev",
-            schema_dropped=False,
-        )
-    except Exception:
-        pass
-    return content, p, c, status
 
 
 def ask_sync(
@@ -497,19 +470,13 @@ def ask_sync(
             pass
         return content, p, c, status
 
-    from engine.dev_cursor_llm import cursor_dev_primary
-
-    if cursor_dev_primary():
-        cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
-        if cursor_out is not None:
-            content, p, c, status = cursor_out
-            return _finish_cursor_dev(task, content, p, c, status)
-
     # A schema-dropped answer is kept as the fallback result; only a later hop that
     # still enforces the schema is worth an extra call.
     held: Optional[tuple] = None
+    schema_snap = _schema_kw_snapshot(kwargs)
 
     for i, assignment in enumerate(chain.assignments):
+        _restore_schema_kw(kwargs, schema_snap)
         skip_reason = _provider_skip_reason(assignment.provider, kwargs)
         if skip_reason:
             skipped.append(f"{assignment.provider} ({skip_reason})")
@@ -576,13 +543,6 @@ def ask_sync(
     if held is not None:
         return _finish(*held)
 
-    cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
-    if cursor_out is not None:
-        content, p, c, status = cursor_out
-        return _finish_cursor_dev(
-            task, content, p, c, status, skipped=skipped, failed=failed
-        )
-
     if skipped:
         logger.error(
             f"[llm_router] task='{task}' exhausted fallbacks. "
@@ -628,8 +588,17 @@ async def _call_provider_stream(assignment, prompt, system, **kwargs):
     if provider == "groq":
         from engine.engine_groq import ask_stream as _ask_stream
         return _ask_stream(prompt, system, **call_kwargs)
+    if provider in ("ollama", "local_openai"):
+        from engine.local_accept import base_url_for
+
+        base = base_url_for(provider, str(assignment.model or ""))
+        if base:
+            call_kwargs["base_url"] = base
     if provider == "ollama":
         from engine.engine_local import ask_stream as _ask_stream
+        return _ask_stream(prompt, system, **call_kwargs)
+    if provider == "local_openai":
+        from engine.providers.local_openai import ask_stream as _ask_stream
         return _ask_stream(prompt, system, **call_kwargs)
     if provider == "anthropic":
         from engine.engine_anthropic import ask_stream as _ask_stream
@@ -666,22 +635,6 @@ async def ask_stream(
         yield f"[Routing error: unknown task '{task}']"
         return
 
-    from engine.dev_cursor_llm import cursor_dev_primary, cursor_dev_model_id
-
-    if cursor_dev_primary():
-        cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
-        if cursor_out is not None:
-            content, p, c, _status = cursor_out
-            set_last_stream_usage(p, c)
-            _finish_cursor_dev(task, content, p, c, _status)
-            # One shot: fake 160-char JSON chunks pause between narration and
-            # dialogue fields and look like the stream cut out mid-message.
-            text = str(content or "")
-            if text:
-                yield text
-            await asyncio.sleep(0)
-            return
-
     last_error: Optional[Exception] = None
     skipped: list[str] = []
     stream_fallback_log: list[dict[str, str]] = []
@@ -693,13 +646,17 @@ async def ask_stream(
     except Exception:
         pass
 
+    schema_snap = _schema_kw_snapshot(kwargs)
+
     for i, assignment in enumerate(chain.assignments):
+        _restore_schema_kw(kwargs, schema_snap)
         skip_reason = _provider_skip_reason(assignment.provider, kwargs)
         if skip_reason:
             skipped.append(f"{assignment.provider} ({skip_reason})")
             continue
 
         yielded = False
+        hop_buf: list[str] = []
         try:
             from engine.model_context import fit_prompt_for_hop
 
@@ -724,13 +681,15 @@ async def ask_stream(
                     _record_provider_failure(assignment.provider, failure)
                     raise RuntimeError(failure)
                 if safe:
-                    yield safe
+                    hop_buf.append(safe)
                     yielded = True
                 if failure:
                     raise RuntimeError(failure)
 
             if not yielded:
                 raise RuntimeError("empty stream response")
+            for piece in hop_buf:
+                yield piece
 
             resolved_model = _resolved_model(assignment, kwargs)
             schema_dropped = False
@@ -803,33 +762,63 @@ async def ask_stream(
             except Exception:
                 pass
             if yielded:
-                # The caller already holds this hop's partial text; a fallback hop would
-                # splice a second, unrelated answer onto it.
+                partial = "".join(hop_buf)
+                has_more = any(
+                    _provider_available(a.provider, kwargs)
+                    for a in chain.assignments[i + 1 :]
+                )
+                keep_partial = task != "narrator" or _narration_partial_acceptable(partial)
+                if keep_partial or not has_more:
+                    # A usable partial is the turn. A bad partial with no hop left
+                    # still stops here so two answers are not spliced together.
+                    if task == "narrator" and keep_partial and has_more:
+                        logger.info(
+                            "[llm_router] task=%r %s/%s partial narration kept",
+                            task,
+                            assignment.provider,
+                            resolved_model,
+                        )
+                    else:
+                        logger.warning(
+                            "[llm_router] task=%r %s/%s stream failed after partial output; not falling back",
+                            task,
+                            assignment.provider,
+                            resolved_model,
+                        )
+                    for piece in hop_buf:
+                        yield piece
+                    _set_last_llm_route(
+                        assignment.provider,
+                        resolved_model,
+                        task=task,
+                        skipped=skipped,
+                        failed=[
+                            f"{f.get('failed_provider')}: {f.get('error', '')[:80]}"
+                            for f in stream_fallback_log[:-1]
+                        ],
+                    )
+                    if isinstance(diagnostics, dict):
+                        if task == "narrator" and keep_partial:
+                            diagnostics["stream_partial_kept"] = dict(entry)
+                        else:
+                            diagnostics["stream_interrupted"] = dict(entry)
+                        if stream_fallback_log[:-1]:
+                            diagnostics.setdefault("stream_fallback_applied", []).extend(
+                                stream_fallback_log[:-1]
+                            )
+                        if skipped:
+                            diagnostics.setdefault("provider_skipped", []).extend(skipped)
+                    return
                 logger.warning(
-                    "[llm_router] task=%r %s/%s stream failed after partial output; not falling back",
+                    "[llm_router] task=%r %s/%s partial narration discarded; trying next hop",
                     task,
                     assignment.provider,
                     resolved_model,
                 )
-                _set_last_llm_route(
-                    assignment.provider,
-                    resolved_model,
-                    task=task,
-                    skipped=skipped,
-                    failed=[
-                        f"{f.get('failed_provider')}: {f.get('error', '')[:80]}"
-                        for f in stream_fallback_log[:-1]
-                    ],
-                )
                 if isinstance(diagnostics, dict):
-                    diagnostics["stream_interrupted"] = dict(entry)
-                    if stream_fallback_log[:-1]:
-                        diagnostics.setdefault("stream_fallback_applied", []).extend(
-                            stream_fallback_log[:-1]
-                        )
-                    if skipped:
-                        diagnostics.setdefault("provider_skipped", []).extend(skipped)
-                return
+                    diagnostics.setdefault("stream_partial_discarded", []).append(dict(entry))
+                hop_buf.clear()
+                continue
             has_more = any(
                 _provider_available(a.provider, kwargs)
                 for a in chain.assignments[i + 1 :]
@@ -853,31 +842,6 @@ async def ask_stream(
         for e in stream_fallback_log
         if isinstance(e, dict)
     ]
-    await _emit_stream_status(
-        type="status",
-        phase="narrator_fallback",
-        message="Primary narrator providers failed; trying Cursor fallback…",
-        failed=failed_hops[:4],
-    )
-    cursor_out = _try_cursor_dev_ask(task, prompt, system, kwargs, require_ok=True)
-    if cursor_out is not None:
-        content, p, c, status = cursor_out
-        set_last_stream_usage(p, c)
-        _finish_cursor_dev(
-            task,
-            content,
-            p,
-            c,
-            status,
-            skipped=skipped,
-            failed=failed_hops,
-        )
-        text = str(content or "")
-        if text:
-            yield text
-        await asyncio.sleep(0)
-        return
-
     yield _format_exhausted_message(
         task,
         skipped=skipped,

@@ -1,5 +1,5 @@
 """
-OpenAI-compatible chat providers (Cerebras, SambaNova, OpenRouter, Mistral, GitHub Models, Cohere).
+OpenAI-compatible chat providers (Cerebras, SambaNova, OpenRouter, Mistral, GitHub Models, Cohere, DeepSeek, Qwen).
 Returns the same 4-tuple as engine_groq / engine_openai.
 """
 
@@ -8,16 +8,37 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import AsyncIterator, Dict, List, Optional
+import time
+from typing import Any, AsyncIterator, Dict, List, Optional
 
 import requests
 
 from engine.keys import get_key
-from engine.openai_compat_config import get_openai_compat_provider
+from engine.openai_compat_config import (
+    get_openai_compat_provider,
+    resolve_openai_compat_base_url,
+    resolve_openai_compat_model,
+)
 
 logger = logging.getLogger(__name__)
 
 TEMPERATURE = 0.5
+
+
+def _stash_openrouter_repetition_penalty(params: dict) -> None:
+    """Move OpenRouter ``repetition_penalty`` into ``extra_body``.
+
+    The OpenAI SDK rejects that kwarg on ``chat.completions.create``. ``extra_body``
+    is merged onto the JSON body, which is where OpenRouter reads the field.
+    Raw HTTP streaming keeps the top-level key from ``_apply_provider_sampling_params``.
+    """
+    if "repetition_penalty" not in params:
+        return
+    extra = params.get("extra_body")
+    if not isinstance(extra, dict):
+        extra = {}
+        params["extra_body"] = extra
+    extra["repetition_penalty"] = params.pop("repetition_penalty")
 
 
 def _apply_provider_sampling_params(
@@ -42,6 +63,68 @@ def _apply_provider_sampling_params(
         params["frequency_penalty"] = float(frequency_penalty)
     if presence_penalty is not None:
         params["presence_penalty"] = float(presence_penalty)
+
+
+def _apply_deepseek_thinking(params: dict, *, provider: str, kwargs: dict) -> None:
+    """Narrator default: thinking off. Pass enable_thinking=True to opt in."""
+    if str(provider or "").strip().lower() != "deepseek":
+        return
+    extra = params.get("extra_body")
+    if not isinstance(extra, dict):
+        extra = {}
+        params["extra_body"] = extra
+    if isinstance(extra.get("thinking"), dict):
+        return
+    thinking = kwargs.pop("thinking", None)
+    enable = bool(kwargs.pop("enable_thinking", False))
+    if thinking is None:
+        thinking = {"type": "enabled" if enable else "disabled"}
+    extra["thinking"] = thinking
+
+
+def _apply_qwen_thinking(params: dict, *, provider: str, kwargs: dict) -> None:
+    """DashScope compatible-mode: ``enable_thinking`` defaults off for narrator."""
+    if str(provider or "").strip().lower() != "qwen":
+        return
+    extra = params.get("extra_body")
+    if not isinstance(extra, dict):
+        extra = {}
+        params["extra_body"] = extra
+    if "enable_thinking" in extra:
+        kwargs.pop("enable_thinking", None)
+        return
+    extra["enable_thinking"] = bool(kwargs.pop("enable_thinking", False))
+
+
+def normalize_openai_image_parts(images) -> List[Dict[str, Any]]:
+    """OpenAI-compat ``image_url`` parts from URLs, data-URLs, or ``{url: ...}``."""
+    parts: List[Dict[str, Any]] = []
+    if not images:
+        return parts
+    raw_list = images if isinstance(images, (list, tuple)) else [images]
+    for raw in raw_list:
+        url = ""
+        if isinstance(raw, str):
+            url = raw.strip()
+        elif isinstance(raw, dict):
+            inner = raw.get("image_url")
+            if isinstance(inner, dict):
+                url = str(inner.get("url") or "").strip()
+            elif isinstance(inner, str):
+                url = inner.strip()
+            if not url:
+                url = str(raw.get("url") or "").strip()
+        if url:
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+    return parts
+
+
+def _merge_extra_body_into_http_payload(payload: dict) -> None:
+    """SDK uses extra_body; raw HTTP PUT those fields on the JSON body."""
+    extra = payload.pop("extra_body", None)
+    if isinstance(extra, dict) and extra:
+        for key, value in extra.items():
+            payload.setdefault(key, value)
 
 
 def _apply_openrouter_route(
@@ -84,17 +167,40 @@ def _build_messages(
     prompt_stable: str | None = None,
     prompt_volatile: str | None = None,
     enable_prefix_cache: bool = True,
-) -> List[Dict[str, str]]:
-    from engine.prompt_prefix_cache import combine_prompt_parts
+    images=None,
+) -> List[Dict[str, Any]]:
+    """Stable text first, volatile last — DeepSeek/OpenAI prefix cache needs that order.
+
+    DeepSeek does not take Anthropic ``cache_control``. Hits are implicit prefix
+    units: keep the system string and the start of the user message byte-identical
+    across hops, and never insert an empty system message.
+    """
+    from engine.prompt_prefix_cache import combine_prompt_parts, should_use_prefix_cache
 
     user_text = str(prompt or "")
-    if prompt_stable is not None and prompt_volatile is not None:
+    have_parts = prompt_stable is not None and prompt_volatile is not None
+    if have_parts and should_use_prefix_cache(
+        enabled=enable_prefix_cache,
+        stable=str(prompt_stable),
+        volatile=str(prompt_volatile),
+        few_shot=few_shot,
+    ):
         user_text = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
-    messages: List[Dict[str, str]] = [{"role": "system", "content": system or ""}]
+    elif have_parts:
+        user_text = combine_prompt_parts(str(prompt_stable), str(prompt_volatile))
+    messages: List[Dict[str, Any]] = []
+    system_text = str(system or "")
+    if system_text.strip():
+        messages.append({"role": "system", "content": system_text})
     if few_shot:
         messages.append({"role": "user", "content": str(few_shot["input"])})
         messages.append({"role": "assistant", "content": str(few_shot["output"])})
-    messages.append({"role": "user", "content": user_text})
+    image_parts = normalize_openai_image_parts(images)
+    if image_parts:
+        user_content: Any = [{"type": "text", "text": user_text}, *image_parts]
+    else:
+        user_content = user_text
+    messages.append({"role": "user", "content": user_content})
     return messages
 
 
@@ -108,7 +214,7 @@ def _build_client(spec, api_key: str):
     default_headers = dict(spec.extra_headers or {})
     return _openai.OpenAI(
         api_key=api_key,
-        base_url=spec.base_url,
+        base_url=resolve_openai_compat_base_url(spec),
         default_headers=default_headers or None,
     )
 
@@ -134,11 +240,12 @@ def ask(
         return err, 0, 0, ""
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
-    model_id = (model or "").strip() or spec.default_model
+    model_id = resolve_openai_compat_model(spec, model)
     or_model_route = kwargs.pop("or_model_route", None)
     prompt_stable = kwargs.pop("prompt_stable", None)
     prompt_volatile = kwargs.pop("prompt_volatile", None)
     enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
+    images = kwargs.pop("images", None)
     params: dict = {
         "model": model_id,
         "messages": _build_messages(
@@ -148,10 +255,16 @@ def ask(
             prompt_stable=prompt_stable,
             prompt_volatile=prompt_volatile,
             enable_prefix_cache=enable_prefix_cache,
+            images=images,
         ),
         "temperature": float(temperature),
-        "max_tokens": int(max_tokens),
     }
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        cap = 0
+    if cap > 0:
+        params["max_tokens"] = cap
     if top_p is not None:
         params["top_p"] = float(top_p)
     if seed is not None:
@@ -164,6 +277,10 @@ def ask(
         presence_penalty=presence_penalty,
         repetition_penalty=rep_pen,
     )
+    if str(provider or "").strip().lower() == "openrouter":
+        _stash_openrouter_repetition_penalty(params)
+    _apply_deepseek_thinking(params, provider=provider, kwargs=kwargs)
+    _apply_qwen_thinking(params, provider=provider, kwargs=kwargs)
 
     _apply_openrouter_route(
         params,
@@ -179,6 +296,7 @@ def ask(
         apply_openai_compatible_schema(params, schema, schema_name, strict=strict)
 
     try:
+        t0 = time.monotonic()
         client = _build_client(spec, key)
         response = client.chat.completions.create(**params)
         content = response.choices[0].message.content or ""
@@ -188,7 +306,15 @@ def ask(
         from engine.prompt_prefix_cache import openai_cache_status_json
 
         status = openai_cache_status_json(usage)
-        logger.debug("[%s] %s → %sP / %sC", provider.upper(), model_id, p_tok, c_tok)
+        latency_ms = int((time.monotonic() - t0) * 1000)
+        logger.debug(
+            "[%s] %s → %sP / %sC %sms",
+            provider.upper(),
+            model_id,
+            p_tok,
+            c_tok,
+            latency_ms,
+        )
         return content, p_tok, c_tok, status
     except Exception as exc:
         status = getattr(exc, "status_code", None)
@@ -222,11 +348,12 @@ async def ask_stream(
         return
 
     key = (api_key or "").strip() or (get_key(spec.env_key) or "")
-    model_id = (model or "").strip() or spec.default_model
+    model_id = resolve_openai_compat_model(spec, model)
     or_model_route = kwargs.pop("or_model_route", None)
     prompt_stable = kwargs.pop("prompt_stable", None)
     prompt_volatile = kwargs.pop("prompt_volatile", None)
     enable_prefix_cache = kwargs.pop("enable_prefix_cache", True)
+    images = kwargs.pop("images", None)
     payload: dict = {
         "model": model_id,
         "messages": _build_messages(
@@ -236,12 +363,18 @@ async def ask_stream(
             prompt_stable=prompt_stable,
             prompt_volatile=prompt_volatile,
             enable_prefix_cache=enable_prefix_cache,
+            images=images,
         ),
         "temperature": float(temperature),
-        "max_tokens": int(max_tokens),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    try:
+        cap = int(max_tokens)
+    except (TypeError, ValueError):
+        cap = 0
+    if cap > 0:
+        payload["max_tokens"] = cap
     if top_p is not None:
         payload["top_p"] = float(top_p)
     if seed is not None:
@@ -255,12 +388,15 @@ async def ask_stream(
         repetition_penalty=rep_pen,
     )
 
+    _apply_deepseek_thinking(payload, provider=provider, kwargs=kwargs)
+    _apply_qwen_thinking(payload, provider=provider, kwargs=kwargs)
     _apply_openrouter_route(
         payload,
         provider=provider,
         model_id=model_id,
         or_model_route=or_model_route,
     )
+    _merge_extra_body_into_http_payload(payload)
 
     # The router picks the incremental JSON path based on this provider's declared
     # structured-output tier, so the schema has to reach the request here too.
@@ -270,7 +406,7 @@ async def ask_stream(
     if schema:
         apply_openai_compatible_schema(payload, schema, schema_name, strict=strict)
 
-    url = spec.base_url.rstrip("/") + "/chat/completions"
+    url = resolve_openai_compat_base_url(spec) + "/chat/completions"
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
@@ -298,12 +434,14 @@ async def ask_stream(
             return
 
         from engine.llm_router import set_last_stream_usage
+        from engine.prompt_prefix_cache import openai_usage_cache_fields
 
         # Force UTF-8: OpenRouter SSE often omits charset; requests then defaults to
         # ISO-8859-1 and curly quotes become mojibake (â€™ / â€”) in the UI.
         response.encoding = "utf-8"
         prompt_tokens = 0
         completion_tokens = 0
+        cache_fields: dict = {}
         for raw_line in response.iter_lines():
             if not raw_line:
                 continue
@@ -324,13 +462,16 @@ async def ask_stream(
             if usage:
                 prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
                 completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
+                fields = openai_usage_cache_fields(usage)
+                if fields:
+                    cache_fields.update(fields)
             choices = chunk.get("choices") or []
             if not choices:
                 continue
             delta = (choices[0].get("delta") or {}).get("content")
             if delta:
                 yield delta
-        set_last_stream_usage(prompt_tokens, completion_tokens)
+        set_last_stream_usage(prompt_tokens, completion_tokens, cache_fields)
     except Exception as exc:
         logger.error("[%s STREAM] %s: %s", provider.upper(), type(exc).__name__, exc)
         yield f"API Error: {exc}"

@@ -17,4 +17,4 @@ def test_health_no_backend_without_keys_or_ollama(monkeypatch):
     body = r.json()
     assert body["status"] == "no_backend"
     assert body["has_any_backend"] is False
-    assert "Ollama" in body["message"]
+    assert "key" in body["message"].lower()

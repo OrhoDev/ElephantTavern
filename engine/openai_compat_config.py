@@ -15,6 +15,8 @@ class OpenAICompatProvider:
     label: str
     prefix: str = ""
     extra_headers: Dict[str, str] = field(default_factory=dict)
+    base_url_env: str = ""
+    model_env: str = ""
 
 
 OPENAI_COMPAT_PROVIDERS: Dict[str, OpenAICompatProvider] = {
@@ -69,6 +71,28 @@ OPENAI_COMPAT_PROVIDERS: Dict[str, OpenAICompatProvider] = {
         default_model="command-a-plus-05-2026",
         label="Cohere",
     ),
+    # Paid story hop. Not on the free-tier preset; Settings / simple pickers only.
+    "deepseek": OpenAICompatProvider(
+        provider_id="deepseek",
+        env_key="DEEPSEEK_API_KEY",
+        base_url="https://api.deepseek.com",
+        default_model="deepseek-flash",
+        label="DeepSeek",
+        prefix="sk-",
+        base_url_env="DEEPSEEK_BASE_URL",
+        model_env="DEEPSEEK_MODEL",
+    ),
+    # Alibaba Cloud Model Studio. Key and base URL must be the same region.
+    "qwen": OpenAICompatProvider(
+        provider_id="qwen",
+        env_key="QWEN_API_KEY",
+        base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        default_model="qwen3.7-flash",
+        label="Qwen",
+        prefix="sk-",
+        base_url_env="QWEN_BASE_URL",
+        model_env="QWEN_MODEL",
+    ),
 }
 
 # Suggested router priority for free-tier narration / analyst fallbacks.
@@ -121,7 +145,10 @@ READY_PROVIDER_PRIORITY = (
     "github_models",
     "cerebras",
     "sambanova",
+    "deepseek",
+    "qwen",
     "ollama",
+    "local_openai",
 )
 
 # Structured JSON jobs (analyst / intent / referee / classifier): prefer providers
@@ -137,19 +164,26 @@ STRUCTURED_PROVIDER_PRIORITY = (
     "github_models",
     "cerebras",
     "sambanova",
+    "deepseek",
+    "qwen",
     "ollama",
+    "local_openai",
 )
 
 STORY_MODELS: Dict[str, str] = {
     **FREE_TIER_DEFAULT_MODELS,
     "openai": "gpt-4o",
     "anthropic": "claude-sonnet-4-6",
+    "deepseek": "deepseek-flash",
+    "qwen": "qwen3.7-flash",
 }
 
 FAST_MODELS: Dict[str, str] = {
     **FREE_TIER_FAST_MODELS,
     "openai": "gpt-4o-mini",
     "anthropic": "claude-haiku-4-5-20251001",
+    "deepseek": "deepseek-flash",
+    "qwen": "qwen3.7-flash",
 }
 
 
@@ -157,7 +191,39 @@ def get_openai_compat_provider(provider: str) -> Optional[OpenAICompatProvider]:
     return OPENAI_COMPAT_PROVIDERS.get(str(provider or "").strip().lower())
 
 
-LEGACY_CHAT_PROVIDERS = frozenset({"anthropic", "openai", "groq", "gemini", "ollama"})
+def resolve_openai_compat_base_url(spec: OpenAICompatProvider) -> str:
+    """Catalog default, or ``base_url_env`` when that variable is set."""
+    if spec.base_url_env:
+        from engine.keys import get_key
+
+        override = (get_key(spec.base_url_env) or "").strip()
+        if override:
+            return override.rstrip("/")
+    return str(spec.base_url or "").rstrip("/")
+
+
+def resolve_openai_compat_model(spec: OpenAICompatProvider, model: str = "") -> str:
+    """Assignment model, then ``model_env``, then catalog default."""
+    mid = str(model or "").strip()
+    if mid:
+        return mid
+    if spec.model_env:
+        from engine.keys import get_key
+
+        env_model = (get_key(spec.model_env) or "").strip()
+        if env_model:
+            return env_model
+    return str(spec.default_model or "").strip()
+
+
+LEGACY_CHAT_PROVIDERS = frozenset({
+    "anthropic",
+    "openai",
+    "groq",
+    "gemini",
+    "ollama",
+    "local_openai",
+})
 
 
 def all_chat_providers() -> frozenset[str]:

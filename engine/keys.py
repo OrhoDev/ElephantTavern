@@ -47,13 +47,20 @@ MANAGED_KEYS: dict[str, dict[str, str]] = {
     "CEREBRAS_API_KEY": {"provider": "cerebras", "label": "Cerebras", "prefix": "csk-"},
     "SAMBANOVA_API_KEY": {"provider": "sambanova", "label": "SambaNova", "prefix": ""},
     "COHERE_API_KEY": {"provider": "cohere", "label": "Cohere", "prefix": ""},
+    "DEEPSEEK_API_KEY": {"provider": "deepseek", "label": "DeepSeek", "prefix": "sk-"},
+    "QWEN_API_KEY": {"provider": "qwen", "label": "Qwen", "prefix": "sk-"},
+    "QWEN_BASE_URL": {"provider": "qwen_endpoint", "label": "Qwen base URL", "prefix": "http"},
     "GITHUB_MODELS_TOKEN": {"provider": "github_models", "label": "GitHub Models", "prefix": "github_pat_"},
+    "ELEVENLABS_API_KEY": {"provider": "elevenlabs", "label": "ElevenLabs", "prefix": ""},
     "OLLAMA_BASE_URL": {"provider": "ollama", "label": "Ollama URL", "prefix": "http"},
 }
 
 DEFAULT_VALUES = {
     "OLLAMA_BASE_URL": "http://localhost:11434",
+    "QWEN_BASE_URL": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
 }
+
+_URL_DISPLAY_KEYS = frozenset({"OLLAMA_BASE_URL", "QWEN_BASE_URL"})
 
 
 def load_keys() -> None:
@@ -88,9 +95,9 @@ def get_all_key_status() -> dict:
     """
     result: dict = {}
     for env_var, meta in MANAGED_KEYS.items():
-        if env_var == "OLLAMA_BASE_URL":
+        if env_var in _URL_DISPLAY_KEYS:
             raw = get_key(env_var)
-            display = raw or DEFAULT_VALUES["OLLAMA_BASE_URL"]
+            display = raw or DEFAULT_VALUES.get(env_var) or ""
             result[env_var] = {
                 "provider": meta["provider"],
                 "label": meta["label"],
