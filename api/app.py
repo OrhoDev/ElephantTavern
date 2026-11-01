@@ -18,17 +18,20 @@ from api.routers import (
     import_cards,
     import_chats,
     library,
+    local_setup,
     pair,
     play,
     rules,
     session,
     settings,
+    st_ext,
     studio,
+    tts,
     universe,
 )
 from api.pairing_gate import PairingMiddleware
 from engine.keys import get_key, get_ollama_base_url, load_keys
-from engine.paths import ensure_data_layout, frontend_dist_dir
+from engine.paths import ensure_data_layout, frontend_dist_dir, resource_root
 
 
 def _check_key_configuration() -> None:
@@ -76,10 +79,9 @@ def _run_startup() -> None:
     except Exception as ex:
         print(f"[memory] schema init: {ex}")
     try:
-        from engine.demo_session import seed_demo_session_if_needed, seed_demo_talk_session_if_needed
+        from engine.demo_session import seed_demo_session_if_needed
 
         seed_demo_session_if_needed()
-        seed_demo_talk_session_if_needed()
     except Exception as ex:
         print(f"[sessions] Demo seed skipped: {ex}")
 
@@ -112,6 +114,18 @@ def _run_startup() -> None:
 async def lifespan(_app: FastAPI):
     _run_startup()
     yield
+    try:
+        from engine.ollama_supervisor import stop_child
+
+        stop_child()
+    except Exception:
+        pass
+    try:
+        from engine.runtime_fetch import stop_kobold
+
+        stop_kobold()
+    except Exception:
+        pass
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -218,7 +232,18 @@ def create_app() -> FastAPI:
     app.include_router(universe.router, prefix="/api")
     app.include_router(library.router, prefix="/api")
     app.include_router(settings.router, prefix="/api")
+    app.include_router(local_setup.router, prefix="/api")
+    app.include_router(tts.router, prefix="/api")
     app.include_router(studio.router, prefix="/api/studio")
+    app.include_router(st_ext.router, prefix="/api")
+
+    @app.get("/scripts/extensions/{full_path:path}")
+    def st_extension_files(full_path: str):
+        return st_ext.serve_extension_file(full_path)
+
+    @app.get("/lib/{full_path:path}")
+    def st_public_lib(full_path: str):
+        return st_ext.serve_st_lib_file(full_path)
 
     _mount_frontend(app)
 
