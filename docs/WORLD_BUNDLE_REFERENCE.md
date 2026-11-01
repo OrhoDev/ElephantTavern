@@ -33,7 +33,6 @@ worlds/<world_slug>/
   techniques.json      # optional per-world technique patches (by id)
   items.json           # optional per-world item patches
   examples.json        # retired (ignored at runtime; see docs/whitepaper)
-  universe.json        # optional cross-session metadata
   characters/          # cast stubs or overrides (one file per id)
     <char_id>.json
   cover/               # optional cover image (Studio upload)

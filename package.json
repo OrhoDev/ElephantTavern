@@ -1,6 +1,6 @@
 {
   "name": "elephanttavern",
-  "version": "1.0.0",
+  "version": "0.9.0",
   "description": "ElephantTavern — rules-first RP engine (Python state kernel + LLM narrator, not a SillyTavern clone)",
   "main": "index.js",
   "scripts": {

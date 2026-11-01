@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-09-25.
+Last verified against the working tree: 2026-10-25.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -22,7 +22,7 @@ overrides are stored in SQLite and exposed through settings. `engine/llm_router`
 skips unconfigured or rate-limited providers, then records the winning
 provider/model plus skipped/failed hops on `diagnostics.llm_routes` (also in
 Diagnostics → Routes). Embeddings use a separate runtime chain in
-`engine/embedding.py` (`auto`: Ollama if up → OpenAI → Gemini → Ollama last).
+`engine/embedding.py` (`auto`: bundled Nomic ONNX when `models/nomic-embed-text-v1.5/` is present → Ollama if up → OpenAI → Gemini → Ollama last). The bundled model is 768-d `nomic-embed-text-v1.5-Q`. A missing file does not raise; the chain continues. Stored turns use the document prefix and lookups use the query prefix.
 
 Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
 normalize to the same systems). Enabled systems still skip LLM work when the turn
@@ -36,13 +36,63 @@ turn-0 narrator guidance, and are never auto-applied on Talk/Play.
 ## Architect seed ingest
 
 Studio Architect (`engine/studio/studio_analyst.py`) extracts character and world fields from a
-seed string, clipped at 14,000 characters. `POST /api/studio/analyst/seed-fetch`
-(`engine/studio/seed_fetch.py`) can resolve up to three `https://` links in that seed
-into article text — MediaWiki extracts for Wikipedia/Fandom, otherwise HTML stripped to
-article/main. The expanded text is written back into the seed so the author can trim it.
-Architect is not called until Generate runs on a seed with no remaining fetchable URLs.
-Fetched pages are untrusted import data, not a wiki crawl: https only, public hosts,
-size cap, no private or loopback targets. A failed fetch leaves the URL in the seed.
+seed string. Short notes with no URL stay on the single-call path. The Architect may fill any
+field the author could write by hand: world identity, opening line, narrator orders, lore,
+schema, techniques, items, locations, and characters, or the character card. It keeps the
+names and facts in the note. It may add only what follows from them, such as a voice for
+a stated manner, or a cost in the world's own terms for a named power. It does not invent
+a different setting or a proper name the note never gave. A short note can still fill a
+draft when the model returns nothing. A long note is not copied into lore.
+
+A seed that contains `https://` links is crawled by `crawl_url` in `engine/studio/seed_fetch.py`.
+The seed URL is the start page, and only that host is followed. Non-URL text beside the link
+(for example “Focus on Fallout 3 and New Vegas”) is author guidance: it scores which same-host
+links are fetched first, and it scopes which era, cast, or region to prefer during extraction.
+It is not a source of names and does not bypass the grounding gate. Existing https and SSRF
+checks stay. The walk is best-first: Python scores each discovered URL from the guidance,
+the path, the anchor text, a depth penalty, and junk penalties (login, cart, admin). A
+MediaWiki category linked from a fetched page expands to its articles and those articles
+are scored the same way. `robots.txt` is honored for the crawl; if it cannot be read, the
+crawl continues. A same-host `sitemap.xml` may add up to 50 extra URLs, scored before they
+are fetched. After the seed page is fetched, one Architect call may rank that page's
+candidate links. Invented URLs are dropped. If the call fails or times out, the Python
+scores stand. Thin hub pages still yield links but do not spend the character budget.
+No login and no other domains. The walk stops at depth 2, 40 fetches, about 80,000
+characters, or 90 seconds, so a slow site cannot wedge the API. World Architect runs in a
+worker thread so ping and Studio navigation stay up.
+
+The seed box does not receive the raw pages. The corpus is model input only. World
+Architect reads it in batches, merges by name, then Python drops a technique, item,
+location, character, or schema field unless its name occurs in the crawled text. The
+Architect writes the descriptions. Python does not replace them with the page lead.
+A cost or lore sentence is kept only when one crawled page supports it. A claim that
+borrows a name from a different page is cleared, and so is wiki meta (prototype notes,
+what the player does, an extractor describing its own job). Publication labels such as
+Genre, Publisher, and Developer are not schema fields. Category labels such as Apparel,
+Chem, or Skill Book are not items. A companion is filed as a character. A lore or draft
+field is dropped when it names something the crawl never contained (Eldoria, Arcane Pulse,
+Era Meteor Shower). A field the crawl does not support comes back as an empty list. No
+fallback draft is built from a crawl. A failed crawl returns an empty package plus
+`seed_error` and does not call the model.
+
+`POST /api/studio/analyst/seed-fetch` still resolves up to three links for the Fetch
+button and for character Architect, which reads one page rather than the crawl.
+MediaWiki hosts use TextExtracts, then `action=parse`. Other pages use readability,
+JSON-LD `articleBody`, or plain text. Open Graph descriptions are not article text.
+A page must yield at least ~400 characters of real prose. Character Architect returns
+`seed_error` and does not fill when that fetch fails.
+
+World Architect converts a successful crawl into preset lore keys only (`setting`,
+`factions`, `physics`, `physics_and_combat`, `combat`), plus `suggested_locations`,
+structured `suggested_techniques` (description, root, mechanism, output, limitation,
+cost), `suggested_items`, and `suggested_characters`. Crawled pages are untrusted import
+data: https only, public hosts, size cap, no private or loopback targets.
+
+`POST /api/studio/analyst/world` accepts an optional `world_id` so Studio can run the
+world Architect before the world folder exists. Suggested display/internal names fill
+empty identity fields only — never override a name the author already typed. World
+Architect prompts treat the seed as authoritative source material and must not invent
+an unrelated generic setting when wiki/series prose is present.
 
 ## Live turn sequence
 
@@ -60,7 +110,30 @@ Primary code:
 ### 2. Preflight and deterministic mechanics
 
 Slash commands can exit without an LLM. The pipeline normalizes player/OOC input and
-applies technique permission, energy, cooldown, and status checks in Python.
+applies technique permission, energy, cooldown, and status checks in Python. A standing
+author's note on `session_prefs.author_note` is injected every turn as `<author_note>`.
+A same-turn `(OOC: …)` remains `<player_directive>` and overrides the note where they conflict.
+Extension contributions (`engine/extensions/`) are injected beside that note as
+`<extension_prompt>`. A browser `setExtensionPrompt` with `ephemeral` false is kept
+by id on `context["_extension_prompts"]` and injected again on later turns until
+that extension replaces or clears it. Contributions with `position="in_chat"` are
+inserted into `<history>` at their requested `depth` via `split_extension_blocks`.
+Before `POST /api/turn`, the browser runner awaits registered manifest
+`generate_interceptor` callbacks (5s timeout) and resolves extension macros.
+One-turn notes stay on `_extension_ephemeral` and are consumed once. Extension
+message metadata (`st_extra` and `chat_metadata`) and `extension_settings` persist
+as non-authoritative projection state. The text is escaped and untrusted, the same as retrieved memory.
+It is not ledger truth. The summary extension writes only that block, and only when
+`systems.extension_summary` is on.
+When `systems.scene_plan` is on, one quiet call writes `context["_scene_plan"]` before
+narration and the assembler injects it as `<scene_plan>`. That note is untrusted prompt
+text for the current beat. It is not appended to history and the analyst does not treat
+it as a fact. A failed or empty plan does not stop narration.
+`POST /api/turn/choices` runs only when `systems.story_choices` is on, after the
+narration is already committed. It stores display lines on the turn entry. A click
+sends one line as an ordinary player turn. The list is not inventory, vitals, or memory.
+Look → Voice speaks the latest narration from this server (Windows speech, OpenAI, or
+ElevenLabs). The key stays on this computer. Auto-read is off until it is turned on.
 
 Primary code:
 
@@ -75,8 +148,9 @@ Player and NPC technique use share one commit path,
 blocking status, cooldown, then energy. Nothing is charged when a use is refused.
 The player path snapshots energy/cooldown *before* the charge
 (`snapshot_technique_charge_state`); `_build_rule_blocked_turn` restores that
-snapshot so a later hard-rule block does not keep the cost. The player receives a
-refusal as a turn error; a refused NPC use is stripped from the intent plan
+snapshot so a later hard-rule block does not keep the cost. A refused player use does not end the turn and does not charge energy or cooldown.
+Narration still runs. The refusal is a system note (`player_technique_rejection`),
+not an `ACCESS DENIED` error. A refused NPC use is stripped from the intent plan
 (`_apply_npc_technique_rules` also drops `beat`) and reported in
 `diagnostics.npc_technique_rejections`, so the narrator never dramatizes a move the
 mechanics rejected and the NPC never pays for one. The player-facing system panel
@@ -119,17 +193,18 @@ fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (diners, sidewalks, named markets) are registered on `context["session_locations"]` —
 session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
 only injects catalogued occupants. On a macro site change it drops inject locals
-of the departed site and clears the rest of the active cast except explicit
-co-travelers (`sync_cast_on_player_site_change`). Interior `same_site` moves do not
-clear the cast.
+of the departed site and `/spawn` arrivals there. People already with the player
+stay unless the extract places them elsewhere or the line names them as left
+behind (`sync_cast_on_player_site_change`). A missing location row is not a
+departure. Interior `same_site` moves do not clear the cast.
 
-When the analyst will run, preflight does not move the scene. Player-line travel
-regex (`apply_tier_a_location_move` / `resolve_turn_scene_move(..., allow_travel_regex=True)`)
-commits only after an analyst error, a worker timeout, or a stage that never ran,
-and only when the destination is an existing catalog or session node. An empty
-extract or a successful extract that omits `location.current` does not move the
-scene. Outdoor and weather prose is not a location. `/location` and a locked
-scene stay command writers.
+A player-line walk updates the scene before narration, including when the
+analyst will run. That preflight move is soft: occupancy runs, and the player's
+`location.current` stays for the analyst. If the extract commits a place, that
+place wins. If it does not, soft-travel finalize stamps the player on the scene
+the walk already set. Narrator `scene_update` still cannot invent a destination
+the player line did not establish. Outdoor and weather prose is not a location.
+`/location` and a locked scene stay command writers.
 **Unified resolve** (`engine/location/resolve.py::resolve_turn_scene_move`) picks one scene
 commit per turn when nothing committed yet: narrator `scene_update`
 label, then analyst player `location.current`, then player-line travel only when
@@ -183,6 +258,18 @@ Current behavior:
 - Analyst runs unless the systems toggle disables it; the fast-path flag does not
   directly prevent extraction. Classifier/analyst still need a working utility
   model route — empty gpt-oss completions are treated as router failures.
+- Social stage (`systems.social_stage`, default on): when a promise is already
+  open, Python injects that fact in `<social_stage>`. It does not list legal moves
+  or ask the narrator to close with a tag. A quiet turn omits the block. A
+  `<social_take>` the model still writes is stripped from chat; a missing tag is
+  `none`. Illegal tags become `none`. An open promise has no deadline. It is a
+  note between the two people. Python may keep `offer_promise` when the player
+  line offers one, and `break` when the player hedges. Long-term relations
+  (`dating` / `friend` / `enemy`) cannot come from Analyst extract.
+  Speech-gear social turns (`social_take` is `none`, no material signal) do
+  **not** skip Analyst by default. `social_take_speech` stays in the skip
+  helper and fires only when `systems.analyst_fast_path` is on. Strict Mode
+  still extracts and turns that opt-in off.
 
 See `engine/pipeline/dpr.py` (`resolve_dpr`, `_should_skip_referee`, `_should_skip_intent`).
 
@@ -214,17 +301,18 @@ The NPC-intent call receives:
 - Voice cues.
 - Combat state.
 
-Intent is a public ensemble coordinator: it does **not** receive private
-witnessed memory or authored secret bodies.  Secret revelations remain a
-deterministic lane (`tick_secret_reveals`) that evaluates authored
-flag/location/trust conditions and updates the session discovery ledger; it
-does not require another LLM call.  Authoring a private fact to affect NPC
-combat behavior requires a future private-per-NPC plan lane, not a shared
-prompt.
+Intent is an ensemble coordinator for combat with 2+ acting NPCs. It does
+**not** receive private witnessed memory. Secret bodies are included only when
+a single NPC is in that prompt. Two or more NPCs share one document, so those
+bodies stay out. A disclose token may still be set. Social DPR skips the
+planner; a locked secret does not buy a second call. `apply_intent_discloses` stamps the player before
+narrator assembly when intent already produced a disclose.
+`tick_secret_reveals` remains the deterministic authored
+flag/location/trust lane and does not require another LLM call.
 
 The model-facing contract is a small fixed JSON object:
 
-`{"environment":"","actions":[{"actor_id":"ren_carver","action":"...","beat":"...","target_id":null}]}`
+`{"environment":"","actions":[{"actor_id":"ren_carver","action":"...","beat":"...","target_id":null,"disclose":null}]}`
 
 `actor_id` must be an acting (non-defeated) roster identifier, not a mutable
 display name. Python retains the parsed action list through technique charging,
@@ -234,8 +322,8 @@ migration fallback; prose and arbitrary-map fallbacks are intentionally not.
 `normalize_intent_plan` still strips dialogue/speech/line keys. Intent requests
 pass a JSON Schema (`npc_intent_plan`) the same way narrator does; providers that
 cannot enforce schema still get prompt-only JSON and deterministic validation.
-Skip rules are unchanged: social DPR and a single acting NPC still omit the
-planner (narrator owns those turns).
+Skip rules: social DPR and a single acting NPC omit the planner
+(narrator owns those turns). A locked secret does not override that.
 
 Voice cues are short speech-style hints; card example lines stay on the narrator
 path. The user prompt omits narrator `message_format` markup and is hard-capped
@@ -252,56 +340,80 @@ state, fans out retrieval lanes, and assembles tagged narrator input.
 The prompt includes:
 
 - Stable system kernel, protocols, style, and one narration reply shape.
-  Structured turns ask for marker JSON only (`[[D1:Name]]` in `narration`,
-  spoken words in `dialogue[]`). `<prose_markers>` then describes how to read
-  the player's `<user_action>`, not how to write the reply. Legacy prose mode
-  still uses the wrappers as the reply format. Voice samples and dialogue-bank
-  lines are rendered as `[Name] words`, and prior narrator turns that were
-  stored as screenplay are replayed as the same JSON shape, so history does
-  not teach the format the contract forbids. Models at about 24B and under
+  Live narrator format is **tagged prose only** (`<Roster Name>spoken line</Roster Name>`
+  inline with staging; `tagged_prose_repair` normalizes screenplay, broken tags, and a
+  quoted line whose speaker is one person here, before segments/panels). Marker JSON is for intent/analyst/import, not the narrator reply.
+  `<prose_markers>` describes how to read the player's `<user_action>`, not how to write
+  the reply. Voice samples and dialogue-bank lines are rendered as `[Name] words`; history
+  does not re-align to marker JSON. Models at about 24B and under
   (and any narrator whose context window already compacts the system prompt)
-  get a shorter contract and a one-beat few-shot via `light_dialogue_contract`.
+  get a shorter format contract via `light_dialogue_contract`. The tagged
+  contract is format-only: no sample scene and no Strunk density rules.
   Marker settings still come from `GET/POST /api/settings/prose_markers`.
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- Scene, atmosphere, chronology (`<world_time>` whenever chrono is enabled), inventory, and session snapshot.
+- One `<now>` block after `<history>`: place, clock, weather, who is here, statuses, and open agendas. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
 - Permission-gated techniques (omitted from the narrator user prompt on social
   DPR when combat is inactive; `physics_and_combat` world rules and combat
   vitals/technique lines on character cards are masked the same way).
 - NCE lore.
 - Episodic memory and session recall.
 - Referenced/off-scene entity summaries.
-- Feedback and pinned memory. `/good` style steering shows liked turns as marker
-  JSON in `<style_steering>` (OOC asides stripped), not raw screenplay.
+- Feedback and pinned memory. `/good` style steering injects prefer-bullets only
+  (`WRITE LIKE`). Liked turns are not replayed as few-shot examples.
 - Recent role-tagged history.
 - Player action and OOC directive.
 - Resolved NPC intent.
-- Voice reference **or** dialogue-bank ensemble examples (not both at full size —
-  card `<voice_reference>` wins when present).
+- Each NPC's `speech_style` on the character card. Example dialogue lines are
+  not injected. Dialogue-bank ensemble examples are not injected either.
 - Turn-frame act/speak directive: in social mode with no resolved intent, the
-  roster is labeled as a non-checklist scene cast (LAW_7 idle actors) so the
-  narrator focuses on 1–2 speakers instead of roll-calling every NPC.
+  roster is labeled as a non-checklist scene cast so the narrator focuses on
+  1–2 speakers. Voice and format laws live on kernel / world orders /
+  `<output_contract>` and are not restated here.
 
 Live narrator and decision **system** texts are compiled from `engine/prompts/library.yaml`
-(`compile_system_prompt` and `get_decision_system_prompt`). The kernel role is
+(`compile_system_prompt` and `get_decision_system_prompt`). Host Settings → Prompts
+stores prose overrides in SQLite `model_config` task `prompt_overrides`
+(`engine/prompt_overrides.py`). `get_prompt_library_section` overlays those rows on
+the YAML: a missing key uses the shipped block, and a stored empty string omits it.
+Narrator reply tags, the decision JSON template (`intent_json_template_v2`), analyst
+attribute keys, and the time-skip JSON shape stay in Python and are appended around
+the editable prose. The routes are localhost-only. `prompt_library_version` and the
+narrator system-prompt cache key include the override fingerprint. The kernel role is
 STORYTELLER: irony, sarcasm, metaphor, and comparison are in bounds; physics and
-fidget inventories are not. App-wide prose wrappers are injected as `<prose_markers>`
-and stored in SQLite `model_config` (task `prose_markers`), not on the session
-document. The editor is Settings → Writing (phone Settings includes the same
-fields). Chat → Look keeps only controls that change the open session as they are
-edited. World `config.system_directive` (plus legacy
+fidget inventories are not. App-wide prose wrappers are stored in SQLite `model_config` (task `prose_markers`),
+not on the session document. Python parses them into `<user_action>` XML before the
+narrator runs. The `<prose_markers>` legend is injected only when those wrappers are
+not the default quote/asterisk set. The editor is Settings → Writing (phone Settings
+includes the same fields). Chat → Look keeps only controls that change the open
+session as they are edited. The compiled narrator system no longer includes a
+`<prompt_tags>` index; kernel and `<output_contract>` already name the live tags.
+World `config.system_directive` (plus legacy
 `narrator_style`) is folded by `compose_narrator_brief` and injected each turn as
-`<world_narrator_orders>` after the engine kernel and before the active protocol/style
-blocks. Analyst
-extractor and validator system text plus mood intensity rules also load from that
-library (`get_analyst_extractor_system_prompt`, `get_analyst_validator_system_prompt`,
-`analyst_mood_base` + combat addon). Prompt-budget
+`<world_narrator_orders>` after kernel and protocol, immediately before
+`<output_contract>`. World orders own voice and density.
+Shipped `<style_constraints>` is omitted when those orders are present
+(a Settings style override still injects). Compact and light compiles omit the
+shipped style block as well. Kernel rule 7 says to keep what `<history>` established
+and write what happens next. Kernel laws are phrased as what to write. The ORDER
+block is the precedence: hard rules, then the now snapshot over character cards,
+then resolved NPC actions, then world orders as voice. The turn frame still ends
+with `FORBIDDEN TO ACT/SPEAK` unless `ET_NARRATOR_OMIT_FORBIDDEN_SPEAK=1`.
+Kernel law 6 names only the voice block this compile actually emits. Analyst
+extractor and validator system text also load from that
+library (`get_analyst_extractor_system_prompt`, `get_analyst_validator_system_prompt`).
+`analyst_mood_base` is the short when-to-emit policy (no mood, relation delta,
+inventory true/false, macro-site location, itinerary actions, performed time
+skips). Types, attribute keys, band ids, and JSON shape stay on the extractor
+JSON schema and are not repeated in prose. Prompt-budget
 diagnostics report `system_chars` / `system_estimated_tokens` without capping the
 system field.
 
 Character psychology, speech style, and goals stay in the **user** prompt under
-`<active_entities>` (and `<voice_reference>` when present). That is intentional:
+`<active_entities>` as one `<character name="…">` card each (and
+`<voice_reference>` when present). The name attribute is what keeps traits from
+smearing onto the next card. That is intentional:
 scene cast and vitals/inventory change turn-to-turn, while system text should stay
 prefix-cache stable. World narrator orders are session-stable, so they belong in
 system.
@@ -314,12 +426,12 @@ into `retrieve_memory_context` or NCE.
 `<user_action>` is treated as already committed: the narrator must not reprint,
 rephrase, or re-stage the player's dialogue, thoughts, or voluntary actions, and
 must not write in the player's first person. Kernel law 1 (`PLAYER AUTONOMY`),
-the turn-frame `Kernel law 1` / `FORBIDDEN TO ACT/SPEAK` lines, and
-`<prose_markers>` carry that policy. Gear and inventory passivity live in kernel
-law 2 (`GEAR & STATE`) only — not repeated in the turn frame. Social narrator
-`<active_entities>` omits per-character inventory lists (analyst extract still
-sees bags); GEAR treats gear as stowed-by-default unless the beat or history
-draws it. Enforcement is prompt-side only (no post-check).
+the turn-frame `FORBIDDEN TO ACT/SPEAK` lines, and tagged `<user_action>`
+roles carry that policy. Gear and inventory passivity live in kernel
+law 2 (`GEAR & STATE`) only — not repeated in the turn frame. Bags and statuses
+live in `<now>`, not on the character cards, including social turns. GEAR treats
+gear as stowed-by-default unless the beat or history draws it. Enforcement is
+prompt-side only (no post-check).
 
 The prompt order intentionally places relatively stable material before volatile
 turn data to improve provider prefix-cache reuse.
@@ -382,6 +494,16 @@ stream (no second provider is spliced on) and is recorded as
 `json_schema` as `response_format` and reports usage via `set_last_stream_usage`
 (`engine/engine_openai.py`). OpenAI-compatible providers resolve as
 `json_object` (their adapters send the schema, but enforcement varies by model).
+DeepSeek (`deepseek-flash` at `https://api.deepseek.com`) and Qwen (`qwen3.7-flash`,
+base URL from `QWEN_BASE_URL`) are optional OpenAI-compat hops: thinking is disabled
+on narrator by default; cache hit/miss tokens land on `diagnostics.cache_telemetry`.
+Neither is a default narrator or analyst assignment. Qwen's key and endpoint must
+belong to the same Model Studio region.
+Before wire, `sanitize_openai_compatible_schema` (`engine/provider_json_schema.py`)
+strips `pattern`, length/item/numeric caps, and fills empty property nodes with a
+`type` so Cohere (and similar) accept narrator dialogue ids and analyst
+`old_value`/`new_value`. Python still validates markers, quote-free speech, and
+attribute values after the hop.
 
 Legacy prose/XML/beats parsing remains as compatibility fallback.
 
@@ -395,16 +517,27 @@ Extraction still happens after narration, not as a pre-apply schema loop.
 
 The extractor uses a mode-split JSON Schema with dynamic enums when roster and
 Known Schema exist. Python fills attribute baselines and commits rows
-(allowlists, mood tiers, inventory snap, witness and DM firewalls,
-restated-attribute drops). There is no bulk-validator LLM and no pre-extract
-durable gate.
+(allowlists, inventory snap, witness and DM firewalls,
+restated-attribute drops). Per-turn caps stay (four attributes, two relations,
+one milestone, and the other typed slices). Rows that already passed parsing
+and then lost a slot are stored in `analyst_archive_items`, not as events.
+They are proposals: replay, episodic search, and the narrator prompt do not
+read them. Keep re-validates one narrative row (attribute, relation, milestone,
+secret discovery, lore invalidation) and applies it through the ledger at the
+current turn. Combat, vitals, time skips, spawns, and itinerary stay in the
+archive with no Keep. Dismiss records a decision only. There is no bulk-validator
+LLM and no pre-extract durable gate.
 
-Before extract, `_should_skip_analyst` may skip the call so last committed
-attrs/moods are reused: `systems.analyst` off; opt-in `analyst_fast_path` on a
-short action-free line; continuation turns; or mechanical command turns
-(`command_mode`). The material-state regex (`analyst_material` on the turn) is
-**observability only** — stable social dialogue still runs extract unless one of
-those skip gates applies. Material signals (combat, spawn,
+Before extract, `_should_skip_analyst` skips only a slash command that never
+narrated (`command_mode`), or an explicit Analyst-off freeze (`ledger_frozen`,
+which the play sheet names). Strict mode still extracts. Continuation,
+narration-quality, and the material-state regex are not gates. Speech-only
+social beats skip only when `systems.analyst_fast_path` is on
+(`social_take_speech`). The default is extract every narrated turn. That regex
+(`analyst_material` on the turn) is observability only. A same-turn regenerate
+clears `_analyst_last_turn` and extracts again. The stamp is written when the
+extract is launched, so a second send does not start another extract for the
+same in-flight turn. Material signals (combat, spawn,
 resolved DO/BEAT intent, impact events, travel/place-shift language) remain
 documented for diagnostics, not for skipping. Everyday nouns that are the current venue or a room inside it
 (booth, diner, bathroom, door mentioned while already at the burger joint) are **not**
@@ -413,9 +546,7 @@ Eating collocations ("took a bite", "gave him a look") and "agreed" are also
 not material. Invitations ("next week?", "I should be free on Thursday") are
 not material and must not skip the clock. Diagnostics record
 `analyst_material` (`hit` / `reason`).
-Social extractor prompts require NPC `status.mood` only on clear emotional beats;
-player mood is dropped (`player_mood_owned`) — the player owns inner state in
-their own lines. Banter should return `{"changes":[]}`. Elapsed story time is an
+Tone is not extracted. Banter should return `{"changes":[]}`. Elapsed story time is an
 analyst `time_skip` row with a canonical **band id** (`morning`, `evening`, … from
 `engine/chrono/bands.py`), optional `day_delta`, and optional `weekday` — never
 raw minutes on the extract path. Python resolves `land_band` / `land_weekday` plans
@@ -454,15 +585,22 @@ scopes regex to the **current turn** only (not `<recent_history>`); it may injec
 
 The deferred snapshot is a proposal. `execute_analyst_pipeline` runs with
 `persist_changes=False` (RAM on the snapshot only; no `create_entity` minting).
-`launch_deferred_analyst` commits live roster/inventory/scene/chrono plus SQLite only when
-all of these still match: `GAME_SESSION.session_id`, `memory_session_id`,
-`analyst_generation`, `_regen_nonce`, `active_draft_index` on the matching turn-log
-row, and `live_turn == turn_no`. If the player has flipped to another take of the
-same turn (or regen bumped generation / nonce on the **active** draft), the worker
-still writes diagnostics and the post-analyst snapshot onto **that draft's slot**
+`launch_deferred_analyst` commits the validated ledger when the session still matches
+and that turn row is still in the log on the same draft. A forward send does not bump
+`analyst_generation` and does not drop the in-flight beat: if the player is already on
+a later turn, the worker applies committed place and stance onto the live cast
+and persists that turn's ledger. It does not copy the old snapshot over live state.
+If a newer turn already moved the scene, that scene stays. While the player is still
+on the same turn, live commit also requires `analyst_generation` and `_regen_nonce`
+to match, so regenerate, rewind, load, init, and an edit of that prose still discard
+the old take. Jobs that arrive while a worker is busy wait in a short FIFO. A
+generation bump drops queued jobs for the take the player is on; earlier beats stay
+queued. If the player has flipped to another take of the same turn, the worker still
+writes diagnostics and the post-analyst snapshot onto **that draft's slot**
 (`drafts[i]` + `_runtime.draft_contexts[i]`) and does not merge live SQLite. Slot
-writes only abort on session swap, turn advance, or a missing draft index — not
-because live `_regen_nonce` moved when the player selected a different take.
+writes abort on session swap or a missing draft index, not because the player sent
+the next line, and not because live `_regen_nonce` moved when the player selected a
+different take.
 Draft select never waits on or launches an LLM: it restores the
 stored slot and replays that take's ledger (or purges turn-N rows while the slot is
 still pending). Rewind uses that same slot. When the anchor turn has
@@ -473,12 +611,13 @@ aborts the rewind. Durable saves keep ``turn_log[..]._runtime`` for recent turns
 as live RAM retention) so each draft slot restores from disk; older turns fall back to
 ``drafts[i]`` plus ``coerce_latest_runtime`` rebuild. Regen/rewind/load/init bump `analyst_generation`; draft select does
 not. God Mode, character patch, and simulation play prefs bump after a Python write
-and do not wait for idle. Editing the latest turn's stored prose also bumps so an
+and do not wait for idle. A successful canon slash (`/rel`, `/place`,
+`/combat`) bumps the same way when command-mode persist commits the God helper write. Editing the latest turn's stored prose also bumps so an
 in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
 exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
-same-turn analyst state instead of stacking moods/milestones. That purge runs
+same-turn analyst state instead of stacking milestones. That purge runs
 **before** the replacement draft's extractor as well as at persist, so Known Schema
-does not still show the discarded draft's `location.current` / mood. Player
+does not still show the discarded draft's `location.current`. Player
 `location.current` that is a restatement of live scene, or a new place the turn
 prose never established (travel language or an everyday place noun), is not
 committed — otherwise a regen that mentioned a door keeps the HUD there on the
@@ -492,8 +631,8 @@ The analyst receives (ingest message, not the narrator prompt):
 | Signal | Narrator prompt | Analyst ingest |
 |--------|-----------------|----------------|
 | Turn history | `<history>` (large) | Tail `<recent_history>` (~3 turns) |
-| Location/time frame | `<session_snapshot>` | `<canonical_frame>` (scene, chrono, roster `location.current`; omitted when session pins block auto writers) |
-| Memory RRF | Full `<memory_context>` episodic block | Same rank-fused lane as narrator (`retrieve_memory_context`: BM25 + semantic RRF), assembled as `<analyst_episodic>` with canonical turn quotes — not narrator diagnostics echo |
+| Location/time frame | `<now>` (place, clock, weather, bags, statuses) | `<canonical_frame>` (scene, chrono, roster `location.current`; omitted when session pins block auto writers) |
+| Memory RRF | Full `<memory_context>` episodic block | Same rank-fused lane as narrator (`retrieve_memory_context`: BM25 + semantic RRF), assembled as `<analyst_episodic>` with canonical turn quotes — not narrator diagnostics echo. Omitted on non-material social turns (`analyst_material.hit` is false) so banter extract stays a short volatile tail. |
 | This turn | Full user frame | Player + Intent + Narrator lines |
 | Budget | ~24k user chars | Task ceiling 8000 (`fit_task_user_prompt`; frame + turn lines preserved) |
 
@@ -513,39 +652,52 @@ and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
 clock skips, sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
 `_derive_combat_active` using turn evidence, not frozen `_dpr_mode`), and
 same-site cast mutations are Python-owned and are not in the extractor JSON
-schema. After extract, the pipeline injects arrival `spawn_entity` only when the
-analyst set that NPC's `location.current` to the live scene and the turn names
-them (`engine/presence/arrival.py`). Arrival verbs do not spawn anyone.
+schema. `/combat on` sets `_combat_manual`. While that lock is set, a peaceful
+turn does not clear `combat_active`. `/combat off` and an explicit analyst
+`combat_state` of false clear the lock. Technique-started combat with no manual
+lock still ends on a peaceful turn. After extract, the pipeline injects arrival
+`spawn_entity` only when the analyst set that NPC's `location.current` to the
+live scene and the turn names them (`engine/presence/arrival.py`). Arrival verbs
+do not spawn anyone.
 A milestone alone cannot join or clear cast. Post-narration combat sync
 runs on every turn (including deferred analyst); `engine/context/session_hygiene.py`
-reconciles stuck flags on session load and at turn end.
+reconciles stuck flags on session load and at turn end, and leaves a manual
+combat lock alone. Successful `/spawn` sets the same canon flag as `/combat`
+so an in-flight analyst cannot merge a pre-spawn roster over the new cast member.
 `run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
 (`engine/analyst_schema.py`, `json_schema_strict=False`) on the same provider path
 as narrator/intent. Schema-shaped JSON is still a **proposal**:
 `parse_analyst_extraction` + `validate_extraction` + `apply_ese_ops` remain
 semantic authority. JSON Schema validity is not domain validity. God Mode writes
-are a separate typed API (`POST /api/god/edit`) and may skip the Analyst mood
-intensity clamp while still canonicalizing labels.
+are a separate typed API (`POST /api/god/edit`). A mood edit is refused.
 
-The analyst is a judge and a witness, not an author. Its remit is soft state (mood,
-relations, knowledge, rare climactic milestones) plus residual vitals. Same-site
+The analyst is a judge and a witness, not an author. It uses the same model class
+as the narrator and still runs after narration is shown. Narrator and analyst
+calls send no completion cap unless that task's routing assignment, or
+`token_economy.narration_max_tokens` for the narrator, is a positive number.
+Anthropic's API requires the field, so an unset cap is sent as 32000 there;
+other providers omit it. Ollama uses its unlimited completion setting.
+Its remit is durable state (place, clock, relations, possession,
+knowledge, rare climactic milestones) plus residual vitals. Character mood
+is not stored. Turns stay verbatim in `events` (`type=turn`) and can be
+quoted later; tone stays in that text. Same-site
 walk-away prose does not clear the roster. "I head out" without a committed
-site change does not clear the cast. Site travel drops NPCs who did not
-co-travel; `/remove` and God Mode call `remove_entity_from_active_scene`. Arrivals,
+site change does not clear the cast. Site travel drops occupancy locals and spawns who were not brought along.
+People already with the player stay. `/remove` and God Mode call `remove_entity_from_active_scene`. Arrivals,
 party logistics, and mild social tension are
 **not** milestones — scene roster / occupancy / episodic memory own those; Python drops
 trivial milestone prose (`milestone_scene_chatter`). Concretely:
 
-- `inventory.<item_id>` is applied by `add_item` / `remove_item` against the
-  effective item catalog (Studio `items_catalog` plus session-only rows in
-  `context["session_items"]`). A catalog id applies with no regex. An unknown id
-  from a successful or empty extract is dropped (`item_not_material`). A session
-  mint (`session-*` id, never `worlds/*/items.json`) happens only when the analyst
-  errored or never ran, emergent inventory is on, and the player line is a closed
-  transfer (`handed her the …`, `picked up the …`). `pay`, `take`, `key`, and
-  `ring` alone do not mint. A **loss** uses the same `inventory.<item_id>` with
-  `new_value` false/0 when the id resolves (catalog or session row); no mint on
-  remove. Manual `/take` applies the same stack rules.
+- `inventory.<item_id>` is applied by `add_item` / `remove_item` and, in the
+  same step, `sync_pocket_card` (pocket plus story card). A catalog id applies
+  with no regex. An unknown concrete id is registered as a `session-*` row when
+  emergent inventory is on, then the card is created. `pay`, `take`, `key`,
+  `ring`, and `this` alone do not mint (`item_not_material`). There is no
+  player-line regex mint when the Analyst fails. A **loss** uses the same
+  `inventory.<item_id>` with `new_value` false/0 when the id resolves; no mint
+  on remove. `label`, `material`, and `alias.<word>` update that card.
+  `knowledge.*` that names a card is routed onto the card. Manual `/take`
+  applies the same stack rules.
 - `technique.<catalog_id>.unlock` with true appends to `state.unlocked_techniques`
   when the id exists in `techniques_catalog` and `systems.techniques` is on.
   With false, Python removes the id from **unlocked_techniques** only (never
@@ -557,23 +709,10 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   and `remove_status_from_character`, so effects carry authored mechanics. An
   unauthored effect is dropped and reported in `unapplied_kinds`. Soft
   `status.condition` / `status.conditions` use the same `status_is_known` gate.
-  `status.mood` / `status.emotional_state` are NPC-only. Python drops mood writes
-  on the session player (`flag: player_mood_owned`); the player expresses inner
-  state in their own lines. Inventory, location, vitals, and mechanical
-  `status.condition` still apply to the player. NPC moods use a fixed tier map
-  (`MOOD_TIER_BY_LABEL` in `engine/analyst_attributes.py`): labels normalize to
-  canonical spellings, unknown text snaps to the nearest tier (`mood_label_snapped`),
-  and pipeline validation sets `old_value` from SQLite/RAM (not the model guess).
-  Same-tier proposals (including aliases like annoyed vs irritated) are no-ops
-  (`attr_restated`). Intensity-clamped (`clamp_mood_transition`) from that DB
-  baseline: known labels sit on a 0–3 tier ladder, and a single turn may rise by
-  at most one tier from the stored mood. Extractor Known Schema lists current mood
-  values with tier and the allowed label vocabulary.
-  Mood-only extracts skip the bulk validator LLM (same bypass path as vitals,
-  inventory, and location); tier clamp and material gates remain in Python.
-  Extractor/validator prompts live in `engine/prompts/library.yaml`
-  (`analyst_*` sections) and teach the same ladder. Player mood is also omitted
-  from the narrator state block so a leftover SQLite value cannot puppeteer them.
+  `status.mood` and `status.emotional_state` are not stored (`mood_not_stored`).
+  Tone stays in the turn text. Inventory, location, vitals, and mechanical
+  `status.condition` still apply. Extractor prompts in `engine/prompts/library.yaml`
+  tell the model not to emit mood.
 - `location.current` may be an authored catalog name **or** a short everyday *site*
   the catalog never listed (diner, sidewalk). Bathrooms, doors, booths, and hallways
   of the current site are dropped (`location_interior`), as are signposts and
@@ -661,6 +800,7 @@ Provider adapters:
 - `engine/engine_gemini.py`
 - `engine/engine_groq.py`
 - `engine/engine_local.py` for Ollama
+- `engine/providers/local_openai.py` for a loopback OpenAI-compatible server (LM Studio, KoboldCpp `/v1`, or a saved loopback URL)
 - `engine/engine_openai_compat.py`
 
 The router uses direct HTTP/provider adapters rather than official OpenAI or Anthropic
@@ -673,7 +813,11 @@ of saved task chains. Local mode routes every pipeline task through Ollama
 and ignores cloud keys until switched off. Settings still edit the stored cloud chain.
 Toggle: Settings → Models → Local mode (`POST /api/settings/models/routing-mode`).
 Ollama `num_ctx` is computed per request from the packed prompt (`engine/model_context.py`),
-snapped to a 2k/4k/8k/16k bucket, not hardcoded to 4096.
+snapped to a 2k/4k/8k/16k bucket, not hardcoded to 4096. When a machine smoke
+test has recorded a loaded context for that model, the prompt budget and
+`num_ctx` are capped to the length the recall check survived. LM Studio and
+Kobold fix context in their own UI, so the cap comes from that record rather
+than a per-request `num_ctx`.
 
 ### Required routing contract
 
@@ -686,8 +830,13 @@ A fallback is valid only if it satisfies the same stage contract:
 - Privacy/locality policy.
 - Token and finish-reason accounting.
 
-Provider name or “OpenAI-compatible” is not enough. Maintain a capability registry by
-exact model revision and verify it with conformance tests.
+Provider name or “OpenAI-compatible” is not enough. A local hop is admitted from a
+per-model record written by the loopback probe and the machine smoke test:
+schema mode, streaming, and the context length the recall check survived.
+Catalog certification (`certified_structured` on a tier) is a separate offline
+flag. It does not replace that record. Ollama, LM Studio, and KoboldCpp `/v1`
+share this rule. A native Kobold generate adapter is not built while `/v1/models`
+answers. The desktop build does not contain Ollama, KoboldCpp, or a GGUF. Both runtimes are fetched into the data directory when the person asks, and chat weights stay a second download. Maintain the record by model revision and verify it with conformance tests.
 
 ## Retrieval lanes
 
@@ -696,6 +845,16 @@ exact model revision and verify it with conformance tests.
 `engine/nce/` compiles lore into FTS, detects activation, expands related entries,
 applies decay/gravity/session overrides, and packs the result to a budget. NCE is
 world lore retrieval, not episodic play memory.
+
+A **pin** (`context["important"]`, `<pinned_memory>`) is a player snapshot of one
+chat line, capped at eight. It is not a hard rule and not an NCE constant: hard
+rules block or force a beat, constants are authored lore that skips the keyword
+lottery. Episodic retrieval runs two windows on the same witness filter: the
+current line fills the budget first, and the last narration only fills leftover
+slots, one row per turn. A character lorebook (`source=lorebook:{character_key}`)
+is eligible when that person is on the live roster or the player line hits one of
+its keys. Another person's presence does not open the book. World entries stay
+world-scoped. The roster name list is not part of the NCE scan buffer.
 
 ### Techniques
 
@@ -713,16 +872,24 @@ the graph does not duplicate the full technique/item libraries.
 ### Episodic memory
 
 Live `/api/turn` calls `commit_pending_turn_to_history` before the next
-`TurnPipeline.run`. That is when the previous beat becomes a canonical
-`events` type=`turn` row (FTS included). `process_turn` does not commit;
-`process_play_turn` matches the HTTP order so a test can actually build a
-recallable corpus. Regeneration still replaces `_pending_turn` instead of
-writing a draft.
+`TurnPipeline.run`. That is when the previous beat enters the narrator's raw
+`<history>` window. The episodic search row is written earlier, when the
+narration is accepted (`commit_episodic_for_pending_turn` after
+`set_pending_turn`). A regenerate replaces that row by turn number. The vector
+embed is queued at the same moment. A fallback narrator route still enters
+`<history>` and does not get an episodic row or an embedding; a later primary
+take of that turn is what gets indexed. Episodic search is what was said. The
+now-read is what is true: place, clock, bags, and relationships win over a
+retrieved sentence that schedules a different day, states a dating, friend, or
+enemy bond the ledger does not hold, or arrives at another place. That scrub
+is prompt-only. The stored quote is left as written.
 
 `engine/memory/retrieval.py` (public barrel over fuse/BM25/semantic/witness/graph/prompt
 siblings) always runs event BM25 (FTS5) and semantic search
 (`sqlite-vec` in the same SQLite file; no external vector database), then ranks the
-union with reciprocal rank fusion (RRF). Graph relation chains may append leftover
+union with reciprocal rank fusion (RRF). The full memory map — history, ledger, quotes, the CPU embedder, and the
+three-turn gift case — is in
+[`EPISODIC_RETRIEVAL.md`](EPISODIC_RETRIEVAL.md). Graph relation chains may append leftover
 slots when `include_graph=True`; the live narrator path keeps graph off because
 authoritative relations are injected separately. Session, witness, recency, and
 memory-isolation constraints still apply on the relevant paths.
@@ -734,7 +901,7 @@ ledger; the narrator does not query ESE for memory.
 is authoritative queued travel, **written only by the Analyst** (`itinerary`:
 `set_stops`, `complete_stop`, `clear`). The narrator does **not** receive
 `<session_itinerary>` or hard-coded “answer with the next stop” rules; it follows
-`<history>`, `<session_snapshot>`, and live prose. Analyst ingest still includes an
+`<history>`, `<now>`, and live prose. Analyst ingest still includes an
 `Itinerary:` line in `<canonical_frame>` so plans can be updated when dialogue
 cancels or retcons them. Scene moves via `commit_scene_move` do **not** auto-complete
 itinerary stops — use Analyst `complete_stop` when a stop is actually finished.
@@ -771,13 +938,11 @@ to stuffing already-in-context details.
 
 **Single-source narrator context (assembly):**
 
-- **Voice:** Each NPC keeps one `speech_style` line on the profile. Card example
-  lines live in `<voice_reference>` only when that NPC is named in `<user_action>`,
-  named in this turn’s NPC intent plan, or not yet mentioned in narrator `<history>`
-  (player rows do not count). Idle NPCs already heard drop their samples; profiles
-  never duplicate example dialogue when `<voice_reference>` is present.
-- **Few-shot:** Narrator uses a **generic format-only** spliced example (markers +
-  `dialogue[]`); world `examples.json` tier keys are **retired** — see
+- **Voice:** World `<world_narrator_orders>` owns tone and density. Each NPC keeps
+  one `speech_style` line on the profile. Card example lines are not injected.
+- **Few-shot:** Live play sets `skip_narration_few_shot` by default. The tagged
+  output contract is format-only (no sample scene). World `examples.json` tier
+  keys are **retired** — see
   [`docs/whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md`](../whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md).
 - **Entity state:** On social DPR (non-combat), block `[2]` drops `status.*` and per-entity
   Voice verbosity lines already covered by profiles / voice reference; combat and dramatic
@@ -785,9 +950,21 @@ to stuffing already-in-context details.
 - **Memory vs history:** Episodic injectable turns must not repeat turn numbers already
   in `<history>`; if nothing remains, `<memory_context>` is omitted.
 - **Relations:** Off-scene relation memos are capped; in-scene edges stay in
-  `<scene_social_map>` with a character budget.
+  `<scene_social_map>` with a character budget. Empty maps and empty off-scene
+  blocks are omitted rather than filled with “infer hostility” text.
+  `relations.visibility` gates both blocks: `public` is world knowledge,
+  `acknowledged` is the two endpoints, and `secret` is the subject only. A
+  non-public edge is left out of the shared narrator and planner prompts unless
+  the session player is in that audience.
 - **Turn frame:** Social turns use a compact directive tail; combat / intent / regen /
-  continuation keep the full rule set.
+  continuation keep the full rule set. TIME CUTS inject only on sleep/leave/skip
+  language (always on continuation). `<now>` Open agendas list only the scene roster.
+- **Dynamic inject:** Default `<prose_markers>` are omitted. Shipped style is
+  omitted when world orders exist. Planner `<social_map>` and its honor line
+  inject only when edges exist. Empty `<canon>` (no authored world rules) is
+  omitted. Card `example_dialogue` dict rows render as cadence lines
+  (`[Name] words`), never a Python repr. Turn-frame no longer prints
+  `rp_style=` or `[DIRECTIVE: RESOLVE STATE]`.
 - **NCE:** When NCE `world_block` replaces baseline world prose, redundant
   `<immediate_lore>` prefixes are skipped.
 
@@ -798,8 +975,10 @@ blurbs. Prompt constraints forbid these entities from acting or speaking.
 
 ### Dialogue bank
 
-`engine/dialogue_bank.py` selects examples for character voice. Examples affect style
-but are not simulation facts.
+`engine/dialogue_bank.py` can still select card exchanges for diagnostics or
+legacy callers. Live Play narrator assembly skips that fetch
+(`run_retrieval_bundle(..., include_dialogue=False)`) and does not reserve
+the waterfall dialogue lane, so those characters go to NCE/memory.
 
 ## Prompt budget and caching
 
@@ -829,21 +1008,33 @@ ceiling
 on the assembled narrator **user** message. The system prompt is a separate request
 field and is **not** counted (A3 residual). When truncation is required, the cap
 prefers block/tag boundaries so tags stay balanced. `<turn_frame>` is kept intact;
-`[2] DYNAMIC ENTITY STATE`, relations, `<active_entities>`, and `<logic_constraints>`
+`<now>`, `<offscene_relations>`, `<active_entities>`, and `<logic_constraints>`
 outrank `<history>`. Residual: `turn_frame_split` and a final `[:cap]` can still cut
 mid-tag. Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
-`<turn_frame>`: everything before the marker is the **stable prefix** (simulation,
-relations, history); the marker and tail are **volatile** (regen nonce, avoid-draft
-lines, current user action). The assembled string returned to callers is unchanged
+`<history>` (or at `<turn_frame>` when that block is absent). The **stable prefix**
+is the world head: canon, relations, secrets, cast, logic constraints, and pins.
+The **volatile tail** is `<history>`, `<now>`, per-turn retrieval (referenced
+entities, memory, recall, immediate lore, story objects, the turn-0 starting
+scenario, style steering), and `<turn_frame>` (regen nonce, avoid-draft lines,
+current user action). History stays append-only, so a byte-prefix cache can still
+reuse the earlier transcript; it sits outside the Anthropic and Gemini breakpoint
+because those caches are whole blocks and the transcript changes every turn.
+Combat status rendered inside `<active_entities>` still changes the head during
+a fight. The assembled string returned to callers is unchanged
 (`stable + volatile`). Parts are stored on `context["_narrator_prompt_parts"]` for
 the router.
 
-On `task=narrator`, `engine/llm_router` re-splits after `fit_prompt_for_hop`, then
+On `task=narrator` and `task=analyst`, `engine/llm_router` re-splits after
+`fit_prompt_for_hop`, then
 passes `prompt_stable` / `prompt_volatile` to providers when
-`token_economy.enable_prefix_cache` is true (default). **Regenerate** freezes
+`token_economy.enable_prefix_cache` is true (default). Narrator splits at
+`<history>` / `<turn_frame>`. Analyst splits at `Message:` so types, keys,
+catalogs, and Known Schema stay a reusable prefix; frame, history, episodic,
+current turn, and per-turn hints stay volatile. Non-material social turns omit
+`<analyst_episodic>` to keep that tail smaller. **Regenerate** freezes
 simulation via `pre_context`, so stable prefix matches across regens; **seed**,
 temperature, and penalties still change completions. Prefix cache is not semantic
 response reuse.
@@ -853,6 +1044,7 @@ response reuse.
 | **Gemini** | `CachedContent` for system + stable user text; generate with volatile only. Skips when stable est. tokens &lt; ~2048 or when few_shot is set. |
 | **Anthropic** | Ephemeral `cache_control` on system and stable user block; volatile user block uncached. |
 | **OpenAI / compat** | Stable+volatile order in one user message (prefix-cache friendly); `cache_read_tokens` in status when exposed. |
+| **DeepSeek** | Same concat order. No `cache_control` — disk prefix units are automatic. Empty system messages are omitted so the prefix stays aligned. Thinking stays off for narrator and analyst. |
 | **Groq / Ollama** | Concat only; extra kwargs ignored. |
 
 Telemetry: provider `status` JSON (`cache_creation_tokens`, `cache_read_tokens`,
@@ -964,13 +1156,13 @@ Strengths:
 - Ghost-command reconciliation avoids selected duplicate vitals application.
 
 The analyst fast gate is functional but opt-in. `systems.analyst_fast_path` defaults to
-false in every play profile and existing save, so social and non-combat turns continue to
-run the analyst normally. When explicitly enabled, only turns accepted by the existing
-short, action-free `_is_fast_path_eligible` heuristic skip before extractor work.
-Diagnostics report `opt_in_fast_path`, and the master `systems.analyst` toggle remains
-authoritative. `systems.analyst_strict` keeps the analyst on even if the fast gate is
-also set, and runs the extractor inline before the turn unlocks. Ineligible turns clear
-the context marker so eligibility cannot leak from a prior trivial turn.
+false in every play profile and existing save, so social and non-combat turns extract
+every narrated beat. When explicitly enabled, speech-only social turns
+(`social_take` is `none`, no material signal) skip (`social_take_speech`).
+The older `_is_fast_path_eligible` word-count heuristic is not a gate.
+The master `systems.analyst` toggle remains authoritative.
+`systems.analyst_strict` keeps the analyst on, turns the opt-in skip off, and
+runs the extractor inline before the turn unlocks.
 
 Risks:
 
@@ -985,7 +1177,7 @@ not reconstruct mechanics already known to Python.
 
 That shrink is already partly done: item grants, status effects, technique costs,
 scene occupancy (including arrivals), clock skips, and sticky combat mode are Python
-decisions. The extractor focuses on interpretation — mood, relations, knowledge,
+decisions. The extractor focuses on interpretation — relations, knowledge,
 agenda, lore — plus residual vitals. Leaving a site drops non-travelers in occupancy;
 same-site exit prose does not despawn.
 
@@ -1073,5 +1265,7 @@ injection.
 - Do not promote model-generated summaries into facts without policy.
 - Authored secret bodies go only to NPC intent for matching audiences (and to the
   narrator only when the player or `"world"` is an audience). Do not put them in
-  NCE, episodic retrieval, or Character Detail unless the player is an audience.
+  NCE, episodic retrieval, Analyst extractor catalogs, or Character Detail unless
+  the player is an audience. Do not persist or send assembled intent/narrator
+  prompts to the play client.
 - Keep local services loopback-bound by default.

@@ -30,8 +30,8 @@
 3. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first, then Story/Fast models, then where to go next (starter chats, Bring SillyTavern, Import a card, or Home). Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
 4. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
 5. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
-6. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) and **Ren's stall** (Talk, a private chat with Ren Carver) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting a demo does not bring that one back.
-7. **Import:** The **+** in the top bar is Import (character card, chat export, or SillyTavern folder on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup offers the same after models.
+6. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting that demo does not bring it back. Talk is for a character you import or write.
+7. **Import:** The **+** in the top bar is Import (character card, chat export, SillyTavern folder, or Obsidian vault — the last two only on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup offers the same after models. A whole world file is imported from Studio, not from this menu.
 8. Type your action in the input box and press **Enter**.
 
 Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
@@ -56,7 +56,7 @@ Key difference: the roster is you plus one character, not a lighter chat. Extrac
 ### Mobile / phone
 Settings → **Phone**: QR of a short-lived **pairing** URL (same Wi-Fi, HTTPS `:8443` whenever the local CA exists — including from Settings during `npm start`). After you scan, the phone claims a device token over TLS; unpaired devices on the network cannot call play, saves, or Studio. The token is an HttpOnly cookie (14 days). Keys stay on the PC. Vite's own HTTP LAN URL is not the pairing QR.
 
-The phone gets a real touch layout, not a shrunken desktop one: navigation moves to a labelled bottom tab bar (Home / Chat / Create / Studio / Settings) with Help as a top-right button on Home / Studio / Settings and as the last Chat toolbar control (so it does not cover Logs), Home shelves become full-width list rows instead of side-scrolling cards (Recent chats, Worlds, and each Characters group start at five, with **Show N more** / **Show less** for the rest), and play wings and dialogs slide up as bottom sheets. The deployment panel (tapping a world or persona) is one of those sheets, and a world deploys in three short steps instead of two tall ones — **You**, **Cast**, **Scene**, named in the sheet's header. On the You step a switch picks between your persona and a world character rather than showing both lists at once. The title row stays pinned at the top and the Cancel / Play / Next row at the bottom, so **Play** is always one tap away whichever step you are on. Frosted-glass blur is dropped on phones (panels are opaque instead) so sheets and long lists stay at full frame rate. Row menus that appear on hover on desktop (for example a saved session's ⋯) are always visible on touch. It is the same app and the same server — only the layout changes, and it also applies when a phone requests the "Desktop site".
+The phone gets a real touch layout, not a shrunken desktop one: navigation moves to a labelled bottom tab bar (Home / Chat / Create / Studio / Settings) with Help as a top-right button on Home / Studio / Settings and as the last Chat toolbar control (so it does not cover Logs), Home shelves become full-width list rows instead of side-scrolling cards (Recent chats, Worlds, and each Characters group start at five, with **Show N more** / **Show less** for the rest), and play wings and dialogs slide up as bottom sheets. The deployment panel (tapping a world or persona) is one of those sheets. A world on the phone is four short steps — **You**, **Cast**, **Scene**, **Session** — named in the sheet's header. On a wider screen You and Cast share the first step, then Scene, then Session. Scene (opening and place) and Session (chat name, author's note, chapters, starting clock) can be skipped: **Play now** or **Talk now** starts from whichever step you are on. On the You step a switch picks between your persona and a world character rather than showing both lists at once. The title row stays pinned at the top and the Cancel / Play / Next row at the bottom. Frosted-glass blur is dropped on phones (panels are opaque instead) so sheets and long lists stay at full frame rate. Row menus that appear on hover on desktop (for example a saved session's ⋯) are always visible on touch. It is the same app and the same server — only the layout changes, and it also applies when a phone requests the "Desktop site".
 
 **Studio on a phone** is two screens instead of a workspace with a drawer: a full-width list, then the editor. Every list section (Characters, Worlds, Techniques, Items, Statuses, Tracks) is a plain open heading with its own search box and **+** button — nothing to expand — and picking an entry opens the editor with **All entries** at the top to go back. In an editor the fields and the Save row come first (the seed/Architect column moves below them) and that row stays pinned while you scroll a long form.
 
@@ -118,23 +118,27 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/damage <amount> "<Character>"` | Subtract HP (amount first, then name) |
 | `/heal <amount> "<Character>"` | Restore HP |
-| `/condition "<Character>" "<condition text>"` | Apply a status condition |
-| `/remove "<Character>" "<condition>"` | Remove a status condition (see `/condition`) |
-| `/dead "<Character>"` | Mark character as dead (permanently removed) |
+| `/stat ce <+/-amount> "<Character>"` | Adjust CE (`/stat ce +5 Maki`) |
+| `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Maki`) |
+| `/dead "<Character>"` | Drop to 0 HP and remove from the scene |
 
 **Scene & timing:**
 
 | Command | Effect |
 |---------|--------|
-| `/location "<Place name>"` | Set current location (structured or text) |
-| `/scene "<New scene>"` | Narrate a new location description |
+| `/location "<Place name>"` | Set the **scene** label (aliases `/scene`, `/loc`). This is the shared place, not one person's spot |
+| `/place "<Character>" <place>` | Set that character's place only (`location.current`). The scene label stays |
+| `/mood "<Character>" <label>` | Set mood. Sandbox labels; a phrase that contains a known label folds to it (`quietly furious` → `furious`). Other text is stored as typed |
+| `/rel "<Subject>" "<Object>" <predicate> [memo]` | Record a stance. Valence stays neutral. Anything after the predicate is an optional memo (`/rel "Kim" "Mira" trusts shared the stall`) |
 | `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
 | `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
 | `/lock time` or `/lock location` | Pin the clock or scene against automatic narration/analyst updates |
 | `/unlock time` or `/unlock location` | Release a pin |
-| `/day <day name or number>` | Set day of week or date |
-| `/weather "<condition>"` | Set weather condition |
-| `/chapter "<Title>"` | Mark a chapter break in the session |
+| `/day <number>` | Set the in-world day number (`/day 3`) |
+| `/weekday <sun–sat>` | Set the weekday anchor (`/weekday fri`) |
+| `/weather "<condition>"` | Set weather condition (empty clears) |
+| `/chapter <turns>` | Turns per chapter (`/chapter 20`) |
+| `/combat on` or `/combat off` | Set the combat flag |
 
 **Feedback & session:**
 
@@ -182,6 +186,24 @@ Click the **pencil icon** on any assistant narration block. You can edit the tex
 ### Edit or re-run player action
 Click the **pencil icon** on your player action (user message) to edit what you said. You can then **Regenerate** to re-run the turn with the new action.
 
+### When the model gets it wrong
+
+The narrator can describe the wrong place, cast, clock, mood, or stance. The sentence is prose. Simulation truth is the live context and SQLite, and Python is what writes those. A slash command does not spend a narration turn. The same edits are in the left rail: **God** (crown) opens **Sandbox** — turn on **Unlock edits**.
+
+| What looks wrong | What writes the truth |
+|------------------|------------------------|
+| Scene name | `/location Market square` (also `/scene`, `/loc`) |
+| One character's place | `/place "Kim Pine" back room` |
+| Who is here | `/spawn "Name"` brings them in. `/remove "Name"` takes them out of the scene |
+| Clock | `/time 14:30`, `/pass 8h`, or **Advance phase** beside the time lock |
+| HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
+| Mood | `/mood "Kim Pine" annoyed` |
+| How someone stands toward someone else | `/rel "Kim Pine" "Mira" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
+| Combat flag | `/combat on` or `/combat off` |
+| The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write mood, place, stance, cast, clock, and vitals directly |
+
+`/mood`, `/rel`, `/place`, and `/combat` drop an in-flight analyst from the previous narration after they apply, so that extract cannot merge back over the edit. Sandbox does the same for every control in that panel.
+
 ---
 
 ## 4c. Session timeline & branches
@@ -209,7 +231,8 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 | Setting | Effect |
 |---------|--------|
 | **Scene description** | How the opening scene is narrated (name or custom text) |
-| **Chapter length** | How many turns before an auto-chapter-break (`/chapter` breaks manually) |
+| **Author's note** | A standing instruction for this session, set on Deploy or here. Empty means none. A one-turn `(OOC: …)` still overrides it for that message. |
+| **Chapter length** | How many turns before an auto-chapter-break. `/chapter 20` sets that length |
 | **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
@@ -223,20 +246,45 @@ These settings persist across saves for that world. **Sampling** (right rail) mi
 
 **Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. They apply to every chat on this engine, not one save, and take effect from the next line you send.
 
+## 4f. Prompts
+
+**Settings → Prompts** (host only, its own tab). The question mark at the bottom of the editor is the same explanation as this section. The form itself is the section list and the text. XML tags in the text, and `{user_character}`, cannot be edited. Grey text under the editor is the fixed reply shape, planner JSON, or analyst keys.
+
+These blocks are the engine’s standing instructions. They apply to every chat on this computer, on the next message you send. They do not change turns already in the log, and they do not replace the other layers:
+
+- **World narrator orders** (Studio, the world directive) are added after the engine style block so they set voice for that world.
+- **Character** psychology, speech, and goals travel inside the turn, because the cast changes.
+- **Writing style** only sets how you mark action, speech, and thought.
+- **Talk** uses the character sandbox’s own directive and does not read this list.
+
+A blank block is omitted. **Reset** restores the shipped text. On a small model, an unedited Style block is shortened. After you edit Style, your text is what gets sent.
+
+**Narrator.** Kernel is the role and the hard rules: the player’s character is already acted, gear comes from the scene, resolved NPC outcomes stand, and private thoughts are not heard. `{user_character}` becomes the active character’s name. Style is a short guardrail; the world’s narrator orders set voice and density. Combat, Dramatic, and Social are scene protocols, and only one is sent: Combat for a kinetic scene, Dramatic when techniques and inventory are both off, Social for conversation.
+
+**Planner.** Decision chooses what each acting NPC does before the scene is written. Intent JSON under the box is the shape Python reads. Unknown actors and extra fields are dropped.
+
+**Analyst.** Extractor, Mood, Combat mood, and Validator propose durable changes after the scene: inventory, mood, location, relations, techniques, itinerary. Mood is the block that most changes what sticks. Attribute keys under those boxes are the stored names. Python still drops illegal ids, missing permissions, and mood jumps of more than one tier.
+
+**Studio.** Prose craft is for Studio when it writes sample dialogue, a first message, a world directive, or narrator voice. It is not sent to the narrator, the planner, or the analyst.
+
+**Time skip.** Policy for whether story time actually moved. A performed cut counts. Plans and invitations do not. The JSON for the jump is added by the engine.
+
+**Reply tags** under the narrator blocks are the names of the turn’s input sections. The narrator’s reply shape is added by the engine and is not one of the text areas. An instruction that fights a locked block loses. A reply in the wrong shape uses the usual repair for that turn.
+
 ---
 
 ## 5. Combat and Techniques
 
-Combat is triggered when your message includes a known technique name or a combat keyword ("attack", "strike", "blast", etc.).
+A known technique name in your message, or `/use TechniqueName`, is a technique use. A punch, kick, or the word "attack" is not.
 
-**Before narration, the engine:**
+**When the use is allowed, the engine:**
 1. Checks that your character has the technique (base or unlocked).
 2. Checks cooldowns.
 3. Checks that your character is not stunned / incapacitated.
 4. Deducts energy cost.
 5. Sets cooldown turns.
 
-If any check fails, you receive an `ACCESS DENIED` error before a turn is consumed.
+If a check fails, the scene is still written. Nothing is charged. A system note names the reason (cooldown, energy, lock). Techniques that are turned off for the session do not block the turn either.
 
 **Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator and referee prompts as authored baseline. **Hard rules** (`hard_rules.json` / Studio → Hard rules, plus character Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
 
@@ -254,13 +302,13 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 
 **Techniques:** Move definitions live in Studio; characters start with `base_techniques` on their card. Analyst `technique.<catalog_id>.unlock` **true** adds a catalog move to `unlocked_techniques`; **false** removes it from that session list only (never strips card loadout). It never invents new technique names at runtime.
 
-**Travel plans:** When you and an NPC agree on an ordered list of next stops, the **Analyst** can persist that queue (`session_itinerary`). The narrator is not given hard rules about the queue — it follows recent `<history>` and `<session_snapshot>`. When plans change in dialogue (cancelled, skipped, “we’re not going”), the Analyst should emit `clear` or a new `set_stops`; `complete_stop` is for stops actually finished on-screen, not auto-guessed from scene moves.
+**Travel plans:** When you and an NPC agree on an ordered list of next stops, the **Analyst** can persist that queue (`session_itinerary`). The narrator is not given hard rules about the queue — it follows recent `<history>` and the place in `<now>`. When plans change in dialogue (cancelled, skipped, “we’re not going”), the Analyst should emit `clear` or a new `set_stops`; `complete_stop` is for stops actually finished on-screen, not auto-guessed from scene moves.
 
 ---
 
 ## 7. Character DM Mode
 
-1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Ren's stall** under Recent as a Talk example next to **Crossing Gate**.
+1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Crossing Gate** under Recent as the world example.
 2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied. Occupancy stays off so extra people cannot walk in; sandbox Lane R, analyst, and memory stay on.
 3. Play as normal. Event-sourced memory for this chat (milestones, relations) is stored on the sandbox session. The analyst may mint scene places into the sandbox `locations.json`. Lore promotion writes the sandbox `world.json`.
 4. The sandbox is deleted when you delete the save.
@@ -289,7 +337,9 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 
 Home and Studio share the same Import modal. The top-bar **+** is Import. Drop files on Home, or use **Import** on the Characters shelf.
 
-**SillyTavern folder (host):** Top-bar **+** → SillyTavern folder, Home → **Bring SillyTavern**, or Import → **SillyTavern folder**. Paste `data\default-user` (or use Browse on the desktop). Preview counts, choose cards/chats/lore/personas, then import. People, chats, and lore **text** come across. Regex, instruct/context presets, World Info scripts, swipes, group-glue, and extensions do not run. Generic ZIP is not a product path. The only archives Import chat reads are a **Character.AI GDPR ZIP** and a **Backyard `.byaf`**. Single-file drop still works for one card or chat.
+**SillyTavern folder (host):** Top-bar **+** → SillyTavern folder, Home → **Bring SillyTavern**, or Import → **SillyTavern folder**. Paste the SillyTavern install or `data\default-user` (or use Browse). Scan lists cards, chats, lore, and personas beside that folder. Imports go into the library. **Also add to a world** is optional (default **None**) and also links people into that world. SillyTavern **extensions** are parked (`ST_EXTENSION_HOST_ENABLED` in `frontend/src/utils/stExtensionHost.js`) — Settings → Extensions, Import → extension, and auto-load stay hidden until that flag is flipped. Generic ZIP is not a product path. The only archives Import chat reads are a **Character.AI GDPR ZIP** and a **Backyard `.byaf`**. Single-file drop still works for one card or chat.
+
+**Obsidian vault (host):** Top-bar **+** → Obsidian vault, or Import → **Obsidian vault**. Paste the vault folder and pick which world the notes belong to. Wikilinks, tags, and aliases are the search keys. Obsidian does not have to be open. The notes stay prompt material.
 
 **SillyTavern / Chub cards (PNG / JSON):** V1 JSON and V2–V3 PNG cards ingest into the library the same way Studio Character Import always did. Chub uses this card format; you do not need a converter. Lorebook on the card maps. Talk from Home after import.
 
@@ -376,7 +426,7 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
-| "ACCESS DENIED — technique on cooldown" | Your cooldown hasn't expired | Wait the stated number of turns |
+| System note: technique on cooldown | The move was not charged | The scene still plays; wait the stated turns before it spends energy |
 | Narration doesn't mention an item you have | Item not in `state.inventory` | Use Studio to add it |
 | NPC keeps repeating the same action | History loop in intent prompt | `/bad` notes the pattern for the next style summary |
 | "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
@@ -389,21 +439,22 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
 
-### Dev-only Cursor SDK (rate-limit fallback)
+### Dev-only Cursor SDK
 
-For local pipeline QA when Groq/Gemini are throttled, opt in to Cursor Agent for **narrator** / **analyst** (not the in-IDE chat):
+The Play router does **not** call Cursor. Narrator, analyst, and the other tasks use only the saved provider chain. If every hop fails, the turn reports that and stops.
+
+The Cursor SDK hook remains for scripts and the Play **Cursor** chip (session token counts). It is not a hidden last hop:
 
 1. `pip install cursor-sdk` in the same venv that runs the API.
 2. Put in `.env` (no spaces around `=`):
    - `CURSOR_API_KEY=…` from [Dashboard → API Keys](https://cursor.com/dashboard/api)
    - `ET_ALLOW_DEV_CURSOR_LLM=1`
    - Optional per task: `ET_CURSOR_LLM_MODEL_NARRATOR=auto`, `ET_CURSOR_LLM_MODEL_ANALYST=composer-2.5` (valid Cursor SDK slug; `composer-2.5-fast` is not offered)
-   - Speed: `ET_CURSOR_LLM_PRIMARY=1` skips failed cloud hops; `ET_CURSOR_LLM_WORKER_POOL=1` (default on Windows) keeps a warm bridge worker. Optional `ET_CURSOR_LLM_FAST=1` adds a “completion only” preamble; default is off.
+   - `ET_CURSOR_LLM_WORKER_POOL=1` (default on Windows) keeps a warm bridge worker. Optional `ET_CURSOR_LLM_FAST=1` adds a “completion only” preamble; default is off.
 3. **Restart the API** after changing `.env`. Logs should show  
-   `cursor_dev=armed mode=… narrator=auto analyst=composer-2.5 pool=pool fast=False`.
-4. Default behavior: normal providers first; **Cursor runs only after the chain exhausts**. Set `ET_CURSOR_LLM_PRIMARY=1` to use Cursor first.
-5. Play UI shows a **Cursor** chip under the composer (calls + session tokens). Same data: `GET /api/api_status` → `cursor_dev`, or `GET /api/cursor_dev/quota`. USD is not returned by the SDK—use your [Cursor dashboard](https://cursor.com/dashboard) for billing.
-6. Long turns: `ET_CURSOR_LLM_TIMEOUT_S` (default 900). First call pays bridge startup; later pool calls are usually faster.
+   `cursor_dev=armed router=off narrator=auto analyst=composer-2.5 architect=composer-2.5 pool=pool fast=False`.
+4. Play UI shows a **Cursor** chip under the composer (calls + session tokens). Same data: `GET /api/api_status` → `cursor_dev`, or `GET /api/cursor_dev/quota`. USD is not returned by the SDK—use your [Cursor dashboard](https://cursor.com/dashboard) for billing.
+5. Long turns: `ET_CURSOR_LLM_TIMEOUT_S` (default 900). First call pays bridge startup; later pool calls are usually faster.
 
 ---
 

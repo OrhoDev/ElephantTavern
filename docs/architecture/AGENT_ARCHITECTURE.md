@@ -93,16 +93,16 @@ are not relevant. Legacy `casual` / `simulation` values load as the same systems
 
 **Phone / LAN:** Desktop HTTP binds `127.0.0.1:8000` (PC browser only). HTTPS binds `0.0.0.0:8443` (machine-local CA in the data-root `tls/` directory). Settings → Phone mints an 8-minute claim code and a QR that is always `https://<lan-ip>:8443` when that CA exists — including from Vite Settings, so the claim never rides cleartext Wi-Fi. Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. When the CA exists, LAN HTTP is refused except ping/health/status/CA (`HTTPS required`); claim and play must be TLS. After claim, the engine sets HttpOnly cookie `et_pair` (Secure on HTTPS, 14-day device TTL). The phone may also send `Authorization: Bearer` from localStorage; the SPA does not write a JS-readable cookie. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 and 8443 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`. Public CAs cannot sign RFC1918 IPs, so the phone may warn once about this computer's certificate; Settings → Phone can download an iOS profile or `.crt` so later visits trust it. Do not trust `X-Forwarded-Proto` from a LAN peer.
 
-**Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Narrow mode changes presentation only: same routes, same components, same API calls, and touch must never lose an action that desktop exposes on hover. Chat Help sits in the play toolbar (not a floating overlay on the Cast/Look/Logs strip). Sandbox (Crown, under Rules) and Past are the same drawer/sheet tree (`useNarrowLayout` for structural splits); the fork tree opens in a wide modal from Past, never in the 320px rail. Rewind, branch, and GM edits stay as buttons, never hover-only. Sandbox edits are not host-only — phones may unlock them.
+**Phone layout:** the phone runs the same SPA and the same `App.jsx` tree — there is no separate mobile build. `frontend/src/utils/playNarrow.js` toggles `html.et-narrow` (installed in `main.jsx` before React renders) and every phone rule in `frontend/src/styles/mobile.css` is scoped to that class instead of a bare media query, because component stylesheets (`chat.css`, `home.css`, `forge.css`, `studio.css`) are imported from components and would otherwise win equal-specificity ties. The class is also on when a touch device forces a "Desktop site" viewport, which a `max-width` query alone cannot catch. Layout is bounded to `--vv-height` / `--kb-inset` from `useVisualViewportInsets`, so nothing may set an inline height on `#root`. Touch must never lose an action that desktop exposes on hover. **Play (narrow):** desktop left/right rails stay; the phone hides them and uses **Around** — a bottom sheet with an index (`playAroundSections.js`, `PlayMobileAroundIndex.jsx`) then the same wing bodies (Cast, You, Look, Lore, Rules, God, Past, Sample, Logs, Find, Help). Look on phone is live session verbs only (`SessionCustomization` `phoneLookOnly`); Lore is list → detail. Composer: Return inserts a newline; Find is in the Around list. **Studio (narrow):** list/browse then a **section pager** in `CharacterEditor.jsx` (Identity, Story, Vitals, Combat, Generate) with the same save/Architect APIs; raw JSON and file Import/Export stay desktop-only. Sandbox edits are not host-only — phones may unlock them.
 
-**Host-only surfaces:** `localhost_guard` accepts key, model, budget, and pairing calls from loopback only, so UI for those must not render for other clients. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) plus app-wide writing markers (`GET/POST /api/settings/prose_markers`, not host-guarded) when `isHostBrowser()` is false. A narrow PC still gets Phone QR and model routing — layout is not authority. Layout-only signals (`html.et-narrow`) must never be used to decide who may edit keys. `isHostBrowser()` mirrors the server guard; the breakpoint only mirrors screen size. Live session controls that take effect as they are edited (scene, time of day, weather, chapters, bar colors, narration length) stay in Chat → Look, not Settings.
+**Host-only surfaces:** `localhost_guard` accepts key, model, budget, pairing, and prompt-override calls from loopback only, so UI for those must not render for other clients. Prompt prose (`GET/POST /api/settings/prompt_overrides`) is host-guarded and is not on the phone Settings page. `views/NavViews.jsx` swaps Settings for a device-local subset (reading and audio prefs from `PlayPreferencesProvider`, i.e. `localStorage`) plus app-wide writing markers (`GET/POST /api/settings/prose_markers`, not host-guarded) when `isHostBrowser()` is false. A narrow PC still gets Phone QR and model routing — layout is not authority. Layout-only signals (`html.et-narrow`) must never be used to decide who may edit keys. `isHostBrowser()` mirrors the server guard; the breakpoint only mirrors screen size. Live session controls that take effect as they are edited (scene, time of day, weather, chapters, bar colors, narration length) stay in Chat → Look, not Settings.
 
-**Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus the JSON/Export/Import actions in `CharacterEditor.jsx` and `WorldEditor.jsx`) render nothing, and `studio/Studio.jsx` renders either the list or the editor instead of both, with `StudioSidebar` sections always expanded. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
+**Structural narrow behaviour** belongs in components, not CSS: `hooks/useNarrowLayout.js` is the single source (same signal as `html.et-narrow`) and components use it when a phone needs a different tree rather than different styling. Current cases: Play sidebar index + Lore drill-down in `PlayChatChrome.jsx`; Studio list-or-editor in `Studio.jsx` plus character section pager (`StudioMobileSectionNav.jsx`); raw-JSON surfaces (`studio/components/StudioJsonEdit.jsx`, `JsonPasteImport.jsx`, plus JSON/Export/Import on desktop in `CharacterEditor.jsx` and `WorldEditor.jsx`) unmount on narrow. Hiding such a surface with `display: none` is not equivalent — the state behind it stays live — so gate the render, and keep the underlying capability reachable from a desktop-width client.
 
 **First-run teaching is in-app.** Setup.exe stays a thin install that opens the SPA.
 The host Setup sheet (`frontend/src/onboarding/SetupSheet.jsx`, persistence
-`et_product_tour_v6`) is the first-run path: OpenRouter (recommended), another
-key, or detect Ollama. Save+Test applies **ready routing**
+`et_product_tour_v6`) is the first-run path: a key and a local server are peers.
+Save+Test applies **ready routing**
 (`engine/model_config.py::apply_ready_routing_preset`) so the working provider is
 narrator hop 0. Skip still means do not show the sheet again. Talk/demo CTAs and
 the Chat composer stay behind `/api/health` `has_any_backend`; session presence is
@@ -110,8 +110,8 @@ not a substitute for a live backend. Phone first-run is host-only (keys stay
 localhost). Settings still holds the full key list. After a backend is ready,
 Setup still offers Story and Fast jobs as the two first-run model controls.
 Settings → Models holds local mode, per-job assignment, embeddings, and budget.
-The sheet then offers next verbs (Talk to Ren,
-Crossing Gate, Bring SillyTavern, Import a card, or Home) via `onAction` into
+The sheet then offers next verbs (Crossing Gate,
+Bring SillyTavern, Import a card, or Home) via `onAction` into
 `App` / Home import. The top-bar **+** is Import thereafter
 (`frontend/src/components/nav/ImportMenu.jsx`). Settings → Models can clear
 tour flags (and optionally API keys) to reopen Setup for testing. A separate Chat layout tour (`et_chat_tour_v2`)
@@ -119,7 +119,7 @@ runs once on first Chat after setup and from **?** on Chat. Worlds / Characters 
 Studio are not part of first-run setup. There is no installer wizard, name
 prompt, mascot chat, or bundled GGUF / llama.cpp.
 
-Fresh installs seed two authored chats via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play) and `demo_talk_ren` (Jordan Reed at Ren's stall, Character DM). Deleting either writes its own skip file (`saves/.skip_demo_ashfall_crossing` / `saves/.skip_demo_talk_ren`) so that one is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. Neither seed assigns `GAME_SESSION`.
+Fresh installs seed one authored chat via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play). Deleting it writes `saves/.skip_demo_ashfall_crossing` so it is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. The seed does not assign `GAME_SESSION`. Character Talk is not seeded.
 
 The core design principle is sound and current: separate probabilistic generation
 from deterministic state. Authority kinds (authored JSON, live `GAME_SESSION`
@@ -211,7 +211,10 @@ the worker is inside its SQLite publish). A wait timeout on turn/regen returns H
 bump `analyst_generation` so an
 in-flight deferred analyst cannot commit into a rewound or loaded context.
 God Mode and simulation play prefs (scene/clock/weather/chapters) take the mutation
-lock and bump generation after the Python write — no idle wait. Scene labels go
+lock and bump generation after the Python write — no idle wait. A successful canon
+slash (`/mood`, `/rel`, `/place`, `/combat`) calls those God helpers inside command
+mode and bumps `analyst_generation` when the turn persists, so the previous
+narration's extract cannot merge over the correction. Scene labels go
 through `commit_scene_move`, not a raw string on prefs.
 `GET /api/session/tree` returns the save-session fork forest (parent/child at
 `fork_turn`) plus compact turn previews — not the episodic `events` table. The
@@ -257,12 +260,18 @@ The authoritative stage order is `TurnPipeline.run` in
 10. Parse, repair, validate, and splice narration/dialogue panels.
 11. Run post-turn synchronization: Python combat vitals (HP/CE from DPR/kinetic/
     technique/intent targets) when techniques are on, incapacitation sync, then
-    analyst setup (extract for mood, inventory, location, itinerary, residual vitals).
+    analyst setup. A narrated beat extracts (mood, inventory, card facts,
+    location, itinerary, residual vitals) unless a slash command never narrated
+    or the ledger is frozen. Speech-gear (`social_take_speech`) is opt-in via
+    `systems.analyst_fast_path` and is not a default gate.
 12. Return a provisional turn to the API.
 13. Append and autosave the turn. Inline analyst (if any) may persist immediately;
     otherwise checkpoint waits for the deferred worker.
-14. Launch the deferred analyst on a **snapshot** unless `systems.analyst_strict` is
-    on. Strict Mode uses the same post-narration pipeline inline (`defer_analyst=False`,
+14. Launch the deferred analyst on a **snapshot** for every narrated beat
+    that was not skipped (command mode, ledger freeze, or opt-in
+    `social_take_speech` when `systems.analyst_fast_path` is on).
+    `systems.analyst` off is a visible ledger freeze and does not extract.
+    Strict Mode uses the same post-narration pipeline inline (`defer_analyst=False`,
     `persist_changes=True`, and `token_economy.analyst_validate_retry`) so the HTTP
     turn waits for the database write. It is not a pre-apply PDVA loop. Default play
     still commits from the deferred worker only when session id, `analyst_generation`,
@@ -347,7 +356,9 @@ RAG blob:
 - Dialogue-bank examples.
 - Deterministic state; relations split by owner: `<scene_social_map>` carries every
   edge between scene members (live memo or live predicate beats card labels), and
-  `[3] ACTIVE RELATIONS` carries only edges with an off-scene endpoint.
+  `<offscene_relations>` carries only edges with an off-scene endpoint. The
+  narrator's current place, clock, weather, bags, and statuses are one `<now>`
+  block after history, not a second attribute dump.
 
 Episodic memory, session recall, and intent witnessed memory all exclude the turns
 already quoted in `<history>` (`history_window_turn_numbers` counts **player beats**
@@ -453,15 +464,17 @@ when **any** of those structured names belongs at the current site (priority ord
 wins when capped). Live `location.current` from analyst/memory overrides authored
 fields for eligibility when off the scene roster.
 
-On a site change, **occupancy-injected** locals of the *departed* site are removed,
-and the rest of the active cast is cleared except the session player and explicit
-co-travelers (committed destination `location.current`, `spawn_entity` this batch,
-or a roster-keyed phrase in the player input). Dropped NPCs get durable
-`location.current` restored so they leave the cast wing without freezing in place.
+On a site change, **occupancy-injected** locals of the *departed* site and characters added there by `/spawn` are removed unless the line or the extract brings them. People already traveling with the player stay. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Someone brought along is then treated as traveling with the player, and Python stamps their `location.current` to the new site. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
 new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
 occupant, nothing happens. There is no adjacency graph and no walking simulation.
+
+Social Talk injects `<social_stage>` beside `<encounter>` (`engine/director/`):
+already-true promise facts plus a legal `<social_take>` list. The narrator may
+choose `none`. Python vetoes illegal tags (including dating / friend / enemy)
+and commits only the kept take. Discarded swipes restore
+`_social_commitments_snapshot`. This is not per-NPC autonomy.
 
 Pacing is code-side: no arrival while `combat_active`, cap via
 `systems.encounter_max_arrivals` (default 2), cooldown via
@@ -492,6 +505,29 @@ not unlock secret bodies. Legacy `knowledge.<secret_id>` extract rows normalize 
 `secret_discover` when the suffix matches an authored id.
 Empty new `witnesses_json` (`'[]'`) is nobody; NULL remains public for pre-migration
 rows.
+
+A live relation carries the same kind of audience. `relations.visibility` is
+`public` (world; missing values stay public), `acknowledged` (subject and object
+only), or `secret` (subject only). The social map stays the shared record.
+A private edge is also written under that person's name in the planner.
+`<private_knowledge>` on the shared narrator stays empty: one mouth must not
+receive every holder's memo. Authored secret *bodies* stay off the shared
+narrator until the player is an audience. While locked, `<known_secrets>` carries
+a hide-brief (the in-scene people who share it may deflect; do not state the
+fact; no body) so Talk can
+write concealment without a second LLM. Intent still injects matching bodies
+per NPC when it already runs (combat, 2+ actors) and may set `disclose` to an
+opaque token (`s1`). A discovery drops the hide-brief and puts the body in
+Known secrets. Authored `tick_secret_reveals` unlocks without an LLM call. Analyst
+`authored_secret_catalog` is token-only (`s1`, not the authored id or body). Play payloads and
+durable turn logs drop assembled `decision_prompt` / `narration_prompt`;
+Logs keep `prompt_blocks`, which do not include those secret tags.
+`engine/systems_view.py` projects stage/take/firewall/occupancy for the You
+and Logs wings. That projection never includes secret bodies.
+A later write that omits visibility keeps the stored audience. Setting
+visibility, or `secret_discover` for an authored secret, widens the audience and
+moves the fact into the shared blocks. A hostile edge signals combat only when
+it is public. `/rel` writes `public` because the player declared the stance in the open.
 
 ## Character DM and isolation
 
@@ -575,8 +611,12 @@ Closed items from the 2026-08-15 hotspot list and later audits live in
 12. Provider fallback must satisfy the same stage contract as the primary.
 13. Structured JSON validity never substitutes for semantic/domain validation.
 14. Retrieved or imported text is untrusted data, not executable instruction.
-    Architect seed URLs are fetched into the seed box first (`engine/studio/seed_fetch.py`);
-    they are not a crawl and they do not become play-time retrieval truth.
+    World Architect crawls a seed URL on that host only (`engine/studio/seed_fetch.py`).
+    On a wiki it follows the portal indexes: Characters, then each character, and
+    Locations, then each place, inside a cap of depth 2 and 40 pages. Python drops
+    any suggested name the crawl does not contain. Character Architect reads one page.
+    Crawled text is model input, not play-time retrieval truth, and a failed fetch never
+    fills a draft from the URL.
 15. Frontend state is a projection and must reconcile from backend truth.
 16. Characters, items, and statuses are authored, never invented at play
     time; a model-reported change that resolves against no catalog entry is dropped.

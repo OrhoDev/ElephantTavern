@@ -38,6 +38,9 @@ In tables below, **SHIM** / **BARREL** / **AGGREGATOR** label those roles.
 | DPR / social-combat stations | `engine/pipeline/dpr.py` | |
 | Narration station | `engine/pipeline/narration.py` | |
 | Turn rail | `engine/pipeline/turn_rail.py` | |
+| Social stage (Talk/social) | `engine/director/` | Facts + legal tags; not per-NPC agents |
+| Play ledger projection | `engine/ledger_view.py` | Cards, relations, knowledge, secret ids, commitments |
+| Live systems projection | `engine/systems_view.py` | Stage/take/firewall/occupancy; no secret bodies |
 | Visual map | `docs/media/turn-spine.svg` | |
 
 ---
@@ -59,6 +62,7 @@ In tables below, **SHIM** / **BARREL** / **AGGREGATOR** label those roles.
 | **AGGREGATOR** | `engine.context.runtime` | prompts + roster_labels + session lifecycle/persist |
 | Public context barrel | `engine.context` | Re-exports prompts once |
 | Authored prompt YAML | `engine/prompts/library.yaml` | Templates, not assembly |
+| Prompt overrides | `engine/prompt_overrides.py` | SQLite prose over `library.yaml` |
 | Budget / hard cap | `engine/prompt_budget.py` | |
 | Markup helpers | `engine/prompt_markup.py` | |
 
@@ -107,6 +111,8 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | **BARREL** | `engine/memory_store.py` | → `engine.memory`; prefer for imports |
 | Implementation package | `engine/memory/` | `schema`, `identity`, `attributes`, `events`, … |
 | Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/… |
+| Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
+| Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |
 | Replay | `engine/memory/replay.py` | |
 | Policy / tiers | `engine/memory/policy.py` | |
 | Save documents / turn search | `engine/session_store.py` | SQLite owner for saves |
@@ -142,7 +148,7 @@ Do not merge these casually.
 | Local backends | `engine/local_backends.py` | |
 | Model config / ready routing | `engine/model_config.py` | |
 | Model catalog | `engine/model_catalog.py` | |
-| OpenAI-compat config | `engine/openai_compat_config.py` | |
+| OpenAI-compat config | `engine/openai_compat_config.py` | Cerebras, SambaNova, OpenRouter, Mistral, GitHub Models, Cohere, DeepSeek, Qwen |
 | Gemini safety | `engine/gemini_safety.py` | |
 
 ---
@@ -227,6 +233,41 @@ Flow: **HTTP router → `play_runtime` / session helpers → `TurnPipeline` / st
 
 ---
 
+## Extensions + SillyTavern compatibility
+
+| Concern | Path | Notes |
+|--------|------|--------|
+| Five-hook Python host | `engine/extensions/host.py` | `Contribution`, `on_turn`, `commands`, `notebook`, `quiet`, `in_chat` depth |
+| Built-in summary extension | `engine/extensions/summary.py` | Gated by `systems.extension_summary` |
+| Static gap scanner | `engine/extensions/st_gap.py` | Reads `frontend/public/et-st/surface.json` + `FACADE_EXPORTS` |
+| Extension HTTP + registry | `api/routers/st_ext.py` | Multi-extension registry, `st_extra`, read-only World Info, compat endpoints |
+| Surface generator | `scripts/gen_st_surface.py` | Generates `/script.js`, `/lib.js`, `/scripts/**`, and `surface.json` (names only) |
+| Corpus harness | `scripts/st_ext_corpus.py`, `scripts/st_ext_corpus_runner.mjs` | Evaluates load/init/play-effect across real extensions |
+| Browser runtime backing | `frontend/public/et-st/impl.js` | Real DOM `$`, event bus, `runGenerationInterceptors`, STscript runner |
+| Folder discovery | `engine/extensions/st_discover.py` | From an ST install or `data/<user>`, lists third-party extensions without running them |
+| Loader UI + auto-boot | `frontend/src/home/StExtensionTry.jsx` | Parked behind `ST_EXTENSION_HOST_ENABLED` in `frontend/src/utils/stExtensionHost.js` (false). When flipped on: scan lists extensions; Import or Load registers and starts them; settings panels stay in `#et-st-extension-mount` on Settings → Extensions. |
+| Hosted ST page contract | `frontend/public/et-st/impl.js`, `frontend/public/lib/` | Host-as-is for any extension, not a curated list. `ensureStDom()` materializes SillyTavern ids from `surface.json` so a missing node is a hidden element instead of `null`. `t` / `translate` return the source string. Secret reads are empty (extensions do not receive API keys). Real `Popup`, jQuery, `/lib/*` as JS/CSS, drawers, `#movingDivs`, `.mes_buttons`. Python `engine/extensions/host.py` is the turn-hook path. Ledger writes stay refused. |
+
+### ST extension host acceptance set (settings / chrome)
+
+Scored from a temp clone of the [X00LA gist](https://gist.github.com/X00LA/ea409ec5541e56cf3c4166845fcb226b) slice — never vendored. First host cut is settings/chrome, not authoring studios.
+
+| Extension | Repo | Host role | Remaining static misses after this cut |
+|-----------|------|-----------|----------------------------------------|
+| Dialogue Colorizer | `XanadusWorks/SillyTavern-Dialogue-Colorizer` | Settings + message chrome | none (was `EventEmitter`, `user_avatar`) |
+| Input History | `LenAnderson/SillyTavern-InputHistory` | Input chrome (`#send_textarea`) | none (was `delay`) |
+| Message Actions | `LenAnderson/SillyTavern-MessageActions` | `.mes_buttons` + settings | `quickReplyApi`, `QuickReplySet` (QR is not this cut) |
+| MoreFlexibleContinues | `LenAnderson/SillyTavern-MoreFlexibleContinues` | Continue chrome | none (was `Generate`, `messageFormatting`, `saveChatConditional`, `delay`) |
+| Message Summarize | `qvink/SillyTavern-MessageSummarize` | Settings + interceptor / `setExtensionPrompt` | `i18n` (`t`, `translate`), `formatInstructModePrompt`, regex engine, `itemizedPrompts` — instruct / regex / itemize stay out of product |
+
+Parked until a later Popup + `/lib` studio cut: Character Creator (now *starts* — `/lib/dialog-polyfill.esm.js` is JS, not the SPA HTML fallback), FileExplorer, LandingPage, AnotherCharManager, `*Plugin` / Extras / Live2D / MCP.
+
+World-info **writes** stay a ledger miss. The product UI for this host is parked (`ST_EXTENSION_HOST_ENABLED = false`): no Settings → Extensions tab, no Import → extension, no folder-scan load, no auto-boot. Code and APIs stay. When the flag is on, Settings → Extensions is the settings home; Play chrome stays ElephantTavern; extensions inject into the ST IDs we already keep (`#sheld`, `#chat`, `#form_sheld`, `#qr--bar`, `#extensions_settings`, `#movingDivs`).
+
+Corpus after this host cut (`python scripts/st_ext_corpus.py --limit 25`): load/init/play-effect all 100%. Top static misses are `secrets.js`, `i18n.js`, `openai.js`, `react` — **not** `Popup`. `callGenericPopup` / `Popup` resolve on the facade.
+
+---
+
 ## Frontend play UI
 
 | Concern | Path | Notes |
@@ -236,7 +277,7 @@ Flow: **HTTP router → `play_runtime` / session helpers → `TurnPipeline` / st
 | Play chrome | `frontend/src/components/play/PlayChatChrome.jsx` | Large hub |
 | Play components | `frontend/src/components/play/` | Dense; start from filenames |
 | Deploy | `frontend/src/home/DeploymentPanel.jsx` | |
-| Narrow / phone layout | `frontend/src/utils/playNarrow.js`, `styles/mobile.css` | Presentation only |
+| Narrow / phone layout | `frontend/src/utils/playNarrow.js`, `hooks/useNarrowLayout.js`, `styles/mobile.css` | Play: Around sheet + wing trees; Studio: list + section pager; not presentation-only |
 
 ---
 
