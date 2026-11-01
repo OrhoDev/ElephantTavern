@@ -46,27 +46,16 @@ export async function pollImportMemoryScan(apiBase, sessionId) {
     throw new Error('Memory scan timed out.');
 }
 
-export async function promptAndScanImportedChats(apiBase, sessions, { confirm, notify } = {}) {
+export async function promptAndScanImportedChats(apiBase, sessions, { notify } = {}) {
     const rows = (Array.isArray(sessions) ? sessions : []).filter((s) => s && s.session_id);
-    if (!rows.length || typeof confirm !== 'function') return;
+    if (!rows.length) return;
     const n = rows.length;
-    const names = rows
-        .map((s) => String(s.char_name || s.label || '').trim())
-        .filter(Boolean);
-    const who = names.length === 1 ? names[0] : '';
-    const ok = await confirm({
-        title: n === 1
-            ? 'Scan this chat into the character\'s private memory?'
-            : `Scan ${n} chats into private memory?`,
-        message: who
-            ? `Builds private sandbox memory (notes, milestones, relations) from the ${who} history so Talk remembers. It does not set inventory, HP, injuries, or NPC mood. Uses your analyst model. Long chats can take a minute.`
-            : 'Builds private sandbox memory (notes, milestones, relations) from the history so Talk remembers. It does not set inventory, HP, injuries, or NPC mood. Uses your analyst model. Long chats can take a minute.',
-        confirmText: n === 1 ? 'Scan' : `Scan ${n}`,
-        cancelText: 'Not now',
-        type: 'info',
-    });
-    if (!ok) return;
-    notify?.(n === 1 ? 'Scanning chat history…' : `Scanning ${n} chats…`, 'info');
+    notify?.(
+        n === 1
+            ? 'Reading this chat into private memory…'
+            : `Reading ${n} chats into private memory…`,
+        'info',
+    );
     let failed = 0;
     let extracted = 0;
     for (const row of rows) {

@@ -28,6 +28,7 @@ def log_event(
     is_milestone: bool = False,
     witnesses: Optional[List[str]] = None,
     conn: Optional[sqlite3.Connection] = None,
+    world_clock: Optional[int] = None,
 ):
     from engine.witness_utils import normalize_witness_names
 
@@ -47,7 +48,10 @@ def log_event(
             session_id,
         )
     with owned_write_conn(conn) as db:
-        ticks, _ = get_world_time(conn=db)
+        if world_clock is None:
+            ticks, _ = get_world_time(conn=db)
+        else:
+            ticks = int(world_clock)
         now = int(datetime.now().timestamp())
         cur = db.execute(
             """INSERT INTO events 
@@ -84,6 +88,29 @@ def _delete_event_vec_rows(conn: sqlite3.Connection, event_ids: List[int]) -> No
     except Exception:
         pass
 
+def _delete_turn_episodic_rows(conn, session_id: int, turn_number: int) -> None:
+    rows = conn.execute(
+        "SELECT id FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'",
+        (session_id, int(turn_number)),
+    ).fetchall()
+    for row in rows:
+        eid = int(row["id"])
+        conn.execute("DELETE FROM events_fts WHERE rowid = ?", (eid,))
+        try:
+            conn.execute("DELETE FROM event_embeddings WHERE event_id = ?", (eid,))
+        except Exception:
+            pass
+        _delete_event_vec_rows(conn, [eid])
+        conn.execute("DELETE FROM events WHERE id = ?", (eid,))
+
+
+def delete_turn_episodic_event(session_id: int, turn_number: int) -> None:
+    """Drop the canonical turn row so a fallback take is not searchable."""
+    ensure_schema()
+    with memory_transaction() as conn:
+        _delete_turn_episodic_rows(conn, session_id, turn_number)
+
+
 def replace_turn_episodic_event(
     session_id: int,
     turn_number: int,
@@ -94,19 +121,7 @@ def replace_turn_episodic_event(
     """Replace canonical turn episodic rows for one turn (commit-on-advance / regen-safe)."""
     ensure_schema()
     with memory_transaction() as conn:
-        rows = conn.execute(
-            "SELECT id FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'",
-            (session_id, int(turn_number)),
-        ).fetchall()
-        for row in rows:
-            eid = int(row["id"])
-            conn.execute("DELETE FROM events_fts WHERE rowid = ?", (eid,))
-            try:
-                conn.execute("DELETE FROM event_embeddings WHERE event_id = ?", (eid,))
-            except Exception:
-                pass
-            _delete_event_vec_rows(conn, [eid])
-            conn.execute("DELETE FROM events WHERE id = ?", (eid,))
+        _delete_turn_episodic_rows(conn, session_id, turn_number)
         return log_event(
             session_id, int(turn_number), "turn", content, witnesses=witnesses, conn=conn
         )
@@ -201,30 +216,10 @@ def backfill_episodic_from_event_log(session_id: str, event_log: Any) -> None:
             continue
 
 def insert_semantic(session_id: str, subject: str, predicate: str, object_val: str, turn_number: int, keywords: str = "", embedding_json: Optional[str] = None, *, world_id: str) -> int:
-    # Heuristic: try to find or create entity for subject
-    world_id = _normalize_world_id(world_id)
-    conn = _connect()
-    try:
-        cur = conn.execute(
-            "SELECT id FROM entities WHERE world_id = ? AND name = ? COLLATE NOCASE",
-            (world_id, subject),
-        )
-        row = cur.fetchone()
-        if row:
-            entity_id = row['id']
-        else:
-            entity_id = create_entity(
-                subject,
-                'character' if 'has' in predicate.lower() or 'is' in predicate.lower() else 'concept',
-                world_id=world_id,
-            )
-        
-        # Check if it's a relation (object is another potential entity)
-        # For simplicity in shim, we'll store as attribute
-        set_attribute(entity_id, f"legacy.{predicate}", object_val, 'text', source='analyst', session_id=session_id, turn_number=turn_number)
-        return 0 # Old system didn't strictly use the return ID for much
-    finally:
-        conn.close()
+    """Retired writer. Play does not store ``legacy.*`` attributes from model text."""
+    _ = (session_id, subject, predicate, object_val, turn_number, keywords, embedding_json, world_id)
+    return 0
+
 
 def insert_procedural(world_id: str, content: str, keywords: str = "", source: str = "router", session_id: Optional[str] = None, embedding_json: Optional[str] = None) -> int:
     # Procedural knowledge can be stored as a world-entity attribute
@@ -329,7 +324,6 @@ def delete_session_memory(session_id: str, context: Optional[dict] = None) -> No
         conn.execute("DELETE FROM checkpoints WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM session_memory_stats WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM agenda_session_state WHERE session_id = ?", (sid,))
-        conn.execute("DELETE FROM scene_summaries WHERE session_id = ?", (sid,))
 
 def clone_session_memory_upto(
     src_sid: str,
@@ -427,7 +421,7 @@ def clone_session_memory_upto(
         if rel_cutoff is not None:
             cur_rels = conn.execute(
                 """
-                SELECT subject_id, predicate, object_id, strength, valence, memo, source
+                SELECT subject_id, predicate, object_id, strength, valence, memo, source, visibility, source_turn
                 FROM relations
                 WHERE session_id = ?
                   AND superseded_by IS NULL
@@ -438,7 +432,7 @@ def clone_session_memory_upto(
         else:
             cur_rels = conn.execute(
                 """
-                SELECT subject_id, predicate, object_id, strength, valence, memo, source
+                SELECT subject_id, predicate, object_id, strength, valence, memo, source, visibility, source_turn
                 FROM relations
                 WHERE session_id = ?
                   AND superseded_by IS NULL
@@ -450,13 +444,13 @@ def clone_session_memory_upto(
                 """
                 INSERT INTO relations
                     (subject_id, predicate, object_id, strength, valence,
-                     memo, source, session_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     memo, source, session_id, created_at, visibility, source_turn)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     rr["subject_id"], rr["predicate"], rr["object_id"],
                     rr["strength"], rr["valence"], rr["memo"], rr["source"],
-                    dst, ts_now,
+                    dst, ts_now, rr["visibility"] or "public", rr["source_turn"],
                 ),
             )
 

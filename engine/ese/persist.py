@@ -29,8 +29,15 @@ def persist_applied_ese_ops(
 
     bulk_set_attributes = ese.bulk_set_attributes
     bulk_set_relations = ese.bulk_set_relations
-    log_event = ese.log_event
+    _raw_log_event = ese.log_event
     memory_transaction = ese.memory_transaction
+
+    def log_event(*args, **kwargs):
+        if isinstance(context.get("chrono"), dict) and "world_clock" not in kwargs:
+            from engine.memory_store import chrono_absolute_minutes
+
+            kwargs["world_clock"] = chrono_absolute_minutes(context)
+        return _raw_log_event(*args, **kwargs)
     world_id_from_context = ese.world_id_from_context
 
     from engine.context import get_active_character
@@ -40,7 +47,8 @@ def persist_applied_ese_ops(
         return
     applied = [op for op in (ese_out.get("applied_ops") or []) if isinstance(op, dict)]
     chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
-    if not applied and not (push_character_vitals and chars):
+    archive_present = isinstance(ese_out, dict) and "archive_overflow" in ese_out
+    if not applied and not (push_character_vitals and chars) and not archive_present:
         return
     turn_no = int(turn_number or context.get("turn_count") or 0)
     witnesses = context.get("_turn_witnesses")
@@ -98,6 +106,8 @@ def persist_applied_ese_ops(
                         "strength": float(change.get("strength", 0.5)),
                         "valence": change.get("valence", "neutral"),
                         "memo": change.get("memo", ""),
+                        "visibility": change.get("visibility"),
+                        "source_turn": turn_no,
                         "source": "analyst",
                         "session_id": session_id,
                     }
@@ -224,6 +234,16 @@ def persist_applied_ese_ops(
                     world_id=world_id,
                     conn=db,
                 )
+        if isinstance(ese_out, dict) and "archive_overflow" in ese_out:
+            from engine.memory.archive import write_analyst_archive
+
+            raw_overflow = ese_out.get("archive_overflow") or []
+            write_analyst_archive(
+                int(session_id),
+                turn_no,
+                raw_overflow if isinstance(raw_overflow, list) else [],
+                conn=db,
+            )
 
     if conn is not None:
         # Caller still holds the write transaction; embedding now would outlive a rollback.

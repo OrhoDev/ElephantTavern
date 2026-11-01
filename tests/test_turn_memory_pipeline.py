@@ -1,8 +1,7 @@
 """Full TurnPipeline turns that write SQLite episodic memory, then recall it.
 
-HTTP play commits the previous pending beat before the next input. These tests
-use ``process_play_turn`` so a multi-turn corpus actually lands in ``events``
-and FTS, instead of staying in ``_pending_turn`` forever.
+An accepted narration is an episodic row immediately. ``process_play_turn``
+moves the previous pending beat into ``<history>`` before the next input.
 """
 
 from __future__ import annotations
@@ -147,7 +146,7 @@ def _history_blob(ctx) -> str:
     return "\n".join(bits)
 
 
-def test_process_turn_alone_does_not_write_episodic_events():
+def test_accepted_narration_writes_episodic_row_before_history():
     ctx = _memory_context()
     with _offline_embeddings():
         _run(
@@ -157,7 +156,11 @@ def test_process_turn_alone_does_not_write_episodic_events():
             play=False,
         )
     assert ctx.get("_pending_turn")
-    assert _episodic_turns(ctx) == []
+    assert WATCHWORD not in _history_blob(ctx)
+    rows = _episodic_turns(ctx)
+    assert len(rows) == 1
+    assert int(rows[0]["turn_number"]) == 1
+    assert WATCHWORD in str(rows[0].get("content") or "")
 
 
 def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
@@ -167,7 +170,10 @@ def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
 
     with _offline_embeddings():
         _run(ctx, plant_line, plant_narr)
-        assert _episodic_turns(ctx) == []
+        accepted = _episodic_turns(ctx)
+        assert len(accepted) == 1
+        assert int(accepted[0]["turn_number"]) == 1
+        assert WATCHWORD in str(accepted[0].get("content") or "")
         assert WATCHWORD in str((ctx.get("_pending_turn") or {}).get("narration") or "")
 
         for i in range(6):
@@ -248,6 +254,7 @@ def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
 
         prompt = build_prompt(ctx, RECALL_QUERY)
         assert "<memory_context>" in prompt
+        assert prompt.find("</history>") < prompt.find("<memory_context>")
         assert WATCHWORD in prompt
         assert PRIVATE_TOKEN not in prompt
 

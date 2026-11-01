@@ -93,7 +93,7 @@ def test_complete_agenda_inside_memory_transaction_hydrates_on_same_conn(file_db
     assert other is not None
 
 
-def _seed_session_rows(sid: int, eid: int, agenda_id: int) -> None:
+def _seed_session_rows(sid: int, agenda_id: int) -> None:
     ts = int(datetime.now().timestamp())
     conn = _connect()
     try:
@@ -101,11 +101,6 @@ def _seed_session_rows(sid: int, eid: int, agenda_id: int) -> None:
             "INSERT INTO agenda_session_state (session_id, agenda_id, status, resolved_turn, resolved_at) "
             "VALUES (?, ?, 'done', 2, ?)",
             (sid, agenda_id, ts),
-        )
-        conn.execute(
-            "INSERT INTO scene_summaries (session_id, location_id, summary, entities_present, created_at) "
-            "VALUES (?, ?, 'A duel at dawn.', '[]', ?)",
-            (sid, eid, ts),
         )
         conn.commit()
     finally:
@@ -120,20 +115,20 @@ def _agenda_id(eid: int) -> int:
         conn.close()
 
 
-def test_delete_session_memory_clears_agenda_state_and_scene_summaries(file_db):
+def test_delete_session_memory_clears_agenda_state(file_db):
     eid = create_entity("Hero", "character", world_id="del_world")
     seed_entity_agendas(eid, [{"goal": "Win", "agenda_key": "win"}])
     sid = normalize_memory_event_id("del-mem")
     keep = normalize_memory_event_id("keep-mem")
-    _seed_session_rows(sid, eid, _agenda_id(eid))
-    _seed_session_rows(keep, eid, _agenda_id(eid))
+    _seed_session_rows(sid, _agenda_id(eid))
+    _seed_session_rows(keep, _agenda_id(eid))
     log_event(sid, 1, "turn", "hero speaks")
 
     delete_session_memory("del-mem")
 
     conn = _connect()
     try:
-        for table in ("agenda_session_state", "scene_summaries", "events"):
+        for table in ("agenda_session_state", "events"):
             n = conn.execute(f"SELECT COUNT(*) AS n FROM {table} WHERE session_id = ?", (sid,)).fetchone()["n"]
             assert n == 0, table
         assert conn.execute("SELECT COUNT(*) AS n FROM events_fts").fetchone()["n"] == 0

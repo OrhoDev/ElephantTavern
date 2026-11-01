@@ -58,7 +58,7 @@ Five kinds of data. Only the first three are simulation truth.
 
 App-wide (not playthrough) prefs such as model routing and RP prose markers live in SQLite `model_config`. They are not session documents and must not be treated as simulation truth.
 
-World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. It still runs only when the world concept entity is missing (first-time character seeding). Flattened `world.json` prose (`world.{key}` / `world.rule.{section}`) is re-synced on every `StateManager` load and `reload_from_disk` via `sync_world_rules_to_db`, the same cadence as locations and hard rules. Pack-removed keys are tombstoned so a later Studio lore edit cannot leave stale SQLite attributes. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes. Everyday sites the analyst names mid-play (diners, sidewalks) live on `context["session_locations"]` inside the save document, not in `worlds/*/locations.json`. Studio character delete purges that world's entity graph (`purge_character_from_db`: attributes, relations, agendas, voices, memos, scene summaries, character-scoped rules) and does **not** delete episodic `events` or save sessions. Library decouple freezes the card on disk and leaves the world entity in place.
+World bootstrap (`bootstrap_world_to_db`) writes authored character profile fields, vitals, `inventory.json`, and technique grants (`techniques.base`, `techniques.unlocked`) onto the memory graph. It still runs only when the world concept entity is missing (first-time character seeding). Flattened `world.json` prose (`world.{key}` / `world.rule.{section}`) is re-synced on every `StateManager` load and `reload_from_disk` via `sync_world_rules_to_db`, the same cadence as locations and hard rules. Pack-removed keys are tombstoned so a later Studio lore edit cannot leave stale SQLite attributes. Full technique, item, and status catalogs stay filesystem JSON; Lane M/R build in-memory FTS from those catalogs at load. Do not duplicate catalog prose into SQLite attributes. Everyday sites the analyst names mid-play (diners, sidewalks) live on `context["session_locations"]` inside the save document, not in `worlds/*/locations.json`. Talk-first social promises live on `context["session_commitments"]` the same way (`engine/director/promises.py`); they are copied through ESE work like itinerary, not extracted as relations. Studio character delete purges that world's entity graph (`purge_character_from_db`: attributes, relations, agendas, voices, memos, scene summaries, character-scoped rules) and does **not** delete episodic `events` or save sessions. Library decouple freezes the card on disk and leaves the world entity in place.
 
 Checkpoints plus ESE replay reconstruct selected context fields. The legacy `sessions` table is a compatibility mirror, not a second save.
 
@@ -88,7 +88,7 @@ instead of migrating the 248 historical TEXT rows.
 `engine/context/session_persist.py` is the context-facing wrapper for save/load/list/
 export and for seeding roster `location.current` on a new play session.
 
-The live cast (`context["characters"]`) is a session projection of who is in the scene. When the session player commits to a new macro site, Python clears every active NPC except explicit co-travelers: a committed `location.current` or `spawn_entity` aimed at that destination, or a roster-keyed co-travel phrase in the player input. Moves that stay on the same site (a kitchen and a living room under one apartment) do not clear the cast. Dropped NPCs get durable `location.current` set to an authored home or workplace that belongs at the site they left, or to that departed site itself, so they remain in the world graph for a later encounter. Agendas already advance in SQLite; there is no separate off-scene tick.
+The live cast (`context["characters"]`) is a session projection of who is in the scene. When the session player commits to a new macro site, people already traveling with them stay. A missing `location.current` is not a departure. Python drops a companion only when the extract commits them somewhere else, or the player line names them as left behind. Occupancy locals and characters added by `/spawn` or an encounter inject stay at the site being left unless a co-travel phrase or a destination `location.current` brings them; once brought, they travel with the player and their `location.current` is stamped to the new site. Moves that stay on the same site (a kitchen and a living room under one apartment) do not clear the cast. Dropped NPCs get durable `location.current` set to an authored home or workplace that belongs at the site they left, or to that departed site itself, so they remain in the world graph for a later encounter. Agendas already advance in SQLite; there is no separate off-scene tick.
 
 `engine/session_store.py:87-147` creates:
 
@@ -114,11 +114,17 @@ and `_last_*` debug blobs. `_pending_turn` is kept. Persisted turn-log drafts st
 diagnostics summaries remain. Load recreates `StateManager` from the persisted world
 and overlays persisted context fields.
 
+Play facts are save-scoped. Deaths, unlocks, relationships, mutes, and milestones
+live on that save. Session load builds characters from the pack. The shared world
+changes only when the pack is edited.
+
 `export_session` writes format 1.2: the save document plus a `memory_graph` of
 canonical session-scoped `events`, current attributes/relations (entity refs as
 `world_id`+name, including `relations.memo`), and checkpoints.
 `engine/memory/transfer.py` dumps and applies that graph. Derived FTS, embeddings,
-sqlite-vec, and `world_play_state` are omitted. Import mints a new `session_id` and
+and sqlite-vec are omitted. `world_play_state` is an unused table from an older
+cross-save overlay; play does not read or write it, and export does not include it.
+Import mints a new `session_id` and
 `memory_session_id` unless `overwrite=True` (which deletes the existing memory graph
 and rebuilds `session_turns` first). 1.1 JSON without `memory_graph` still seeds
 Lane B turn rows from `turn_log`. Import never assigns `GAME_SESSION`. File drops
@@ -149,7 +155,7 @@ domain:
 - Versioned attributes and relations.
 - Events and event FTS.
 - Embedding metadata and optional vector index.
-- Agendas, voices, and scene summaries.
+- Agendas and voices.
 - Rules.
 - Checkpoints and session memory statistics.
 - A singleton world clock. `world_clock.ticks` is a mirror of the live session's
@@ -177,6 +183,10 @@ Session-scoped resolution separates authored baseline rows (`session_id IS NULL`
 from playthrough rows. `vitals.*` is session-scoped on both supersede and resolve
 even though the analyst still cannot extract vitals (`is_allowed_analyst_attribute`
 stays False). Two playthroughs of the same world therefore keep independent HP.
+`relations.visibility` is `public`, `acknowledged`, or `secret`. Rows from before
+that column read as `public`. `relations.source_turn` is the play turn that wrote
+the current row. A later write that omits it keeps the previous turn. Authored
+studio edges leave it empty.
 
 Relation graph query helpers are not uniformly session-scoped. The live narrator
 avoids this leak by disabling graph retrieval and injecting an authoritative active
@@ -198,9 +208,11 @@ or `process_play_turn` in tests). This prevents discarded regeneration drafts fr
 canonical. `process_turn` alone leaves the beat in `_pending_turn`. When `memory_embeddings_enabled` is true (embedder probe succeeded on
 init/load), that commit also enqueues `_embed_and_store_event` for the turn row,
 the same path milestones already use. `event_embeddings` is unique on
-`(event_id, model)` so repeat inserts are ignored. `event_vec` stays 768-d; other
-dimensions are stored as embedding metadata and skipped in sqlite-vec until a
-rebuild. Branch clone copies embeddings and vectors with the events.
+`(event_id, model)` so repeat inserts are ignored. `event_vec` follows the
+model key and width of the vectors inside it. A change drops the virtual
+table and refills it from turn text, copying a stored blob when that model
+already has one. An existing 768-wide index is kept when the embedder still
+matches. Branch clone copies embeddings and vectors with the events.
 
 `rag_min_score` from the token-budget row is applied in retrieval: semantic hits
 below that 0–1 relevance (mapped from sqlite-vec distance) are dropped before
@@ -253,7 +265,8 @@ event sourcing.
 
 RAM apply runs on a copy when `persist_changes` and `session_id` are set.
 `persist_applied_ese_ops` is the only SQLite writer: spawn/despawn/milestone/combat
-events, attribute and relation batches, combat-location mint, vitals `push_state_to_db`,
+events, attribute and relation batches, the session-scoped `session.combat_active`
+attribute (one `session:{id}` concept entity, not the current location), vitals `push_state_to_db`,
 and the `ese_ledger` event share one `memory_transaction` (`BEGIN IMMEDIATE`). Writers
 accept `conn=` and do not commit when that connection is passed. Persist is write-only
 — it does not re-assign `combat_active` on the context it is given.
@@ -273,7 +286,7 @@ agenda completions in the same window as ESE purge. Agenda helpers that write
 (`hydrate_session_agendas`, `complete_session_agenda`) take the caller's `conn`
 inside the ESE transaction; a second connection would wait on its write lock.
 Branch clone copies `agenda_session_state` with completions after the fork turn
-reset to `active`; `delete_session_memory` deletes it with `scene_summaries`, and
+reset to `active`; `delete_session_memory` deletes that per-save progress, and
 `session_store.delete_session` resolves the save's memory identity from its context,
 keeps memory another save still references, and aborts the save delete if the
 memory delete fails.
@@ -287,8 +300,9 @@ before `TurnPipeline.run`, so a successful merge is visible as `combat_active` o
 the following turn. Identity is also checked before the extractor LLM.
 
 **Session hygiene (`engine/context/session_hygiene.py`).** On `/api/load` and at
-end-of-turn post-sync, Python may clear stuck `combat_active` and ephemeral turn
-keys (`_combat_technique_turn`, etc.) on live `context` only. It does not rewrite
+end-of-turn post-sync, Python may clear stuck `combat_active` (not a manual
+`/combat on` lock) and ephemeral turn keys (`_combat_technique_turn`,
+`_turn_allowed_spawns`, etc.) on live `context` only. It does not rewrite
 SQLite ESE rows or replay checkpoints.
 
 ## Checkpoints and replay
@@ -460,8 +474,10 @@ pre-turn deepcopy when persist never ran, then releases the guard. The same guar
 reload of the active world (`mark_studio_dirty_if_active` reloads immediately when
 the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback),
 `POST /api/god/edit`, and simulation fields on `POST /api/session/play_prefs`.
-God Mode is typed ops (mood, relation, `commit_scene_move`, catalog spawn,
-session-staged NPC, agendas, combat/time/weather) — not a SQL console. Session-
+God Mode is typed ops (mood, relation, `commit_scene_move`, per-character
+`location.current`, catalog spawn, session-staged NPC, agendas, combat/time/weather)
+— not a SQL console. Canon slash `/mood`, `/rel`, `/place`, and `/combat` call those
+ops and bump `analyst_generation` on command-mode persist. Session-
 staged NPCs stay on this save's live roster (`session_staged`); they do not write
 authored `worlds/*/`. `GET /api/session/tree` reads `save_sessions` parent/child
 fork topology plus `session_turns` previews. The Chat Timeline modal is a

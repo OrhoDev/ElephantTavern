@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 DEFAULT_RRF_K = 60
@@ -208,4 +209,74 @@ def fuse_episodic_hits(
         out.append(row)
         if len(out) >= cap:
             break
+    return out
+
+
+def _window_row_key(row: Dict[str, Any]) -> str:
+    turn = row.get("turn_number")
+    if turn is not None and str(turn).strip() != "":
+        return f"turn:{row.get('session_id')}:{turn}"
+    ident = row.get("id")
+    if ident is not None and str(ident).strip() != "":
+        return f"id:{ident}"
+    return f"content:{_snippet_norm(row)}"
+
+
+def _snippet_norm(row: Dict[str, Any]) -> str:
+    return re.sub(r"\s+", " ", str(row.get("content") or "").strip().lower())
+
+
+def _snippet_overlap(a: str, b: str) -> float:
+    if not a or not b:
+        return 0.0
+    if a in b or b in a:
+        return 1.0
+    left = set(a.split())
+    right = set(b.split())
+    if not left or not right:
+        return 0.0
+    return len(left & right) / len(left | right)
+
+
+def merge_retrieval_windows(
+    current_rows: Sequence[Dict[str, Any]] | None,
+    recent_rows: Sequence[Dict[str, Any]] | None,
+    *,
+    total_limit: int,
+    overlap_threshold: float = 0.72,
+) -> List[Dict[str, Any]]:
+    """Current-window hits fill the budget. Recent hits only take leftover slots.
+
+    One row per turn. A recent snippet that restates a kept beat is dropped.
+    """
+    cap = max(0, int(total_limit or 0))
+    if cap <= 0:
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _consider(row: Dict[str, Any], *, filler: bool) -> None:
+        key = _window_row_key(row)
+        if key in seen:
+            return
+        snippet = _snippet_norm(row)
+        if filler and snippet:
+            for kept in out:
+                if _snippet_overlap(snippet, _snippet_norm(kept)) >= overlap_threshold:
+                    return
+        seen.add(key)
+        marked = dict(row)
+        marked["retrieval_window"] = "recent" if filler else "current"
+        out.append(marked)
+
+    for row in current_rows or []:
+        if len(out) >= cap:
+            break
+        if isinstance(row, dict):
+            _consider(row, filler=False)
+    for row in recent_rows or []:
+        if len(out) >= cap:
+            break
+        if isinstance(row, dict):
+            _consider(row, filler=True)
     return out

@@ -91,6 +91,7 @@ CHECKPOINT_STATE_KEYS = (
     "event_log",
     "_pending_turn",
     "_secret_discoveries",
+    "session_items",
 )
 
 
@@ -122,7 +123,7 @@ def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any])
                 context.pop("_pending_turn", None)
             else:
                 context[key] = value
-        elif key in ("_pending_turn", "_secret_discoveries"):
+        elif key in ("_pending_turn", "_secret_discoveries", "session_items"):
             context.pop(key, None)
 
 
@@ -420,6 +421,9 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
             (session_event_id, target_turn),
         )
+        from engine.memory.archive import purge_archive_after_turn
+
+        purge_archive_after_turn(session_event_id, target_turn, conn=conn)
         conn.execute(
             "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
             (session_event_id, target_turn),
@@ -542,6 +546,9 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
         from engine.agenda_manager import purge_agenda_state_at_turn
 
         purge_agenda_state_at_turn(session_event_id, turn_number, conn=conn)
+        from engine.memory.archive import purge_archive_at_turn
+
+        purge_archive_at_turn(session_event_id, turn_number, conn=conn)
 
 
 def fetch_ese_events(

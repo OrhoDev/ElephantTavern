@@ -96,3 +96,33 @@ def test_assemble_includes_analyst_episodic_when_hits_exist(fresh_db):
     assert "<memory_slice>" not in msg
     assert len(msg) <= 7300
     assert isinstance(ctx.get("_last_analyst_retrieval_debug"), dict)
+
+
+def test_assemble_skips_episodic_on_non_material_turn(fresh_db):
+    save_id = "analyst-assemble-skip-epi"
+    sid = normalize_memory_event_id(save_id)
+    replace_turn_episodic_event(
+        sid,
+        1,
+        "Player: Costco run.\nNarrator: Ethiopian blend secured.",
+        witnesses=["Kim Pine"],
+    )
+    ctx = {
+        "memory_session_id": save_id,
+        "turn_count": 4,
+        "scene": "Kitchen",
+        "characters": [{"name": "Kim Pine"}],
+        "_analyst_material": {"hit": False, "reason": "stable_turn"},
+        "history": [
+            ingest_player_turn("a"),
+            ingest_narrator_turn("b"),
+        ],
+    }
+    msg = assemble_analyst_turn_message(
+        "Alex",
+        "Ethiopian blend Costco",
+        "Kim nods at the bag.",
+        context=ctx,
+    )
+    assert "<analyst_episodic>" not in msg
+    assert ctx.get("_last_analyst_retrieval_debug", {}).get("skipped") == "non_material"

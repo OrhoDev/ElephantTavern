@@ -119,9 +119,24 @@ def _dedupe_entity_world_names(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE relations SET object_id = ? WHERE object_id = ?", (keeper, dup))
         conn.execute("UPDATE agendas SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
         conn.execute("UPDATE voices SET entity_id = ? WHERE entity_id = ?", (keeper, dup))
-        conn.execute("UPDATE scene_summaries SET location_id = ? WHERE location_id = ?", (keeper, dup))
         conn.execute("DELETE FROM entities WHERE id = ?", (dup,))
         logger.warning("Merged duplicate entity id=%s into id=%s (name=%r)", dup, keeper, row["name"])
+
+def _ensure_relation_visibility(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(relations)").fetchall()}
+    if "visibility" not in cols:
+        conn.execute(
+            "ALTER TABLE relations ADD COLUMN visibility TEXT NOT NULL DEFAULT 'public'"
+        )
+        conn.commit()
+
+
+def _ensure_relation_source_turn(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(relations)").fetchall()}
+    if "source_turn" not in cols:
+        conn.execute("ALTER TABLE relations ADD COLUMN source_turn INTEGER")
+        conn.commit()
+
 
 def _ensure_entities_world_scope(conn: sqlite3.Connection) -> None:
     cols = _entity_columns(conn)
@@ -194,6 +209,8 @@ def ensure_schema() -> None:
                 valence TEXT NOT NULL, -- 'positive' | 'negative' | 'neutral' | 'complex'
                 memo TEXT, -- short prose summary of this relationship
                 memo_updated_at INTEGER,
+                visibility TEXT NOT NULL DEFAULT 'public', -- public | acknowledged | secret
+                source_turn INTEGER, -- play turn that wrote this row; null = authored baseline
                 source TEXT NOT NULL,
                 session_id INTEGER,
                 superseded_by INTEGER REFERENCES relations(id),
@@ -225,16 +242,6 @@ def ensure_schema() -> None:
                 avoids TEXT, -- things they would never say
                 emotional_tell TEXT, -- how speech changes under stress
                 updated_at INTEGER
-            );
-
-            -- Scene summaries (Tier 2 soft structured)
-            CREATE TABLE IF NOT EXISTS scene_summaries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id INTEGER,
-                location_id INTEGER REFERENCES entities(id),
-                summary TEXT NOT NULL, -- 2-4 sentence prose summary
-                entities_present TEXT, -- JSON array of entity_ids
-                created_at INTEGER
             );
 
             -- The full event log (immutable, append-only)
@@ -349,15 +356,14 @@ def ensure_schema() -> None:
                 pass
 
         # sqlite-vec virtual table requires the extension to be loaded.
-        if _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
-            try:
-                conn.execute(
-                    "CREATE VIRTUAL TABLE IF NOT EXISTS event_vec "
-                    "USING vec0(embedding float[768])"
-                )
-                conn.commit()
-            except Exception as _e:
-                logger.warning(f"Could not create event_vec table (sqlite-vec unavailable?): {_e}")
+        # A save with no index yet stays 768-wide. A later model or width
+        # change replaces the table; this startup path does not.
+        try:
+            from engine.memory.vec_index import ensure_default_index
+
+            ensure_default_index(conn)
+        except Exception as _e:
+            logger.warning(f"Could not create event_vec table (sqlite-vec unavailable?): {_e}")
 
         # Repair events_fts if the internal FTS5 index is inconsistent.
         # This can happen when a prior process wrote shadow rows but the
@@ -451,6 +457,31 @@ def ensure_schema() -> None:
             CREATE INDEX IF NOT EXISTS idx_checkpoints_session_turn
                 ON checkpoints(session_id, turn_number DESC);
 
+            CREATE TABLE IF NOT EXISTS analyst_archive_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id INTEGER NOT NULL,
+                source_turn INTEGER NOT NULL,
+                ordinal INTEGER NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                UNIQUE(session_id, source_turn, ordinal)
+            );
+            CREATE INDEX IF NOT EXISTS idx_analyst_archive_items_session_turn
+                ON analyst_archive_items(session_id, source_turn);
+
+            CREATE TABLE IF NOT EXISTS analyst_archive_decisions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                decided_on_session INTEGER NOT NULL,
+                source_session_id INTEGER NOT NULL,
+                source_turn INTEGER NOT NULL,
+                ordinal INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                decided_turn INTEGER NOT NULL,
+                UNIQUE(decided_on_session, source_session_id, source_turn, ordinal)
+            );
+            CREATE INDEX IF NOT EXISTS idx_analyst_archive_decisions_source
+                ON analyst_archive_decisions(source_session_id, source_turn);
+
             CREATE TABLE IF NOT EXISTS session_memory_stats (
                 session_id INTEGER PRIMARY KEY,
                 load_count INTEGER DEFAULT 0,
@@ -458,7 +489,7 @@ def ensure_schema() -> None:
                 last_load_at INTEGER
             );
 
-            -- Play-only overlay. Authored worlds/{world}/universe.json stays a pack file.
+            -- Unused. Older builds wrote cross-save play facts here. Play does not read or write it.
             CREATE TABLE IF NOT EXISTS world_play_state (
                 world TEXT PRIMARY KEY,
                 state_json TEXT NOT NULL,
@@ -480,7 +511,15 @@ def ensure_schema() -> None:
         except sqlite3.OperationalError:
             pass
 
+        try:
+            conn.execute("DROP TABLE IF EXISTS scene_summaries")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
+
         _ensure_entities_world_scope(conn)
+        _ensure_relation_visibility(conn)
+        _ensure_relation_source_turn(conn)
 
         store._schema_ready = True
     finally:

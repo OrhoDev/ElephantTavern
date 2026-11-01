@@ -71,6 +71,7 @@ from engine.memory.events import (
     clone_session_memory_upto,
     count_episodic_for_session,
     delete_session_memory,
+    delete_turn_episodic_event,
     fetch_active_semantic,
     fetch_all_episodic_for_keywords,
     fetch_procedural_for_retrieval,

@@ -347,6 +347,7 @@ def _retrieve_memory_context_legacy_fill(
     scene_names: list[str] | None = None,
     session_scope: Sequence[Any] | None = None,
     exclude_turn_nos: Sequence[Any] | None = None,
+    allow_embed: bool = True,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
@@ -390,6 +391,7 @@ def _retrieve_memory_context_legacy_fill(
                             config=config,
                             session_scope=session_scope,
                             current_turn=current_turn,
+                            allow_embed=allow_embed,
                         ),
                         None,
                     )
@@ -443,6 +445,7 @@ def retrieve_memory_context(
     scene_names: list[str] | None = None,
     session_scope: Sequence[Any] | None = None,
     exclude_turn_nos: Sequence[Any] | None = None,
+    allow_embed: bool = True,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -452,7 +455,7 @@ def retrieve_memory_context(
     Graph relation chains append only when ``include_graph`` is set and slots remain.
 
     Pass `include_graph=False` when the caller already injects an authoritative
-    relations block (e.g. `[3] ACTIVE RELATIONS` in the narrator prompt) to
+    relations block (`<offscene_relations>` in the narrator prompt) to
     avoid duplicating the same edges in `<memory_context>`.
 
     ``scene_names`` restricts episodic hits to scene-public rows (legacy NULL
@@ -480,6 +483,7 @@ def retrieve_memory_context(
             scene_names=scene_names,
             session_scope=session_scope,
             exclude_turn_nos=exclude_turn_nos,
+            allow_embed=allow_embed,
         )
 
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
@@ -503,6 +507,7 @@ def retrieve_memory_context(
                     _search_semantic_safe(
                         query, session_id, limit=pool, config=config, session_scope=session_scope,
                         current_turn=current_turn,
+                        allow_embed=allow_embed,
                     ),
                     min_score,
                 )

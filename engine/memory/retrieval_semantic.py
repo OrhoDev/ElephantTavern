@@ -103,18 +103,16 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
     JSON float arrays.
     """
     from engine.memory.retrieval import (
-        EMBEDDING_DIM as _dim,
         _SQLITE_VEC_AVAILABLE as _vec_ok,
-        _sqlite_vec as _vec,
         embed_text_with_meta as _embed_text_with_meta,
     )
 
-    if not content or not content.strip():
+    if not content or not content.strip() or not _vec_ok:
         return
     if _event_type_for_id(event_id) != "turn":
         return
 
-    embedding, model_key = _embed_text_with_meta(content, config)
+    embedding, model_key = _embed_text_with_meta(content, config, purpose="document")
     if embedding is None:
         logger.warning(
             "Skip embedding event %s: embedder returned no vector (%s)",
@@ -123,39 +121,44 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
         )
         return
 
-    blob = None
-    if len(embedding) == _dim and _vec_ok and _vec is not None:
-        blob = _vec.serialize_float32(embedding)
-    elif len(embedding) != _dim:
-        logger.warning(
-            "Skip event_vec for event %s: dim %s != %s (%s)",
-            event_id,
-            len(embedding),
-            _dim,
-            model_key,
-        )
+    from engine.memory.vec_index import note_vector, pack_f32
 
+    blob = pack_f32(embedding) if embedding else b""
     conn = get_db_connection()
     try:
         conn.execute(
             """
-            INSERT OR IGNORE INTO event_embeddings
+            INSERT INTO event_embeddings
                 (event_id, embedding, model, created_at)
             VALUES (?, ?, ?, unixepoch())
+            ON CONFLICT(event_id, model) DO UPDATE SET
+                embedding = excluded.embedding
+            WHERE length(event_embeddings.embedding) != length(excluded.embedding)
             """,
-            (event_id, blob if blob is not None else b"", model_key),
+            (event_id, blob, model_key),
         )
-        if blob is not None:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO event_vec (rowid, embedding)
-                VALUES (?, ?)
-                """,
-                (event_id, blob),
-            )
         conn.commit()
     except Exception as e:
         logger.warning(f"Failed to store embedding for event {event_id}: {e}")
+        return
+    finally:
+        conn.close()
+
+    action = note_vector(str(model_key or ""), len(embedding), config)
+    if action != "insert" or not blob:
+        return
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO event_vec (rowid, embedding)
+            VALUES (?, ?)
+            """,
+            (event_id, blob),
+        )
+        conn.commit()
+    except Exception as e:
+        logger.warning(f"Failed to index embedding for event {event_id}: {e}")
     finally:
         conn.close()
 
@@ -169,20 +172,31 @@ def _search_events_semantic_rows(
     session_scope: Sequence[Any] | None = None,
     witness_name: str | None = None,
     current_turn: Optional[int] = None,
+    allow_embed: bool = True,
 ) -> list[dict]:
     """sqlite-vec ANN, then session/witness/turn-cap filters, then the caller's limit."""
     from engine.memory.retrieval import (
-        EMBEDDING_DIM as _dim,
         _SQLITE_VEC_AVAILABLE as _vec_ok,
         _sqlite_vec as _vec,
         get_embedding as _get_embedding,
     )
+    from engine.memory.vec_index import table_width
 
     if not _vec_ok or _vec is None:
         return []
 
-    query_embedding = _get_embedding(query, config)
-    if query_embedding is None or len(query_embedding) != _dim:
+    if allow_embed:
+        query_embedding = _get_embedding(query, config)
+    else:
+        from engine.embedding import cached_embedding
+
+        query_embedding = cached_embedding(query, config)
+    probe = get_db_connection()
+    try:
+        live_width = table_width(probe)
+    finally:
+        probe.close()
+    if query_embedding is None or not live_width or len(query_embedding) != live_width:
         return []
 
     witness = str(witness_name or "").strip()
@@ -243,6 +257,7 @@ def search_events_semantic(
     *,
     session_scope: Sequence[Any] | None = None,
     current_turn: Optional[int] = None,
+    allow_embed: bool = True,
 ) -> list[dict]:
     """
     Search event log by semantic similarity via sqlite-vec.
@@ -258,6 +273,7 @@ def search_events_semantic(
         config,
         session_scope=session_scope,
         current_turn=current_turn,
+        allow_embed=allow_embed,
     )
 
 
@@ -305,6 +321,7 @@ def _search_semantic_safe(
     config: dict | None,
     session_scope: Sequence[Any] | None = None,
     current_turn: Optional[int] = None,
+    allow_embed: bool = True,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_semantic as _search
 
@@ -316,6 +333,7 @@ def _search_semantic_safe(
             config=config,
             session_scope=session_scope,
             current_turn=current_turn,
+            allow_embed=allow_embed,
         )
     except Exception as exc:
         logger.warning(f"Semantic retrieval skipped: {exc}")

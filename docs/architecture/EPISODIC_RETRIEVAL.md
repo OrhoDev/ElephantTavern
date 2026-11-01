@@ -1,0 +1,324 @@
+# Memory system
+
+How ElephantTavern remembers a campaign: what is truth, what is only a quote,
+how the two search eyes work, and where a fact like “this gift is that
+necklace, and it is gold now” actually has to live.
+
+This is the thinking map. Older design notes:
+[`NARRATIVE_MEMORY_DESIGN.md`](NARRATIVE_MEMORY_DESIGN.md). Storage topology:
+[`DATABASE_AND_STATE.md`](DATABASE_AND_STATE.md). Prompt wiring:
+[`AI_INTERACTIONS.md`](AI_INTERACTIONS.md) (episodic section).
+
+Live code: `engine/memory/` (barrel `engine/memory_store.py`),
+`engine/memory/retrieval.py` (barrel over `retrieval_bm25`,
+`retrieval_semantic`, `retrieval_fuse`, `retrieval_witness`,
+`retrieval_graph`, `retrieval_prompt`), `engine/embedding.py`,
+`engine/embedding_bundled.py`, `engine/ese/`, `engine/analyst/`,
+`engine/inventory.py`, `engine/context/prompts/assemble.py`.
+
+## What “remember” means here
+
+The story model does not hold the campaign. Each turn it sees a **prompt**.
+Memory is whatever we managed to put in that prompt before the first token.
+
+Four different things get called memory. They are not the same:
+
+| Layer | What it holds | Who writes it | How the narrator sees it |
+|-------|---------------|---------------|--------------------------|
+| **History** | The last few beats, raw | Play, when a turn is committed | `<history>` every turn |
+| **Ledger** | Facts: inventory, relations, knowledge, clocks, secrets | Analyst proposes; Python validates and applies | State blocks (inventory, relations, attributes) |
+| **Episodic quotes** | Older turn wording | Narration accept writes the row; a background thread embeds it | `<memory_context>`, one verbatim quote per hit, cap ~1,200 chars |
+| **Catalogs** | Authored items, techniques, lore, cards | Studio / JSON | Mention search (Lane M / Lane R / NCE), not the live save |
+
+Only the ledger is simulation truth. History and quotes are text. Catalogs
+are the authored baseline. Embeddings, FTS rows, summaries, and the UI are
+derived. They must never become the campaign.
+
+There is **no rolling session brief** and no summarizer that rewrites the
+plot into a paragraph the narrator trusts. Older beats appear only if a
+search hits them, and then as the original words.
+
+## Authority
+
+| Kind | Where | Role |
+|------|-------|------|
+| Authored baseline | `worlds/`, `library/` JSON | Pack. Not the live save. |
+| Live turn | `GAME_SESSION["context"]` | Immediate inventory, scene, cooldowns during a turn. |
+| Canonical session | `save_sessions` + integer memory session | Durable playthrough. Load / rewind / branch restore this. |
+| Canonical events | `events`, ESE ops, versioned attributes and relations | Ordered memory and applied facts. |
+| Derived search | `events_fts`, `event_vec`, `turns_fts` | Rebuildable. Never authoritative. |
+
+Two ids: `memory_session_id` (string, saves and API) and `memory_event_id`
+(integer, event tables). `engine/memory/identity.py` converts. Character DM
+uses the same engine on a **private** session. `memory_isolated` is a
+cross-world leak firewall, not a memory off switch.
+
+One process, one live session (`api/state.py`). Not multi-user safe.
+
+## What a turn writes
+
+```mermaid
+flowchart TD
+  ACC["Narration accepted"] --> EV["events type=turn<br/>plus FTS row"]
+  EV --> Q["Daemon thread after commit:<br/>embed into event_vec"]
+  ACC --> AN["Deferred Analyst<br/>on a snapshot"]
+  AN --> ESE["Python validates<br/>and applies ESE"]
+  ESE --> LED["Ledger: inventory, knowledge,<br/>relations, secrets, clock"]
+  NEXT["Next /api/turn"] --> HIST["Previous beat enters<br/>raw history window"]
+```
+
+- The **quote** is written when narration is accepted
+  (`commit_episodic_for_pending_turn`). A regenerate replaces that row by
+  turn number.
+- The **vector** is queued after the write commits
+  (`engine/ese/persist.py`). It must not run inside the transaction: a
+  rollback would leave a dangling vector. The next token does not wait on it.
+- The **ledger** is the Analyst, later. Extract is optional, deferred, and
+  capped (a few attribute changes, a couple of relations). Python rejects
+  keys that are not allowed. The narrator does not write the ledger.
+- **History** is the previous beat, committed before the next
+  `TurnPipeline.run`. It is the raw tail, `history_turns` beats
+  (`max_his_size = history_turns × 2` rows). Not the whole campaign.
+
+Milestones (`events.type='milestone'`) are short ranking documents for
+keyword search. Injection joins back to the **turn** quote. Milestone prose
+is never pasted as the memory.
+
+## What a later turn reads
+
+The narrator prompt is assembled in `engine/context/prompts/assemble.py`.
+For an old beat, the model can be fed it in only these ways:
+
+1. It is still inside `<history>` (recent).
+2. It is on the **ledger**, so a state block names it every turn
+   (inventory line, relation memo, `knowledge.*`).
+3. Episodic search returns it as a **quote** in `<memory_context>`.
+4. Session-recall FTS fills a gap when episodic hits are empty
+   (`search_session_turns`). The query is the current player line. Hits
+   already inside `<history>` are dropped. Empty is preferred to echoing
+   what is already on screen.
+
+Graph relation chains exist (`retrieval_graph.py`) and can fill leftover
+slots when `include_graph=True`. The live narrator path keeps that **off**,
+because relations are already injected as their own block.
+
+Episodic hits that repeat a turn already in `<history>` are dropped. If
+nothing remains, `<memory_context>` is omitted. Witness / scene-public
+filters still apply. The token budget can drop the block even after a hit
+(`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
+
+**Narrator recall embeds the query.** Both windows call retrieval with
+`allow_embed=True`. The lookup uses the local CPU embedder (bundled Nomic
+ONNX when that file is present). Keyword search still runs. If the embedder
+is missing or returns nothing, the vector list is empty and recall stays
+keywords only. Stored turns are embedded when `memory_embeddings_enabled`
+is true, so a paraphrase can hit a beat whose words do not match.
+
+NPC intent uses a witnessed variant (`retrieve_witnessed_episodic`): only
+beats that character was present for.
+
+## The two search eyes
+
+Every episodic recall builds two lists, then fuses them. They do not
+replace each other.
+
+```mermaid
+flowchart LR
+  Q["Recall query<br/>recent prose + this line"] --> BM25
+  Q --> SEM
+  BM25["FTS5 BM25<br/>pure code"] --> FUSE
+  SEM["sqlite-vec<br/>768-d CPU embedder"] --> FUSE
+  FUSE["RRF on session + turn"] --> FLT["Witness, scene, recency, score"]
+  FLT --> QUOTE["Verbatim turn quote"]
+```
+
+**Keyword (BM25).** SQLite FTS5. No model, no GPU, no key. Wins on names,
+watchwords, and rare tokens that were actually written (`necklace`,
+`cinder-nine`). This is the spine.
+
+**Semantic (CPU ONNX).** `nomic-embed-text-v1.5-Q`, about 130 MB, in
+`models/nomic-embed-text-v1.5/`. FastEmbed + onnxruntime, **CPU**. No CUDA.
+The story model may use a GPU (Ollama or a cloud chat API). This file does
+not. One short quote, in the background, on a PC that may have no NVIDIA
+stack. A GPU runtime would add drivers and fight the chat model, and would
+not make “gift” mean “necklace.”
+
+`event_vec` is created at the width of the embedder that fills it. The
+default file is 768-wide. A different model, or a vector of a different
+length, drops the table and rebuilds it from stored turns. Do not pad a
+short vector. Until the new index matches the query, semantic search is
+empty and keyword search still runs. Auto tries this file first, then
+Ollama, OpenAI, Gemini. A missing file does not raise; the semantic list
+is empty and recall is keywords only.
+
+Stored turns are prefixed `search_document:`. Lookups are prefixed
+`search_query:`. FastEmbed does not add those. Vectors are L2-normalized
+before `event_vec`, because sqlite-vec ranks by distance. One embedder per
+save: Ollama Nomic, OpenAI-truncated-to-768, and this file are not the same
+768 numbers. Mixing them makes distances noise.
+
+**Fuse (RRF).** `fuse_episodic_hits` keys both lists on
+`(session_id, turn_number)`. A beat both eyes like is `fused` and rises.
+Keyword-only stays. Semantic-only gets **at most one** slot when BM25
+already has hits, so a vague vector cannot drown exact tokens. Default mode
+is `rrf`. `legacy_fill` is BM25-first and is not the live path.
+
+The small model is subsidized on purpose. Code holds exactness. The vector
+only covers paraphrase. They are not fighting.
+
+## What the vector will and will not do
+
+It has **no session memory**. It ranks how alike two strings look. A hit
+injects the whole quote. If that quote already stated the fact, the story
+model is fed the fact. The embedder did not “know” the campaign.
+
+**Alias, when the defining sentence used the same words.** Live scores for
+“That gift from your sister.”:
+
+| Stored turn | Cosine |
+|-------------|--------|
+| “She gave her a gift from her sister.” | 0.78 |
+| “…the gift from her sister is a silver necklace.” | 0.73 |
+| “She tucked the silver necklace from her sister into her coat.” | 0.66 |
+| “The radiator knocked all night.” | 0.52 |
+
+So the later alias **does** retrieve the gift beat, and the quote carries
+“silver necklace” if that beat said so.
+
+**A leap the words do not support.** “Where is the necklace?” against a
+turn that only said “gift from her sister” (never necklace) ties the
+radiator (~0.427). The vector will not invent an identity that is not in
+that quote.
+
+**The three-beat chain.** This is the product case, and it is not solved
+by the embedder.
+
+| Turn | Text | What search can see |
+|------|------|---------------------|
+| 1 | “I have this silver necklace for my sister.” | silver, necklace, sister |
+| 4 | “Turns out it’s actually gold.” | gold. No necklace. No gift. |
+| 18 | “Here, take this, it’s a gift.” | gift |
+
+Live scores for T18 (“Here, take this, it is a gift.”):
+
+| Stored turn | Cosine |
+|-------------|--------|
+| The same gift-handoff wording | 0.84 |
+| A turn that already says gift **and** necklace | 0.63 |
+| T1, silver necklace for my sister | 0.48 |
+| T4, “actually gold” | 0.49 |
+| The radiator | 0.50 |
+
+T18 does not retrieve T1 or T4. Keyword search also misses them: `gift` is
+not in T1 or T4, and `necklace` / `gold` are not in T18. Nothing in the
+handoff looks like the earlier beats. The model is not “this character’s
+gift.” It is “which stored string looks like this string.”
+
+If T1 had been “this gift for my sister is a silver necklace,” T18 would
+have a chance, because the stored quote contains `gift`. The gold
+correction would still be a second fact. Search will not join three turns
+into one object.
+
+## Where that object has to live
+
+Binding “this gift **is** that necklace, and it is gold now” is **ledger**
+work. The slots exist. They are not filled automatically across those three
+turns.
+
+| Slot | What it can hold | What it cannot |
+|------|------------------|----------------|
+| **Inventory** `inventory.<id>` | Possession, if the id is already in the catalog or session items. Narrator sees carried **names** every turn (`format_inventory_for_prompt`). | Unknown items are not minted from “take this.” There is no material field. Silver → gold is not an inventory update. |
+| **Knowledge** `knowledge.<topic>` | A durable fact the Analyst emits and Python accepts. It can appear in the state block. A good extract could write “sister’s gift = silver necklace” on T1 and rewrite it to gold on T4. | Not guaranteed. Extract is deferred, capped, and skipped on thin beats. It is not a story-object with aliases. |
+| **Relation memo** | Flavor on an edge between two people. Injected as the social map / off-scene relations. | Not an item identity. |
+| **Secrets** | Authored secret bodies, discovered via `secret_discover`. | Not a stand-in for “the gift changed metal.” |
+| **Quote** | The original sentence, if search hits that turn. | One beat’s wording. It does not merge T1 + T4 + T18. |
+
+Analyst prompt already asks for `inventory.<item_id>` and
+`knowledge.<topic>` as durable deltas, and tells the extractor to treat the
+canonical frame as established truth and emit only what this turn changes.
+That is the intended writer for “it is gold now.” If the Analyst skips T1
+or T4, the later handoff has nothing to be reminded of except words that
+do not match.
+
+## Lanes that are not campaign memory
+
+| Lane | What it searches | Truth? |
+|------|------------------|--------|
+| B episodic | Past turns (this document) | Quotes only |
+| M / R | Technique, item, status catalogs | Authored blurbs |
+| NCE | World lore sections | Authored lore |
+| Relations | `relations.memo` | Live edges, separate block |
+| ESE | Not a search. Apply path for the ledger | Yes, after Python accepts |
+| Analyst archive | Cap overflow the player can Keep or Dismiss later | No. Proposals only. Excluded from retrieval, replay, and the narrator prompt. A Keep writes the ledger; until then the row is not campaign truth. |
+
+Dreaming, dossiers, importance scores, and a narrator session brief are
+out. Do not add a second memory writer on the play loop
+(`engine/memory/policy.py`).
+
+## Story-object cards
+
+A card and a pocket are one prop, two views. The pocket
+(`character.state["inventory"]`, `/inv`) is who is carrying it. The card
+is the identity: label, material, aliases, and the history of those facts.
+Do not mint a second necklace record for the same id.
+
+Cards are ordinary `entities` rows with `type=item` (a promise is
+`type=concept`, with no holder). The entity name is `s{session}:{slug}`
+because names are unique per world and two saves must not share a necklace.
+Display name, material, and aliases are attributes (`label`, `material`,
+`alias.<word>`, `catalog_id`). `set_attribute` closes the previous value
+and keeps `turn_number`, so silver stays in the row after gold replaces it.
+Rewind deletes the forward rows and clears `superseded_by`.
+
+The holder is a `holds` relation. Inventory apply is the only writer: when
+it adds or removes a catalog id that already exists, it updates the pocket
+and sets `holds` strength to 1 or 0. A bare “take this” still does not mint
+a card. Releasing uses strength 0 on the same triple so the next write
+supersedes it. Readers ignore strength at or below 0.
+
+The Analyst keeps the normal attribute op. Python accepts `label`,
+`material`, `catalog_id`, and `alias.<word>` only when the target is an
+item or concept in **this** session. Other keys, other sessions, and
+confidence under 0.60 are rejected. Those keys are not character keys, and
+character keys are not written onto the card.
+
+Before episodic recall, a stored alias is an exact phrase match. “the gift”
+appends that card’s label and the material the current scene is allowed to
+know. “this” alone adds nothing. The prompt gets a short `<story_objects>`
+block rendered by Python: cards the line named, or cards touched in the
+last few beats, at most six lines. A fact is shown only when the turn that
+wrote it is scene-public (`events.witnesses_json`). A private “it’s gold”
+does not replace a public “it’s silver.” No event row means the fact came
+from the pocket sync and is shown.
+
+The embedder still does not decide identity. Search will not walk three
+turns by itself. The card is what joins them, and only after the Analyst
+or the inventory apply wrote the alias and the material.
+
+## Open, for thinking
+
+The architecture already separates “what was said” from “what is true.”
+The card above is the object that can change across turns. What is still
+open:
+
+1. **The Analyst has to name it.** A narrated beat always extracts. An
+   `inventory.<id>` the Analyst names becomes the pocket and the card in
+   one apply. `label`, `material`, and `alias.<word>` update that card.
+   A skipped extract is no longer the path that leaves T18 with only
+   unmatched words. A successful empty extract still leaves the ledger
+   unchanged.
+2. **Pocket cutover is later.** `/inv` and the JSON list stay. The card
+   is written beside them, not instead of them.
+3. **Multi-hop quotes.** Even a perfect embedder returns neighbors of
+   *this* line. Alias expansion adds the label and the visible material
+   to the query. It does not walk a second hop. RRF does not either.
+4. **Query vectors are live.** Narrator recall embeds both windows on the
+   local CPU model. A missing embedder leaves that lane empty. Keyword
+   still runs.
+5. **One writer.** Whichever embedder a save uses has to stay that
+   embedder. A GPU story model does not change this CPU file, and should
+   not share its index with a different 768-wide model.
+
+None of those are a reason to move ONNX onto a GPU. Width 768 is enough
+for paraphrase of one quote. The three-turn necklace is a fact the ledger
+did not hold.

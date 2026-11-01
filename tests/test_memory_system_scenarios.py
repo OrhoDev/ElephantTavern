@@ -420,7 +420,7 @@ def test_guarded_secret_stays_out_of_episodic_and_intent():
     narrator = narrator_secret_lines(ctx)
     assert "Guarded secrets" in narrator
     assert EVICTION_BODY not in narrator
-    assert "must NOT reveal" in narrator
+    assert "private fact the player does not" in narrator
 
     intent = intent_secret_lines_for_npc(
         ctx,

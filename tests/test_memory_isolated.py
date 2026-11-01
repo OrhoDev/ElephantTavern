@@ -33,7 +33,7 @@ def test_isolated_relations_query_own_session():
     with patch("engine.context.prompt_blocks.get_active_relations", return_value=[]) as mock_rels:
         block = _build_active_relations_block(_isolated_ctx())
         mock_rels.assert_called()
-    assert "No active relations" in block
+    assert block == ""
 
 
 def test_isolated_referenced_entities_uses_sandbox_index():
@@ -69,3 +69,44 @@ def test_persona_bootstrap_writes_own_session_when_isolated():
         _inject_persona_bootstrap(ctx, {"name": "Alex", "background": "A tester."})
     assert mock_sem.called
     assert mock_epi.called
+
+
+def test_run_init_injects_persona_bootstrap_once(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "api.routers.session_init._inject_persona_bootstrap",
+        lambda ctx, char: calls.append(str((char or {}).get("name") or "")),
+    )
+    monkeypatch.setattr(
+        "api.routers.session_init._autosave_game_session_turn_log",
+        lambda: None,
+    )
+    monkeypatch.setattr(
+        "engine.studio.library_manager.find_persona_by_id",
+        lambda pid: {"character": {"name": "Jack Doyle", "background": "resident"}},
+    )
+    monkeypatch.setattr(
+        "engine.studio.world_authoring.ensure_standalone_world",
+        lambda: None,
+    )
+    monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
+    monkeypatch.setattr(
+        "engine.context.session_persist.seed_session_roster_locations",
+        lambda ctx: 0,
+    )
+    monkeypatch.setattr(
+        "engine.memory.replay.seed_event_sourced_session",
+        lambda *a, **k: None,
+    )
+    from api.routers.session_init import InitRequest, run_init_game
+
+    run_init_game(
+        InitRequest(
+            standalone=True,
+            persona_id="jack_doyle",
+            characters=[],
+            user_character="jack_doyle",
+            scene="Scott and Wallace's Apartment",
+        )
+    )
+    assert calls == ["Jack Doyle"]

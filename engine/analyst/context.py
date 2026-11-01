@@ -397,14 +397,22 @@ def assemble_analyst_turn_message(
         max_chars=history_max_chars,
     )
     retrieval_dbg: Dict[str, Any] = {}
-    episodic = build_analyst_episodic_slice(
-        ctx,
-        user_input=user_input,
-        narration=narration,
-        history_max_turns=history_max_turns,
-        max_chars=episodic_max_chars,
-        out_debug=retrieval_dbg,
-    )
+    material = ctx.get("_analyst_material") if isinstance(ctx.get("_analyst_material"), dict) else {}
+    if isinstance(diagnostics, dict) and isinstance(diagnostics.get("analyst_material"), dict):
+        material = diagnostics.get("analyst_material") or material
+    skip_episodic = material.get("hit") is False
+    if skip_episodic:
+        retrieval_dbg["skipped"] = "non_material"
+        episodic = ""
+    else:
+        episodic = build_analyst_episodic_slice(
+            ctx,
+            user_input=user_input,
+            narration=narration,
+            history_max_turns=history_max_turns,
+            max_chars=episodic_max_chars,
+            out_debug=retrieval_dbg,
+        )
     ctx["_last_analyst_retrieval_debug"] = retrieval_dbg
     if isinstance(diagnostics, dict) and diagnostics is not ctx:
         diagnostics["analyst_retrieval"] = dict(retrieval_dbg)
@@ -443,14 +451,17 @@ def assemble_analyst_turn_message(
                 max_turns=history_max_turns,
                 max_chars=hist_cap,
             )
-            episodic = build_analyst_episodic_slice(
-                ctx,
-                user_input=user_input,
-                narration=narration,
-                history_max_turns=history_max_turns,
-                max_chars=epi_cap,
-                out_debug=retrieval_dbg,
-            )
+            if skip_episodic:
+                episodic = ""
+            else:
+                episodic = build_analyst_episodic_slice(
+                    ctx,
+                    user_input=user_input,
+                    narration=narration,
+                    history_max_turns=history_max_turns,
+                    max_chars=epi_cap,
+                    out_debug=retrieval_dbg,
+                )
             ctx["_last_analyst_retrieval_debug"] = retrieval_dbg
             parts = [
                 f"<canonical_frame>\n{frame}\n</canonical_frame>",

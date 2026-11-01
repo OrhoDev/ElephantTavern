@@ -351,6 +351,12 @@ def _run_job(
                 extraction_count=extracted,
             )
         _maybe_merge_live_session(session_id, ctx, live_session_fn)
+        try:
+            from engine.memory.replay import write_checkpoint
+
+            write_checkpoint(ctx)
+        except Exception:
+            pass
         _patch_job(
             session_id,
             status="done",

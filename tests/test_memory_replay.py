@@ -54,6 +54,31 @@ def _ctx(session_id: str = "sess-replay", *, turn: int = 0) -> dict:
     return ctx
 
 
+def test_planted_inventory_status_and_clock_survive_reload(mem_db):
+    """Dense checkpoints are the state carrier. A reload at that turn must keep them."""
+    ctx = _ctx("planted-facts", turn=3)
+    hero = ctx["characters"][0]
+    hero["state"]["inventory"] = ["brass key"]
+    hero["state"]["status_effects"] = {"Soaked": 2}
+    ctx["chrono"] = {"enabled": True, "day": 4, "minutes": 870}
+    ctx["global_inventory"] = ["lantern"]
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=3)
+
+    fresh = _ctx("planted-facts", turn=3)
+    fresh["characters"] = [{"name": "Hero", "character_id": "hero", "state": {"stats": {"hp": 1}}}]
+    fresh["chrono"] = {}
+    fresh["global_inventory"] = []
+    out = replay_session_to_context(fresh, 3, save_session_id="planted-facts", persist=False)
+    assert out["checkpoint_turn"] == 3
+    restored = next(c for c in fresh["characters"] if c["name"] == "Hero")
+    assert "brass key" in restored["state"]["inventory"]
+    assert restored["state"]["status_effects"]["Soaked"] == 2
+    assert fresh["chrono"]["day"] == 4
+    assert fresh["chrono"]["minutes"] == 870
+    assert fresh["global_inventory"] == ["lantern"]
+
+
 def test_checkpoint_and_short_replay(mem_db):
     ctx = _ctx("sess-replay", turn=50)
     seed_event_sourced_session(ctx, turn_number=0)

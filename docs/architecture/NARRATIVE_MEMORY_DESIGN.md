@@ -20,18 +20,23 @@ files were owned by concurrent God Mode / Timeline work.
    regen) drops the hit. Witness filtering runs on the **turn** row after
    expansion. Milestone summary prose is never injected.
 2. **Impressions.** `get_active_relations` SELECTs `relations.memo`. Narrator
-   `<scene_social_map>` renders scene-cast edges and memo; `[3] ACTIVE RELATIONS`
+   `<scene_social_map>` renders scene-cast edges and memo; `<offscene_relations>`
    lists **off-scene** edges only so memo is not injected twice. Live memo wins
    over static card labels. Authored baseline is card JSON `relationship_triples`;
    Studio may also write world-scoped `relations.memo` (`session_id` NULL).
    Analyst/God must not dual-write relationship flavor.
 3. **Guarded secrets.** `narrator_secret_lines` still returns one string so
-   `engine/context/prompts/` can keep wrapping `<known_secrets>`. Player/`world` audiences
-   stay **Known secrets**. A scene NPC audience without the player gets a
-   hide / deflect directive. `memory_isolated` is a cross-world leak firewall,
-   not a secrets off switch — sandbox StateManager secrets still inject. Intent
-   is unchanged
-   (shared planner still does not receive secret bodies).
+   `engine/context/prompts/` can keep wrapping `<known_secrets>`. Player/`world`
+   audiences stay **Known secrets**. A scene NPC audience without the player
+   gets a hide-brief **without the body**, grouped by who in the scene
+   shares that fact, so the one mouth can write concealment. Social turns skip intent. When intent already runs (combat,
+   2+ actors) it may see the body under that person and set `disclose` to a
+   token. `tick_secret_reveals` or a discovery drops the hide-brief and moves
+   the body into Known secrets.
+   `<private_knowledge>` on the narrator is empty. `memory_isolated` is a
+   cross-world leak firewall, not a secrets off switch. Analyst
+   `authored_secret_catalog` is token-only (`s1`) so extractors cannot quote a
+   chatty id or a body they were never shown.
 
 4. **Lane contract.** RRF keys on `(session_id, turn_number)` so BM25 (after
    pointer expand) and sqlite-vec fuse as one quote. Witnessed retrieval expands
@@ -41,8 +46,9 @@ files were owned by concurrent God Mode / Timeline work.
    Lane B episodic retrieval passes the same history-window `exclude_turn_nos`.
 5. **`sessions` stub.** Persist still inserts a parent row for legacy FKs, but
    the JSON blobs stay in `save_sessions` only.
-6. **Play universe overlay.** Deaths / unlocks / play events write SQLite
-   `world_play_state`. Authored `universe.json` is Studio-only.
+6. **Save-scoped play.** Deaths, unlocks, and other play facts stay on the save.
+   The shared pack changes only when it is edited. `world_play_state` is an
+   unused leftover table and is not read on session load.
 
 Dreaming / park-time reflection / dossiers / 1–10 importance scores / JS turn
 scripting are **out**.
@@ -57,7 +63,7 @@ scripting are **out**.
 | Authored secret body | `secrets.json` / card `secrets` | `is_revealed` SQLite column |
 | Who learned it | `context["_secret_discoveries"]` | A second secrets table |
 | Session document | `save_sessions` | Fat JSON clone in `sessions` |
-| Play deaths / unlocks | SQLite `world_play_state` | `worlds/*/universe.json` |
+| Play deaths / unlocks | This save (character state, events) | `world_play_state` or `universe.json` |
 
 ## Format verdict
 
@@ -65,12 +71,12 @@ The interchange language is JSON (packs, HTTP, LLM schemas, session documents).
 YAML is only `engine/prompts/library.yaml` (prompt prose). Scatter is **dual
 authority** (turn text in several projections, card relationships vs SQLite
 edges). The `sessions` table is now a stub parent for legacy FKs. Play facts
-live in `world_play_state`, not the authored pack `universe.json`.
+live on the save. `universe.json` is not a runtime input.
 
 ## Vector / sqlite-vec
 
-Lane B semantic search is sqlite-vec `event_vec` (fixed **768-d** float32,
-nomic-sized). It was not a second database — it was a second **copy** plus a
+Lane B semantic search is sqlite-vec `event_vec` (float32, width of the
+active embedder, 768 for the packed Nomic file). It was not a second database — it was a second **copy** plus a
 scale bug:
 
 - `_embed_and_store_event` wrote `json.dumps(list[float])` into
@@ -84,9 +90,10 @@ scale bug:
 - sqlite-vec applies `k` **before** the session predicate. `k = limit` (often 5)
   on a busy `engine.db` can return only other saves. `semantic_ann_k` over-fetches
   (floor 64, 16× limit, cap 512) then `LIMIT` after the session/witness filter.
-- OpenAI/Gemini already request `embedding_dimensions` / `outputDimensionality`
-  = 768. A vector whose length is not 768 still cannot enter `event_vec` (the
-  virtual table is fixed-width). That is correct; do not pad with zeros.
+- OpenAI/Gemini request the configured `embedding_dimensions` /
+  `outputDimensionality` (768 unless that setting changes). The index is
+  recreated at the length of the vector that is stored. A different model
+  at the same length is still a new index. Do not pad with zeros.
 
 Pointer expansion is one `IN ((session, turn), …)` lookup, not N round-trips.
 
@@ -128,8 +135,8 @@ stored as `current_turn + 1`. Console `TURN #N` is the post-increment number.
 - `sessions` still exists for old `session_turns` FKs, but persist writes
   stub JSON (`{}` / `[]`) and keeps lineage columns. Canonical documents stay
   in `save_sessions`.
-- Play deaths, unlocks, and `record_global_event` write `world_play_state`.
-  Studio `load_universe_file` reads the pack with `include_play=False`.
+- Play deaths and unlocks stay on the save. `world_play_state` is unused.
+  Session load does not merge it onto characters.
 - Checkpoints stay dense (`checkpoint_interval` default 1, full
   `CHECKPOINT_STATE_KEYS`) because ESE is not a complete snapshot. Retention
   bands in `prune_checkpoints` already thin old rows. Do not sparsify the
@@ -144,9 +151,8 @@ stored as `current_turn + 1`. Console `TURN #N` is the post-increment number.
 
 `engine/memory/retrieval.py`, `engine/memory/attributes.py`,
 `engine/memory/schema.py`, `engine/context/prompts/blocks.py`,
-`engine/secrets.py`, `engine/session_store.py`, `engine/universe_manager.py`,
-`engine/witness_utils.py`, `engine/studio/world_authoring.py` (authored-only
-universe load), new tests, this file.
+`engine/secrets.py`, `engine/session_store.py`,
+`engine/witness_utils.py`, `engine/studio/world_authoring.py`, new tests, this file.
 
 Historical branch note (do not treat as a current edit ban): play UI, God Mode,
 Timeline, prompt assembly, analyst, `ese_apply` shim, `library.yaml`, and the

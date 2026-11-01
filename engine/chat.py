@@ -123,8 +123,8 @@ def process_turn(user_input, context, sampling=None):
     """Synchronous TurnPipeline wrapper for the CLI loop and older tests.
 
     HTTP play uses ``TurnPipeline`` directly from ``api/routers/play.py``.
-    This does not commit the previous pending beat; use ``process_play_turn``
-    when the test needs SQLite episodic memory the way live play does.
+    This does not move the previous pending beat into ``<history>``. The
+    narration accepted by this call is written as an episodic row immediately.
     """
     import asyncio
     from engine.pipeline import TurnPipeline
@@ -135,9 +135,9 @@ def process_turn(user_input, context, sampling=None):
 def process_play_turn(user_input, context, sampling=None):
     """Same order as HTTP ``/api/turn``: commit the last pending beat, then run.
 
-    Episodic ``events`` rows are written on the *next* accepted input, not at
-    narration time, so a corpus of recallable turns is ``process_play_turn``
-    in a loop — not ``process_turn`` alone.
+    The accepted narration's episodic row is written when that narration is
+    accepted, so search and regenerate see it before the next input. This
+    wrapper only moves the previous pending beat into ``<history>``.
     """
     from engine.context.runtime import commit_pending_turn_to_history
 

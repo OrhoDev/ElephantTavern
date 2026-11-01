@@ -66,7 +66,7 @@ def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
         ).fetchall()]
         relations = [_dump_rel_row(r) for r in conn.execute(
             """
-            SELECT r.predicate, r.strength, r.valence, r.memo, r.source,
+            SELECT r.predicate, r.strength, r.valence, r.memo, r.source, r.visibility, r.source_turn,
                    s.name AS subject_name, s.type AS subject_type, s.world_id AS subject_world,
                    o.name AS object_name, o.type AS object_type, o.world_id AS object_world
             FROM relations r
@@ -175,6 +175,8 @@ def _dump_rel_row(row: Any) -> Dict[str, Any]:
         "strength": float(row["strength"] or 0.5),
         "valence": str(row["valence"] or "neutral"),
         "memo": row["memo"],
+        "visibility": str(row["visibility"] or "public"),
+        "source_turn": row["source_turn"],
         "source": str(row["source"] or "import"),
         "subject": {
             "name": str(row["subject_name"] or "").strip(),
@@ -327,6 +329,8 @@ def _apply_relation(session_id: int, row: Dict[str, Any], fallback_world: str) -
         memo=str(memo) if memo is not None else None,
         source=str(row.get("source") or "import"),
         session_id=session_id,
+        visibility=row.get("visibility"),
+        source_turn=row.get("source_turn"),
     )
 
 

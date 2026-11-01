@@ -22,6 +22,7 @@ from engine.memory.retrieval_fuse import (  # noqa: F401
     _stable_id,
     candidate_limit,
     fuse_episodic_hits,
+    merge_retrieval_windows,
     prepare_episodic_lane,
     reciprocal_rank_fusion,
 )

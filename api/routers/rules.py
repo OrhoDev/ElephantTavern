@@ -248,3 +248,92 @@ def analyst_revert(body: AnalystRevertBody):
 
     raise HTTPException(status_code=400, detail="Provide either 'attribute' or 'predicate'+'object_name'")
 
+
+class ArchiveItemBody(BaseModel):
+    source_session_id: int
+    source_turn: int
+    ordinal: int
+
+
+def _archive_context() -> Dict[str, Any]:
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    if not ctx:
+        raise HTTPException(status_code=400, detail="No live session")
+    return ctx
+
+
+@router.get("/memory/analyst/archive")
+def analyst_archive_list():
+    """Pending cap-overflow proposals visible on this playthrough."""
+    from engine.memory.archive import archive_segments_for_context, list_archive
+
+    ctx = _archive_context()
+    segments, viewer = archive_segments_for_context(ctx)
+    if viewer <= 0:
+        return {"items": []}
+    return {"items": list_archive(segments, decided_on_session=viewer, pending_only=True)}
+
+
+@router.post("/memory/analyst/archive/keep")
+def analyst_archive_keep(body: ArchiveItemBody):
+    """Apply one archived proposal through the ledger. A second keep is a no-op."""
+    from api.play_runtime import _sanitize_turn_log_for_persistence
+    from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+    from engine.context import save_session
+    from engine.memory.archive import keep_archive_item
+
+    ctx = _archive_context()
+    try:
+        acquire_session_mutation("archive keep")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        result = keep_archive_item(
+            ctx,
+            source_session_id=body.source_session_id,
+            source_turn=body.source_turn,
+            ordinal=body.ordinal,
+        )
+        if result.get("status") == "error":
+            raise HTTPException(status_code=400, detail=str(result.get("flag") or "not_applied"))
+        if result.get("status") == "kept" and not result.get("already"):
+            try:
+                sid = save_session(
+                    ctx,
+                    session_id=GAME_SESSION.get("session_id"),
+                    label=GAME_SESSION.get("session_label"),
+                    turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+                )
+                if sid and not GAME_SESSION.get("session_id"):
+                    GAME_SESSION["session_id"] = sid
+            except Exception as ex:
+                print(f"[API] archive keep save warning: {ex}")
+        return result
+    finally:
+        release_session_mutation()
+
+
+@router.post("/memory/analyst/archive/dismiss")
+def analyst_archive_dismiss(body: ArchiveItemBody):
+    """Hide one archived proposal. Does not change the ledger."""
+    from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+    from engine.memory.archive import dismiss_archive_item
+
+    ctx = _archive_context()
+    try:
+        acquire_session_mutation("archive dismiss")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        result = dismiss_archive_item(
+            ctx,
+            source_session_id=body.source_session_id,
+            source_turn=body.source_turn,
+            ordinal=body.ordinal,
+        )
+        if result.get("status") == "error":
+            raise HTTPException(status_code=400, detail=str(result.get("flag") or "not_dismissed"))
+        return result
+    finally:
+        release_session_mutation()
+
