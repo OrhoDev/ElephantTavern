@@ -46,9 +46,7 @@ _MATERIAL_STATE_RE = re.compile(
     r"gave\s+(?:him|her|them|you|me)\s+(?:the|his|her|their)|"
     r"drew|sheathed|holstered|equipped|unequipped|"
     r"punched|kicked|stabbed|shot|bled|bleeding|wounded|collapsed|dodged|blocked|"
-    r"yelled|shouted|screamed|snapped|sobbed|cried|apologiz(?:e|ed|ing)|"
-    r"slapped|kissed|hugged|threatened|confessed|betrayed|refused|"
-    r"stormed\s+off|slammed|broke\s+down|"
+    r"threatened|confessed|betrayed|"
     r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
     # Elapsed time passage only — invitations ("next week?") are not material.
     r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|week|weekend|month)|"
@@ -66,6 +64,27 @@ _MATERIAL_STATE_RE = re.compile(
     r"|/(?:damage|heal|spawn|pass)\b"
     r")"
 )
+
+
+_BARE_DEPARTURE_RE = re.compile(
+    r"(?i)^(left|leaves|leaving|arrive|arrives|arrived|enter|enters|entered|entering|exit|exits|exited)$"
+)
+_NEGATED_BEFORE_RE = re.compile(
+    r"(?i)\b(?:never|not|n't|barely|hardly|quite|without)\s+(?:\w+\s+){0,3}$"
+)
+
+
+def _material_state_hit(text: str) -> bool:
+    """True when a material cue is a real change, not 'never quite leaves'."""
+    blob = str(text or "")
+    for match in _MATERIAL_STATE_RE.finditer(blob):
+        token = match.group(0).strip()
+        if _BARE_DEPARTURE_RE.match(token):
+            before = blob[max(0, match.start() - 48): match.start()]
+            if _NEGATED_BEFORE_RE.search(before):
+                continue
+        return True
+    return False
 
 
 def _turn_has_material_state_signal(
@@ -113,7 +132,7 @@ def _turn_has_material_state_signal(
         ok, _ = narration_ok_for_analyst(ctx, final_output=narr)
         return not ok
 
-    if _MATERIAL_STATE_RE.search(blob):
+    if _material_state_hit(blob):
         if _player_only_cue_without_narration_grounding():
             return False, "material_cue_uncorroborated"
         return True, "material_cue"
@@ -195,7 +214,10 @@ def _applied_ops_signal_combat(
         if op_type == "vitals_delta" and _vitals_signals_combat(op, context):
             return True
         if op_type == "relation" and _hostile_relation_valence(op):
-            return True
+            from engine.relation_visibility import PUBLIC, normalize_visibility
+
+            if normalize_visibility(op.get("visibility")) == PUBLIC:
+                return True
     return False
 
 
@@ -251,27 +273,27 @@ def _should_skip_analyst(
     material_change: bool = True,
     continuation_turn: bool = False,
     command_mode: bool = False,
+    same_turn_regen: bool = False,
+    social_speech_only: bool = False,
 ) -> tuple[bool, str]:
-    """
-    Decide whether to run the analyst.
+    """A narrated beat extracts unless a slash command skipped narration.
 
-    Relationship-heavy dialogue still runs extract by default. Skip only when
-    analyst is off, fast_path is explicitly enabled, or the turn is a
-    continuation or mechanical command. ``material_change`` is diagnostic-only
-    (see ``analyst_material`` on the turn). ``systems.analyst_strict`` keeps the
-    analyst on even if other gates would skip.
+    ``systems.analyst`` off is a visible ledger freeze (``ledger_frozen``).
+    Strict mode extracts anyway. Fast-path, continuation, material-regex,
+    and cadence are not gates. ``same_turn_regen`` does not skip.
+    ``social_speech_only`` is kept for diagnostics and for the opt-in
+    ``systems.analyst_fast_path`` speech skip (no legal mark, no material
+    signal). Default play extracts every narrated beat.
     """
+    _ = fast_path_eligible, material_change, continuation_turn, same_turn_regen
+    if command_mode:
+        return True, "command_mode"
     if (systems or {}).get("analyst_strict"):
         return False, "analyst_strict"
     if (systems or {}).get("analyst") is False:
-        return True, "systems_analyst_off"
-    if continuation_turn:
-        return True, "continuation_turn"
-    if command_mode:
-        return True, "command_mode"
-    if (systems or {}).get("analyst_fast_path") is True and fast_path_eligible:
-        return True, "opt_in_fast_path"
-    _ = material_change  # observability only; not a skip gate
+        return True, "ledger_frozen"
+    if social_speech_only and (systems or {}).get("analyst_fast_path"):
+        return True, "social_take_speech"
     return False, "analyst_enabled"
 
 
@@ -287,7 +309,7 @@ def _should_skip_referee(
 def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     """
     DPR intent gate:
-    - Social mode: always skip (narrator owns dialogue)
+    - Social mode: skip (narrator owns dialogue)
     - Combat mode: run only when 2+ active NPCs need coordination
     """
     from engine.continuation import is_continuation_turn

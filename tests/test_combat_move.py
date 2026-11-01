@@ -48,6 +48,58 @@ def _ctx(*, with_mira: bool = False, jordan_knows: bool = False):
     }
 
 
+def test_cooldown_does_not_block_the_turn():
+    import asyncio
+
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_combat import CombatStages
+
+    class Stage(CombatStages):
+        pass
+
+    ctx = _ctx(jordan_knows=True)
+    jordan = ctx["characters"][0]
+    jordan["state"]["cooldowns"] = {"ember-lance": 2}
+    jordan["state"]["stats"]["energy"] = 50
+    ctx["state_manager"].config = {}
+    stage = Stage()
+    stage.tc = TurnContextState(
+        user_input="I fire Ember Lance at the gate.",
+        context=ctx,
+        state=ctx["state_manager"],
+    )
+    asyncio.run(stage._stage_combat_math())
+    assert stage.tc.early_exit is False
+    assert stage.tc.result is None
+    assert jordan["state"]["stats"]["energy"] == 50
+    reason = stage.tc.diagnostics["player_technique_rejection"]["reason"]
+    assert "cooldown" in reason
+
+
+def test_disabled_techniques_do_not_block_the_turn():
+    import asyncio
+
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_combat import CombatStages
+
+    class Stage(CombatStages):
+        pass
+
+    ctx = _ctx(jordan_knows=True)
+    ctx["systems"] = {"techniques": False}
+    ctx["state_manager"].config = {}
+    stage = Stage()
+    stage.tc = TurnContextState(
+        user_input="I fire Ember Lance at the gate.",
+        context=ctx,
+        state=ctx["state_manager"],
+    )
+    asyncio.run(stage._stage_combat_math())
+    assert stage.tc.early_exit is False
+    assert stage.tc.diagnostics["player_technique_skipped"] == "techniques_disabled"
+    assert stage.tc.is_combat is False
+
+
 def test_punch_is_not_a_named_technique():
     hit, tech = is_combat_move("I punch him in the jaw.", _ctx())
     assert hit is False

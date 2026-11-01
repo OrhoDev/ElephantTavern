@@ -323,6 +323,23 @@ def test_checkpoint_is_written_inline_when_nothing_is_deferred(
     assert calls == ["checkpoint"]
 
 
+def test_canon_slash_invalidates_inflight_analyst(stub_play_session, monkeypatch):
+    pr = stub_play_session
+    from api.state import GAME_SESSION
+
+    monkeypatch.setattr(pr, "write_mechanical_command_checkpoint", lambda ctx: True)
+
+    GAME_SESSION["analyst_generation"] = 4
+    GAME_SESSION["context"]["_canon_override_applied"] = True
+    turn = _turn_data(deferred=False)
+    turn["diagnostics"]["command_input"] = '/mood "Maki" annoyed'
+
+    pr.persist_turn_from_data('/mood "Maki" annoyed', turn, {})
+
+    assert "_canon_override_applied" not in GAME_SESSION["context"]
+    assert GAME_SESSION["analyst_generation"] == 5
+
+
 def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
     import api.play_runtime as pr
     from api.state import GAME_SESSION

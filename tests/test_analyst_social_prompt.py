@@ -14,15 +14,12 @@ def test_social_extractor_prompt_uses_library_mood_rules():
     assert "inventory." in low
     assert "milestone" in low
     assert "not arrivals" in low or "not arrivals, parties" in low
-    assert "player character's mood" in low
-    assert "do not emit status.mood or emotional_state on social turns" not in low
+    assert "tone stays in the turn text" in low
+    assert "do not emit status.mood or emotional_state" in low
     assert "hostile_toward" not in low
-    assert "status.mood first" in low or "emit npc status.mood first" in low
     assert "vitals_delta" not in low
     assert "story_time_advanced" not in low
-    assert "status.mood (npcs only)" in low
     assert "location.current" in low
-    assert "not mood" in low
     assert "never minutes_passed" in low
     assert "0.1" in low
     assert "relations:" in low
@@ -92,3 +89,23 @@ def test_travel_hint_when_scene_already_committed():
         },
     )
     assert "already applied this turn" in prompt.lower()
+    assert prompt.find("Message:") < prompt.lower().find("already applied this turn")
+
+
+def test_extractor_prefix_stable_across_messages():
+    _system, a, _fit = build_extractor_prompt(
+        "Kim listens to the rain.",
+        '{"Kim Pine": {"location.current": "Apartment"}}',
+        roster=["Kim Pine"],
+        extraction_mode="social",
+    )
+    _system, b, _fit = build_extractor_prompt(
+        "We get in the truck.",
+        '{"Kim Pine": {"location.current": "Apartment"}}',
+        roster=["Kim Pine"],
+        extraction_mode="social",
+    )
+    head_a, _, tail_a = a.partition("Message:")
+    head_b, _, tail_b = b.partition("Message:")
+    assert head_a == head_b
+    assert tail_a != tail_b

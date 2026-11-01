@@ -692,6 +692,21 @@ def execute_analyst_pipeline(
             
             if not subject_name or not predicate or not object_name:
                 return None
+
+            from engine.director.stage import ILLEGAL_MARKS
+
+            pred_key = str(predicate or "").strip().lower()
+            _LONG_TERM = frozenset({
+                "dating", "date", "dates", "boyfriend", "girlfriend", "lover",
+                "spouse", "married", "marriage", "partner", "together",
+                "friend", "friends", "friendship",
+                "enemy", "enemies", "rival",
+            })
+            if pred_key in _LONG_TERM or pred_key in {m.lower() for m in ILLEGAL_MARKS}:
+                ext["committed"] = False
+                ext["flag"] = "social_stage_veto"
+                results.append(ext)
+                return None
                 
             # Scene roster only (no global name lookup; prevents cross-entity mutation).
             subj_id = resolve_entity(subject_name, char_entities)
@@ -820,6 +835,58 @@ def execute_analyst_pipeline(
             new_val = ext.get("new_value")
             
             if not entity_name or not attribute:
+                return None
+
+            from engine.story_objects import (
+                bare_mint_token,
+                is_story_object_attribute,
+                resolve_story_object_target,
+                retarget_knowledge_to_card,
+            )
+
+            routed = retarget_knowledge_to_card(str(attribute), new_val, context)
+            if routed:
+                ext["attribute"] = routed["attribute"]
+                ext["new_value"] = routed["new_value"]
+                ext["entity"] = routed["entity"]
+                ext["_entity_id"] = routed["entity_id"]
+                ext["routed_from"] = attribute
+                attribute = routed["attribute"]
+                entity_name = routed["entity"]
+                new_val = routed["new_value"]
+
+            if is_story_object_attribute(str(attribute)):
+                card_id, card_flag = resolve_story_object_target(str(entity_name), context)
+                if not card_id and ext.get("_entity_id") and card_flag != "other_session":
+                    card_id = int(ext["_entity_id"])
+                    card_flag = ""
+                if not card_id and card_flag != "other_session" and not bare_mint_token(str(entity_name)):
+                    ext["_ensure_card_label"] = str(entity_name).strip()
+                    if confidence < 0.60:
+                        ext["committed"] = False
+                        ext["flag"] = "uncertain"
+                        results.append(ext)
+                        return None
+                    ext["committed"] = True
+                    if not persist_changes:
+                        ext["flag"] = "sandbox_only"
+                    results.append(ext)
+                    return None
+                if not card_id:
+                    ext["committed"] = False
+                    ext["flag"] = card_flag or "entity_not_in_session"
+                    results.append(ext)
+                    return None
+                if confidence < 0.60:
+                    ext["committed"] = False
+                    ext["flag"] = "uncertain"
+                    results.append(ext)
+                    return None
+                ext["_entity_id"] = card_id
+                ext["committed"] = True
+                if not persist_changes:
+                    ext["flag"] = "sandbox_only"
+                results.append(ext)
                 return None
 
             entity_state = db_state.get(str(entity_name)) or {}
@@ -968,6 +1035,13 @@ def execute_analyst_pipeline(
         turn_witnesses=turn_witnesses,
         social_mode=social_mode,
     )
+    archive_overflow = list(extract_debug.get("archive_overflow") or [])
+    if isinstance(ese_out, dict):
+        ese_out["archive_overflow"] = archive_overflow
+    if persist_changes and session_id and isinstance(ese_out, dict):
+        from engine.memory.archive import write_analyst_archive
+
+        write_analyst_archive(int(session_id), int(turn_number or 0), archive_overflow)
     for ent, kinds in (ese_out.get("vitals_applied") or {}).items():
         vitals_applied.setdefault(str(ent).strip().lower(), set()).update(kinds)
 

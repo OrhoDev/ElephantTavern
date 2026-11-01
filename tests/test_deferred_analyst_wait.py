@@ -119,6 +119,69 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
     mark_analyst_idle()
 
 
+def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
+    import api.play_runtime as pr
+    from api.state import bump_analyst_generation
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    jack = {
+        "name": "Jack Doyle",
+        "character_id": "jack_doyle",
+        "is_player": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    matthew = {
+        "name": "Matthew Patel",
+        "character_id": "matthew_patel",
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    live_ctx = {
+        "turn_count": 8,
+        "memory_session_id": "spawn-keep",
+        "characters": [jack, matthew],
+        "scene": "Hot Dog Cart",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-spawn"
+    GAME_SESSION["turn_log"] = [{"turn": 8, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 1
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        return {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}}
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_after_turn", lambda *a, **k: None)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = {
+        "turn_count": 8,
+        "memory_session_id": "spawn-keep",
+        "characters": [dict(jack)],
+        "scene": "Hot Dog Cart",
+        "combat_active": False,
+    }
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "spawn-keep"},
+        context_snapshot=snap,
+        turn_no=8,
+    )
+    bump_analyst_generation()
+    threads[0]()
+    names = [c["name"] for c in live_ctx["characters"]]
+    assert "Matthew Patel" in names
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
 def test_invalidate_before_turn_bumps_generation_when_worker_busy():
     from api.routers import play as play_mod
 
@@ -481,3 +544,229 @@ def test_patch_latest_does_not_wait_and_bumps_on_latest(monkeypatch):
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)
         mark_analyst_idle()
+
+
+def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
+    """A later send does not drop the previous beat's committed mood or place."""
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    kim = {
+        "name": "Kim",
+        "character_id": "kim",
+        "state": {"status": {"mood": "calm"}},
+        "location": {"current": "Hall"},
+    }
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "late-keep",
+        "characters": [kim],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-late"
+    GAME_SESSION["turn_log"] = [
+        {"turn": 5, "active_draft_index": 0, "diagnostics": {}},
+        {"turn": 6, "active_draft_index": 0, "diagnostics": {}},
+    ]
+    GAME_SESSION["analyst_generation"] = 0
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        return {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {
+                        "type": "attribute",
+                        "attribute": "status.mood",
+                        "entity": "Kim",
+                        "new_value": "angry",
+                        "committed": True,
+                    },
+                    {
+                        "type": "attribute",
+                        "attribute": "location.current",
+                        "entity": "Kim",
+                        "new_value": "Kitchen",
+                        "committed": True,
+                    },
+                    {
+                        "type": "relation",
+                        "subject": "Kim",
+                        "valence": "wary",
+                        "committed": True,
+                    },
+                ]
+            },
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-late")
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = {
+        "turn_count": 5,
+        "memory_session_id": "late-keep",
+        "characters": [dict(kim)],
+        "scene": "Hall",
+    }
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t5", "memory_session_id": "late-keep"},
+        context_snapshot=snap,
+        turn_no=5,
+    )
+    live_ctx["turn_count"] = 6
+    threads[0]()
+    status = kim["state"]["status"]
+    assert status["mood"] == "angry"
+    assert status["stance"] == "wary"
+    assert kim["location"]["current"] == "Kitchen"
+    assert live_ctx["scene"] == "Hall"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
+def test_forward_send_keeps_a_newer_scene(monkeypatch):
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    kim = {
+        "name": "Kim",
+        "character_id": "kim",
+        "state": {"status": {"mood": "calm"}},
+        "location": {"current": "Hall"},
+    }
+    live_ctx = {
+        "turn_count": 6,
+        "memory_session_id": "late-scene",
+        "characters": [kim],
+        "scene": "Street",
+        "_explicit_location_move_turn": 6,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-late-scene"
+    GAME_SESSION["turn_log"] = [
+        {"turn": 5, "active_draft_index": 0, "diagnostics": {}},
+        {"turn": 6, "active_draft_index": 0, "diagnostics": {}},
+    ]
+    GAME_SESSION["analyst_generation"] = 0
+    monkeypatch.setattr(
+        "engine.analyst.execute_analyst_pipeline",
+        lambda *a, **k: {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {
+                        "type": "attribute",
+                        "attribute": "status.mood",
+                        "entity": "Kim",
+                        "new_value": "angry",
+                        "committed": True,
+                    },
+                    {
+                        "type": "attribute",
+                        "attribute": "location.current",
+                        "entity": "Kim",
+                        "new_value": "Kitchen",
+                        "committed": True,
+                    },
+                ]
+            },
+            "vitals_applied": {},
+        },
+    )
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-late-scene")
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t5", "memory_session_id": "late-scene"},
+        context_snapshot={
+            "turn_count": 5,
+            "memory_session_id": "late-scene",
+            "characters": [dict(kim)],
+            "scene": "Hall",
+        },
+        turn_no=5,
+    )
+    threads[0]()
+    assert kim["state"]["status"]["mood"] == "angry"
+    assert kim["location"]["current"] == "Hall"
+    assert live_ctx["scene"] == "Street"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
+def test_coalesce_fifo_runs_both_turns(monkeypatch):
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "fifo",
+        "characters": [],
+        "scene": "Hall",
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-fifo"
+    GAME_SESSION["turn_log"] = [
+        {"turn": 5, "active_draft_index": 0, "diagnostics": {}},
+        {"turn": 6, "active_draft_index": 0, "diagnostics": {}},
+    ]
+    GAME_SESSION["analyst_generation"] = 0
+    calls = []
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        calls.append(int(context.get("turn_count") or 0))
+        return {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}}
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-fifo")
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t5", "memory_session_id": "fifo"},
+        context_snapshot=dict(live_ctx),
+        turn_no=5,
+    )
+    live_ctx["turn_count"] = 6
+    snap6 = dict(live_ctx)
+    snap6["turn_count"] = 6
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "t6", "memory_session_id": "fifo"},
+        context_snapshot=snap6,
+        turn_no=6,
+    )
+    assert len(threads) == 1
+    threads[0]()
+    assert len(threads) == 2
+    threads[1]()
+    assert calls == [5, 6]
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()

@@ -22,32 +22,52 @@ def test_analyst_not_skipped_by_default():
     assert reason == "analyst_enabled"
 
 
-def test_opt_in_fast_path_skips_before_extractor():
+def test_opt_in_fast_path_does_not_skip():
     skip, reason = _should_skip_analyst(
         {"analyst": True, "analyst_fast_path": True},
         fast_path_eligible=True,
         material_change=True,
     )
-    assert skip is True
-    assert reason == "opt_in_fast_path"
+    assert skip is False
+    assert reason == "analyst_enabled"
 
 
 def test_stable_social_turn_still_runs_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         material_change=False,
+        social_speech_only=True,
     )
     assert skip is False
     assert reason == "analyst_enabled"
 
 
-def test_continuation_turn_skips_analyst():
+def test_opt_in_fast_path_skips_speech_only():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True, "analyst_fast_path": True},
+        social_speech_only=True,
+    )
+    assert skip is True
+    assert reason == "social_take_speech"
+
+
+def test_empty_fast_path_line_still_runs_analyst():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        fast_path_eligible=True,
+        material_change=False,
+    )
+    assert skip is False
+    assert reason == "analyst_enabled"
+
+
+def test_continuation_turn_still_runs_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         continuation_turn=True,
     )
-    assert skip is True
-    assert reason == "continuation_turn"
+    assert skip is False
+    assert reason == "analyst_enabled"
 
 
 def test_command_mode_skips_analyst():
@@ -69,6 +89,19 @@ def test_strict_keeps_analyst_on_despite_stable_turn():
     assert reason == "analyst_strict"
 
 
+def test_material_signal_ignores_never_quite_leaves():
+    hit, reason = _turn_has_material_state_signal(
+        user_input="I sit on the couch playing a game.",
+        narration=(
+            "A streetcar hisses in the distance and never quite leaves the city's edge. "
+            "Kim stays on the couch."
+        ),
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is False
+    assert reason == "stable_turn"
+
+
 def test_material_signal_detects_clear_beat_and_skips_banter():
     hit, reason = _turn_has_material_state_signal(
         user_input="I wait.",
@@ -81,6 +114,14 @@ def test_material_signal_detects_clear_beat_and_skips_banter():
     hit, reason = _turn_has_material_state_signal(
         user_input="We're going?",
         narration="Kim slammed the door. [[D1:Kim]]",
+        diagnostics={"dpr": {"mode": "social"}},
+    )
+    assert hit is False
+    assert reason == "material_cue_uncorroborated"
+
+    hit, reason = _turn_has_material_state_signal(
+        user_input="We're going?",
+        narration=_narr_pad("Kim grabbed her coat and headed for the door."),
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is True
@@ -222,13 +263,10 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
         extraction_mode="social",
     )
     prompt = captured["prompt"]
-    assert "clear emotional beat" in prompt or "INTENSITY" in prompt
-    assert "irritated" in prompt  # mild clear-beat example
-    assert "furious" in prompt  # intensity ladder still names the extreme end
+    assert "do not emit status.mood" in prompt.lower()
+    assert "tone stays in the turn text" in prompt.lower()
     assert '"new_value": "furious"' not in prompt
-    assert '"new_value": "irritated"' in prompt
-    assert "player character's mood" in prompt.lower() or "Never write the player" in prompt
-    assert "macro-scale" in prompt.lower()
+    assert "macro-site" in prompt.lower() or "macro-scale" in prompt.lower()
     assert "bathroom" in prompt.lower()
     assert "signpost" in prompt.lower()
 

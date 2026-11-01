@@ -5,7 +5,7 @@ import copy
 import threading
 from collections import OrderedDict
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import HTTPException
 
@@ -40,7 +40,8 @@ _ANALYST_JOB_SEQ = 0
 _ANALYST_JOB_DRAFT: Optional[int] = None
 _ANALYST_JOB_GENERATION: Optional[int] = None
 _COALESCED_ANALYST_LOCK = threading.Lock()
-_COALESCED_ANALYST: Optional[Dict[str, Any]] = None
+_COALESCED_ANALYST: List[Dict[str, Any]] = []
+_COALESCE_LIMIT = 4
 
 _MAX_REMEMBERED_REQUESTS = 32
 
@@ -123,9 +124,18 @@ def bump_analyst_generation() -> int:
     ctx = GAME_SESSION.get("context")
     if isinstance(ctx, dict):
         ctx["_analyst_generation"] = n
-    clear_coalesced_analyst()
+    # A bump invalidates the take the player is on. Earlier beats already queued
+    # stay in the FIFO; their own turn row decides whether they may still commit.
+    turn_log = GAME_SESSION.get("turn_log") or []
+    if turn_log and isinstance(turn_log[-1], dict):
+        try:
+            drop_coalesced_for_turn(int(turn_log[-1].get("turn") or 0))
+        except (TypeError, ValueError):
+            clear_coalesced_analyst()
+    else:
+        clear_coalesced_analyst()
     # Unstick waiters on rewind/load/regen when no worker holds the gate. A live
-    # worker keeps the gate cleared until its finally drains the coalesce slot.
+    # worker keeps the gate cleared until its finally drains the coalesce queue.
     if not analyst_worker_busy():
         mark_analyst_idle()
     return n
@@ -136,36 +146,54 @@ def set_coalesced_analyst(
     context_snapshot: Dict[str, Any],
     turn_no: int,
 ) -> Optional[int]:
-    """Overwrite the single pending deferred-analyst job. Returns superseded turn_no."""
+    """Queue a deferred-analyst job. Returns a turn_no only when the FIFO drops the oldest."""
     global _COALESCED_ANALYST
     dropped: Optional[int] = None
+    job = {
+        "deferred_payload": deferred_payload,
+        "context_snapshot": context_snapshot,
+        "turn_no": int(turn_no),
+        "session_id": GAME_SESSION.get("session_id"),
+        "generation": current_analyst_generation(),
+    }
     with _COALESCED_ANALYST_LOCK:
-        if _COALESCED_ANALYST is not None:
+        if len(_COALESCED_ANALYST) >= _COALESCE_LIMIT:
+            old = _COALESCED_ANALYST.pop(0)
             try:
-                dropped = int(_COALESCED_ANALYST.get("turn_no") or 0)
+                dropped = int(old.get("turn_no") or 0)
             except (TypeError, ValueError):
                 dropped = None
-        _COALESCED_ANALYST = {
-            "deferred_payload": deferred_payload,
-            "context_snapshot": context_snapshot,
-            "turn_no": int(turn_no),
-        }
+        _COALESCED_ANALYST.append(job)
     return dropped
 
 
 def take_coalesced_analyst() -> Optional[Dict[str, Any]]:
-    """Pop the pending coalesced job, if any."""
+    """Pop the oldest pending deferred-analyst job, if any."""
     global _COALESCED_ANALYST
     with _COALESCED_ANALYST_LOCK:
-        pending = _COALESCED_ANALYST
-        _COALESCED_ANALYST = None
-    return pending
+        if not _COALESCED_ANALYST:
+            return None
+        return _COALESCED_ANALYST.pop(0)
+
+
+def drop_coalesced_for_turn(turn_no: int) -> None:
+    """Drop queued jobs for one take. Earlier beats stay queued."""
+    global _COALESCED_ANALYST
+    try:
+        target = int(turn_no)
+    except (TypeError, ValueError):
+        return
+    with _COALESCED_ANALYST_LOCK:
+        _COALESCED_ANALYST = [
+            job for job in _COALESCED_ANALYST
+            if int(job.get("turn_no") or 0) != target
+        ]
 
 
 def clear_coalesced_analyst() -> None:
     global _COALESCED_ANALYST
     with _COALESCED_ANALYST_LOCK:
-        _COALESCED_ANALYST = None
+        _COALESCED_ANALYST = []
 
 
 def mark_analyst_busy(
