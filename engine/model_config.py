@@ -36,6 +36,9 @@ Provider = Literal[
     "mistral",
     "github_models",
     "cohere",
+    "deepseek",
+    "qwen",
+    "local_openai",
 ]
 
 TASKS = Literal[
@@ -54,7 +57,7 @@ TASKS = Literal[
 class ModelAssignment:
     provider: Provider
     model: str          # exact model string for the provider's API
-    max_tokens: int     # hard cap for this task
+    max_tokens: int     # completion cap; 0 means the provider is not capped
     temperature: float  # appropriate for task type
     or_model_route: list[str] = field(default_factory=list)
 
@@ -189,10 +192,11 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "analyst": FallbackChain([
-        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=800, temperature=0.1),
-        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=800, temperature=0.1),
-        ModelAssignment("ollama", "llama3.1:8b", max_tokens=800, temperature=0.1),
-        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=800, temperature=0.1),
+        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=0, temperature=0.1),
+        ModelAssignment("openai", "gpt-4o", max_tokens=0, temperature=0.1),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=0, temperature=0.1),
+        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=0, temperature=0.1),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=0, temperature=0.1),
     ]),
 
     "referee": FallbackChain([
@@ -208,11 +212,11 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
     ]),
 
     "narrator": FallbackChain([
-        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=8192, temperature=0.8),
-        ModelAssignment("openai", "gpt-4o", max_tokens=8192, temperature=0.8),
-        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=8192, temperature=0.8),
-        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=8192, temperature=0.8),
-        ModelAssignment("ollama", "llama3.1:8b", max_tokens=8192, temperature=0.8),
+        ModelAssignment("anthropic", "claude-sonnet-4-6", max_tokens=0, temperature=0.8),
+        ModelAssignment("openai", "gpt-4o", max_tokens=0, temperature=0.8),
+        ModelAssignment("gemini", "gemini-3.5-flash", max_tokens=0, temperature=0.8),
+        ModelAssignment("sambanova", "Meta-Llama-3.3-70B-Instruct", max_tokens=0, temperature=0.8),
+        ModelAssignment("ollama", "llama3.1:8b", max_tokens=0, temperature=0.8),
     ]),
 
     "architect": FallbackChain([
@@ -265,6 +269,12 @@ def configured_chat_providers(*, ollama_ok: bool | None = None) -> list[str]:
                 ollama_ok = bool(probe_ollama(timeout_s=0.45).get("ok"))
             if ollama_ok:
                 out.append("ollama")
+            continue
+        if provider == "local_openai":
+            from engine.local_state import local_ready
+
+            if local_ready():
+                out.append("local_openai")
             continue
         env_key = _provider_env_key(provider)
         if env_key and get_key(env_key):
@@ -335,10 +345,10 @@ def _routing_from_priority(
         model_map=fast_map, max_tokens=200, temperature=0.0, priority=json_priority,
     )
     structured = _chain_assignments(
-        model_map=story_map, max_tokens=800, temperature=0.1, priority=json_priority,
+        model_map=story_map, max_tokens=0, temperature=0.1, priority=json_priority,
     )
     creative = _chain_assignments(
-        model_map=story_map, max_tokens=1000, temperature=0.8, priority=priority,
+        model_map=story_map, max_tokens=0, temperature=0.8, priority=priority,
     )
     memo = _chain_assignments(
         model_map=story_map, max_tokens=400, temperature=0.3, priority=json_priority,
@@ -511,7 +521,7 @@ LOCAL_EMBED_MODEL = "nomic-embed-text"
 def build_local_routing() -> dict[str, FallbackChain]:
     """Ollama-only chains. Does not persist; used as a live overlay in local mode."""
     narrator = FallbackChain([
-        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=1000, temperature=0.8),
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=0, temperature=0.8),
     ])
     utility = FallbackChain([
         ModelAssignment("ollama", LOCAL_UTILITY_MODEL, max_tokens=256, temperature=0.0),
@@ -520,7 +530,7 @@ def build_local_routing() -> dict[str, FallbackChain]:
         ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=300, temperature=0.2),
     ])
     structured = FallbackChain([
-        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=800, temperature=0.1),
+        ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=0, temperature=0.1),
     ])
     memo = FallbackChain([
         ModelAssignment("ollama", LOCAL_NARRATOR_MODEL, max_tokens=400, temperature=0.3),
@@ -619,7 +629,7 @@ DEFAULT_BUDGET = TokenBudgetConfig()
 
 # Embedding provider config (global default - worlds may override via config.json rag)
 
-EMBEDDING_PROVIDERS = ("auto", "ollama", "openai", "gemini")
+EMBEDDING_PROVIDERS = ("auto", "bundled", "ollama", "openai", "gemini")
 
 
 @dataclass
@@ -714,8 +724,12 @@ def load_embedding_config() -> EmbeddingConfig:
 
 
 def effective_embedding_config() -> EmbeddingConfig:
-    """Live embedder settings. Local mode forces Ollama without rewriting saved config."""
+    """Live embedder settings. Local mode prefers the in-app model, else Ollama."""
     if load_routing_mode() == ROUTING_MODE_LOCAL:
+        from engine.embedding_bundled import BUNDLED_MODEL_ID, bundled_model_ready
+
+        if bundled_model_ready():
+            return EmbeddingConfig("bundled", BUNDLED_MODEL_ID, 768)
         return EmbeddingConfig("ollama", LOCAL_EMBED_MODEL, 768)
     return load_embedding_config()
 

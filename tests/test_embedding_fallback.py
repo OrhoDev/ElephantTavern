@@ -18,6 +18,7 @@ def test_auto_nomic_uses_gemini_when_ollama_down(monkeypatch):
     monkeypatch.setattr(emb, "_ollama_probe_ok", False)
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch("engine.embedding.get_key", side_effect=lambda name: "gem-key" if name == "GEMINI_API_KEY" else None),
     ):
         s = resolve_embedding_settings(
@@ -28,7 +29,10 @@ def test_auto_nomic_uses_gemini_when_ollama_down(monkeypatch):
 
 
 def test_auto_nomic_keeps_ollama_when_reachable():
-    with patch("engine.embedding._cached_ollama_reachable", return_value=True):
+    with (
+        patch("engine.embedding._cached_ollama_reachable", return_value=True),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
+    ):
         s = resolve_embedding_settings(
             {"rag": {"embedding_provider": "auto", "embedding_model": "nomic-embed-text"}}
         )
@@ -60,6 +64,7 @@ def test_explicit_gemini_remaps_nomic_model_id():
 def test_embed_text_uses_gemini_after_auto_fallback(mock_gemini):
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch("engine.embedding.get_key", side_effect=lambda name: "gem-key" if name == "GEMINI_API_KEY" else None),
     ):
         out = embed_text("watchword cinder-nine", {"rag": {"embedding_provider": "auto"}})
@@ -70,6 +75,7 @@ def test_embed_text_uses_gemini_after_auto_fallback(mock_gemini):
 def test_runtime_fallback_gemini_to_openai():
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch(
             "engine.embedding.get_key",
             side_effect=lambda name: "key" if name in ("GEMINI_API_KEY", "OPENAI_API_KEY") else None,
@@ -88,6 +94,7 @@ def test_runtime_fallback_gemini_to_openai():
 def test_runtime_fallback_openai_to_gemini():
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch(
             "engine.embedding.get_key",
             side_effect=lambda name: "key" if name in ("GEMINI_API_KEY", "OPENAI_API_KEY") else None,
@@ -106,6 +113,7 @@ def test_runtime_fallback_openai_to_gemini():
 def test_explicit_ollama_falls_back_to_cloud_when_local_fails():
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=True),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch(
             "engine.embedding.get_key",
             side_effect=lambda name: "key" if name == "OPENAI_API_KEY" else None,
@@ -124,6 +132,7 @@ def test_explicit_ollama_falls_back_to_cloud_when_local_fails():
 def test_attempt_chain_auto_order():
     with (
         patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
         patch(
             "engine.embedding.get_key",
             side_effect=lambda name: "key" if name in ("GEMINI_API_KEY", "OPENAI_API_KEY") else None,

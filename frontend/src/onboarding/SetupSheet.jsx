@@ -16,6 +16,8 @@ const OTHER_KEYS = [
     { key: 'MISTRAL_API_KEY', provider: 'mistral', label: 'Mistral' },
     { key: 'GITHUB_MODELS_TOKEN', provider: 'github_models', label: 'GitHub Models' },
     { key: 'COHERE_API_KEY', provider: 'cohere', label: 'Cohere' },
+    { key: 'DEEPSEEK_API_KEY', provider: 'deepseek', label: 'DeepSeek' },
+    { key: 'QWEN_API_KEY', provider: 'qwen', label: 'Qwen' },
 ];
 
 async function postJson(url, body) {
@@ -54,7 +56,11 @@ export default function SetupSheet({
     const [otherProvider, setOtherProvider] = useState('groq');
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
-    const [ollama, setOllama] = useState(null);
+    const [localInfo, setLocalInfo] = useState(null);
+    const [smoke, setSmoke] = useState(null);
+    const [smokeSlow, setSmokeSlow] = useState(false);
+    const [customUrl, setCustomUrl] = useState('');
+    const [runtime, setRuntime] = useState(null);
 
     const finish = useCallback((ready, action = null) => {
         if (persistDone) markTourDone();
@@ -63,14 +69,15 @@ export default function SetupSheet({
         if (action) onAction?.(action);
     }, [onAction, onClose, onReady, persistDone]);
 
-    const probeLocal = useCallback(async () => {
+    const loadLocal = useCallback(async () => {
         try {
-            const r = await fetch(`${base}/api/settings/local-backends`);
+            const r = await fetch(`${base}/api/settings/local/discover`);
             if (!r.ok) return;
             const d = await r.json();
-            setOllama(d.ollama || null);
+            setLocalInfo(d);
+            setRuntime(d.runtime || null);
         } catch {
-            setOllama({ ok: false });
+            setLocalInfo({ servers: [], tiers: [], recommended: null });
         }
     }, [base]);
 
@@ -80,13 +87,14 @@ export default function SetupSheet({
         setKeyValue('');
         setErr('');
         setBusy(false);
-        void probeLocal();
+        setSmoke(null);
+        setSmokeSlow(false);
         const onKey = (e) => {
             if (e.key === 'Escape') finish(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [open, finish, probeLocal]);
+    }, [open, finish]);
 
     if (!open) return null;
 
@@ -114,34 +122,153 @@ export default function SetupSheet({
         }
     };
 
-    const useOllama = async () => {
+    const openLocal = () => {
+        setErr('');
+        setSmoke(null);
+        setStep('local');
+        void loadLocal();
+    };
+
+    const watchRuntime = async () => {
+        const started = Date.now();
+        for (;;) {
+            const status = await fetch(`${base}/api/settings/local/runtime`).then((r) => r.json());
+            setRuntime(status);
+            if (status.state === 'done' || status.state === 'idle') return status;
+            if (status.state === 'error' || status.state === 'cancelled') {
+                throw new Error(status.error || 'Runtime download stopped.');
+            }
+            if (Date.now() - started > 1000 * 60 * 90) throw new Error('Runtime download is taking too long.');
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+    };
+
+    const startOurs = async (beside) => {
         setBusy(true);
         setErr('');
         try {
-            const test = await postJson(`${base}/api/keys/test/ollama`);
-            if (!test.ok) {
-                throw new Error(test.error || 'Ollama is not answering.');
+            const started = await postJson(`${base}/api/settings/local/start`, { beside: Boolean(beside) });
+            if (started.error) throw new Error(started.error);
+            if (started.fetching) {
+                setRuntime(started);
+                await watchRuntime();
+                const again = await postJson(`${base}/api/settings/local/start`, { beside: Boolean(beside) });
+                if (again.error) throw new Error(again.error);
+                if (again.vram_warning) setErr(again.vram_warning);
+            } else if (started.vram_warning) {
+                setErr(started.vram_warning);
             }
-            await applyReady(base, 'ollama');
-            const tags = Array.isArray(ollama?.models) ? ollama.models.filter(Boolean) : [];
-            if (tags.length) {
-                const story = tags[0];
-                const fast = tags[1] || tags[0];
-                await postJson(`${base}/api/settings/models/simple`, {
-                    role: 'story',
-                    provider: 'ollama',
-                    model: story,
-                });
-                await postJson(`${base}/api/settings/models/simple`, {
-                    role: 'fast',
-                    provider: 'ollama',
-                    model: fast,
-                });
+            await loadLocal();
+        } catch (e) {
+            setErr(e.message || 'Could not start a local runtime.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const startKobold = async (variant) => {
+        setBusy(true);
+        setErr('');
+        try {
+            const started = await postJson(`${base}/api/settings/local/kobold`, { variant });
+            if (started.error) throw new Error(started.error);
+            if (started.fetching) {
+                setRuntime(started);
+                await watchRuntime();
+                const again = await postJson(`${base}/api/settings/local/kobold`, { variant });
+                if (again.error) throw new Error(again.error);
+                if (again.reason) setErr(again.reason);
+            } else if (started.reason) {
+                setErr(started.reason);
             }
-            setStep('models');
+            await loadLocal();
+        } catch (e) {
+            setErr(e.message || 'Could not fetch KoboldCpp.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const cancelRuntime = async () => {
+        try {
+            await postJson(`${base}/api/settings/local/runtime/cancel`, {});
+        } catch {
+            setErr('Could not cancel the download.');
+        }
+    };
+
+    const pullTag = async (tag) => {
+        setBusy(true);
+        setErr('');
+        try {
+            await postJson(`${base}/api/settings/local/pull`, { tag });
+            const started = Date.now();
+            for (;;) {
+                const status = await fetch(`${base}/api/settings/local/pull`).then((r) => r.json());
+                if (status.state === 'done') break;
+                if (status.state === 'error' || status.state === 'cancelled') {
+                    throw new Error(status.error || 'Pull stopped.');
+                }
+                if (Date.now() - started > 1000 * 60 * 45) throw new Error('Pull is taking too long.');
+                await new Promise((resolve) => setTimeout(resolve, 1500));
+            }
+            await loadLocal();
+        } catch (e) {
+            setErr(e.message || 'Could not download the model.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const smokeModel = async (serverId, model) => {
+        setBusy(true);
+        setErr('');
+        setSmoke(null);
+        setSmokeSlow(false);
+        const timer = window.setTimeout(() => setSmokeSlow(true), 15000);
+        try {
+            const result = await postJson(`${base}/api/settings/local/smoke`, {
+                server_id: serverId,
+                model,
+            });
+            setSmoke({ ...result, server_id: serverId, model });
+        } catch (e) {
+            setErr(e.message || 'Smoke test failed.');
+        } finally {
+            window.clearTimeout(timer);
+            setSmokeSlow(false);
+            setBusy(false);
+        }
+    };
+
+    const acceptLocal = async (structured) => {
+        if (!smoke?.server_id || !smoke?.model) return;
+        setBusy(true);
+        setErr('');
+        try {
+            await postJson(`${base}/api/settings/local/accept`, {
+                server_id: smoke.server_id,
+                model: smoke.model,
+                structured,
+                smoke,
+            });
+            setStep('next');
             onReady?.();
         } catch (e) {
-            setErr(e.message || 'Could not use Ollama.');
+            setErr(e.message || 'Could not use that model.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const saveCustomUrl = async () => {
+        setBusy(true);
+        setErr('');
+        try {
+            await postJson(`${base}/api/settings/local/url`, { base_url: customUrl.trim() });
+            await loadLocal();
+        } catch (e) {
+            setErr(e.message || 'That address was not saved.');
         } finally {
             setBusy(false);
         }
@@ -160,17 +287,13 @@ export default function SetupSheet({
                             We&apos;ll connect a model for you. Pick one path — Save + Test does the rest.
                         </p>
                         <div className="et-setup-sheet__tiles">
-                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" onClick={() => { setErr(''); setStep('openrouter'); }}>
-                                <span className="et-setup-sheet__tile-title">OpenRouter (recommended)</span>
-                                <span className="et-setup-sheet__tile-hint">Fastest path. A free key is enough.</span>
+                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setErr(''); setStep('openrouter'); }}>
+                                <span className="et-setup-sheet__tile-title">Use a key</span>
+                                <span className="et-setup-sheet__tile-hint">OpenRouter, or another service you already have.</span>
                             </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setErr(''); setStep('other'); }}>
-                                <span className="et-setup-sheet__tile-title">I already have a key</span>
-                                <span className="et-setup-sheet__tile-hint">Groq, OpenAI, Anthropic, and others.</span>
-                            </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setErr(''); setStep('local'); void probeLocal(); }}>
-                                <span className="et-setup-sheet__tile-title">I run models on this PC</span>
-                                <span className="et-setup-sheet__tile-hint">We&apos;ll detect Ollama if it is running.</span>
+                            <button type="button" className="et-setup-sheet__tile" onClick={openLocal}>
+                                <span className="et-setup-sheet__tile-title">On this computer</span>
+                                <span className="et-setup-sheet__tile-hint">Use a local server, or set one up if you have nothing.</span>
                             </button>
                         </div>
                         <div className="et-setup-sheet__actions">
@@ -200,6 +323,7 @@ export default function SetupSheet({
                         {err ? <p className="et-setup-sheet__err">{err}</p> : null}
                         <div className="et-setup-sheet__actions">
                             <GhostButton type="button" disabled={busy} onClick={() => setStep('pick')}>Back</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={() => setStep('other')}>Another service</GhostButton>
                             <PrimaryButton type="button" disabled={busy} onClick={() => saveAndTest('OPENROUTER_API_KEY', 'openrouter')}>
                                 {busy ? 'Testing…' : 'Save + Test'}
                             </PrimaryButton>
@@ -244,29 +368,76 @@ export default function SetupSheet({
                     <>
                         <h2 id="et-setup-title" className="et-setup-sheet__title">On this computer</h2>
                         <p className="et-setup-sheet__lead">
-                            We&apos;ll use Ollama if it is running.
-                            {' '}
-                            <a className="et-setup-sheet__link" href="https://ollama.com/download" target="_blank" rel="noreferrer">Install Ollama</a>
+                            {localInfo?.folder_note || 'Models already on a server are listed by server.'}
                         </p>
-                        {ollama?.ok ? (
-                            <p className="et-setup-sheet__ok">
-                                Ollama is ready
-                                {ollama.models?.length ? ` · ${ollama.models.length} models` : ''}.
+                        {(localInfo?.servers || []).map((server) => (
+                            <div key={server.id}>
+                                <p className="et-setup-sheet__note">{server.label}</p>
+                                {(server.models || []).length ? (server.models || []).map((model) => (
+                                    <button
+                                        key={`${server.id}:${model}`}
+                                        type="button"
+                                        className="et-setup-sheet__tile"
+                                        disabled={busy}
+                                        onClick={() => smokeModel(server.id, model)}
+                                    >
+                                        <span className="et-setup-sheet__tile-title">{model}</span>
+                                    </button>
+                                )) : (
+                                    <p className="et-setup-sheet__note">No model loaded.</p>
+                                )}
+                            </div>
+                        ))}
+                        {localInfo?.official_hint ? <p className="et-setup-sheet__note">{localInfo.official_hint}</p> : null}
+                        {localInfo?.recommended ? (
+                            <p className="et-setup-sheet__note">
+                                This PC can run {localInfo.recommended.label} ({localInfo.recommended.tag}, about {localInfo.recommended.size_gb} GB).
                             </p>
                         ) : (
-                            <p className="et-setup-sheet__note">
-                                Start Ollama, then check again.
-                            </p>
+                            <p className="et-setup-sheet__note">No certified local tier fits this PC. A key is the reliable path.</p>
                         )}
+                        {smokeSlow ? <p className="et-setup-sheet__note">This is taking long. A CPU load can take a minute.</p> : null}
+                        {smoke?.prose_ok ? (
+                            <div className="et-setup-sheet__actions">
+                                {smoke.schema_ok ? (
+                                    <PrimaryButton type="button" disabled={busy} onClick={() => acceptLocal('same')}>Use for every job</PrimaryButton>
+                                ) : null}
+                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('cloud')}>Key for structured jobs</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('small')}>Small model for structured jobs</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('degraded')}>Degraded structured jobs</GhostButton>
+                            </div>
+                        ) : null}
+                        {runtime?.state === 'fetching' || runtime?.state === 'extracting' ? (
+                            <p className="et-setup-sheet__note">
+                                One-time runtime download. {runtime.bytes || 0} / {runtime.total || 0} bytes. The model is a second download.
+                            </p>
+                        ) : null}
                         {err ? <p className="et-setup-sheet__err">{err}</p> : null}
+                        <label className="et-setup-sheet__field">
+                            <span>Loopback URL</span>
+                            <input
+                                className="et-setup-sheet__input"
+                                value={customUrl}
+                                onChange={(e) => setCustomUrl(e.target.value)}
+                                placeholder="http://127.0.0.1:1234"
+                            />
+                        </label>
                         <div className="et-setup-sheet__actions">
                             <GhostButton type="button" disabled={busy} onClick={() => setStep('pick')}>Back</GhostButton>
-                            <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                <GhostButton type="button" disabled={busy} onClick={() => probeLocal()}>Check again</GhostButton>
-                                <PrimaryButton type="button" disabled={busy || !ollama?.ok} onClick={() => useOllama()}>
-                                    {busy ? 'Connecting…' : 'Use this'}
+                            <GhostButton type="button" disabled={busy} onClick={() => loadLocal()}>Check again</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={saveCustomUrl}>Save URL</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={() => startOurs(false)}>Set this up</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={() => startOurs(true)}>Run our Ollama beside it</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={() => startKobold('nocuda')}>Get KoboldCpp</GhostButton>
+                            <GhostButton type="button" disabled={busy} onClick={() => startKobold('cuda')}>CUDA build</GhostButton>
+                            {runtime?.state === 'fetching' ? (
+                                <GhostButton type="button" onClick={cancelRuntime}>Cancel download</GhostButton>
+                            ) : null}
+                            {localInfo?.recommended ? (
+                                <PrimaryButton type="button" disabled={busy} onClick={() => pullTag(localInfo.recommended.tag)}>
+                                    {busy ? 'Working…' : `Download ${localInfo.recommended.tag}`}
                                 </PrimaryButton>
-                            </div>
+                            ) : null}
                         </div>
                     </>
                 ) : null}
@@ -292,17 +463,13 @@ export default function SetupSheet({
                             Pick where to go. You can always come back to Home.
                         </p>
                         <div className="et-setup-sheet__tiles">
-                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" onClick={() => finish(true, 'demo-ren')}>
-                                <span className="et-setup-sheet__tile-title">Talk to Ren</span>
-                                <span className="et-setup-sheet__tile-hint">A one-character story with memory — good first try.</span>
-                            </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => finish(true, 'demo-crossing')}>
-                                <span className="et-setup-sheet__tile-title">Crossing Gate</span>
-                                <span className="et-setup-sheet__tile-hint">A world scene with Jordan at the gate.</span>
+                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" onClick={() => finish(true, 'demo-crossing')}>
+                                <span className="et-setup-sheet__tile-title">The Gate Gift</span>
+                                <span className="et-setup-sheet__tile-hint">Crossing Gate. A cord, a metal, and who was not in the room.</span>
                             </button>
                             <button type="button" className="et-setup-sheet__tile" onClick={() => finish(true, 'import-st')}>
-                                <span className="et-setup-sheet__tile-title">Bring SillyTavern</span>
-                                <span className="et-setup-sheet__tile-hint">Import cards, chats, and lore from your data folder.</span>
+                                <span className="et-setup-sheet__tile-title">Import a library</span>
+                                <span className="et-setup-sheet__tile-hint">After the gate scene. Cards and chats from a SillyTavern folder.</span>
                             </button>
                             <button type="button" className="et-setup-sheet__tile" onClick={() => finish(true, 'import-card')}>
                                 <span className="et-setup-sheet__tile-title">Import a card</span>

@@ -1,7 +1,9 @@
 """
-Pluggable text embeddings: Ollama, OpenAI, Gemini, or auto (first available).
+Pluggable text embeddings: bundled ONNX, Ollama, OpenAI, Gemini, or auto.
 
 All callers should use embed_text() / probe_embedder() - never block the turn pipeline.
+Auto tries the in-app Nomic model first when its file is present, then Ollama,
+then OpenAI, then Gemini.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 import httpx
 import requests
 
+from engine.embedding_bundled import BUNDLED_MODEL_ID, bundled_model_ready, embed_bundled
 from engine.keys import get_key, get_ollama_base_url, ollama_url
 
 logger = logging.getLogger(__name__)
@@ -162,8 +165,12 @@ def _effective_rag(config: Optional[dict]) -> dict:
         if key in world_rag and world_rag[key] not in (None, ""):
             merged[key] = world_rag[key]
     if load_routing_mode() == ROUTING_MODE_LOCAL:
-        merged["embedding_provider"] = "ollama"
-        merged["embedding_model"] = LOCAL_EMBED_MODEL
+        if bundled_model_ready():
+            merged["embedding_provider"] = "bundled"
+            merged["embedding_model"] = BUNDLED_MODEL_ID
+        else:
+            merged["embedding_provider"] = "ollama"
+            merged["embedding_model"] = LOCAL_EMBED_MODEL
         return merged
     if str(world_rag.get("embedding_provider") or "").strip():
         merged["embedding_provider"] = world_rag["embedding_provider"]
@@ -235,12 +242,16 @@ def _settings_for_provider(provider: str, rag: dict) -> Optional[EmbeddingSettin
     if p == "ollama":
         use_model = model if model and _is_ollama_embed_model(model) else DEFAULT_OLLAMA_MODEL
         return EmbeddingSettings("ollama", use_model, timeout, ollama, dim)
+    if p == "bundled":
+        return EmbeddingSettings("bundled", BUNDLED_MODEL_ID, timeout, ollama, SQLITE_VEC_DIM)
     return None
 
 
 def _auto_provider_order(ollama_url: str) -> list[str]:
-    """Preferred auto order: local Ollama when up, then cloud keys, then Ollama retry."""
+    """Preferred auto order: bundled ONNX, then Ollama when up, then cloud, then Ollama retry."""
     order: list[str] = []
+    if bundled_model_ready():
+        order.append("bundled")
     if _cached_ollama_reachable(ollama_url):
         order.append("ollama")
     if get_key("OPENAI_API_KEY"):
@@ -310,6 +321,8 @@ def _resolve_primary_embedding_settings(config: Optional[dict] = None) -> Embedd
         )
     if explicit == "ollama":
         return EmbeddingSettings("ollama", model or DEFAULT_OLLAMA_MODEL, timeout, ollama, dim)
+    if explicit == "bundled":
+        return EmbeddingSettings("bundled", BUNDLED_MODEL_ID, timeout, ollama, SQLITE_VEC_DIM)
 
     if explicit == "auto" or not explicit:
         for provider in _auto_provider_order(ollama):
@@ -375,7 +388,15 @@ def probe_embedder(config: Optional[dict] = None) -> bool:
     return ok
 
 
-def _embed_with_settings(text: str, settings: EmbeddingSettings) -> Optional[List[float]]:
+def _embed_with_settings(
+    text: str,
+    settings: EmbeddingSettings,
+    *,
+    purpose: str = "query",
+) -> Optional[List[float]]:
+    if settings.provider == "bundled":
+        vec = embed_bundled(text, purpose=purpose)
+        return vec if vec_dim_ok(vec, settings.dimensions) else None
     if settings.provider == "openai":
         return _embed_openai(text, settings)
     if settings.provider == "gemini":
@@ -451,15 +472,43 @@ def _embed_gemini(text: str, settings: EmbeddingSettings) -> Optional[List[float
         return None
 
 
-def embed_text(text: str, config: Optional[dict] = None) -> Optional[List[float]]:
+def cached_embedding(text: str, config: Optional[dict] = None) -> Optional[List[float]]:
+    """Return a query vector already stored for this prompt build, or None.
+
+    Does not call the embedder. Narration retrieval uses this so a cold query
+    cannot block the first token.
+    """
+    blob = (text or "").strip()
+    if not blob:
+        return None
+    settings = resolve_embedding_settings(config)
+    cache = _scoped_embed_cache.get()
+    if cache is None:
+        return None
+    hit = cache.get((settings.model_key, "query", blob))
+    if not hit:
+        return None
+    vec, _key = hit
+    return list(vec)
+
+
+def embed_text(
+    text: str,
+    config: Optional[dict] = None,
+    *,
+    purpose: str = "query",
+) -> Optional[List[float]]:
     """
     Generate an embedding vector. Returns None on empty input or any failure.
+
+    ``purpose`` is ``query`` for a lookup and ``document`` for a stored turn.
+    Only the bundled Nomic model uses that split (search_query / search_document).
     """
-    vec, _key = embed_text_with_meta(text, config)
+    vec, _key = embed_text_with_meta(text, config, purpose=purpose)
     return vec
 
 
-_scoped_embed_cache: ContextVar[Optional[Dict[Tuple[str, str], Tuple[List[float], str]]]] = ContextVar(
+_scoped_embed_cache: ContextVar[Optional[Dict[Tuple[str, str, str], Tuple[List[float], str]]]] = ContextVar(
     "scoped_embed_cache", default=None
 )
 
@@ -474,21 +523,27 @@ def scoped_embedding_cache() -> Iterator[None]:
         _scoped_embed_cache.reset(token)
 
 
-def embed_text_with_meta(text: str, config: Optional[dict] = None) -> Tuple[Optional[List[float]], str]:
+def embed_text_with_meta(
+    text: str,
+    config: Optional[dict] = None,
+    *,
+    purpose: str = "query",
+) -> Tuple[Optional[List[float]], str]:
     """Return (vector, model_key) for storage / diagnostics."""
     blob = (text or "").strip()
+    role = "document" if purpose == "document" else "query"
     settings = resolve_embedding_settings(config)
     if not blob:
         return None, settings.model_key
     cache = _scoped_embed_cache.get()
-    cache_key = (settings.model_key, blob)
+    cache_key = (settings.model_key, role, blob)
     if cache is not None and cache_key in cache:
         vec, key = cache[cache_key]
         return list(vec), key
     last_key = settings.model_key
     for attempt in embedding_attempt_chain(config):
         last_key = attempt.model_key
-        vec = _embed_with_settings(blob, attempt)
+        vec = _embed_with_settings(blob, attempt, purpose=role)
         if vec:
             if attempt.model_key != settings.model_key:
                 logger.info(

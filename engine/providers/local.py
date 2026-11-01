@@ -29,8 +29,13 @@ def _ollama_options(prompt, system, temperature, max_tokens, kwargs):
         "top_k": TOP_K,
         "repeat_penalty": 1.1,
     }
-    if max_tokens is not None:
-        options["num_predict"] = int(max_tokens)
+    try:
+        predict = int(max_tokens) if max_tokens is not None else None
+    except (TypeError, ValueError):
+        predict = None
+    if predict is not None:
+        # Ollama treats -1 as no completion cap. 0 from routing means the same.
+        options["num_predict"] = predict if predict > 0 else -1
     seed = kwargs.get("seed")
     if seed is not None:
         try:
@@ -45,15 +50,22 @@ def _ollama_options(prompt, system, temperature, max_tokens, kwargs):
             pass
     return model, options
 
+def _generate_url(base_url: str = "") -> str:
+    root = str(base_url or "").strip().rstrip("/")
+    if root:
+        return root + "/api/generate"
+    return ollama_url("/api/generate")
+
+
 @retry(
     stop=stop_after_attempt(2), # Local model retries once (total 2 attempts) to handle cold starts
     wait=wait_exponential(multiplier=1, min=1, max=5),
     retry=retry_if_exception_type(requests.exceptions.RequestException),
     reraise=True
 )
-def _do_ollama_request(json_payload):
+def _do_ollama_request(json_payload, base_url: str = ""):
     return requests.post(
-        ollama_url("/api/generate"),
+        _generate_url(base_url),
         json=json_payload,
         timeout=REQUEST_TIMEOUT,
     )
@@ -78,9 +90,10 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
     schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
     if schema:
         payload["format"] = ollama_format_payload(schema)
+    base_url = str(kwargs.get("base_url") or "")
 
     try:
-        response = _do_ollama_request(payload)
+        response = _do_ollama_request(payload, base_url=base_url)
         response.raise_for_status()
         response_data = response.json()
         
@@ -122,10 +135,16 @@ async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tok
     schema, _schema_name, _strict = pop_json_schema_kwargs(kwargs)
     if schema:
         payload["format"] = ollama_format_payload(schema)
+    base_url = str(kwargs.get("base_url") or "")
 
     try:
         def _get_stream():
-            return requests.post(ollama_url("/api/generate"), json=payload, stream=True, timeout=REQUEST_TIMEOUT)
+            return requests.post(
+                _generate_url(base_url),
+                json=payload,
+                stream=True,
+                timeout=REQUEST_TIMEOUT,
+            )
             
         response = await asyncio.to_thread(_get_stream)
         response.raise_for_status()

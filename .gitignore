@@ -10,6 +10,9 @@ venv/
 .venv/
 session.json
 
+# In-app embedder weights (desktop build downloads these; do not commit)
+models/
+
 # Dependencies & build
 node_modules/
 frontend/node_modules/

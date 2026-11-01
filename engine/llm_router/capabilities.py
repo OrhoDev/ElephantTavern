@@ -22,12 +22,26 @@ CAPABILITY_TABLE: Dict[str, StructuredOutputTier] = {
     "gemini": StructuredOutputTier.JSON_SCHEMA_STRICT,
     "anthropic": StructuredOutputTier.FORCED_TOOL_CALL,
     "ollama": StructuredOutputTier.JSON_OBJECT,
+    "local_openai": StructuredOutputTier.JSON_SCHEMA_STRICT,
 }
 
 
 def resolve_tier(provider: str, model: str) -> StructuredOutputTier:
     prov = str(provider or "").strip().lower()
     model_id = str(model or "").strip()
+    try:
+        from engine.local_state import acceptance
+
+        row = acceptance()
+        if (
+            row.get("ready")
+            and str(row.get("provider") or "") == prov
+            and str(row.get("model") or "") == model_id
+            and str(row.get("schema_mode") or "") == "json_schema"
+        ):
+            return StructuredOutputTier.JSON_SCHEMA_STRICT
+    except Exception:
+        pass
     if prov == "groq" and groq_supports_json_schema(model_id):
         return StructuredOutputTier.JSON_SCHEMA_STRICT
     try:

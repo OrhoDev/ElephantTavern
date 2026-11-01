@@ -5,16 +5,21 @@ from __future__ import annotations
 from unittest.mock import MagicMock, patch
 
 from engine.embedding import (
+    cached_embedding,
     embed_text,
     probe_embedder,
     resolve_embedding_settings,
+    scoped_embedding_cache,
 )
 
 
 def test_resolve_auto_prefers_openai_when_key_set(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with patch("engine.embedding._cached_ollama_reachable", return_value=False):
+    with (
+        patch("engine.embedding._cached_ollama_reachable", return_value=False),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
+    ):
         s = resolve_embedding_settings({"rag": {"embedding_provider": "auto"}})
     assert s.provider == "openai"
 
@@ -37,7 +42,10 @@ def test_resolve_global_embedding_when_world_unset():
     from engine.model_config import EmbeddingConfig, save_embedding_config
 
     save_embedding_config(EmbeddingConfig("gemini", "gemini-embedding-001", 768))
-    with patch("engine.embedding.get_key", return_value="gem-key"):
+    with (
+        patch("engine.embedding.get_key", return_value="gem-key"),
+        patch("engine.embedding.bundled_model_ready", return_value=False),
+    ):
         s = resolve_embedding_settings({"rag": {}})
     assert s.provider == "gemini"
     assert s.model == "gemini-embedding-001"
@@ -109,3 +117,14 @@ def test_lane_r_no_embed_on_lexical_hit():
         }
         build_referenced_entities_block(context, "We need Gojo Satoru.")
         mock_embed.assert_not_called()
+
+
+def test_cached_embedding_does_not_call_the_embedder():
+    with patch("engine.embedding._embed_with_settings", side_effect=AssertionError("embed")):
+        assert cached_embedding("a cold query") is None
+        with scoped_embedding_cache():
+            from engine.embedding import _scoped_embed_cache
+
+            settings = resolve_embedding_settings(None)
+            _scoped_embed_cache.get()[(settings.model_key, "query", "a cold query")] = ([0.25, 0.5], "cached")
+            assert cached_embedding("a cold query") == [0.25, 0.5]

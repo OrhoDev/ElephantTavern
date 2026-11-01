@@ -12,19 +12,36 @@ def repo_root_from_spec(specpath: str) -> Path:
 
 
 SEED_WORLDS = ("ashfall_crossing",)
+PUBLIC_LIBRARY_CHARACTERS = (
+    "jordan_reed.json",
+    "guild_officer_kesh.json",
+    "mira_ashford.json",
+    "ren_carver.json",
+)
+PUBLIC_LIBRARY_FILES = ("items.json", "techniques.json", "status.json")
 
 
 def build_datas(root: Path) -> list[tuple[str, str]]:
     datas: list[tuple[str, str]] = [
         (str(root / "frontend" / "dist"), "frontend/dist"),
         (str(root / ".env.example"), "."),
-        (str(root / "library"), "library"),
         (str(root / "engine" / "prompts"), "engine/prompts"),
     ]
+    for name in PUBLIC_LIBRARY_FILES:
+        src = root / "library" / name
+        if src.is_file():
+            datas.append((str(src), "library"))
+    for name in PUBLIC_LIBRARY_CHARACTERS:
+        src = root / "library" / "characters" / name
+        if src.is_file():
+            datas.append((str(src), "library/characters"))
     for wid in SEED_WORLDS:
         wdir = root / "worlds" / wid
         if wdir.is_dir():
             datas.append((str(wdir), f"worlds/{wid}"))
+    embedder = root / "models" / "nomic-embed-text-v1.5"
+    if embedder.is_dir():
+        datas.append((str(embedder), "models/nomic-embed-text-v1.5"))
     return datas
 
 
@@ -86,19 +103,18 @@ def build_hiddenimports() -> list[str]:
     return out
 
 
-def collect_package_datas() -> tuple[list, list]:
-    """Return (datas, hiddenimports) from third-party packages."""
+def collect_package_datas() -> tuple[list, list, list]:
+    """Return (datas, binaries, hiddenimports) from third-party packages."""
     datas: list = []
+    binaries: list = []
     hidden: list = []
-    for pkg in ("uvicorn", "tiktoken", "sqlite_vec", "cryptography"):
+    for pkg in ("uvicorn", "tiktoken", "sqlite_vec", "cryptography", "fastembed", "onnxruntime"):
         try:
             pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
             datas += pkg_datas
-            # binaries handled by Analysis separately if needed; collect_all
-            # returns datas/binaries/hiddenimports — keep datas + hidden.
-            _ = pkg_binaries
+            if pkg in ("fastembed", "onnxruntime"):
+                binaries += pkg_binaries
             hidden += pkg_hidden
         except Exception:
             pass
-    # collect_all(tiktoken) already pulls data files; avoid duplicate scans.
-    return datas, hidden
+    return datas, binaries, hidden

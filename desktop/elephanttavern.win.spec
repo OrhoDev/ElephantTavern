@@ -21,14 +21,14 @@ block_cipher = None
 
 datas = _common.build_datas(ROOT)
 hiddenimports = _common.build_hiddenimports()
-pkg_datas, pkg_hidden = _common.collect_package_datas()
+pkg_datas, pkg_binaries, pkg_hidden = _common.collect_package_datas()
 datas += pkg_datas
 hiddenimports += pkg_hidden
 
 a = Analysis(
     [str(SPECDIR / "run_desktop.py")],
     pathex=[str(ROOT)],
-    binaries=[],
+    binaries=pkg_binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],

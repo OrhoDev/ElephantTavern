@@ -288,6 +288,9 @@ def main() -> int:
     if not args.skip_frontend:
         build_frontend()
     if not args.skip_pyinstaller:
+        from desktop.fetch_embed_model import ensure_embed_model
+
+        ensure_embed_model()
         run_pyinstaller(args.platform)
 
     if args.platform == "win":

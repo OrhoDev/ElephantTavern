@@ -119,10 +119,22 @@ def is_small_generative_model(model: str) -> bool:
 def context_window_tokens(provider: str, model: str) -> int:
     p = str(provider or "").strip().lower()
     m = str(model or "").strip().lower()
+    hinted = 0
     for needle, tokens in _MODEL_WINDOW_HINTS:
         if needle in m:
-            return int(tokens)
-    return int(PROVIDER_DEFAULT_WINDOW.get(p) or 32000)
+            hinted = int(tokens)
+            break
+    if not hinted:
+        hinted = int(PROVIDER_DEFAULT_WINDOW.get(p) or 32000)
+    try:
+        from engine.local_state import recorded_context_tokens
+
+        recorded = recorded_context_tokens(p, m)
+    except Exception:
+        recorded = 0
+    if recorded > 0:
+        return min(hinted, recorded)
+    return hinted
 
 
 def primary_task_route(task: str = "narrator") -> Tuple[str, str]:
@@ -198,7 +210,7 @@ def ollama_num_ctx(
     window = context_window_tokens("ollama", model)
     window = max(_OLLAMA_NUM_CTX_MIN, min(_OLLAMA_NUM_CTX_MAX, window))
     try:
-        completion = int(max_tokens) if max_tokens is not None else _COMPLETION_RESERVE
+        completion = int(max_tokens) if max_tokens else _COMPLETION_RESERVE
     except (TypeError, ValueError):
         completion = _COMPLETION_RESERVE
     needed = (
@@ -587,7 +599,7 @@ def fit_prompt_for_hop(
     text = str(prompt or "")
     window = context_window_tokens(provider, model)
     try:
-        completion = int(max_tokens) if max_tokens is not None else _COMPLETION_RESERVE
+        completion = int(max_tokens) if max_tokens else _COMPLETION_RESERVE
     except (TypeError, ValueError):
         completion = _COMPLETION_RESERVE
     cap = user_prompt_char_budget(

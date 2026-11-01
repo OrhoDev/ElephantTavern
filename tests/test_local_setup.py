@@ -1,0 +1,110 @@
+"""Local setup: catalog certification, probe shape, smoke cache, composer gate."""
+
+from fastapi.testclient import TestClient
+
+import api as api_mod
+from engine.local_catalog import FALLBACK_TIERS, recommend_tier
+from engine.local_discover import is_loopback_url, ollama_tags, openai_model_ids, openai_v1_answers
+from engine.local_hardware import disk_fits
+from engine.local_smoke import recall_hit, recall_prompt, run_smoke, schema_hit
+from engine.local_state import PLANTED_FACT, local_ready, save_acceptance, smoke_cache_key
+
+
+def test_small_tier_is_not_certified_and_not_recommended_on_a_small_pc():
+    small = next(row for row in FALLBACK_TIERS if row["id"] == "small")
+    assert small["certified_structured"] is False
+    assert recommend_tier(ram_gb=8, vram_gb=0) is None
+    picked = recommend_tier(ram_gb=16, vram_gb=0)
+    assert picked is not None
+    assert picked["tag"] == "llama3.1:8b"
+
+
+def test_probe_requires_response_shape_and_loopback():
+    assert is_loopback_url("http://127.0.0.1:1234/v1")
+    assert is_loopback_url("http://localhost:5001")
+    assert not is_loopback_url("https://openrouter.ai/api/v1")
+    assert ollama_tags.__doc__
+    assert openai_v1_answers.__doc__
+
+
+def test_openai_and_ollama_parsers_reject_the_wrong_body(monkeypatch):
+    class Resp:
+        ok = True
+        content = b"{}"
+
+        def json(self):
+            return {"status": "up"}
+
+    monkeypatch.setattr("engine.local_discover.requests.get", lambda *a, **k: Resp())
+    assert ollama_tags("http://127.0.0.1:11434") == []
+    assert openai_model_ids("http://127.0.0.1:1234") == []
+
+    class Models:
+        ok = True
+        content = b"{}"
+
+        def json(self):
+            return {"data": [{"id": "local-model"}]}
+
+    monkeypatch.setattr("engine.local_discover.requests.get", lambda *a, **k: Models())
+    assert openai_model_ids("http://127.0.0.1:1234") == ["local-model"]
+    assert openai_v1_answers("http://127.0.0.1:5001") is True
+
+
+def test_recall_and_schema_checks():
+    prompt = recall_prompt(128)
+    assert prompt.startswith("Remember this token")
+    assert prompt.strip().endswith("only.")
+    assert PLANTED_FACT in prompt
+    assert recall_hit(f"the token is {PLANTED_FACT}")
+    assert not recall_hit("I forgot")
+    assert schema_hit('{"ok": true}')
+    assert not schema_hit('{"ok": false}')
+
+
+def test_smoke_cache_uses_schema_version(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.local_state.data_root", lambda: tmp_path)
+    monkeypatch.setattr("engine.paths.data_root", lambda: tmp_path)
+    calls = {"n": 0}
+
+    def generate(prompt, schema=None, num_ctx=0):
+        calls["n"] += 1
+        if schema is not None:
+            return '{"ok": true}'
+        if "Remember this token" in prompt:
+            return PLANTED_FACT
+        return "ready"
+
+    server = {"id": "ollama", "kind": "ollama", "base_url": "http://127.0.0.1:11434"}
+    first = run_smoke(server, "llama3.1:8b", generate=generate, context_tokens=512, digest="abc")
+    second = run_smoke(server, "llama3.1:8b", generate=generate, context_tokens=512, digest="abc")
+    assert first["schema_ok"] is True
+    assert first["recall_ok"] is True
+    assert second["schema_ok"] is True
+    assert calls["n"] == 3
+    assert smoke_cache_key(digest="abc", model="llama3.1:8b").endswith("|v1")
+
+
+def test_disk_guard_rejects_a_tight_volume(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.local_hardware.shutil.disk_usage", lambda path: type("U", (), {"free": 1})())
+    assert disk_fits(tmp_path, 5) is False
+
+
+def test_health_ignores_an_open_ollama_until_smoke_is_accepted(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.local_state.data_root", lambda: tmp_path)
+    monkeypatch.setattr("api.routers.health.get_key", lambda *a, **k: None)
+    monkeypatch.setattr("api.routers.health.has_groq_session_override", lambda: False)
+    monkeypatch.setattr("api.routers.health.probe_ollama", lambda **k: {"ok": True, "models": ["llama3.1:8b"]})
+    monkeypatch.setattr("api.routers.health.local_ready", lambda: False)
+    body = TestClient(api_mod.app).get("/api/health").json()
+    assert body["has_any_backend"] is False
+
+    save_acceptance({
+        "ready": True,
+        "provider": "ollama",
+        "model": "llama3.1:8b",
+        "schema_ok": True,
+        "prose_ok": True,
+        "context_tokens": 4096,
+    })
+    assert local_ready() is True
