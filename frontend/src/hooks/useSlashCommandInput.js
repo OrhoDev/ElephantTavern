@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SLASH_COMMANDS } from '../constants/slashCommands';
+import { SLASH_COMMANDS, getCombinedSlashCommands } from '../constants/slashCommands';
 import {
     buildParameterSuggestions,
     getSlashArgContext,
@@ -100,7 +100,7 @@ export function useSlashCommandInput({
 
     const openCommandMenu = useCallback((prefix) => {
         const command = String(prefix || '/').toLowerCase();
-        const filtered = SLASH_COMMANDS.filter((cmd) =>
+        const filtered = getCombinedSlashCommands().filter((cmd) =>
             cmd.command.toLowerCase().startsWith(command),
         );
         setFilteredCommands(filtered);
@@ -215,8 +215,8 @@ export function useSlashCommandInput({
         showParamSuggestions, parameterSuggestions, selectedParamIndex, selectCommand, selectParameter,
     ]);
 
-    const handleInputKeyDown = useCallback((e, { loading, onSubmit }) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+    const handleInputKeyDown = useCallback((e, { loading, onSubmit, multilineEnter = false }) => {
+        if (e.key === 'Enter' && !e.shiftKey && !multilineEnter) {
             e.preventDefault();
             if (loading) return;
             const trimmed = input.trim();

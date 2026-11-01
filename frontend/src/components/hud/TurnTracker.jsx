@@ -21,6 +21,7 @@ export default function TurnTracker({
             <div className="turn-tracker turn-tracker--compact" title={title}>
                 <div className="tt-compact-head">
                     <span className="tt-compact-ch">
+                        {`Turn ${turnCount} · `}
                         {chapterName ? `Ch. ${chapterNum}: ${chapterName}` : `Ch. ${chapterNum}`}
                     </span>
                     <span className="tt-compact-turn font-mono">

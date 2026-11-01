@@ -3,6 +3,8 @@ import {
     chronoBandFromMinutes,
     chronoWeekdayIndex,
     chronoWeekdayLabel,
+    startWeekdayAnchor,
+    atmosphereFieldsFromDeploy,
     clockMinutesFromTimeInput,
     timeInputFromClockMinutes,
 } from './chronoBand';
@@ -48,5 +50,21 @@ describe('chronoWeekdayLabel', () => {
         expect(chronoWeekdayLabel(2, 0)).toBe('Monday');
         expect(chronoWeekdayLabel(5, 0)).toBe('Thursday');
         expect(chronoWeekdayIndex(5, 0)).toBe(4);
+    });
+
+    it('keeps the chosen scene weekday when story day is not 1', () => {
+        const friday = 5;
+        const day = 5;
+        const anchor = startWeekdayAnchor(friday, day);
+        expect(chronoWeekdayIndex(day, anchor)).toBe(friday);
+        expect(chronoWeekdayLabel(day, anchor)).toBe('Friday');
+        const fields = atmosphereFieldsFromDeploy({
+            startStoryDay: day,
+            startWeekday: friday,
+            startClockMinutes: 19 * 60,
+        });
+        expect(fields.start_day).toBe(5);
+        expect(fields.start_weekday).toBe(anchor);
+        expect(chronoWeekdayLabel(fields.start_day, fields.start_weekday)).toBe('Friday');
     });
 });

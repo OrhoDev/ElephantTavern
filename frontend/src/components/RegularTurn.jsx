@@ -12,16 +12,22 @@ import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { parsedNarrationToPlayBlocks, isMechanicalCommandPanel } from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
-import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
+import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripLeakedEngineTags, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc, stripOocFromDisplayBlocks } from '../utils/ooc';
 import { wrapPair } from '../utils/proseMarkers';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
+import { useDraftSwipe } from '../hooks/useDraftSwipe';
 import PlayChatSpinner from './play/PlayChatSpinner';
 import './play/playMessagePencil.css';
-import TurnTimelineActions from './play/TurnTimelineActions';
+import { maybeAutoSpeak, speakingKey, speakTurn, subscribeSpeaking } from '../utils/speakNarration';
+import FindText from './play/FindText';
+import { SpeakerHigh, Square } from '@phosphor-icons/react';
 import MessageBubbleActions from './play/MessageBubbleActions';
+import PinMessageButton from './play/PinMessageButton';
+import TurnTimelineActions from './play/TurnTimelineActions';
 import {
     aiCardPortraitRole,
     cardPortraitKey,
@@ -40,6 +46,8 @@ function streamPhaseLabel(phase) {
             return 'Finishing turn…';
         case 'retry':
             return 'Rewriting…';
+        case 'planning':
+            return 'Planning the beat…';
         case 'writing':
         default:
             return 'Writing';
@@ -77,7 +85,7 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
         });
 
     const pushNarration = (raw) => {
-        const cleaned = stripTrailingEchoedUserQuote(raw || '', userInput);
+        const cleaned = stripTrailingEchoedUserQuote(stripLeakedEngineTags(raw || ''), userInput);
         const sub = parsedNarrationToPlayBlocks(cleaned, { characters, userCharacterName: userLabel });
         if (sub.length) blocks.push(...sub);
         else if (cleaned) blocks.push({ kind: 'narration', text: cleaned });
@@ -86,7 +94,7 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
     // While tokens are in flight, keep one plain narration surface — do not
     // client-parse half-baked `Name: "…"` lines into KP panels mid-stream.
     if (turn._isStreaming && turn.narration_text) {
-        const cleaned = stripTrailingEchoedUserQuote(turn.narration_text || '', userInput);
+        const cleaned = stripTrailingEchoedUserQuote(stripLeakedEngineTags(turn.narration_text || ''), userInput);
         return cleaned ? [{ kind: 'narration', text: cleaned }] : [];
     }
 
@@ -335,7 +343,7 @@ function PlaySpeakerLabel({ speaker, character, variant = 'speaking' }) {
     return inner;
 }
 
-function PlayUserSegment({ seg, inline = false, markers = null }) {
+function PlayUserSegment({ seg, inline = false, markers = null, findQuery = '', findActiveStart = null }) {
     const Tag = inline ? 'span' : 'div';
     const wrap = (role, children) => {
         if (role === 'action') return children;
@@ -353,38 +361,44 @@ function PlayUserSegment({ seg, inline = false, markers = null }) {
         const { open, close } = wrapPair((markers && markers.dialogue) || '');
         // Markers re-frame speech; strip leftover outer quotes so we never show "".
         const body = (open || close) ? stripOuterDialogueQuotes(seg.text) : seg.text;
+        const shown = findQuery
+            ? <FindText text={body} query={findQuery} activeStart={findActiveStart} />
+            : body;
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--speaking${inline ? ' rt-play-user-seg--inline' : ''}`}>
                 <span className="rt-play-dialogue-wrap">
-                    {wrap('dialogue', body)}
+                    {wrap('dialogue', shown)}
                 </span>
             </Tag>
         );
     }
+    const shown = findQuery
+        ? <FindText text={seg.text} query={findQuery} activeStart={findActiveStart} />
+        : seg.text;
     if (seg.type === 'thought') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--thought${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {wrap('thought', seg.text)}
+                {wrap('thought', shown)}
             </Tag>
         );
     }
     if (seg.type === 'prose_emphasis' || seg.type === 'action_emphasis') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action-emphasis${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {wrap('action', seg.text)}
+                {wrap('action', shown)}
             </Tag>
         );
     }
     if (seg.type === 'prose' || seg.type === 'action') {
         return (
             <Tag className={`rt-play-user-seg rt-play-user-seg--action${inline ? ' rt-play-user-seg--inline' : ''}`}>
-                {wrap('action', seg.text)}
+                {wrap('action', shown)}
             </Tag>
         );
     }
     return (
         <Tag className={`rt-play-user-seg rt-play-user-seg--narration${inline ? ' rt-play-user-seg--inline' : ''}`}>
-            {wrap('narration', seg.text)}
+            {wrap('narration', shown)}
         </Tag>
     );
 }
@@ -407,6 +421,8 @@ export default function RegularTurn({
     onBranchTurn = null,
     onCopyMessage = null,
     onDeleteTurn = null,
+    pinnedMessages = [],
+    onTogglePin = null,
     personaId = '',
     timelineDisabled = false,
     sessionId = '',
@@ -414,6 +430,8 @@ export default function RegularTurn({
     targetCharacterId = '',
     showChatPortraits = true,
     sessionPrefs = null,
+    findQuery = '',
+    findActive = null,
 }) {
     const [portraitRev, setPortraitRev] = useState(0);
     const globalShowPortraits = showChatPortraits && loadShowChatPortraits();
@@ -423,6 +441,7 @@ export default function RegularTurn({
     const isOmniscientWorldPlay =
         !isCharacterDm && String(worldName || '').trim().toLowerCase() !== 'standalone';
     const { proseMarkers } = usePlayPreferences();
+    const narrowPlay = useNarrowLayout();
 
     const portraitSessionKey = String(portraitScope || sessionId || 'local').trim() || 'local';
     const userPortraitKey = cardPortraitKey(portraitSessionKey, idx, 'user');
@@ -459,6 +478,19 @@ export default function RegularTurn({
         () => stripOocFromDisplayBlocks(rawBlocks),
         [rawBlocks],
     );
+    const speakKey = String(turn?.turn ?? turn?.turn_count ?? idx);
+    const [speakingNow, setSpeakingNow] = useState(speakingKey);
+    useEffect(() => subscribeSpeaking(setSpeakingNow), []);
+    const speakArmed = useRef(false);
+    useEffect(() => {
+        if (turn?._isStreaming || turn?._pending) speakArmed.current = true;
+    }, [turn?._isStreaming, turn?._pending]);
+    useEffect(() => {
+        if (!speakArmed.current || !messageEdit?.draftControls?.onContinue) return;
+        if (turn?._isStreaming || turn?._pending || !blocks.length) return;
+        speakArmed.current = false;
+        maybeAutoSpeak(speakKey, blocks).catch(() => {});
+    }, [blocks, messageEdit, speakKey, turn?._isStreaming, turn?._pending]);
     const userInput = turn?.user_input || '';
     const { ic: userIcRaw, ooc: userOoc } = useMemo(
         () => splitPlayerOoc(userInput),
@@ -478,6 +510,7 @@ export default function RegularTurn({
     const aiHeaderName = isOmniscientWorldPlay
         ? 'Narrator'
         : (firstAiPortraitSpeaker(blocks) || soleNpcName || 'Narrator');
+    const isNarratorNarrow = narrowPlay && inPlay && String(aiHeaderName).trim() === 'Narrator';
     const aiAvatarSpeaker = isOmniscientWorldPlay ? '' : (firstAiPortraitSpeaker(blocks) || soleNpcName);
 
     const [userBubbleEditOpen, setUserBubbleEditOpen] = useState(false);
@@ -492,6 +525,21 @@ export default function RegularTurn({
     const [aiBubbleEditOpen, setAiBubbleEditOpen] = useState(false);
     const [aiBubbleDraft, setAiBubbleDraft] = useState('');
     const aiBubbleTextareaRef = useRef(null);
+    const draftControls = messageEdit?.draftControls || null;
+    const draftSwipe = useDraftSwipe({
+        enabled: Boolean(inPlay && narrowPlay && draftControls && !aiBubbleEditOpen),
+        busy: Boolean(messageEdit?.busy),
+        canPrev: Boolean(draftControls?.onPrev && draftControls.current > 0),
+        canNext: Boolean(
+            draftControls?.onNext
+            && (
+                draftControls.nextGenerates
+                || draftControls.current < draftControls.total - 1
+            )
+        ),
+        onPrev: draftControls?.onPrev,
+        onNext: draftControls?.onNext,
+    });
 
     const closeAiBubbleEdit = useCallback(() => {
         setAiBubbleEditOpen(false);
@@ -578,11 +626,23 @@ export default function RegularTurn({
         }
     };
 
+    const findMark = (part) => (findQuery
+        ? {
+            findQuery,
+            findActiveStart: findActive?.part === part ? findActive.start : null,
+        }
+        : {});
+
     const renderAiBlock = (b, i) => {
+        const marked = findMark(`block:${i}`);
         if (b.kind === 'impact') {
             return (
                 <div key={i} className="rt-impact rt-block rt-block--action rt-block--play">
-                    <ProseColored text={`**${b.text}**`} markers={proseMarkers} />
+                    {findQuery ? (
+                        <FindText text={b.text} query={findQuery} activeStart={marked.findActiveStart} />
+                    ) : (
+                        <ProseColored text={`**${b.text}**`} markers={proseMarkers} />
+                    )}
                 </div>
             );
         }
@@ -592,14 +652,16 @@ export default function RegularTurn({
                     key={i}
                     className={`rt-system rt-block rt-block--system rt-block--play${b.ruleBlock ? ' rt-system--rule-block' : ''}${b.helpBlock ? ' rt-system--help' : ''}`}
                 >
-                    {b.text}
+                    {findQuery ? (
+                        <FindText text={b.text} query={findQuery} activeStart={marked.findActiveStart} />
+                    ) : b.text}
                 </div>
             );
         }
         if (b.kind === 'action' || b.kind === 'thought') {
             return (
                 <div key={i} className="rt-narration rt-block rt-block--description rt-block--play">
-                    <GroundedText text={b.text} characters={characters} as="span" />
+                    <GroundedText text={b.text} characters={characters} as="span" {...marked} />
                 </div>
             );
         }
@@ -641,6 +703,7 @@ export default function RegularTurn({
                                 characters={characters}
                                 as="span"
                                 decorateQuotes={!framed}
+                                {...marked}
                             />
                         </span>
                     </div>
@@ -649,7 +712,7 @@ export default function RegularTurn({
         }
         return (
             <div key={i} className="rt-narration rt-block rt-block--description rt-block--play">
-                <GroundedText text={b.text} characters={characters} as="span" />
+                <GroundedText text={b.text} characters={characters} as="span" {...marked} />
             </div>
         );
     };
@@ -673,6 +736,7 @@ export default function RegularTurn({
         const showEmptyStreamSpinner = !displayError && isStreamingTurn && blocks.length === 0;
         const showPendingSpinner = !displayError && !isStreamingTurn && turn?._pending && (loading || messageEdit?.busy);
         const turnNo = turn?.turn ?? turn?.turn_count;
+        const aiPinText = blocksToEditablePlain(aiBlocksFromTurn(turn));
         const showTimeline = !errorText && (onRewindTurn || onBranchTurn);
         const showBubbleActions = !displayError && (onCopyMessage || onDeleteTurn);
         const timelineControls = showTimeline ? (
@@ -721,10 +785,13 @@ export default function RegularTurn({
                 },
             };
         };
+        const userMesId = Number.isFinite(Number(idx)) ? Number(idx) * 2 : 0;
+        const aiMesId = userMesId + 1;
         const userNameRow = (label) => (
             <div className="rt-play-msg__head">
-                <div className="rt-play-msg__name">{label}</div>
+                <div className="rt-play-msg__name ch_name"><span className="name_text">{label}</span></div>
                 <div className="rt-play-msg__head-actions">
+                    <span className="mes_buttons extraMesButtons" />
                     {showBubbleActions ? (
                         <MessageBubbleActions {...bubbleActionProps('user')} />
                     ) : null}
@@ -734,8 +801,9 @@ export default function RegularTurn({
         );
         const aiNameRow = (label) => (
             <div className="rt-play-msg__head">
-                <div className="rt-play-msg__name">{label}</div>
+                <div className="rt-play-msg__name ch_name"><span className="name_text">{label}</span></div>
                 <div className="rt-play-msg__head-actions">
+                    <span className="mes_buttons extraMesButtons" />
                     {showBubbleActions ? (
                         <MessageBubbleActions {...bubbleActionProps('ai')} />
                     ) : null}
@@ -750,8 +818,37 @@ export default function RegularTurn({
                 }`}
             >
                 {showUser ? (
-                    <div className={`rt-play-msg rt-play-msg--user${showUserPortrait ? '' : ' rt-play-msg--no-avatar'}`}>
-                        {showUserPortrait ? (
+                    <div
+                        className={`rt-play-msg rt-play-msg--user mes${showUserPortrait ? '' : ' rt-play-msg--no-avatar'}${
+                            narrowPlay ? ' rt-play-msg--user-mobile' : ''
+                        }`}
+                        mesid={String(userMesId)}
+                        is_user="true"
+                        ch_name={userCharName}
+                    >
+                        {narrowPlay ? (
+                            <div className="rt-play-msg__mobile-strip">
+                                {showUserPortrait ? (
+                                    <div className="rt-play-msg__avatar" aria-hidden>
+                                        <Portrait
+                                            speaker={userCharName}
+                                            portraitMap={portraitMap}
+                                            portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                            customUrl={userPortraitOverride?.customUrl}
+                                        />
+                                    </div>
+                                ) : null}
+                                <div className="rt-play-msg__name ch_name"><span className="name_text">{userCharName}</span></div>
+                                <div className="rt-play-msg__mobile-strip-actions">
+                                    <span className="mes_buttons extraMesButtons" />
+                                    {showBubbleActions ? (
+                                        <MessageBubbleActions {...bubbleActionProps('user')} />
+                                    ) : null}
+                                    {timelineControls}
+                                </div>
+                            </div>
+                        ) : null}
+                        {!narrowPlay && showUserPortrait ? (
                             <div className="rt-play-msg__avatar" aria-hidden>
                                 <Portrait
                                     speaker={userCharName}
@@ -761,10 +858,10 @@ export default function RegularTurn({
                                 />
                             </div>
                         ) : null}
-                        <div className="rt-play-msg__main">
-                            {userNameRow(userCharName)}
+                        <div className="rt-play-msg__main mes_block">
+                            {!narrowPlay ? userNameRow(userCharName) : null}
                             <div
-                                className={`rt-play-msg__bubble rt-play-msg__bubble--user${
+                                className={`rt-play-msg__bubble rt-play-msg__bubble--user mes_text${
                                     userBubbleEditOpen ? ' rt-play-msg__bubble--user-editor' : ''
                                 }`}
                             >
@@ -840,6 +937,12 @@ export default function RegularTurn({
                                                             seg={seg}
                                                             inline={userPlayFlowInline}
                                                             markers={proseMarkers}
+                                                            findQuery={findQuery}
+                                                            findActiveStart={
+                                                                findActive?.part === `user:${segIdx}`
+                                                                    ? findActive.start
+                                                                    : null
+                                                            }
                                                         />
                                                     </Fragment>
                                                 ))}
@@ -853,15 +956,31 @@ export default function RegularTurn({
                                                 title="Out-of-character directive for this turn"
                                             >
                                                 <span className="rt-play-ooc__label">OOC</span>
-                                                <span className="rt-play-ooc__text">{userOoc}</span>
+                                                <span className="rt-play-ooc__text">
+                                                    {findQuery ? (
+                                                        <FindText
+                                                            text={userOoc}
+                                                            query={findQuery}
+                                                            activeStart={findActive?.part === 'ooc' ? findActive.start : null}
+                                                        />
+                                                    ) : userOoc}
+                                                </span>
                                             </div>
                                         ) : null}
                                     </>
                                 )}
                             </div>
-                            {(onCopyMessage && String(userInput || '').trim()) || (messageEdit?.canEditUser && !userBubbleEditOpen) ? (
+                            {(onCopyMessage && String(userInput || '').trim()) || (messageEdit?.canEditUser && !userBubbleEditOpen) || onTogglePin ? (
                                 <div className="et-msg-pencil et-msg-pencil--user">
                                     <div className="et-msg-pencil__actions">
+                                        <PinMessageButton
+                                            turn={turnNo}
+                                            role="user"
+                                            text={userInput}
+                                            pins={pinnedMessages}
+                                            busy={!!messageEdit?.busy}
+                                            onToggle={onTogglePin}
+                                        />
                                         {onCopyMessage && String(userInput || '').trim() ? (
                                             <GhostButton
                                                 type="button"
@@ -895,8 +1014,41 @@ export default function RegularTurn({
                     </div>
                 ) : null}
                 {showAi ? (
-                    <div className={`rt-play-msg rt-play-msg--ai${showAiPortrait ? '' : ' rt-play-msg--no-avatar'}`}>
-                        {showAiPortrait ? (
+                    <div
+                        className={`rt-play-msg rt-play-msg--ai mes${showAiPortrait ? '' : ' rt-play-msg--no-avatar'}${
+                            isNarratorNarrow ? ' rt-play-msg--narrator-mobile' : ''
+                        }${draftSwipe.enabled ? ' rt-play-msg--draft-swipe' : ''}`}
+                        mesid={String(aiMesId)}
+                        is_user="false"
+                        ch_name={aiHeaderName}
+                        {...draftSwipe.bind}
+                    >
+                        {isNarratorNarrow ? (
+                            <div className="rt-play-msg__mobile-strip">
+                                {showAiPortrait ? (
+                                    <div className="rt-play-msg__avatar" aria-hidden>
+                                        <PlayAiAvatar
+                                            portraitMap={portraitMap}
+                                            portraitUrlForSpeaker={portraitUrlForSpeaker}
+                                            speaker={aiAvatarSpeaker}
+                                            worldPortraitUrl={worldPortraitUrl}
+                                            worldName={worldName}
+                                            customUrl={aiPortraitOverride?.customUrl}
+                                            preferWorld={isOmniscientWorldPlay}
+                                        />
+                                    </div>
+                                ) : null}
+                                <div className="rt-play-msg__name ch_name"><span className="name_text">{aiHeaderName}</span></div>
+                                <div className="rt-play-msg__mobile-strip-actions">
+                                    <span className="mes_buttons extraMesButtons" />
+                                    {showBubbleActions ? (
+                                        <MessageBubbleActions {...bubbleActionProps('ai')} />
+                                    ) : null}
+                                    {timelineControls}
+                                </div>
+                            </div>
+                        ) : null}
+                        {!isNarratorNarrow && showAiPortrait ? (
                             <div className="rt-play-msg__avatar" aria-hidden>
                                 <PlayAiAvatar
                                     portraitMap={portraitMap}
@@ -909,10 +1061,10 @@ export default function RegularTurn({
                                 />
                             </div>
                         ) : null}
-                        <div className="rt-play-msg__main">
-                            {aiNameRow(aiHeaderName)}
+                        <div className="rt-play-msg__main mes_block">
+                            {!isNarratorNarrow ? aiNameRow(aiHeaderName) : null}
                             <div
-                                className={`rt-play-msg__bubble rt-play-msg__bubble--ai${
+                                className={`rt-play-msg__bubble rt-play-msg__bubble--ai mes_text${
                                     aiBubbleEditOpen ? ' rt-play-msg__bubble--ai-editor' : ''
                                 }`}
                             >
@@ -996,12 +1148,26 @@ export default function RegularTurn({
                                                 title="Out-of-character note from the narrator"
                                             >
                                                 <span className="rt-play-ooc__label">OOC</span>
-                                                <span className="rt-play-ooc__text">{aiOoc}</span>
+                                                <span className="rt-play-ooc__text">
+                                                    {findQuery ? (
+                                                        <FindText
+                                                            text={aiOoc}
+                                                            query={findQuery}
+                                                            activeStart={findActive?.part === 'ai-ooc' ? findActive.start : null}
+                                                        />
+                                                    ) : aiOoc}
+                                                </span>
                                             </div>
                                         ) : null}
                                     </>
                                 )}
                             </div>
+                            {String(turn?.scene_plan || '').trim() && !displayError ? (
+                                <details className="et-scene-plan">
+                                    <summary>Scene plan</summary>
+                                    <p>{String(turn.scene_plan).trim()}</p>
+                                </details>
+                            ) : null}
                             {messageEdit?.draftControls || messageEdit?.canEditAi ? (
                                 <div className="et-msg-pencil et-msg-pencil--ai">
                                     {messageEdit?.draftControls && (
@@ -1027,8 +1193,14 @@ export default function RegularTurn({
                                                 type="button"
                                                 className="et-draft-btn et-draft-btn--icon"
                                                 onClick={messageEdit.draftControls.onNext}
-                                                disabled={messageEdit.busy || messageEdit.draftControls.current >= messageEdit.draftControls.total - 1}
-                                                aria-label="Next draft"
+                                                disabled={
+                                                    messageEdit.busy
+                                                    || (
+                                                        !messageEdit.draftControls.nextGenerates
+                                                        && messageEdit.draftControls.current >= messageEdit.draftControls.total - 1
+                                                    )
+                                                }
+                                                aria-label={messageEdit.draftControls.nextGenerates ? 'New take' : 'Next draft'}
                                             >
                                                 <Icons.ChevronRight className="et-draft-icon" aria-hidden />
                                             </GhostButton>
@@ -1060,8 +1232,16 @@ export default function RegularTurn({
                                             ) : null}
                                         </div>
                                     )}
-                                    {(onCopyMessage && blocks.length > 0) || (messageEdit?.canEditAi && !aiBubbleEditOpen) ? (
+                                    {(onCopyMessage && blocks.length > 0) || (messageEdit?.canEditAi && !aiBubbleEditOpen) || blocks.length > 0 || onTogglePin ? (
                                     <div className="et-msg-pencil__actions">
+                                        <PinMessageButton
+                                            turn={turnNo}
+                                            role="narrator"
+                                            text={aiPinText}
+                                            pins={pinnedMessages}
+                                            busy={!!messageEdit?.busy}
+                                            onToggle={onTogglePin}
+                                        />
                                         {onCopyMessage && blocks.length > 0 ? (
                                             <GhostButton
                                                 type="button"
@@ -1075,6 +1255,24 @@ export default function RegularTurn({
                                                 aria-label="Copy reply"
                                             >
                                                 <Icons.Copy className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
+                                        {blocks.length > 0 ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!messageEdit?.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => {
+                                                    speakTurn(blocks, speakKey).catch(() => {});
+                                                }}
+                                                title={speakingNow === speakKey ? 'Stop speaking' : 'Speak reply'}
+                                                aria-label={speakingNow === speakKey ? 'Stop speaking' : 'Speak reply'}
+                                                aria-pressed={speakingNow === speakKey}
+                                            >
+                                                {speakingNow === speakKey
+                                                    ? <Square size={14} weight="fill" className="et-draft-icon" aria-hidden />
+                                                    : <SpeakerHigh size={16} weight="bold" className="et-draft-icon" aria-hidden />}
                                             </GhostButton>
                                         ) : null}
                                         {messageEdit?.canEditAi && !aiBubbleEditOpen ? (

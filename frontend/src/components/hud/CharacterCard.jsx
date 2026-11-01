@@ -220,11 +220,8 @@ export default function CharacterCard({
                             </TruncText>
                         </AnalystPendingMark>
                     ) : null}
-                    {(character.mood || character.relation_chip) && !isCompact ? (
+                    {character.relation_chip && !isCompact ? (
                         <div className="cc-chips">
-                            {character.mood ? (
-                                <span className="cc-chip" title="Mood">{character.mood}</span>
-                            ) : null}
                             {character.relation_chip ? (
                                 <span className="cc-chip" title="Relation">{character.relation_chip}</span>
                             ) : null}

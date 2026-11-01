@@ -60,6 +60,7 @@ function dedupeBrowsePersonas(personas, worlds) {
         const { _worldIds, ...rest } = p;
         return {
             ...rest,
+            _worldIds: ids,
             browseSubtitle: uniqueLabels.length ? uniqueLabels.join(', ') : 'Library',
         };
     });
@@ -77,16 +78,31 @@ export default function CharacterBrowseModal({
     personas = [],
     worlds = [],
     apiBase,
+    worldId = '',
+    worldLabel = '',
     menuDisabled = false,
     onClose,
     onPick,
     onEdit,
     onDelete,
 }) {
-    const items = useMemo(
-        () => dedupeBrowsePersonas(personas, worlds),
-        [personas, worlds],
-    );
+    const items = useMemo(() => {
+        const rows = dedupeBrowsePersonas(personas, worlds);
+        const filter = String(worldId || '').trim();
+        if (!filter || filter === 'all') return rows;
+        if (filter === '__none') {
+            return rows.filter((p) => {
+                const wid = String(p.world_id || '').trim().toLowerCase();
+                return !wid || wid === 'standalone';
+            });
+        }
+        const id = filter.toLowerCase();
+        return rows.filter((p) => {
+            const ids = (p._worldIds || []).map((w) => String(w || '').trim().toLowerCase());
+            const wid = String(p.world_id || '').trim().toLowerCase();
+            return wid === id || ids.includes(id);
+        });
+    }, [personas, worldId, worlds]);
 
     const filterItem = useCallback((p, q) => {
         const name = String(p.name || '').toLowerCase();
@@ -163,7 +179,7 @@ export default function CharacterBrowseModal({
 
     return (
         <HomeBrowseModal
-            title="Browse characters"
+            title={worldLabel ? worldLabel : 'All characters'}
             titleId="et-browse-chars-title"
             searchPlaceholder="Search by name or world…"
             searchAriaLabel="Search characters"

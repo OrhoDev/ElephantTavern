@@ -164,7 +164,7 @@ export default function LibraryRulesSection({
                                 >
                                     <div className="et-library-rules__field">
                                         <textarea
-                                            className="et-studio-textarea et-library-rules__edit"
+                                            className="wing-search et-library-rules__edit"
                                             value={r.rule_text || ''}
                                             maxLength={HARD_RULE_MAX}
                                             rows={2}
@@ -202,7 +202,7 @@ export default function LibraryRulesSection({
                                 >
                                     <div className="et-library-rules__field">
                                         <textarea
-                                            className="et-studio-textarea et-library-rules__edit"
+                                            className="wing-search et-library-rules__edit"
                                             value={d.rule_text || ''}
                                             maxLength={HARD_RULE_MAX}
                                             rows={2}
@@ -225,13 +225,13 @@ export default function LibraryRulesSection({
                     </EtRowList>
                     <GhostButton
                         type="button"
-                        className="et-studio-add-rel-btn et-btn--ghost et-btn--block et-btn--icon"
+                        className="et-icon-action"
                         onClick={() => setDrafts((prev) => [...prev, newDraftRow()])}
                         disabled={scopeId == null}
                         title="Add rule"
                         aria-label="Add rule"
                     >
-                        <Icons.Plus className="et-studio-chip__icon" aria-hidden />
+                        <Icons.Plus aria-hidden />
                     </GhostButton>
                 </>
             )}

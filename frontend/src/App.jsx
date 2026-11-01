@@ -46,16 +46,18 @@ import { findCharacterByName } from './components/CharacterHoverTip';
 import PairClaimGate from './components/PairClaimGate';
 import { useNotifications } from './context/NotificationContext';
 import PlayInputDock from './components/play/PlayInputDock';
+import { findTranscriptHits } from './utils/transcriptFind';
 import ApiStatusPoller from './components/play/ApiStatusPoller';
 import JumpToBottomFab from './components/play/JumpToBottomFab';
 import { API_BASE } from './utils/apiBase';
 import { isHostBrowser } from './utils/pairToken';
-import { useNarrowLayout } from './hooks/useNarrowLayout';
 import { isPlayNarrow } from './utils/playNarrow';
 import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/playLaunch';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
 import { setBootSplashVisible, settleWithTimeout } from './utils/bootSplash';
+import { autoLoadRegisteredStExtensions } from './home/StExtensionTry';
+import { ST_EXTENSION_HOST_ENABLED } from './utils/stExtensionHost';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
@@ -64,7 +66,6 @@ const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
 function AppContent() {
     useVisualViewportInsets();
-    const narrowLayout = useNarrowLayout();
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const {
         roster, setRoster,
@@ -100,6 +101,7 @@ function AppContent() {
         customFont, setCustomFont,
         proseSize, setProseSize,
         proseColors,
+        proseMarkers,
         viewMode, setViewMode,
         playBackgroundDataUrl, setPlayBackgroundDataUrl,
     } = usePlayPreferences();
@@ -116,6 +118,10 @@ function AppContent() {
         analystPending,
         turnCount,
         worldState,
+        ledger,
+        liveSystems,
+        pinnedMessages,
+        toggleMessagePin,
         turnLog,
         turnPagination,
         loadingOlderTurns,
@@ -154,7 +160,6 @@ function AppContent() {
         renameSession: _hookRenameSession,
         deleteSession,
         exportSession,
-        syncProgression: _syncProgression,
         rewindToTurn: _hookRewindToTurn,
         deleteTurn: _hookDeleteTurn,
         branchFromTurn: _hookBranchFromTurn,
@@ -402,6 +407,35 @@ function AppContent() {
 
     const scrollRef = useRef(null);
     const turnListRef = useRef(null);
+    const [findOpen, setFindOpen] = useState(false);
+    const [findQuery, setFindQuery] = useState('');
+    const [findCursor, setFindCursor] = useState(0);
+    const findHits = useMemo(
+        () => findTranscriptHits(turns, findOpen ? findQuery : '', {
+            userName: userCharLabel || userChar,
+            markers: proseMarkers,
+            characters,
+        }),
+        [turns, findOpen, findQuery, userCharLabel, userChar, proseMarkers, characters],
+    );
+    useEffect(() => {
+        setFindCursor(0);
+    }, [findQuery]);
+    const findCursorSafe = findHits.length ? Math.min(findCursor, findHits.length - 1) : 0;
+    const stepFind = useCallback((delta) => {
+        setFindCursor((cursor) => {
+            const count = findHits.length;
+            if (!count) return 0;
+            const current = Math.min(cursor, count - 1);
+            return (current + delta + count) % count;
+        });
+    }, [findHits.length]);
+    const openFind = useCallback(() => setFindOpen(true), []);
+    const closeFind = useCallback(() => {
+        setFindOpen(false);
+        setFindQuery('');
+        setFindCursor(0);
+    }, []);
     const scrollHostEpochRef = useRef(0);
     const [scrollHostEpoch, setScrollHostEpoch] = useState(0);
     const flashTurnTimerRef = useRef(null);
@@ -963,10 +997,6 @@ function AppContent() {
 
     const handleSetupAction = useCallback((action) => {
         const key = String(action || '').trim();
-        if (key === 'demo-ren') {
-            void loadSession('demo_talk_ren');
-            return;
-        }
         if (key === 'demo-crossing') {
             void loadSession('demo_ashfall_crossing');
             return;
@@ -1017,6 +1047,17 @@ function AppContent() {
     /** Tour-aware navigation: switch screen, then optionally focus a Studio entry or Chat drawer. */
     const navigateTour = useCallback(async (view, step) => {
         await navigateView(view);
+        if (view === 'SETTINGS' && step?.target) {
+            const settingsTab = {
+                'settings-prose-markers': 'writing',
+                'settings-prompts': 'prompts',
+                'settings-keys': 'models',
+                'settings-assign': 'models',
+            }[step.target];
+            if (settingsTab) {
+                window.dispatchEvent(new CustomEvent('et-settings-tab', { detail: settingsTab }));
+            }
+        }
         if (view === 'CHAT' && step?.playFocus != null) {
             const focus = step.playFocus;
             if (focus === 'left') {
@@ -1088,7 +1129,7 @@ function AppContent() {
 
     const openImportFromNav = useCallback((pick) => {
         setIsImportMenuOpen(false);
-        const tab = pick === 'st' || pick === 'chat' || pick === 'card' ? pick : 'card';
+        const tab = pick === 'st' || (ST_EXTENSION_HOST_ENABLED && pick === 'ext') || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
         setPendingImportTab(tab);
         if (navActiveView !== 'HOME') {
             void navigateView('HOME');
@@ -1197,6 +1238,25 @@ function AppContent() {
     useEffect(() => {
         if (serverUnreachable) setBootSplashVisible(false);
     }, [serverUnreachable]);
+
+    useEffect(() => {
+        if (!ST_EXTENSION_HOST_ENABLED) return;
+        if (!bootstrapDone || serverUnreachable) return;
+        const stScriptUrl = `${window.location.origin}/script.js`;
+        void import(/* @vite-ignore */ stScriptUrl)
+            .then(() => autoLoadRegisteredStExtensions())
+            .then((outcomes) => {
+                window.__etStExtOutcomes = outcomes;
+                window.dispatchEvent(new CustomEvent('et-st-ext-outcomes', { detail: outcomes }));
+            })
+            .catch(() => {});
+    }, [bootstrapDone, serverUnreachable]);
+
+    useEffect(() => {
+        const real = document.querySelector('#chat.scroll-host');
+        const placeholder = document.querySelector('#chat[data-et-st-chat-placeholder]');
+        if (real && placeholder && placeholder !== real) placeholder.remove();
+    });
 
     if (!isSetup) {
         if (serverUnreachable) {
@@ -1465,6 +1525,8 @@ function AppContent() {
                             turnLog={turnLog}
                             eventLog={eventLog}
                             worldState={worldState}
+                            ledger={ledger}
+                            liveSystems={liveSystems}
                             turns={turns}
                 sessionId={sessionId}
                             sessionLabel={sessionLabel}
@@ -1509,9 +1571,10 @@ function AppContent() {
                             generating={generating}
                             onHelp={screenHelp.onHelp}
                             helpLabel={screenHelp.helpLabel}
+                            onFindOpen={openFind}
                             narrative={
-                                <div className="play-main-column">
-                                    <div ref={setScrollHostRef} className="scroll-host">
+                                <div id="sheld" className="play-main-column">
+                                    <div id="chat" ref={setScrollHostRef} className="scroll-host">
                                         {turns.length === 0 && !loading && (
                                             <div className="play-empty-wrap">
                                                 <p className="empty empty--play">Say something whenever you are ready.</p>
@@ -1555,12 +1618,17 @@ function AppContent() {
                                             onBranchTurn={handleBranchTurn}
                                             onCopyMessage={handleCopyMessage}
                                             onDeleteTurn={handleDeleteTurn}
+                                            pinnedMessages={pinnedMessages}
+                                            onTogglePin={toggleMessagePin}
                                             scrollParentRef={scrollRef}
                                             scrollHostEpoch={scrollHostEpoch}
                                             turnPagination={turnPagination}
                                             loadingOlderTurns={loadingOlderTurns}
                                             fetchOlderTurns={fetchOlderTurns}
                                             onAtBottomChange={handleTurnListAtBottom}
+                                            findQuery={findOpen ? findQuery.trim() : ''}
+                                            findHits={findHits}
+                                            findCursor={findCursorSafe}
                                         />
                 </div>
                 <JumpToBottomFab visible={showJumpBottom} onClick={jumpToBottom} />
@@ -1578,6 +1646,14 @@ function AppContent() {
                     godPaused={Boolean(leftWingOpen && leftWingTab === 'god' && directStatEdit)}
                     backendReady={hasAnyBackend}
                     onNeedBackend={openSetup}
+                    findOpen={findOpen}
+                    findQuery={findQuery}
+                    findCount={findHits.length}
+                    findIndex={findHits.length ? findCursorSafe + 1 : 0}
+                    onFindOpen={openFind}
+                    onFindQuery={setFindQuery}
+                    onFindStep={stepFind}
+                    onFindClose={closeFind}
                 />
             </div>
                             }
@@ -1640,6 +1716,23 @@ export default function App() {
             <BootstrapProvider>
                 <BrowserRouter>
                     <SessionProvider>
+                        <div id="movingDivs" className="et-st-moving-divs" />
+                        <div id="et-st-extension-home">
+                            <div id="et-st-extension-mount">
+                                <div id="summarize_container" />
+                                <div id="vectors_container" />
+                                <div id="regex_container" />
+                                <div id="qr--settings" />
+                                <div id="extensions_settings" />
+                                <div id="extensions_settings2" />
+                                <div id="extensionsMenu" />
+                                <div id="send_but" hidden />
+                                <div id="rm_api_block" hidden />
+                                <template id="generic_draggable_template">
+                                    <div className="draggable" />
+                                </template>
+                            </div>
+                        </div>
                         <AppPlayShell>
                             <AppContent />
                         </AppPlayShell>

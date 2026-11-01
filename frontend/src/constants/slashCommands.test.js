@@ -6,5 +6,9 @@ describe('SLASH_COMMANDS', () => {
         const cmds = SLASH_COMMANDS.map((c) => c.command);
         expect(cmds).toContain('/stat');
         expect(cmds).toContain('/pass');
+        expect(cmds).toContain('/mood');
+        expect(cmds).toContain('/rel');
+        expect(cmds).toContain('/place');
+        expect(cmds).toContain('/combat');
     });
 });

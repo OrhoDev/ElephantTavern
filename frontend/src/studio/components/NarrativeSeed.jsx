@@ -19,6 +19,7 @@ export default function NarrativeSeed({
     onChange,
     onRunArchitect,
     architectBusy,
+    architectStatus = '',
     canRunArchitect = true,
     runLabel,
     busyLabel = 'Generating…',
@@ -36,6 +37,7 @@ export default function NarrativeSeed({
     const [fetchNote, setFetchNote] = useState('');
     const [fetchErr, setFetchErr] = useState('');
     const skipFetchRef = useRef(false);
+    const fetchedMaterialRef = useRef('');
 
     useEffect(() => {
         if (hasSeed || architectBusy || fetchBusy) setOpen(true);
@@ -60,16 +62,18 @@ export default function NarrativeSeed({
 
     const applyFetchResult = (data) => {
         const next = String(data?.seed ?? '');
-        if (next !== String(value || '')) onChange(next);
         const rows = Array.isArray(data?.fetches) ? data.fetches : [];
         const ok = rows.filter((r) => r?.ok);
         const bad = rows.filter((r) => !r?.ok);
-        if (ok.length) {
+        const blocked = Boolean(data?.blocked) || bad.length > 0;
+        if (ok.length && !blocked) {
             skipFetchRef.current = true;
+            fetchedMaterialRef.current = next;
             const titles = ok.map((r) => r.title || r.url).filter(Boolean);
-            const clip = data?.clipped ? ' Clipped to budget. Trim if needed.' : '';
-            setFetchNote(`Fetched ${titles.join(', ') || `${ok.length} page(s)`}.${clip} Review, then Generate.`);
+            setFetchNote(`Read ${titles.join(', ') || `${ok.length} page(s)`}. Generate turns this into locations, techniques, and characters.`);
         } else {
+            skipFetchRef.current = false;
+            fetchedMaterialRef.current = '';
             setFetchNote('');
         }
         if (bad.length) {
@@ -77,11 +81,11 @@ export default function NarrativeSeed({
         } else {
             setFetchErr('');
         }
-        return Boolean(ok.length);
+        return !blocked ? next : '';
     };
 
     const fetchLinks = async () => {
-        if (!base || !hasUrls || busy) return false;
+        if (!base || !hasUrls || busy) return '';
         setFetchBusy(true);
         setFetchErr('');
         setFetchNote('');
@@ -94,12 +98,12 @@ export default function NarrativeSeed({
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
                 setFetchErr(typeof data.detail === 'string' ? data.detail : 'Could not fetch. Paste the page.');
-                return false;
+                return '';
             }
             return applyFetchResult(data);
         } catch (e) {
             setFetchErr(String(e?.message || e) || 'Could not fetch. Paste the page.');
-            return false;
+            return '';
         } finally {
             setFetchBusy(false);
         }
@@ -107,12 +111,7 @@ export default function NarrativeSeed({
 
     const onGenerate = async () => {
         if (busy || !canRunArchitect) return;
-        if (hasUrls && base && !skipFetchRef.current) {
-            const got = await fetchLinks();
-            if (got) return;
-            return;
-        }
-        onRunArchitect?.();
+        onRunArchitect?.(String(value || ''));
     };
 
     return (
@@ -130,12 +129,7 @@ export default function NarrativeSeed({
                     className={`et-studio-seed__chevron${open ? ' is-open' : ''}`}
                     aria-hidden
                 />
-                <span className="et-studio-seed__toggle-copy">
-                    <span className="et-studio-seed__toggle-title">Generate with AI</span>
-                    <span className="et-studio-seed__toggle-hint">
-                        {`Fill ${generateWhat} fields from notes or an https link`}
-                    </span>
-                </span>
+                <span className="et-studio-seed__toggle-title">Generate with AI</span>
             </button>
 
             <div
@@ -152,6 +146,7 @@ export default function NarrativeSeed({
                         value={value}
                         onChange={(e) => {
                             skipFetchRef.current = false;
+                            fetchedMaterialRef.current = '';
                             onChange(e.target.value);
                             setFetchNote('');
                             setFetchErr('');
@@ -166,6 +161,11 @@ export default function NarrativeSeed({
                         </span>
                     </div>
                     {fetchNote ? <p className="et-studio-muted et-studio-seed__fetch-ok">{fetchNote}</p> : null}
+                    {architectBusy && architectStatus ? (
+                        <p className="et-studio-muted et-studio-seed__fetch-ok" aria-live="polite">
+                            {architectStatus}
+                        </p>
+                    ) : null}
                     {fetchErr ? <p className="et-studio-seed__fetch-err">{fetchErr}</p> : null}
                     <div className="et-studio-seed__actions">
                         {hasUrls && base ? (

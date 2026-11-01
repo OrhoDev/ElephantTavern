@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import RegularTurn from '../RegularTurn';
 import { aiBlocksFromTurn } from '../../utils/turnEditing.js';
-import { readActiveDraft } from '../../utils/turnDrafts';
+import { nextDraftAction, readActiveDraft } from '../../utils/turnDrafts';
 
 export default function PlayTurnRow({
     turn,
@@ -36,6 +36,10 @@ export default function PlayTurnRow({
     onBranchTurn,
     onCopyMessage,
     onDeleteTurn,
+    pinnedMessages = [],
+    onTogglePin = null,
+    findQuery = '',
+    findActive = null,
 }) {
     const activeDraft = readActiveDraft(turn);
     const draftCount = Array.isArray(turn?.drafts) ? turn.drafts.length : 0;
@@ -44,6 +48,7 @@ export default function PlayTurnRow({
     const hasProviderError = Boolean(String(turn?.providerError || '').trim());
     const displayAsError = isTurnError || hasProviderError;
     const hasDraftUi = !isTurnError && draftCount > 0 && (isLatestTurn || turn?.bootstrap);
+    const nextAction = hasDraftUi ? nextDraftAction(activeIdx, draftCount) : 'none';
     const showMessageEdit =
         (hasDraftUi || (displayAsError && isLatestTurn))
         && !turn?.diagnostics?.command_mode;
@@ -60,7 +65,12 @@ export default function PlayTurnRow({
                 current: activeIdx,
                 total: Math.max(1, draftCount),
                 onPrev: hasDraftUi ? () => selectDraftAtTurn(idx, activeIdx - 1) : null,
-                onNext: hasDraftUi ? () => selectDraftAtTurn(idx, activeIdx + 1) : null,
+                onNext: nextAction === 'select'
+                    ? () => selectDraftAtTurn(idx, activeIdx + 1)
+                    : nextAction === 'generate'
+                        ? () => regenerateLatestTurn()
+                        : null,
+                nextGenerates: nextAction === 'generate',
                 onRegen: regenerateLatestTurn,
                 onContinue: (!displayAsError && canContinueScene) ? continueScene : null,
             } : null,
@@ -122,6 +132,8 @@ export default function PlayTurnRow({
         onBranchTurn,
         onCopyMessage,
         onDeleteTurn,
+        pinnedMessages,
+        onTogglePin,
         personaId,
         timelineDisabled: loading,
     };
@@ -144,6 +156,8 @@ export default function PlayTurnRow({
                 portraitScope={portraitScope}
                 targetCharacterId={targetCharacterId}
                 sessionPrefs={sessionPrefs}
+                findQuery={findQuery}
+                findActive={findActive}
             />
         </div>
     );

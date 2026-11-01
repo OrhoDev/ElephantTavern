@@ -19,10 +19,12 @@ export function useVisualViewportInsets() {
             }
             const height = Math.round(vv.height);
             const inset = Math.max(0, Math.round(layoutH - vv.height - vv.offsetTop));
+            const layoutDelta = Math.max(0, layoutH - height);
             root.style.setProperty('--vv-height', `${height}px`);
             root.style.setProperty('--kb-inset', `${inset}px`);
-            // Hide the tab bar only for a real keyboard, not Safari chrome jitter.
-            root.classList.toggle('et-kb-open', inset > 100);
+            // Hide the tab bar when the keyboard is open (classic inset or Android resize-content).
+            const keyboardOpen = inset > 80 || layoutDelta > 140;
+            root.classList.toggle('et-kb-open', keyboardOpen);
         };
         sync();
         const vv = window.visualViewport;

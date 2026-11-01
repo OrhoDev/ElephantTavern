@@ -268,6 +268,34 @@ export function compileTechniqueDescription(row) {
 }
 
 /** Normalize architect technique suggestion for display / provision payloads. */
+export function normalizeLocationSuggestion(raw) {
+    if (typeof raw === 'string') {
+        const name = String(raw || '').trim();
+        return name ? { name, parent: '', description: '' } : null;
+    }
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    if (!name) return null;
+    return {
+        name,
+        parent: String(raw.parent || '').trim(),
+        description: String(raw.description || '').trim(),
+    };
+}
+
+export function normalizeCharacterSuggestion(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim();
+    if (!name) return null;
+    return {
+        name,
+        appearance: String(raw.appearance || '').trim(),
+        personality: String(raw.personality || '').trim(),
+        speaking_style: String(raw.speaking_style || '').trim(),
+        background: String(raw.background || '').trim(),
+    };
+}
+
 export function normalizeTechniqueSuggestion(raw) {
     if (typeof raw === 'string') {
         const name = String(raw || '').trim();

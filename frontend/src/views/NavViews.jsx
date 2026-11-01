@@ -6,6 +6,7 @@ import ProseMarkersFields from '../components/play/ProseMarkersFields';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
 import { isHostBrowser } from '../utils/pairToken';
 import { FONT_MODES, PROSE_SIZES } from '../utils/playPreferences';
+import { useNarrowLayout } from '../hooks/useNarrowLayout';
 
 export function ChatGateView({ onGoHome }) {
     return (
@@ -98,12 +99,12 @@ export function SettingsView({
     apiBase,
     onResetSetup = null,
 }) {
-    // Layout width is not authority: a narrow PC still hosts Phone QR + models.
+    const narrow = useNarrowLayout();
     if (!isHostBrowser()) return <MobileSettingsView />;
 
     return (
         <div className="et-nav-view et-settings-advanced">
-            <PhoneAccess apiBase={apiBase} />
+            {narrow ? null : <PhoneAccess apiBase={apiBase} />}
             <ModelSettings
                 apiBase={apiBase}
                 onResetSetup={onResetSetup}

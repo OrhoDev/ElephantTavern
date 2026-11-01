@@ -67,6 +67,12 @@ describe('buildParameterSuggestions', () => {
         expect(suggestions.find((s) => s.value === 'Knives Chau')?.tag).toBe('Character');
     });
 
+    it('does not offer mood labels for /mood', () => {
+        const people = [{ name: 'Kim Pine' }, { name: 'Maki Zenin' }];
+        const mood = buildParameterSuggestions('/mood "Kim Pine" fur', { characters: people });
+        expect(mood.suggestions.map((s) => s.value)).not.toContain('furious');
+    });
+
     it('suggests characters for /dead with prefix match (Minecraft-style)', () => {
         const { suggestions } = buildParameterSuggestions('/dead K', {
             characters: [

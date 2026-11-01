@@ -49,6 +49,37 @@ export function chronoWeekdayLabel(day, startWeekday = 0) {
     return CHRONO_DOW_FULL[chronoWeekdayIndex(day, startWeekday)];
 }
 
+/** Weekday of story-day 1 so `storyDay` lands on `sceneWeekday` (0=Sunday). */
+export function startWeekdayAnchor(sceneWeekday, storyDay = 1) {
+    const dow = ((Number(sceneWeekday) || 0) % 7 + 7) % 7;
+    const day = Math.max(1, Number(storyDay) || 1);
+    return ((dow - (day - 1)) % 7 + 7) % 7;
+}
+
+/** Deploy / prefs → `/api/init` atmosphere fields. Weekday is this scene's name. */
+export function atmosphereFieldsFromDeploy({
+    startStoryDay = 1,
+    startWeekday = 0,
+    startClockMinutes = 9 * 60,
+    weather = '',
+    temp = '',
+} = {}) {
+    const day = Math.max(1, parseInt(String(startStoryDay), 10) || 1);
+    const sceneDow = ((parseInt(String(startWeekday), 10) || 0) % 7 + 7) % 7;
+    const rawMins = Number(startClockMinutes);
+    const mins = Number.isFinite(rawMins) ? clampChronoMinutes(rawMins) : 9 * 60;
+    const out = {
+        start_day: day,
+        start_clock_minutes: mins,
+        start_weekday: startWeekdayAnchor(sceneDow, day),
+    };
+    const w = String(weather || '').trim();
+    const t = String(temp || '').trim();
+    if (w) out.weather = w;
+    if (t) out.temp = t;
+    return out;
+}
+
 /** Minutes since midnight from HTML `type="time"` value (`HH:MM` or `HH:MM:SS`). */
 export function clockMinutesFromTimeInput(value) {
     const raw = String(value || '').trim();

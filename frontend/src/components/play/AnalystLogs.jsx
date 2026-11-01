@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
+import LiveSystems from './LiveSystems';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
 import { formatProofExtraction } from './turnProofCopy';
 import { isDeferredAnalystDiagnostics } from '../../utils/analystPending';
@@ -36,6 +37,75 @@ function resolveCombat(diagnostics, extractions) {
 
 function formatExtractionLine(ext) {
     return formatProofExtraction(ext) || JSON.stringify(ext);
+}
+
+function archiveLine(item) {
+    const text = formatProofExtraction(item?.payload || {});
+    if (text) return text;
+    const kind = String(item?.type || 'note').replace(/_/g, ' ');
+    return kind;
+}
+
+function ArchiveSection({ groups, busy, onDecide }) {
+    if (!groups.length) return null;
+    return (
+        <section className="analyst-section">
+            <header className="analyst-header">
+                <span className="analyst-title">Archive</span>
+            </header>
+            {groups.map((group) => (
+                <div key={group.turn}>
+                    <div className="diag-budget__label">Turn {group.turn}</div>
+                    <ul className="diag-extraction-list">
+                        {group.items.map((item) => {
+                            const key = `${item.source_session_id}:${item.source_turn}:${item.ordinal}`;
+                            const rowBusy = !!busy[key];
+                            return (
+                                <li key={key} className="diag-extraction-row">
+                                    <span className="diag-extraction-text">{archiveLine(item)}</span>
+                                    {item.keepable ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="ext-revert-btn"
+                                                onClick={() => onDecide(item, 'keep')}
+                                                disabled={rowBusy}
+                                            >
+                                                {rowBusy ? '…' : 'Keep'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="ext-revert-btn"
+                                                onClick={() => onDecide(item, 'dismiss')}
+                                                disabled={rowBusy}
+                                            >
+                                                Dismiss
+                                            </button>
+                                        </>
+                                    ) : null}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+            ))}
+        </section>
+    );
+}
+
+function groupArchive(items) {
+    const groups = [];
+    const byTurn = new Map();
+    for (const item of items) {
+        const turn = Number(item.source_turn);
+        if (!byTurn.has(turn)) {
+            const group = { turn, items: [] };
+            byTurn.set(turn, group);
+            groups.push(group);
+        }
+        byTurn.get(turn).items.push(item);
+    }
+    return groups;
 }
 
 function BudgetBar({ waterfall }) {
@@ -74,12 +144,60 @@ export default function AnalystLogs({
     worldName = '',
     onOpenStudioCharacter,
     pending = false,
+    systems = null,
 }) {
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
+    const [archive, setArchive] = useState([]);
+    const [archiveBusy, setArchiveBusy] = useState({});
+
+    const loadArchive = async () => {
+        try {
+            const res = await fetch(`${API_BASE}/api/memory/analyst/archive`);
+            if (!res.ok) return;
+            const data = await res.json();
+            setArchive(Array.isArray(data.items) ? data.items : []);
+        } catch {
+            /* ignore */
+        }
+    };
+
+    useEffect(() => {
+        loadArchive();
+    }, [diagnostics, pending]);
+
+    const decideArchive = async (item, action) => {
+        const key = `${item.source_session_id}:${item.source_turn}:${item.ordinal}`;
+        setArchiveBusy((r) => ({ ...r, [key]: true }));
+        try {
+            const res = await fetch(`${API_BASE}/api/memory/analyst/archive/${action}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    source_session_id: item.source_session_id,
+                    source_turn: item.source_turn,
+                    ordinal: item.ordinal,
+                }),
+            });
+            if (res.ok) await loadArchive();
+        } catch {
+            /* ignore */
+        }
+        setArchiveBusy((r) => ({ ...r, [key]: false }));
+    };
+
+    const archiveGroups = groupArchive(archive);
 
     if (!diagnostics) {
-        return <div className="analyst-logs-empty">No diagnostics for this turn yet.</div>;
+        return (
+            <div className="analyst-logs analyst-logs--simple">
+                <LiveSystems systems={systems} diagnostics={diagnostics} />
+                <ArchiveSection groups={archiveGroups} busy={archiveBusy} onDecide={decideArchive} />
+                {archiveGroups.length ? null : (
+                    <div className="analyst-logs-empty">No diagnostics for this turn yet.</div>
+                )}
+            </div>
+        );
     }
 
     const pipeline = diagnostics.analyst_pipeline || {};
@@ -120,6 +238,7 @@ export default function AnalystLogs({
 
     return (
         <div className="analyst-logs analyst-logs--simple">
+            <LiveSystems systems={systems} diagnostics={diagnostics} />
             <section className="analyst-section">
                 <header className="analyst-header">
                     <span className="analyst-title">What changed</span>
@@ -172,6 +291,8 @@ export default function AnalystLogs({
                     </ul>
                 )}
             </section>
+
+            <ArchiveSection groups={archiveGroups} busy={archiveBusy} onDecide={decideArchive} />
 
             <PulledContextPanel
                 diagnostics={diagnostics}

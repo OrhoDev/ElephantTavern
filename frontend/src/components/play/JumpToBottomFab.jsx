@@ -1,8 +1,10 @@
 import { ArrowDown } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
+import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
 export default function JumpToBottomFab({ visible, onClick }) {
-    if (!visible) return null;
+    const narrow = useNarrowLayout();
+    if (narrow || !visible) return null;
     return (
         <GhostButton
             type="button"

@@ -293,8 +293,8 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   box-shadow: var(--ring-subtle) !important;
 }
 
-.et-btn.active:not(.et-combobox__item),
-.et-btn[aria-selected="true"]:not(.et-combobox__item),
+.et-btn.active:not(.et-combobox__item):not(.et-settings-tab):not(.et-studio-import-tab),
+.et-btn[aria-selected="true"]:not(.et-combobox__item):not(.et-settings-tab):not(.et-studio-import-tab),
 .is-selected,
 .adv-tab.active,
 .play-tab--active,
@@ -323,7 +323,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   z-index: 5;
 }
 
-.et-btn:hover:not(:disabled):not(.et-global-nav__tab):not(.et-icon-action):not(.et-studio-icon-action):not(.et-btn--primary):not(.et-studio-btn--primary):not(.et-btn--danger):not(.et-studio-btn--danger) {
+.et-btn:hover:not(:disabled):not(.et-global-nav__tab):not(.et-settings-tab):not(.et-studio-import-tab):not(.et-icon-action):not(.et-studio-icon-action):not(.et-btn--primary):not(.et-studio-btn--primary):not(.et-btn--danger):not(.et-studio-btn--danger) {
   background: var(--btn-hover);
   color: var(--text);
   z-index: var(--z-sticky);

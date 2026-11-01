@@ -61,6 +61,9 @@ function sessionDeps(chat) {
         chat.stopSuggest,
         chat.continueScene,
         chat.canContinueScene,
+        chat.refreshStoryChoices,
+        chat.chooseStoryChoice,
+        chat.choicesBusy,
         chat.loadSession,
         chat.fetchOlderTurns,
         chat.performInit,
@@ -79,9 +82,10 @@ function sessionDeps(chat) {
         chat.deleteSession,
         chat.exportSession,
         chat.importSession,
-        chat.syncProgression,
         chat.rewindToTurn,
         chat.deleteTurn,
+        chat.pinnedMessages,
+        chat.toggleMessagePin,
         chat.branchFromTurn,
         chat.normalizeTurn,
         chat.withActiveDraftApplied,
@@ -90,8 +94,13 @@ function sessionDeps(chat) {
 
 export function PlayProvider({ onNotify, roster = [], children }) {
     const [input, setInput] = useState('');
-    const chat = useChatState({ onNotify, input, setInput });
-    const { worldConfig = {}, userChar = '' } = useSession();
+    const { worldConfig = {}, userChar = '', sessionSystems } = useSession();
+    const chat = useChatState({
+        onNotify,
+        input,
+        setInput,
+        storyChoices: Boolean(sessionSystems?.story_choices),
+    });
     const slash = useSlashCommandInput({
         input,
         setInput,

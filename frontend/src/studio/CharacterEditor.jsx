@@ -30,6 +30,15 @@ import EditingContextSelect from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
+import StudioMobileSectionNav from './StudioMobileSectionNav';
+
+const CHAR_MOBILE_SECTIONS = [
+    { id: 'identity', label: 'Identity' },
+    { id: 'story', label: 'Story' },
+    { id: 'vitals', label: 'Vitals' },
+    { id: 'combat', label: 'Combat' },
+    { id: 'generate', label: 'Generate' },
+];
 
 function slugify(name) {
     return (name || '')
@@ -129,6 +138,7 @@ export default function CharacterEditor({
     const [baselineSnap, setBaselineSnap] = useState(null);
     const [hydrating, setHydrating] = useState(false);
     const narrow = useNarrowLayout();
+    const [mobileSection, setMobileSection] = useState(null);
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
@@ -375,7 +385,7 @@ export default function CharacterEditor({
         }
     }, [base, editingContext, notify, runCharLint]);
 
-    const runArchitect = async () => {
+    const runArchitect = async (seedOverride) => {
         setArchitectErr('');
         setArchitectBanner('');
         setArchitectBusy(true);
@@ -385,7 +395,7 @@ export default function CharacterEditor({
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    seed,
+                    seed: typeof seedOverride === 'string' ? seedOverride : seed,
                     world_id: editingContext === 'standalone' ? null : editingContext,
                     schema_fields,
                 }),
@@ -396,11 +406,21 @@ export default function CharacterEditor({
                 return;
             }
             const data = await res.json();
+            if (data?.seed_error) {
+                setArchitectErr(String(data.seed_error));
+                return;
+            }
             mergeArchitect(data);
             setArchitectBanner('Generation complete. Review the fields on the right, then save.');
             setTimeout(() => setArchitectBanner(''), 5000);
         } catch (e) {
-            setArchitectErr(String(e));
+            const raw = String(e?.message || e || '');
+            const timedOut = /failed to fetch|networkerror|aborted|timeout/i.test(raw);
+            setArchitectErr(
+                timedOut
+                    ? 'Architect timed out while reading the seed. Keep this tab open and try again.'
+                    : raw,
+            );
         } finally {
             setArchitectBusy(false);
         }
@@ -445,6 +465,10 @@ export default function CharacterEditor({
                 return;
             }
             const data = await res.json();
+            if (data?.seed_error) {
+                setArchitectErr(String(data.seed_error));
+                return;
+            }
             mergeArchitect(data, { emptyOnly: true });
             setArchitectBanner('Filled empty fields only. Review, then Save. Card-authored text was left untouched.');
             setTimeout(() => setArchitectBanner(''), 7000);
@@ -830,9 +854,15 @@ export default function CharacterEditor({
         }
     };
 
+    const mobileChunkHidden = (id) => narrow && mobileSection !== id;
+    const mobilePanelHidden = (id) => narrow && mobileSection !== id;
+
     return (
-        <div className="et-studio-editor et-studio-editor--char">
-            <div className="et-studio-editor__col et-studio-editor__col--seed">
+        <div className={`et-studio-editor et-studio-editor--char${narrow ? ' et-studio-editor--mobile-pager' : ''}`}>
+            <div
+                className="et-studio-editor__col et-studio-editor__col--seed"
+                hidden={narrow && mobileSection !== 'generate' && mobileSection !== 'story' && mobileSection !== 'vitals' && mobileSection !== 'combat'}
+            >
                 {!isNew && charId ? (
                     <div className="et-studio-context-head">
                         <EditingContextSelect
@@ -844,6 +874,7 @@ export default function CharacterEditor({
                         />
                     </div>
                 ) : null}
+                <div hidden={mobileChunkHidden('generate')}>
                 <NarrativeSeed
                     generateWhat="character"
                     defaultOpen
@@ -857,6 +888,8 @@ export default function CharacterEditor({
                     {architectBanner ? <StudioBanner variant="ok">{architectBanner}</StudioBanner> : null}
                     {architectErr ? <StudioBanner variant="err">{architectErr}</StudioBanner> : null}
                 </NarrativeSeed>
+                </div>
+                <div hidden={mobileChunkHidden('story')}>
                 <RelationshipList
                     subjectName={char.name}
                     triples={char.relationship_triples}
@@ -887,8 +920,9 @@ export default function CharacterEditor({
                         }}
                     />
                 ) : null}
+                </div>
                 {!isGlobalContext ? (
-                    <>
+                    <div hidden={mobileChunkHidden('vitals')}>
                         <section className="et-studio-section">
                             <h3 className="et-studio-h3">Vitals</h3>
                             <div className="et-studio-grid et-studio-grid--2">
@@ -914,6 +948,10 @@ export default function CharacterEditor({
                                 ))}
                             </div>
                         </section>
+                    </div>
+                ) : null}
+                {!isGlobalContext ? (
+                    <div hidden={mobileChunkHidden('combat')}>
                         <section className="et-studio-section">
                             <h3 className="et-studio-h3">Techniques</h3>
                             <EntityCombobox
@@ -1160,10 +1198,25 @@ export default function CharacterEditor({
                                 onChange={(e) => setChar((c) => ({ ...c, combat_behavior: e.target.value }))}
                             />
                         </label>
-                    </>
+                    </div>
                 ) : null}
             </div>
             <div className="et-studio-editor__col et-studio-editor__col--fields">
+                {narrow && mobileSection === null ? (
+                    <StudioMobileSectionNav
+                        sections={CHAR_MOBILE_SECTIONS}
+                        onSelect={setMobileSection}
+                    />
+                ) : null}
+                {narrow && mobileSection ? (
+                    <GhostButton
+                        type="button"
+                        className="et-studio-mobile-back"
+                        onClick={() => setMobileSection(null)}
+                    >
+                        Sections
+                    </GhostButton>
+                ) : null}
                 <div className="et-studio-editor__head" data-et-tour="studio-char-toolbar">
                     <h2 className="et-studio-h2">Character</h2>
                     <div className="et-studio-editor__head-actions">
@@ -1280,7 +1333,8 @@ export default function CharacterEditor({
                         />
                     </div>
                 ) : (
-                <div data-et-tour="studio-char-panels">
+                <div data-et-tour="studio-char-panels" hidden={narrow && mobileSection === null}>
+                <div hidden={mobilePanelHidden('identity')}>
                 <StudioPanelGroup title="Identity" flush>
                 <PortraitUpload
                     apiBase={apiBase}
@@ -1338,7 +1392,9 @@ export default function CharacterEditor({
                 </label>
                         ) : null}
                 </StudioPanelGroup>
+                </div>
 
+                <div hidden={mobilePanelHidden('story')}>
                 <StudioPanelGroup title="Appearance" defaultOpen={false}>
                         <label className="et-studio-field">
                             <textarea
@@ -1407,7 +1463,9 @@ export default function CharacterEditor({
                     secrets={char.secrets || []}
                     onChange={(rows) => setChar((c) => ({ ...c, secrets: rows }))}
                 />
+                </div>
 
+                <div hidden={mobilePanelHidden('identity')}>
                 <StudioPanelGroup
                     title="Hard rules"
                     hint="The model must not break these."
@@ -1508,6 +1566,7 @@ export default function CharacterEditor({
                         />
                     </StudioPanelGroup>
                 ) : null}
+                </div>
 
                                         </div>
                 )}

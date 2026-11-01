@@ -9,6 +9,35 @@ function fieldLabel(name) {
     return String(name || '').trim();
 }
 
+function CharacterPlaceRow({ row, busy, onSet }) {
+    const [label, setLabel] = useState(row.location || '');
+    useEffect(() => {
+        setLabel(row.location || '');
+    }, [row.name, row.location]);
+    return (
+        <li className="et-god-list__row et-god-list__row--stack">
+            <span>{row.name}</span>
+            <div className="et-god-row">
+                <input
+                    className="et-studio-input"
+                    value={label}
+                    onChange={(e) => setLabel(e.target.value)}
+                    placeholder="Where they are"
+                    aria-label={`${row.name} place`}
+                />
+                <GhostButton
+                    type="button"
+                    className="et-btn--sm"
+                    disabled={busy || !label.trim()}
+                    onClick={() => onSet(row.name, label.trim())}
+                >
+                    Set
+                </GhostButton>
+            </div>
+        </li>
+    );
+}
+
 export default function GodModePanel({
     characters = [],
     scene = '',
@@ -22,7 +51,6 @@ export default function GodModePanel({
     const [spawnName, setSpawnName] = useState('');
     const [stageName, setStageName] = useState('');
     const [stageHp, setStageHp] = useState('40');
-    const [stageMood, setStageMood] = useState('furious');
     const [relSubject, setRelSubject] = useState('');
     const [relObject, setRelObject] = useState('');
     const [relPredicate, setRelPredicate] = useState('trusts');
@@ -68,11 +96,6 @@ export default function GodModePanel({
         }
     }, [godEdit, editsOn, onNotify]);
 
-    const moodOptions = useMemo(() => {
-        const labels = snap?.mood_options || ['calm', 'annoyed', 'angry', 'furious', 'terrified'];
-        return labels.map((m) => ({ label: m, value: m }));
-    }, [snap]);
-
     const catalogOptions = useMemo(() => {
         const names = snap?.catalog || [];
         return [{ label: 'Spawn…', value: '' }, ...names.map((n) => ({ label: n, value: n }))];
@@ -99,8 +122,8 @@ export default function GodModePanel({
                 <p className="et-god-panel__pause" role="status">Paused</p>
             ) : (
                 <ul className="et-god-guide">
-                    <li><strong>Scene</strong> — location, weather, combat</li>
-                    <li><strong>Cast</strong> — mood, relations, who is here</li>
+                    <li><strong>Scene</strong> — scene name, weather, combat</li>
+                    <li><strong>Cast</strong> — place, relations, who is here</li>
                     <li><strong>Threads</strong> — what someone is after</li>
                 </ul>
             )}
@@ -147,19 +170,15 @@ export default function GodModePanel({
             </section>
 
             <section className="wing-section">
-                <h3 className="wing-section-title">Cast mood</h3>
+                <h3 className="wing-section-title">Place</h3>
                 <ul className="et-god-list">
                     {(snap?.characters || []).map((row) => (
-                        <li key={row.name} className="et-god-list__row">
-                            <span>{row.name}</span>
-                            <CustomSelect
-                                value={row.mood || 'calm'}
-                                options={moodOptions}
-                                searchable
-                                onChange={(next) => run([{ op: 'mood', entity: row.name, value: next }])}
-                                aria-label={`${row.name} mood`}
-                            />
-                        </li>
+                        <CharacterPlaceRow
+                            key={row.name}
+                            row={row}
+                            busy={busy}
+                            onSet={(name, label) => run([{ op: 'location', entity: name, label }])}
+                        />
                     ))}
                 </ul>
             </section>
@@ -203,7 +222,10 @@ export default function GodModePanel({
                 <ul className="et-god-list">
                     {(snap?.relations || []).slice(0, 24).map((rel, idx) => (
                         <li key={`${rel.subject}-${rel.predicate}-${rel.object}-${idx}`} className="et-god-list__row">
-                            <span>{rel.subject} {rel.predicate} {rel.object}</span>
+                            <span>
+                                {rel.subject} {rel.predicate} {rel.object}
+                                {rel.source_turn != null && rel.source_turn !== '' ? ` · turn ${rel.source_turn}` : ''}
+                            </span>
                         </li>
                     ))}
                 </ul>
@@ -230,7 +252,6 @@ export default function GodModePanel({
                         placeholder="HP"
                         aria-label="HP"
                     />
-                    <CustomSelect value={stageMood} options={moodOptions} onChange={setStageMood} aria-label="Staged mood" />
                 </div>
                 <PrimaryButton
                     type="button"
@@ -239,7 +260,6 @@ export default function GodModePanel({
                         op: 'stage',
                         name: stageName.trim(),
                         hp: Number(stageHp) || 40,
-                        mood: stageMood,
                         combat: true,
                     }])}
                 >

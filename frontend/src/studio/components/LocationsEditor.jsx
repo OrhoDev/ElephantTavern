@@ -15,6 +15,43 @@ function rowKey(row, index) {
     return String(row?._clientId || row?.id || `loc-${index}`);
 }
 
+function locationForest(locations) {
+    const rows = locations || [];
+    const nameToIndex = new Map();
+    rows.forEach((row, index) => {
+        const name = String(row?.name || '').trim();
+        if (name && !nameToIndex.has(name)) nameToIndex.set(name, index);
+    });
+    const parentOf = rows.map((row) => {
+        const parent = String(row?.parent || '').trim();
+        if (!parent) return -1;
+        const parentIndex = nameToIndex.get(parent);
+        return parentIndex == null ? -1 : parentIndex;
+    });
+    const inCycle = (index) => {
+        const seen = new Set();
+        let cursor = index;
+        while (parentOf[cursor] >= 0) {
+            if (seen.has(cursor)) return true;
+            seen.add(cursor);
+            cursor = parentOf[cursor];
+        }
+        return false;
+    };
+    const children = new Map();
+    const roots = [];
+    rows.forEach((_, index) => {
+        const parentIndex = parentOf[index];
+        if (parentIndex < 0 || parentIndex === index || inCycle(index)) {
+            roots.push(index);
+            return;
+        }
+        if (!children.has(parentIndex)) children.set(parentIndex, []);
+        children.get(parentIndex).push(index);
+    });
+    return { roots, children };
+}
+
 function locationsForJson(rows) {
     return (rows || [])
         .map((row) => ({
@@ -52,11 +89,106 @@ export function normalizeLocationFormRows(parsed) {
     }));
 }
 
+function LocationTreeRow({
+    locations,
+    index,
+    depth,
+    selectedKey,
+    onSelect,
+    parentNames,
+    update,
+    remove,
+}) {
+    const row = locations[index];
+    if (!row) return null;
+    const key = rowKey(row, index);
+    const selected = selectedKey === key;
+    const forest = locationForest(locations);
+    const children = forest.children.get(index) || [];
+    return (
+        <li className="et-studio-stack__item" style={{ marginLeft: depth ? `${depth * 1.15}rem` : undefined }}>
+            <div className="et-studio-stack__fields">
+                <div className="et-studio-stack__pair">
+                    <label className="et-studio-field">
+                        <span className="et-studio-field__l">Name</span>
+                        <input
+                            type="text"
+                            className="et-studio-input"
+                            value={row.name || ''}
+                            onChange={(e) => update(index, 'name', e.target.value)}
+                            onFocus={() => onSelect(key)}
+                            placeholder="Kitchen"
+                        />
+                    </label>
+                    {selected ? (
+                        <div className="et-studio-field">
+                            <span className="et-studio-field__l" title="Place this sits inside. Empty if this is the site.">Parent</span>
+                            <CustomSelect
+                                value={String(row.parent || '')}
+                                onChange={(next) => update(index, 'parent', next)}
+                                options={[
+                                    { value: '', label: 'None' },
+                                    ...parentNames
+                                        .filter((n) => n !== row.name)
+                                        .map((n) => ({ value: n, label: n })),
+                                ]}
+                                placeholder="None"
+                                searchable={parentNames.length > 8}
+                                sortOptions
+                                searchPlaceholder="Search places…"
+                                aria-label="Parent location"
+                            />
+                        </div>
+                    ) : null}
+                </div>
+                <label className="et-studio-field">
+                    <span className="et-studio-field__l">Description</span>
+                    <textarea
+                        className="et-studio-textarea"
+                        rows={2}
+                        value={row.description || ''}
+                        onChange={(e) => update(index, 'description', e.target.value)}
+                        onFocus={() => onSelect(key)}
+                        placeholder="A cramped galley with a window on the alley."
+                    />
+                </label>
+            </div>
+            <GhostButton
+                type="button"
+                className="et-icon-action et-icon-action--remove"
+                onClick={() => remove(index)}
+                title="Remove location"
+                aria-label="Remove location"
+            >
+                <Icons.Trash aria-hidden />
+            </GhostButton>
+            {children.length > 0 ? (
+                <ul className="et-studio-stack">
+                    {children.map((child) => (
+                        <LocationTreeRow
+                            key={rowKey(locations[child], child)}
+                            locations={locations}
+                            index={child}
+                            depth={depth + 1}
+                            selectedKey={selectedKey}
+                            onSelect={onSelect}
+                            parentNames={parentNames}
+                            update={update}
+                            remove={remove}
+                        />
+                    ))}
+                </ul>
+            ) : null}
+        </li>
+    );
+}
+
 export default function LocationsEditor({ locations, onChange }) {
     const nextClientId = useRef(0);
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
+    const [selectedKey, setSelectedKey] = useState('');
     const parentNames = (locations || [])
         .map((row) => String(row.name || '').trim())
         .filter(Boolean);
@@ -113,60 +245,18 @@ export default function LocationsEditor({ locations, onChange }) {
                         <p className="et-studio-muted">None yet</p>
                     ) : (
                         <ul className="et-studio-stack">
-                            {(locations || []).map((row, i) => (
-                                <li key={rowKey(row, i)} className="et-studio-stack__item">
-                                    <div className="et-studio-stack__fields">
-                                        <div className="et-studio-stack__pair">
-                                            <label className="et-studio-field">
-                                                <span className="et-studio-field__l">Name</span>
-                                                <input
-                                                    type="text"
-                                                    className="et-studio-input"
-                                                    value={row.name || ''}
-                                                    onChange={(e) => update(i, 'name', e.target.value)}
-                                                    placeholder="Kitchen"
-                                                />
-                                            </label>
-                                            <div className="et-studio-field">
-                                                <span className="et-studio-field__l" title="Place this sits inside. Empty if this is the site.">Parent</span>
-                                                <CustomSelect
-                                                    value={String(row.parent || '')}
-                                                    onChange={(next) => update(i, 'parent', next)}
-                                                    options={[
-                                                        { value: '', label: 'None' },
-                                                        ...parentNames
-                                                            .filter((n) => n !== row.name)
-                                                            .map((n) => ({ value: n, label: n })),
-                                                    ]}
-                                                    placeholder="None"
-                                                    searchable={parentNames.length > 8}
-                                                    sortOptions
-                                                    searchPlaceholder="Search places…"
-                                                    aria-label="Parent location"
-                                                />
-                                            </div>
-                                        </div>
-                                        <label className="et-studio-field">
-                                            <span className="et-studio-field__l">Description</span>
-                                            <textarea
-                                                className="et-studio-textarea"
-                                                rows={2}
-                                                value={row.description || ''}
-                                                onChange={(e) => update(i, 'description', e.target.value)}
-                                                placeholder="A cramped galley with a window on the alley."
-                                            />
-                                        </label>
-                                    </div>
-                                    <GhostButton
-                                        type="button"
-                                        className="et-icon-action et-icon-action--remove"
-                                        onClick={() => remove(i)}
-                                        title="Remove location"
-                                        aria-label="Remove location"
-                                    >
-                                        <Icons.Trash aria-hidden />
-                                    </GhostButton>
-                                </li>
+                            {locationForest(locations).roots.map((index) => (
+                                <LocationTreeRow
+                                    key={rowKey(locations[index], index)}
+                                    locations={locations}
+                                    index={index}
+                                    depth={0}
+                                    selectedKey={selectedKey}
+                                    onSelect={setSelectedKey}
+                                    parentNames={parentNames}
+                                    update={update}
+                                    remove={remove}
+                                />
                             ))}
                         </ul>
                     )}

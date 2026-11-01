@@ -131,6 +131,9 @@ export function useTimelineOps({
                     };
                 }
                 applyPlayPayload(data, data.session_id);
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('et-st-message-deleted'));
+                }
                 setInput('');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
@@ -186,6 +189,9 @@ export function useTimelineOps({
                     };
                 }
                 applyPlayPayload(data, data.session_id);
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('et-st-message-deleted'));
+                }
                 setInput('');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');

@@ -933,26 +933,6 @@
       color: var(--text-secondary);
   }
 
-  .play-cursor-quota {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.35rem 0.65rem;
-      margin-bottom: 0.35rem;
-      padding: 0 0.1rem;
-      font-family: var(--font-ui);
-      font-size: 0.72rem;
-      color: var(--text-muted);
-  }
-
-  .play-cursor-quota__label {
-      font-size: 0.68rem;
-      font-weight: 650;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--text-secondary);
-  }
-
   .play-turn-status__pending .et-inline-spinner {
       width: 0.72rem;
       height: 0.72rem;
@@ -1002,7 +982,8 @@
       left: 0;
       right: 0;
       padding: .9rem 1.2rem 1.1rem;
-      background: rgba(0, 0, 0, 0.88);
+      background: transparent;
+      box-shadow: none;
   }
 
   .input-form {
@@ -1365,7 +1346,7 @@
   }
 
   .et-msg-bubble-actions__btn {
-      opacity: 0.38;
+      opacity: 0.82;
       transition: opacity 0.12s ease;
   }
 
@@ -1418,13 +1399,70 @@
   }
 
   .et-turn-timeline-actions__btn {
-      opacity: 0.38;
+      opacity: 0.82;
       transition: opacity 0.12s ease;
   }
 
   .et-turn-timeline-actions__btn:hover:not(:disabled),
   .et-turn-timeline-actions__btn:focus-visible {
       opacity: 1;
+  }
+
+  @media (hover: none) {
+      .et-msg-bubble-actions__btn,
+      .et-turn-timeline-actions__btn {
+          opacity: 1;
+      }
+  }
+
+  .wing-lore-wikilink {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--accent, #c4b5fd);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+  }
+
+  .play-find-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      margin-bottom: 0.35rem;
+  }
+
+  .play-find-bar__input {
+      flex: 1;
+      min-width: 0;
+  }
+
+  .play-find-bar__count {
+      flex: 0 0 auto;
+      min-width: 4.5rem;
+      text-align: right;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+  }
+
+  .play-find-bar__nav {
+      flex: 0 0 auto;
+      width: 1.7rem;
+      min-width: 1.7rem;
+      height: 1.7rem;
+      padding: 0;
+  }
+
+  .play-find-mark {
+      background: rgba(250, 204, 21, 0.35);
+      color: inherit;
+      border-radius: 2px;
+  }
+
+  .play-find-mark--active {
+      background: #f5d90a;
+      color: #161616;
   }
 
   .app-shell--play .pullbar--right {
@@ -1465,27 +1503,33 @@
       position: relative;
       background: transparent;
       border-top: none;
+      box-shadow: none;
+      padding: 0.35rem 1.2rem 0.65rem;
   }
 
   /* Footer bar - same max width as narrative (drawer gutters) */
+  .app-shell--play .input-form,
   .app-shell--play .input-form.glass {
       max-width: var(--play-chat-max);
       width: 100%;
       margin: 0 auto;
       box-sizing: border-box;
-      align-items: flex-end;
+      align-items: stretch;
       display: flex;
       flex-direction: row;
+      overflow: hidden;
       border: 1px solid var(--border);
       background: var(--surface);
       transition: max-width 0.28s ease;
   }
 
+  .app-shell--play[data-play-bg='true'] .input-form,
   .app-shell--play[data-play-bg='true'] .input-form.glass {
-      background: var(--play-glass-bg);
-      border-color: var(--play-glass-border);
-      backdrop-filter: var(--play-glass-blur);
-      -webkit-backdrop-filter: var(--play-glass-blur);
+      background: var(--surface);
+      border-color: var(--border);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      box-shadow: none;
   }
 
   .app-shell--play[data-play-bg='true'] .hud {
@@ -1525,23 +1569,32 @@
       color: var(--play-fg);
   }
 
-  .app-shell--play .play-input-send {
-      flex: 0 0 2.35rem;
-      width: 2.35rem;
-      min-width: 2.35rem;
-      max-width: 2.35rem;
+  .app-shell--play .play-input-aside {
+      display: flex;
+      flex: 0 0 auto;
+      align-self: stretch;
+      min-height: 0;
+  }
+
+  .app-shell--play .play-input-send,
+  .app-shell--play .play-input-send.et-btn--primary {
+      flex: 0 0 3rem;
+      width: 3rem;
+      min-width: 3rem;
+      max-width: 3rem;
       height: auto;
-      min-height: 3rem;
+      min-height: 0;
       padding: 0;
       margin: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       align-self: stretch;
-      background: transparent;
-      color: var(--text);
+      background: #fff;
+      color: #000;
       border: none;
       border-left: 1px solid var(--border);
+      border-radius: 0;
       box-sizing: border-box;
       line-height: 0;
       transition:
@@ -1550,13 +1603,26 @@
           transform 0.15s ease;
   }
 
-  .app-shell--play .play-input-suggest {
-      flex: 0 0 2.35rem;
-      width: 2.35rem;
-      min-width: 2.35rem;
-      max-width: 2.35rem;
+  .app-shell--play .play-input-tools {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 3rem;
+      width: 3rem;
+      min-height: 0;
+      align-self: stretch;
+      border-left: 1px solid var(--border);
+  }
+
+  .app-shell--play .play-input-tools .play-input-find,
+  .app-shell--play .play-input-tools .play-input-suggest,
+  .app-shell--play .play-input-tools .play-input-find.et-btn--ghost,
+  .app-shell--play .play-input-tools .play-input-suggest.et-btn--ghost {
+      flex: 1 1 0;
+      width: 100%;
+      min-width: 0;
+      max-width: none;
       height: auto;
-      min-height: 3rem;
+      min-height: 0;
       padding: 0;
       margin: 0;
       display: inline-flex;
@@ -1564,9 +1630,8 @@
       justify-content: center;
       align-self: stretch;
       background: transparent;
-      color: var(--text-muted, var(--text));
       border: none;
-      border-left: 1px solid var(--border);
+      border-left: none;
       border-radius: 0;
       box-sizing: border-box;
       line-height: 0;
@@ -1575,36 +1640,47 @@
           color 0.15s ease;
   }
 
-  .app-shell--play .play-input-suggest svg {
-      width: 18px;
-      height: 18px;
-      flex-shrink: 0;
-      display: block;
+  .app-shell--play .play-input-tools .play-input-find {
+      border-bottom: 1px solid var(--border);
+      color: var(--text-muted, var(--text));
   }
 
-  .app-shell--play .play-input-suggest:hover:not(:disabled) {
+  .app-shell--play .play-input-tools .play-input-find--open,
+  .app-shell--play .play-input-tools .play-input-find:hover:not(:disabled) {
       background: var(--btn-hover);
       color: var(--text);
   }
 
-  .app-shell--play .play-input-suggest--busy {
+  .app-shell--play .play-input-tools .play-input-suggest {
+      color: var(--text-muted, var(--text));
+  }
+
+  .app-shell--play .play-input-tools .play-input-find svg,
+  .app-shell--play .play-input-tools .play-input-suggest svg {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      display: block;
+  }
+
+  .app-shell--play .play-input-tools .play-input-suggest:hover:not(:disabled) {
+      background: var(--btn-hover);
       color: var(--text);
   }
 
-  .app-shell--play .play-input-suggest--busy svg {
-      width: 14px;
-      height: 14px;
+  .app-shell--play .play-input-tools .play-input-suggest--busy {
+      color: var(--text);
+  }
+
+  .app-shell--play .play-input-tools .play-input-suggest--busy svg {
+      width: 18px;
+      height: 18px;
       animation: et-suggest-pulse 0.9s ease-in-out infinite;
   }
 
-  .app-shell--play .play-input-suggest:disabled {
+  .app-shell--play .play-input-tools .play-input-suggest:disabled {
       opacity: 0.45;
       cursor: not-allowed;
-  }
-
-  .app-shell--play .play-input-suggest.et-btn--ghost {
-      border-radius: 0;
-      min-width: 2.35rem;
   }
 
   @keyframes et-suggest-pulse {
@@ -1692,14 +1768,6 @@
   .app-shell--play .play-input-send:disabled {
       opacity: 0.45;
       cursor: not-allowed;
-  }
-
-  .app-shell--play .play-input-send.et-btn--primary {
-      border-radius: 0 var(--radius) var(--radius) 0;
-      border: none;
-      border-left: 1px solid var(--border);
-      padding: 0 1rem;
-      min-width: 3rem;
   }
 
   /* ══ Analyst pipeline (Memory tab) - tokens aligned with play / wing UI ══ */
@@ -1868,6 +1936,10 @@
   .app-shell--play .ext-revert-btn:disabled {
       opacity: 0.5;
       cursor: not-allowed;
+  }
+
+  .app-shell--play .diag-extraction-row .ext-revert-btn + .ext-revert-btn {
+      margin-left: 0;
   }
 
   .app-shell--play .ext-reverted-badge {
@@ -2803,10 +2875,10 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-size: 0.72rem;
+      font-size: 0.95rem;
       font-weight: 600;
-      color: var(--term-dim);
-      letter-spacing: 0.04em;
+      color: var(--text);
+      letter-spacing: 0.01em;
   }
 
   .app-shell--play .tt-chapter-name {
@@ -2815,8 +2887,9 @@
   }
 
   .app-shell--play .tt-compact-turn {
-      font-size: 0.68rem;
-      color: var(--term-fg);
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
   }
 
   .app-shell--play .tt-row--sub {
@@ -3778,6 +3851,21 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--space-2);
+  }
+
+  .et-god-list__row--stack {
+      flex-direction: column;
+      align-items: stretch;
+  }
+
+  .et-god-list__row--stack .et-god-row {
+      width: 100%;
+  }
+
+  .et-god-list__row--stack .et-studio-input {
+      flex: 1 1 8rem;
+      min-width: 0;
+      width: auto;
   }
 
   .et-timeline-tree--modal {

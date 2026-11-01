@@ -1,11 +1,11 @@
 /* Shares the geometry of .et-ms-root / .et-settings-pref-strip so the Settings
    page keeps one gutter and one content width. */
 .et-phone-access {
-    max-width: 56rem;
+    max-width: min(96rem, 100%);
     width: 100%;
     margin: 0 auto;
     padding: 1rem 1.5rem 0.95rem;
-    border-bottom: 1px solid var(--border);
+    border-bottom: none;
 }
 
 .et-phone-access > .et-ms-panel {

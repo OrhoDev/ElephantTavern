@@ -1,16 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { MagicWand, PaperPlaneTilt, Square } from '@phosphor-icons/react';
+import { CaretDown, CaretUp, MagicWand, MagnifyingGlass, PaperPlaneTilt, Square, X } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
-import PlayCursorQuota from './PlayCursorQuota';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { proseInputPlaceholder } from '../../utils/proseMarkers';
+import { parseUserInputSegments } from '../../utils/userInputSegments';
+
+function suggestionBeats(line, markers) {
+    const segments = parseUserInputSegments(line, markers);
+    const beats = segments.filter((seg) => String(seg?.text || '').trim());
+    if (!beats.length) return [{ type: 'narration', text: String(line || '') }];
+    return beats;
+}
+
+function suggestionBeatText(seg) {
+    let text = String(seg?.text || '').trim().replace(/^\*+|\*+$/g, '').trim();
+    const wrapped = text.match(/^['"\u201c\u2018]([\s\S]*)['"\u201d\u2019]$/);
+    if (wrapped) text = wrapped[1].trim();
+    if (seg?.type === 'dialogue') return `\u201c${text}\u201d`;
+    return text;
+}
 
 const MIN_ROWS = 2;
 const MAX_ROWS = 5;
-const MAX_ROWS_NARROW = 4;
+const MAX_ROWS_NARROW = 2;
 
 export default function PlayInputZone({
     input,
@@ -28,10 +43,24 @@ export default function PlayInputZone({
     godPaused = false,
     backendReady = true,
     onNeedBackend,
+    findOpen = false,
+    findQuery = '',
+    findCount = 0,
+    findIndex = 0,
+    onFindOpen,
+    onFindQuery,
+    onFindStep,
+    onFindClose,
+    storyChoicesEnabled = false,
+    storyChoices = [],
+    choicesBusy = false,
+    onChooseStoryChoice = null,
+    onRefreshStoryChoices = null,
 }) {
     const { proseMarkers } = usePlayPreferences();
     const narrow = useNarrowLayout();
     const textareaRef = useRef(null);
+    const findInputRef = useRef(null);
     const minRows = narrow ? 1 : MIN_ROWS;
     const maxRows = narrow ? MAX_ROWS_NARROW : MAX_ROWS;
     const {
@@ -61,6 +90,21 @@ export default function PlayInputZone({
             if (composerFocusRef.current) composerFocusRef.current = null;
         };
     }, [composerFocusRef]);
+
+    useEffect(() => {
+        const onKey = (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+                event.preventDefault();
+                onFindOpen?.();
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onFindOpen]);
+
+    useEffect(() => {
+        if (findOpen) findInputRef.current?.focus();
+    }, [findOpen]);
 
     const syncTextareaHeight = useCallback(() => {
         const el = textareaRef.current;
@@ -115,7 +159,6 @@ export default function PlayInputZone({
     return (
         <div className="input-zone" data-et-tour="play-input">
             <PlayTurnStatus proof={playTurnProof} pending={analystPending && !loading} />
-            <PlayCursorQuota />
             {godPaused ? (
                 <p className="play-turn-status" role="status">Paused</p>
             ) : null}
@@ -130,6 +173,47 @@ export default function PlayInputZone({
             ) : null}
             {suggesting ? (
                 <p className="play-turn-status" role="status">Suggesting a line…</p>
+            ) : null}
+            {storyChoicesEnabled && (storyChoices.length || choicesBusy || (!loading && !generating)) ? (
+                <div className="et-next-lines" aria-label="Suggested lines">
+                    <div className="et-next-lines__head">
+                        <span className="et-next-lines__label" aria-live="polite">
+                            {choicesBusy ? 'Suggesting next lines…' : 'Suggested lines'}
+                        </span>
+                        <button
+                            type="button"
+                            className="et-btn et-btn--sm"
+                            disabled={loading || generating || godPaused || !backendReady || choicesBusy}
+                            onClick={() => onRefreshStoryChoices?.({
+                                reroll: storyChoices.length > 0,
+                            })}
+                        >
+                            {storyChoices.length ? 'New lines' : 'Suggest lines'}
+                        </button>
+                    </div>
+                    {choicesBusy ? null : (
+                        <div className="et-next-lines__rail">
+                            {storyChoices.map((line) => (
+                                <button
+                                    key={line}
+                                    type="button"
+                                    className="et-btn et-next-lines__choice"
+                                    disabled={loading || generating || godPaused || !backendReady}
+                                    onClick={() => onChooseStoryChoice?.(line)}
+                                >
+                                    {suggestionBeats(line, proseMarkers).map((seg, beatIdx) => (
+                                        <span
+                                            key={`${seg.type}-${beatIdx}`}
+                                            className={`et-next-lines__beat et-next-lines__beat--${seg.type}`}
+                                        >
+                                            {suggestionBeatText(seg)}
+                                        </span>
+                                    ))}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
             ) : null}
             {loading && analystStrict ? (
                 <p className="play-turn-status" role="status">Saving what happened…</p>
@@ -192,8 +276,66 @@ export default function PlayInputZone({
                     </ul>
                 </div>
             )}
+            {findOpen ? (
+                <div className="play-find-bar" role="search">
+                    <input
+                        ref={findInputRef}
+                        className="play-find-bar__input wing-search"
+                        value={findQuery}
+                        onChange={(event) => onFindQuery?.(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Escape') {
+                                event.preventDefault();
+                                onFindClose?.();
+                                return;
+                            }
+                            if (event.key === 'Enter') {
+                                event.preventDefault();
+                                onFindStep?.(event.shiftKey ? -1 : 1);
+                            }
+                        }}
+                        placeholder="Find in this chat"
+                        aria-label="Find in this chat"
+                    />
+                    <span className="play-find-bar__count">
+                        {findQuery.trim()
+                            ? (findCount ? `${findIndex} of ${findCount}` : 'No matches')
+                            : ''}
+                    </span>
+                    <GhostButton
+                        type="button"
+                        className="play-find-bar__nav"
+                        onClick={() => onFindStep?.(-1)}
+                        disabled={!findCount}
+                        title="Previous match"
+                        aria-label="Previous match"
+                    >
+                        <CaretUp size={14} weight="bold" aria-hidden />
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="play-find-bar__nav"
+                        onClick={() => onFindStep?.(1)}
+                        disabled={!findCount}
+                        title="Next match"
+                        aria-label="Next match"
+                    >
+                        <CaretDown size={14} weight="bold" aria-hidden />
+                    </GhostButton>
+                    <GhostButton
+                        type="button"
+                        className="play-find-bar__nav"
+                        onClick={() => onFindClose?.()}
+                        title="Close find"
+                        aria-label="Close find"
+                    >
+                        <X size={14} weight="bold" aria-hidden />
+                    </GhostButton>
+                </div>
+            ) : null}
+            <div id="nonQRFormItems" />
             <form
-                className="input-form glass specular-edge"
+                className="input-form"
                 onSubmit={(e) => {
                     if (generating) {
                         e.preventDefault();
@@ -209,13 +351,14 @@ export default function PlayInputZone({
                 }}
             >
                 <textarea
+                    id="send_textarea"
                     ref={textareaRef}
                     value={input}
                     onChange={(e) => {
                         handleInputChange(e);
                         requestAnimationFrame(syncTextareaHeight);
                     }}
-                    onKeyDown={(e) => handleInputKeyDown(e, { loading })}
+                    onKeyDown={(e) => handleInputKeyDown(e, { loading, multilineEnter: narrow })}
                     placeholder={
                         !backendReady
                             ? 'Add a key or start Ollama…'
@@ -230,7 +373,7 @@ export default function PlayInputZone({
                     autoCorrect="on"
                     spellCheck
                     inputMode="text"
-                    enterKeyHint="send"
+                    enterKeyHint={narrow ? 'enter' : 'send'}
                     rows={minRows}
                     className="input-field input-field--grow"
                     onFocus={(e) => {
@@ -242,59 +385,75 @@ export default function PlayInputZone({
                         }
                     }}
                 />
-                <GhostButton
-                    className={`play-input-suggest${suggesting ? ' play-input-suggest--busy' : ''}`}
-                    type="button"
-                    disabled={godPaused || !backendReady || loading || generating}
-                    onClick={() => {
-                        if (suggesting) onStopSuggest?.();
-                        else onSuggest?.();
-                    }}
-                    aria-label={
-                        suggesting
-                            ? 'Stop suggestion'
-                            : 'Suggest a reply'
-                    }
-                    title={suggesting ? 'Stop' : 'Suggest'}
-                >
-                    {suggesting
-                        ? <Square size={14} weight="fill" aria-hidden />
-                        : <MagicWand size={18} weight="bold" aria-hidden />}
-                </GhostButton>
-                <PrimaryButton
-                    className={`play-input-send${generating ? ' play-input-send--stop' : ''}`}
-                    type={generating ? 'button' : 'submit'}
-                    disabled={godPaused || !backendReady || (loading && !generating)}
-                    onMouseDown={(e) => {
-                        if (!generating) e.preventDefault();
-                    }}
-                    onClick={generating ? (e) => {
-                        e.preventDefault();
-                        onStop?.();
-                    } : undefined}
-                    aria-label={
-                        godPaused
-                            ? 'Paused'
-                            : generating
-                            ? 'Stop generating'
-                            : loading
-                            ? 'Sending…'
-                            : 'Send message'
-                    }
-                    title={
-                        godPaused
-                            ? 'Paused'
-                            : generating
-                            ? 'Stop'
-                            : loading
-                            ? 'Sending…'
-                            : 'Send'
-                    }
-                >
-                    {generating
-                        ? <Square size={14} weight="fill" aria-hidden />
-                        : <PaperPlaneTilt size={20} weight="bold" aria-hidden />}
-                </PrimaryButton>
+                <div className="play-input-aside">
+                    <div className="play-input-tools">
+                        {!narrow ? (
+                        <GhostButton
+                            className={`play-input-find${findOpen ? ' play-input-find--open' : ''}`}
+                            type="button"
+                            onClick={() => (findOpen ? onFindClose?.() : onFindOpen?.())}
+                            aria-label={findOpen ? 'Close find' : 'Find in this chat'}
+                            aria-pressed={findOpen}
+                            title={findOpen ? 'Close find' : 'Find'}
+                        >
+                            <MagnifyingGlass size={22} weight="bold" aria-hidden />
+                        </GhostButton>
+                        ) : null}
+                        <GhostButton
+                            className={`play-input-suggest${suggesting ? ' play-input-suggest--busy' : ''}`}
+                            type="button"
+                            disabled={godPaused || !backendReady || loading || generating}
+                            onClick={() => {
+                                if (suggesting) onStopSuggest?.();
+                                else onSuggest?.();
+                            }}
+                            aria-label={
+                                suggesting
+                                    ? 'Stop suggestion'
+                                    : 'Suggest a reply'
+                            }
+                            title={suggesting ? 'Stop' : 'Suggest'}
+                        >
+                            {suggesting
+                                ? <Square size={18} weight="fill" aria-hidden />
+                                : <MagicWand size={22} weight="bold" aria-hidden />}
+                        </GhostButton>
+                    </div>
+                    <PrimaryButton
+                        className={`play-input-send${generating ? ' play-input-send--stop' : ''}`}
+                        type={generating ? 'button' : 'submit'}
+                        disabled={godPaused || !backendReady || (loading && !generating)}
+                        onMouseDown={(e) => {
+                            if (!generating) e.preventDefault();
+                        }}
+                        onClick={generating ? (e) => {
+                            e.preventDefault();
+                            onStop?.();
+                        } : undefined}
+                        aria-label={
+                            godPaused
+                                ? 'Paused'
+                                : generating
+                                ? 'Stop generating'
+                                : loading
+                                ? 'Sending…'
+                                : 'Send message'
+                        }
+                        title={
+                            godPaused
+                                ? 'Paused'
+                                : generating
+                                ? 'Stop'
+                                : loading
+                                ? 'Sending…'
+                                : 'Send'
+                        }
+                    >
+                        {generating
+                            ? <Square size={14} weight="fill" aria-hidden />
+                            : <PaperPlaneTilt size={20} weight="bold" aria-hidden />}
+                    </PrimaryButton>
+                </div>
             </form>
         </div>
     );

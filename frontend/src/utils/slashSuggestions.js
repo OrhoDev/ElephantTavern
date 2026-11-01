@@ -3,7 +3,6 @@
  */
 
 import { inventoryItemLabel, normalizeInventoryList } from '../components/hud/inventoryUi';
-
 export const STATUS_EFFECTS = [
     'stunned', 'burnout', 'paralyzed', 'unconscious', 'frozen',
     'incapacitated', 'bleeding', 'poisoned', 'burning',
@@ -396,8 +395,37 @@ export function buildParameterSuggestions(input, {
         };
     }
 
-    if (command === '/location' || command === '/scene') {
+    if (command === '/location' || command === '/scene' || command === '/loc') {
         return { suggestions: filterSuggest(locationSuggestions(worldConfig), filter) };
+    }
+
+    if (command === '/place') {
+        if (editingIndex === 0) {
+            return {
+                suggestions: filterSuggest(charSuggest(), filter),
+                trailSpaceAfter: true,
+            };
+        }
+        return { suggestions: filterSuggest(locationSuggestions(worldConfig), filter) };
+    }
+
+    if (command === '/rel') {
+        if (editingIndex === 0 || editingIndex === 1) {
+            return {
+                suggestions: filterSuggest(charSuggest(), filter),
+                trailSpaceAfter: true,
+            };
+        }
+        return { suggestions: [] };
+    }
+
+    if (command === '/combat') {
+        return {
+            suggestions: filterSuggest(
+                ['on', 'off'].map((v) => asSuggest(v, { tag: 'Combat' })),
+                filter,
+            ),
+        };
     }
 
     if (command === '/good' || command === '/bad') {

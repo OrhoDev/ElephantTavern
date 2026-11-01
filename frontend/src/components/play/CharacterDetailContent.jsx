@@ -11,7 +11,7 @@ import {
     SegmentedMeter,
     useCharacterSheet,
 } from '../hud/characterSheetUi';
-import { GOD_MOOD_OPTIONS, GOD_VALENCE_OPTIONS } from '../../constants/godMoods';
+import { GOD_VALENCE_OPTIONS } from '../../constants/godMoods';
 import { API_BASE } from '../../utils/apiBase';
 
 const TEXT_FIELDS = [
@@ -191,21 +191,6 @@ export default function CharacterDetailContent({
             {sandboxOn && sandboxGoal ? (
                 <DetailSection title="Goal">
                     <p className="wing-char-detail__body">{sandboxGoal}</p>
-                </DetailSection>
-            ) : null}
-
-            {godMode && godEdit ? (
-                <DetailSection title="Mood">
-                    <CustomSelect
-                        value={character.mood || 'calm'}
-                        options={GOD_MOOD_OPTIONS}
-                        onChange={(next) => godEdit([{ op: 'mood', entity: character.name, value: next }])}
-                        aria-label={`${character.name} mood`}
-                    />
-                </DetailSection>
-            ) : character.mood ? (
-                <DetailSection title="Mood">
-                    <span className="cc-chip">{character.mood}</span>
                 </DetailSection>
             ) : null}
 

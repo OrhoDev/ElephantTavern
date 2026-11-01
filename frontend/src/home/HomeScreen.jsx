@@ -9,6 +9,7 @@ import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import CharacterBrowseModal from './CharacterBrowseModal';
 import RecentChatsModal from './RecentChatsModal';
+import WorldsBrowseModal from './WorldsBrowseModal';
 import ModalCloseButton from '../components/ui/ModalCloseButton';
 import CharacterImportModal from '../studio/components/CharacterImportModal';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
@@ -19,7 +20,12 @@ import { buildQuickTalkOverrides } from '../utils/playLaunch';
 import { persistTalkLaunch } from '../utils/talkPrefs';
 import { promptAndScanImportedChats } from '../utils/importMemoryScan';
 import EtInlineSpinner from '../components/ui/EtInlineSpinner';
-import { isHostBrowser } from '../utils/pairToken';
+
+function viewAllLabel(total, previewCount) {
+    const n = Number(total) || 0;
+    const shown = Number(previewCount) || 0;
+    return n > shown ? `View all (${n})` : 'View all';
+}
 
 const LS_MRU_WORLDS = 'et_home_mru_worlds';
 /** Horizontal shelf preview; full list opens in All chats. */
@@ -302,7 +308,10 @@ function HomeScreen({
     const [deploy, setDeploy] = useState(null);
     const [charSetupWorld, setCharSetupWorld] = useState(null);
     const [browseOpen, setBrowseOpen] = useState(false);
+    const [browseWorldId, setBrowseWorldId] = useState('');
+    const [browseWorldLabel, setBrowseWorldLabel] = useState('');
     const [chatsBrowseOpen, setChatsBrowseOpen] = useState(false);
+    const [worldsBrowseOpen, setWorldsBrowseOpen] = useState(false);
     const [expandedShelves, setExpandedShelves] = useState({});
     const toggleShelf = (key) => {
         setExpandedShelves((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -520,9 +529,14 @@ function HomeScreen({
             <div key={id} className="et-home-personas-world">
                 <div className="et-home-personas-world__head">
                     <h3 className="et-home-personas-world__title">{label}</h3>
-                    <span className="et-home-personas-world__meta">
-                        {list.length} character{list.length === 1 ? '' : 's'}
-                    </span>
+                    <GhostButton
+                        type="button"
+                        className="et-home-shelf__refresh"
+                        onClick={() => openCharacterBrowse(id, label)}
+                        title={`Browse ${label}`}
+                    >
+                        {viewAllLabel(list.length, visible.length)}
+                    </GhostButton>
                 </div>
                 <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--tall et-home-shelf__rail--scroll">
                     <div className="et-home-shelf__strip">
@@ -570,12 +584,23 @@ function HomeScreen({
         onPendingImportHandled?.();
     }, [pendingImportTab, catalogHydrated, openImportModal, onPendingImportHandled]);
 
-    const handleBrowseCharacters = () => {
+    const openCharacterBrowse = (worldId = '', worldLabel = '') => {
         if (!sortedPersonas.length) {
             openImportModal('card');
             return;
         }
+        setBrowseWorldId(worldId);
+        setBrowseWorldLabel(worldLabel);
         setBrowseOpen(true);
+    };
+
+    const handleBrowseCharacters = () => {
+        if (activePersonaWorld && activePersonaWorld !== 'all') {
+            const label = personaWorldFilters.find((f) => f.id === activePersonaWorld)?.label || '';
+            openCharacterBrowse(activePersonaWorld, label);
+            return;
+        }
+        openCharacterBrowse();
     };
 
     const afterCardImported = async (info) => {
@@ -724,6 +749,8 @@ function HomeScreen({
 
     const handleBrowsePick = (p) => {
         setBrowseOpen(false);
+        setBrowseWorldId('');
+        setBrowseWorldLabel('');
         launchCharacterTalk(p);
     };
 
@@ -1177,6 +1204,16 @@ function HomeScreen({
                             >
                                 {catalogRefreshing ? 'Refreshing…' : 'Refresh library'}
                             </GhostButton>
+                            {userWorlds.length ? (
+                                <GhostButton
+                                    type="button"
+                                    className="et-home-shelf__refresh"
+                                    onClick={() => setWorldsBrowseOpen(true)}
+                                    title="Browse every world"
+                                >
+                                    {viewAllLabel(userWorlds.length, visibleWorlds.length)}
+                                </GhostButton>
+                            ) : null}
                         </div>
                     </div>
                     <HomeShelfRail className="et-home-shelf__rail et-home-shelf__rail--scroll et-home-shelf__rail--worlds">
@@ -1260,24 +1297,14 @@ function HomeScreen({
                             >
                                 Import
                             </GhostButton>
-                            {isHostBrowser() ? (
-                                <GhostButton
-                                    type="button"
-                                    className="et-home-shelf__refresh"
-                                    onClick={() => openImportModal('st')}
-                                    title="Scan a SillyTavern data folder"
-                                >
-                                    Bring SillyTavern
-                                </GhostButton>
-                            ) : null}
                             {sortedPersonas.length > 0 ? (
                                 <GhostButton
                                     type="button"
                                     className="et-home-shelf__refresh"
                                     onClick={handleBrowseCharacters}
-                                    title="Browse all characters"
+                                    title="Browse every character"
                                 >
-                                    Browse all
+                                    {viewAllLabel(sortedPersonas.length, visiblePersonas.length)}
                                 </GhostButton>
                             ) : null}
                             {sortedPersonas.length > 0 ? (
@@ -1391,14 +1418,35 @@ function HomeScreen({
                     personas={sortedPersonas}
                     worlds={catalog.worlds}
                     apiBase={apiBase}
+                    worldId={browseWorldId}
+                    worldLabel={browseWorldLabel}
                     menuDisabled={launchBusy}
-                    onClose={() => setBrowseOpen(false)}
+                    onClose={() => {
+                        setBrowseOpen(false);
+                        setBrowseWorldId('');
+                        setBrowseWorldLabel('');
+                    }}
                     onPick={handleBrowsePick}
                     onEdit={(p) => {
                         setBrowseOpen(false);
+                        setBrowseWorldId('');
+                        setBrowseWorldLabel('');
                         onEditPersonaInStudio(p);
                     }}
                     onDelete={confirmDeletePersona}
+                />
+            ) : null}
+            {worldsBrowseOpen ? (
+                <WorldsBrowseModal
+                    worlds={userWorlds}
+                    catalog={catalog}
+                    apiBase={apiBase}
+                    menuDisabled={launchBusy}
+                    onClose={() => setWorldsBrowseOpen(false)}
+                    onPick={(w) => {
+                        setWorldsBrowseOpen(false);
+                        openWorldDeploy(w);
+                    }}
                 />
             ) : null}
             {chatsBrowseOpen ? (

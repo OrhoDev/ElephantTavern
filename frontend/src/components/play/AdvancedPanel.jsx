@@ -127,7 +127,7 @@ export default function AdvancedPanel({
                                     <div className="adv-font-import__row">
                                         <GhostButton
                                             type="button"
-                                            className="et-studio-btn et-studio-btn--sm"
+                                            className="hud-look-btn et-btn--sm"
                                             onClick={() => fontInputRef.current?.click()}
                                         >
                                             {customFont?.name ? 'Replace font file' : 'Import font file'}
@@ -135,7 +135,7 @@ export default function AdvancedPanel({
                                         {customFont?.name ? (
                                             <>
                                                 <span className="et-hint adv-font-import__name">{customFont.name}</span>
-                                                <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={handleClearFont}>
+                                                <GhostButton type="button" className="hud-look-btn et-btn--sm" onClick={handleClearFont}>
                                                     Remove
                                                 </GhostButton>
                                             </>
@@ -158,7 +158,7 @@ export default function AdvancedPanel({
                                 <div className="adv-tour-replay" style={{ marginTop: '1.25rem' }}>
                                     <GhostButton
                                         type="button"
-                                        className="et-studio-btn et-studio-btn--sm"
+                                        className="hud-look-btn et-btn--sm"
                                         onClick={onReplayTour}
                                     >
                                         Replay product tour

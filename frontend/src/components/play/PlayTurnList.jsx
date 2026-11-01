@@ -43,17 +43,24 @@ const PlayTurnList = forwardRef(function PlayTurnList(
         onBranchTurn,
         onCopyMessage,
         onDeleteTurn,
+        pinnedMessages = [],
+        onTogglePin = null,
         scrollParentRef,
         scrollHostEpoch,
         turnPagination,
         loadingOlderTurns,
         fetchOlderTurns,
         onAtBottomChange,
+        findQuery = '',
+        findHits = [],
+        findCursor = 0,
     },
     ref,
 ) {
     const virtuosoRef = useRef(null);
     const atBottomRef = useRef(true);
+    const userLeftBottomRef = useRef(false);
+    const findHoldRef = useRef(false);
     const holdScrollRef = useRef(false);
     const [firstItemIndex, setFirstItemIndex] = useState(0);
     const [scrollParent, setScrollParent] = useState(null);
@@ -83,6 +90,25 @@ const PlayTurnList = forwardRef(function PlayTurnList(
             });
         },
     }), [scrollParentRef, turns.length]);
+
+    const activeHit = findHits[findCursor] || null;
+    const activeHitKey = activeHit
+        ? `${findCursor}:${activeHit.idx}:${activeHit.part}:${activeHit.start}`
+        : '';
+
+    findHoldRef.current = Boolean(activeHit);
+
+    useEffect(() => {
+        if (!activeHit) return undefined;
+        atBottomRef.current = false;
+        onAtBottomChange?.(false);
+        virtuosoRef.current?.scrollToIndex({
+            index: firstItemIndex + activeHit.idx,
+            align: 'center',
+            behavior: 'smooth',
+        });
+        return undefined;
+    }, [activeHit, activeHitKey, firstItemIndex, onAtBottomChange]);
 
     useEffect(() => {
         const prevLen = prevLenRef.current;
@@ -139,15 +165,54 @@ const PlayTurnList = forwardRef(function PlayTurnList(
     useEffect(() => {
         const el = scrollParentRef?.current;
         if (!el) return undefined;
+        let touchY = 0;
+        const leaveBottom = () => {
+            userLeftBottomRef.current = true;
+            atBottomRef.current = false;
+        };
+        const onWheel = (event) => {
+            if (event.deltaY < 0) leaveBottom();
+        };
+        const onTouchStart = (event) => {
+            touchY = event.touches?.[0]?.clientY || 0;
+        };
+        const onTouchMove = (event) => {
+            const y = event.touches?.[0]?.clientY || 0;
+            if (y > touchY + 2) leaveBottom();
+            touchY = y;
+        };
+        const onKeyDown = (event) => {
+            if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') leaveBottom();
+        };
+        const onScroll = () => {
+            if (isScrollNearBottom(el, 32)) userLeftBottomRef.current = false;
+        };
+        el.addEventListener('wheel', onWheel, { passive: true });
+        el.addEventListener('touchstart', onTouchStart, { passive: true });
+        el.addEventListener('touchmove', onTouchMove, { passive: true });
+        el.addEventListener('keydown', onKeyDown);
+        el.addEventListener('scroll', onScroll, { passive: true });
+        return () => {
+            el.removeEventListener('wheel', onWheel);
+            el.removeEventListener('touchstart', onTouchStart);
+            el.removeEventListener('touchmove', onTouchMove);
+            el.removeEventListener('keydown', onKeyDown);
+            el.removeEventListener('scroll', onScroll);
+        };
+    }, [scrollParent, scrollParentRef]);
+
+    useEffect(() => {
+        const el = scrollParentRef?.current;
+        if (!el) return undefined;
         return observePlayScrollStick(el, () => {
-            if (holdScrollRef.current) return false;
+            if (userLeftBottomRef.current || holdScrollRef.current || findHoldRef.current) return false;
             return atBottomRef.current || isScrollNearBottom(el, PLAY_SCROLL_NEAR_BOTTOM_PX);
         });
     }, [scrollParent, scrollParentRef]);
 
     useLayoutEffect(() => {
         const el = scrollParentRef?.current;
-        if (!el || holdScrollOnRegen) return;
+        if (!el || holdScrollOnRegen || findHoldRef.current || userLeftBottomRef.current) return;
         if (!atBottomRef.current && !isScrollNearBottom(el, PLAY_SCROLL_NEAR_BOTTOM_PX)) return;
         stickScrollToBottom(el);
     }, [latestStreamKey, holdScrollOnRegen, scrollParentRef]);
@@ -165,6 +230,8 @@ const PlayTurnList = forwardRef(function PlayTurnList(
             totalCount={turns.length}
             initialTopMostItemIndex={Math.max(0, turns.length - 1)}
             followOutput={false}
+            defaultItemHeight={360}
+            increaseViewportBy={{ top: 800, bottom: 400 }}
             atBottomThreshold={PLAY_SCROLL_NEAR_BOTTOM_PX}
             atBottomStateChange={handleAtBottom}
             startReached={handleStartReached}
@@ -219,6 +286,10 @@ const PlayTurnList = forwardRef(function PlayTurnList(
                         onBranchTurn={onBranchTurn}
                         onCopyMessage={onCopyMessage}
                         onDeleteTurn={onDeleteTurn}
+                        pinnedMessages={pinnedMessages}
+                        onTogglePin={onTogglePin}
+                        findQuery={findQuery}
+                        findActive={activeHit && activeHit.idx === idx ? activeHit : null}
                     />
                 );
             }}

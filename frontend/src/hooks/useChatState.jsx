@@ -69,6 +69,7 @@ export function useChatState({
     onNotify,
     input: controlledInput,
     setInput: controlledSetInput,
+    storyChoices = false,
 } = {}) {
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
@@ -79,10 +80,42 @@ export function useChatState({
     const setInput = controlledSetInput ?? setInternalInput;
     const inputRef = useRef(input);
     inputRef.current = input;
+    const storyChoicesRef = useRef(Boolean(storyChoices));
+    storyChoicesRef.current = Boolean(storyChoices);
+    const refreshStoryChoicesRef = useRef(async () => {});
+    const [choicesBusy, setChoicesBusy] = useState(false);
     const [loading, setLoading] = useState(false);
     const [generating, setGenerating] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
     const [worldState, setWorldState] = useState('');
+    const [ledger, setLedger] = useState(null);
+    const [liveSystems, setLiveSystems] = useState(null);
+    const [pinnedMessages, setPinnedMessages] = useState([]);
+
+    const applyPlayProjections = useCallback((data) => {
+        if (!data || typeof data !== 'object') return;
+        if (data.ledger && typeof data.ledger === 'object') setLedger(data.ledger);
+        if (data.systems_live && typeof data.systems_live === 'object') setLiveSystems(data.systems_live);
+        if (Array.isArray(data.important)) setPinnedMessages(data.important);
+    }, []);
+
+    const toggleMessagePin = useCallback(async ({ turn, role, text, pinned }) => {
+        try {
+            const res = await fetch(`${API_BASE}/api/session/pins`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ turn, role, text, pinned }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                onNotify?.(data.detail || 'Could not pin that line.', 'error');
+                return;
+            }
+            if (Array.isArray(data.important)) setPinnedMessages(data.important);
+        } catch (err) {
+            onNotify?.(describeApiError(err, 'Could not pin that line.'), 'error');
+        }
+    }, [onNotify]);
     const [turnLog, setTurnLog] = useState([]);
     const [turnPagination, setTurnPagination] = useState(EMPTY_TURN_PAGINATION);
     const loadingOlderTurnsRef = useRef(false);
@@ -247,6 +280,7 @@ export function useChatState({
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
             if (data.chrono) setChronoState(data.chrono);
             if (typeof data.world_state === 'string') setWorldState(data.world_state);
+            applyPlayProjections(data);
 
             const proofSource = {
                 analyst_pipeline: td.analyst_pipeline,
@@ -258,7 +292,7 @@ export function useChatState({
             };
             setPlayTurnProof(buildPlayTurnProof(proofSource, { userInput }));
 
-            if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip) {
+            if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip || td?.social_take || td?.analyst_skip) {
                 setLastDiagnostics((prev) => {
                     const next = {
                         ...(prev && typeof prev === 'object' ? prev : {}),
@@ -275,6 +309,9 @@ export function useChatState({
                         memory_retrieval: td.memory_retrieval != null
                             ? td.memory_retrieval
                             : prev?.memory_retrieval,
+                        social_take: td.social_take != null ? td.social_take : prev?.social_take,
+                        social_stage: td.social_stage != null ? td.social_stage : prev?.social_stage,
+                        analyst_skip: td.analyst_skip != null ? td.analyst_skip : prev?.analyst_skip,
                     };
                     bumpPlayRailHints(next);
                     return next;
@@ -390,7 +427,7 @@ export function useChatState({
         };
 
         schedule();
-    }, [bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
+    }, [applyPlayProjections, bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
 
     useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
 
@@ -423,6 +460,7 @@ export function useChatState({
             );
         });
         if (normalized.diagnostics) setLastDiagnostics(normalized.diagnostics);
+        applyPlayProjections(normalized);
         const deferred = isDeferredAnalystDiagnostics(normalized.diagnostics);
         if (normalized.characters && !deferred) setCharacters(normalized.characters);
         if (normalized.scene) applySceneFromPayload(normalized, setScene, setSceneDisplay);
@@ -460,6 +498,20 @@ export function useChatState({
             ? ''
             : String(userInputOverride != null ? userInputOverride : inputRef.current).trim();
         if (!isContinuation && !cur) return;
+        if (!isContinuation && cur.startsWith('/') && !isMechanicalSlashCommand(cur) && typeof window !== 'undefined') {
+            const st = window.SillyTavern;
+            const cmdHead = cur.slice(1).trim().split(/\s+/)[0]?.toLowerCase() || '';
+            if (cmdHead && st?.slash_commands?.[cmdHead] && typeof st.executeSlashCommandsWithOptions === 'function') {
+                setInput('');
+                try {
+                    const out = await st.executeSlashCommandsWithOptions(cur);
+                    if (out?.pipe) onNotify?.(String(out.pipe), 'info');
+                } catch (err) {
+                    onNotify?.(String(err?.message || err || 'Extension command failed'), 'error');
+                }
+                return;
+            }
+        }
         if (turnAbortRef.current) return;
         const turnReq = beginTurnRequest();
         const hadSessionId = Boolean(sessionId);
@@ -489,12 +541,17 @@ export function useChatState({
                     : (reuseLast ? last.turn : prev.length + 1),
                 _pending: true,
             };
+            const stripped = prev.map((row) => (
+                Array.isArray(row?.story_choices) && row.story_choices.length
+                    ? { ...row, story_choices: [] }
+                    : row
+            ));
             if (reuseLast) {
-                const out = [...prev];
+                const out = [...stripped];
                 out[streamTurnIndex] = nextTurn;
                 return out;
             }
-            return [...prev, nextTurn];
+            return [...stripped, nextTurn];
         });
         if (sendScrollSnap) restoreScrollAnchor(sendScrollSnap);
         const replaceOrAppendTurn = (turn) => {
@@ -605,6 +662,13 @@ export function useChatState({
             } else {
                 replaceOrAppendTurn(normalizedTurn);
             }
+            if (!isCommand && typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("et-st-narration-done"));
+            }
+            if (!isCommand && !data.blocked) {
+                void refreshStoryChoicesRef.current();
+            }
+            applyPlayProjections(data);
             if (data.diagnostics) {
                 setLastDiagnostics(data.diagnostics);
                 setPlayTurnProof(buildPlayTurnProof(data.diagnostics, { userInput: cur }));
@@ -665,6 +729,16 @@ export function useChatState({
         const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
 
         const runTurnRequest = async (useStream) => {
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('et-st-message-sent'));
+                const runInterceptors = window.SillyTavern?.runGenerationInterceptors;
+                if (typeof runInterceptors === 'function') {
+                    await Promise.race([
+                        Promise.resolve().then(() => runInterceptors(undefined, 4096, isContinuation ? 'continue' : 'normal')),
+                        new Promise((resolve) => setTimeout(resolve, 5000)),
+                    ]).catch(() => {});
+                }
+            }
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -919,6 +993,9 @@ export function useChatState({
         clearAnalystPoll();
         setAnalystPending(false);
         setLastDiagnostics(null);
+        setLiveSystems(null);
+        setLedger(null);
+        setPinnedMessages([]);
         setPlayTurnProof(emptyTurnProof());
         try {
             const res = await fetch(`${API_BASE}/api/load`, {
@@ -976,11 +1053,21 @@ export function useChatState({
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
                 setMusicPlaybackActive?.(false);
+                if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('et-st-chat-changed'));
+                }
+                try {
+                    const live = await fetch(`${API_BASE}/api/session/live`);
+                    if (live.ok) {
+                        const liveData = await live.json();
+                        applyPlayProjections(liveData);
+                    }
+                } catch { /* HUD snapshot is optional after load */ }
             }
         } catch {
             onNotify?.('Could not load session.', 'error');
         } finally { setLoading(false); }
-    }, [onNotify, supersedeTurnRequest]);
+    }, [applyPlayProjections, onNotify, supersedeTurnRequest]);
 
     const fetchOlderTurns = useCallback(async () => {
         if (loadingOlderTurnsRef.current || !turnPagination.hasOlder) return false;
@@ -1203,6 +1290,11 @@ export function useChatState({
                 );
                 setPlayTurnProof(emptyTurnProof());
                 setPlayRailHints({ diagnostics: false, cast: false });
+                applyPlayProjections(d);
+                try {
+                    const live = await fetch(`${API_BASE}/api/session/live`);
+                    if (live.ok) applyPlayProjections(await live.json());
+                } catch { /* HUD snapshot is optional after init */ }
                 entered = true;
             } else {
                 const t = await res.text();
@@ -1263,6 +1355,9 @@ export function useChatState({
         setPlayTurnProof(emptyTurnProof());
         setPlayRailHints({ diagnostics: false, cast: false });
         setLastDiagnostics(null);
+        setLiveSystems(null);
+        setLedger(null);
+        setPinnedMessages([]);
         setAnalystPending(false);
         clearAnalystPoll();
         setSessionId(null);
@@ -1555,9 +1650,10 @@ export function useChatState({
             } else {
                 await runRegen(false);
             }
+            void refreshStoryChoicesRef.current();
         } catch (err) {
             if (!turnReq.isCurrent()) return;
-            if (isUserAbortError(err)) {
+            if (isUserAbortError(err) || err?.busy) {
                 if (turnSnapshot) {
                     setTurns((prev) => {
                         const idx = prev.length - 1;
@@ -1569,12 +1665,7 @@ export function useChatState({
                 }
                 return;
             }
-            const detail = err?.busy
-                ? describeApiError(
-                      err,
-                      'World state is still saving for the previous draft. Try regenerate again in a moment.',
-                  )
-                : describeApiError(err, 'Regenerate failed.');
+            const detail = describeApiError(err, 'Regenerate failed.');
             if (turnSnapshot) {
                 setTurns((prev) => {
                     const idx = prev.length - 1;
@@ -1615,6 +1706,9 @@ export function useChatState({
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('et-st-message-edited'));
+            }
         } catch { /* patch failed */ }
         finally { setDraftBusyTurnIdx(null); }
     }, [loading, turns.length, patchTurnByTurnNumber]);
@@ -1638,6 +1732,9 @@ export function useChatState({
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('et-st-message-edited'));
+            }
         } catch { /* patch failed */ }
         finally { setDraftBusyTurnIdx(null); }
     }, [loading, turns, patchTurnByTurnNumber]);
@@ -1669,11 +1766,15 @@ export function useChatState({
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.error) return;
             patchTurnByTurnNumber(data);
+            if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('et-st-message-swiped'));
+            }
             if (Array.isArray(data.characters)) setCharacters(data.characters);
             if (data.scene) applySceneFromPayload(data, setScene, setSceneDisplay);
             if (data.chrono) setChronoState(data.chrono);
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
             if (typeof data.world_state === 'string') setWorldState(data.world_state);
+            applyPlayProjections(data);
             const draftUserInput = String(
                 data.user_input || turns[turnIdx]?.user_input || '',
             );
@@ -1698,6 +1799,50 @@ export function useChatState({
         } catch { /* draft select sync failed */ }
         finally { setDraftBusyTurnIdx(null); }
     }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll]);
+
+    const refreshStoryChoices = useCallback(async ({ reroll = false } = {}) => {
+        if (!storyChoicesRef.current) return;
+        setChoicesBusy(true);
+        try {
+            const res = await fetch(`${API_BASE}/api/turn/choices`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reroll: Boolean(reroll) }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) return;
+            const choices = Array.isArray(data.choices) ? data.choices : [];
+            const turnNo = Number(data.turn);
+            setTurns((prev) => {
+                if (!prev.length) return prev;
+                const out = [...prev];
+                let idx = Number.isFinite(turnNo)
+                    ? out.findIndex((row) => Number(row?.turn) === turnNo)
+                    : -1;
+                if (idx < 0) idx = out.length - 1;
+                out[idx] = { ...out[idx], story_choices: choices };
+                return out;
+            });
+        } catch {
+            /* choices are optional */
+        } finally {
+            setChoicesBusy(false);
+        }
+    }, []);
+    refreshStoryChoicesRef.current = refreshStoryChoices;
+
+    const chooseStoryChoice = useCallback((text) => {
+        const line = String(text || '').trim();
+        if (!line || loading) return;
+        setTurns((prev) => {
+            if (!prev.length) return prev;
+            const out = [...prev];
+            const last = out.length - 1;
+            out[last] = { ...out[last], story_choices: [] };
+            return out;
+        });
+        return submitTurn(null, { user_input: line });
+    }, [loading, submitTurn]);
 
     const patchCharacter = useCallback(async (payload) => {
         try {
@@ -1750,13 +1895,6 @@ export function useChatState({
         setSessionsLoaded,
     });
 
-    const syncProgression = useCallback(async () => {
-        try {
-            const res = await fetch(`${API_BASE}/api/sync_progression`, { method: 'POST' });
-            return await res.json();
-        } catch { /* progression sync failed */ }
-    }, []);
-
     const {
         rewindToTurn,
         deleteTurn,
@@ -1797,6 +1935,10 @@ export function useChatState({
         analystPending,
         turnCount,
         worldState,
+        ledger,
+        liveSystems,
+        pinnedMessages,
+        toggleMessagePin,
         turnLog,
         turnPagination,
         loadingOlderTurns,
@@ -1840,6 +1982,9 @@ export function useChatState({
         stopSuggest,
         continueScene,
         canContinueScene,
+        refreshStoryChoices,
+        chooseStoryChoice,
+        choicesBusy,
         loadSession,
         fetchOlderTurns,
         performInit,
@@ -1858,7 +2003,6 @@ export function useChatState({
         deleteSession,
         exportSession,
         importSession,
-        syncProgression,
         rewindToTurn,
         deleteTurn,
         branchFromTurn,

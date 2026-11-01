@@ -30,6 +30,8 @@ export default function MangaPage({
     onCopyMessage,
     onDeleteTurn,
     timelineDisabled,
+    pinnedMessages = [],
+    onTogglePin = null,
 }) {
     const engineError = turn.isError
         ? String(turn.text || '').trim()
@@ -135,6 +137,9 @@ export default function MangaPage({
                                 userOverrideRef={messageEdit.userOverrideRef}
                                 onRegenerateUser={messageEdit.onRegenerateUser}
                                 onPatchAiPanels={messageEdit.onPatchAiPanels}
+                                turnNumber={turn?.turn ?? turn?.turn_count}
+                                pinnedMessages={pinnedMessages}
+                                onTogglePin={onTogglePin}
                             />
                         ) : null}
                     </div>
@@ -182,6 +187,9 @@ export default function MangaPage({
                             userOverrideRef={messageEdit.userOverrideRef}
                             onRegenerateUser={messageEdit.onRegenerateUser}
                             onPatchAiPanels={messageEdit.onPatchAiPanels}
+                            turnNumber={turn?.turn ?? turn?.turn_count}
+                            pinnedMessages={pinnedMessages}
+                            onTogglePin={onTogglePin}
                         />
                     </div>
                 ) : null}

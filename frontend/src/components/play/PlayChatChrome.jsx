@@ -4,21 +4,23 @@ import {
     Lock,
     LockOpen,
     CaretDoubleRight,
+    CaretLeft,
     ClockClockwise,
     Crown,
     Gavel,
     Info,
     Lightbulb,
+    List,
     Palette,
-    Question,
     UsersThree,
     Wrench,
 } from '@phosphor-icons/react';
-import { useSpring, animated } from '@react-spring/web';
+import { useSpring, animated, to } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useState, memo } from 'react';
 import CharacterCard from '../hud/CharacterCard';
-import TurnTracker from '../hud/TurnTracker';
 import HistoryPanel from '../hud/HistoryPanel';
+import WhatsTrue from './WhatsTrue';
+import LiveSystems from './LiveSystems';
 import AnalystLogs from './AnalystLogs';
 import GodModePanel from './GodModePanel';
 import TimelineModal from './TimelineModal';
@@ -42,8 +44,13 @@ import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/pl
 import { PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
 import { CHRONO_DOW_FULL, chronoBandFromMinutes, chronoWeekdayIndex } from '../../utils/chronoBand';
+import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
+import { useBottomSheetSwipe } from '../../hooks/useBottomSheetSwipe';
 import { useNotifications } from '../../context/NotificationContext';
+import PlayMobileAroundIndex from './PlayMobileAroundIndex';
+import { playAroundTitle } from './playAroundSections';
+import { isHostBrowser } from '../../utils/pairToken';
 
 import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark from './AnalystPendingMark';
@@ -120,7 +127,46 @@ function RailIcon({ label, shortLabel, active, highlight = false, onClick, child
     );
 }
 
-function LoreEntryBody({ text }) {
+function loreTitleMatch(entries, title) {
+    const want = String(title || '').trim().toLowerCase();
+    if (!want) return null;
+    return (entries || []).find((entry) => String(entry?.title || '').trim().toLowerCase() === want) || null;
+}
+
+function loreLineParts(line, entries, onJump) {
+    const raw = String(line || '');
+    const parts = [];
+    const re = /\[\[([^[\]]+)\]\]/g;
+    let last = 0;
+    let match = re.exec(raw);
+    let key = 0;
+    while (match) {
+        if (match.index > last) parts.push(raw.slice(last, match.index));
+        const title = String(match[1] || '').trim();
+        const hit = loreTitleMatch(entries, title);
+        if (hit && onJump) {
+            parts.push(
+                <button
+                    key={`wiki-${key}`}
+                    type="button"
+                    className="wing-lore-wikilink"
+                    onClick={() => onJump(hit)}
+                >
+                    {title || match[1]}
+                </button>,
+            );
+        } else {
+            parts.push(match[0]);
+        }
+        key += 1;
+        last = match.index + match[0].length;
+        match = re.exec(raw);
+    }
+    if (last < raw.length) parts.push(raw.slice(last));
+    return parts;
+}
+
+function LoreEntryBody({ text, entries = [], onJump = null }) {
     const raw = text == null ? '' : String(text);
     if (!raw.trim()) {
         return <p className="wing-muted wing-lore-empty-body">No body text.</p>;
@@ -138,7 +184,7 @@ function LoreEntryBody({ text }) {
                         {lines.map((line, j) => (
                             <span key={j}>
                                 {j > 0 ? <br /> : null}
-                                {line}
+                                {loreLineParts(line, entries, onJump)}
                             </span>
                         ))}
                     </p>
@@ -155,6 +201,9 @@ function ChronoLiveBlock({
     sessionPrefs,
     placement = 'top',
     turnCount = null,
+    chaptersEnabled = false,
+    chapterTurns = 20,
+    chapterNames = null,
     locationPending = false,
     timePending = false,
     pinsDisabled = false,
@@ -259,89 +308,111 @@ function ChronoLiveBlock({
             </button>
         ) : null;
 
-    const facts = (
-        <div className="wing-chrono-facts">
-            <div className="wing-chrono-cell">
-                <span className="wing-chrono-lbl">Location</span>
-                <div className="wing-chrono-val-row">
+    const chapterSpan = Math.max(1, Number(chapterTurns) || 20);
+    const chapterNum = chapterNumberFromTurn(turnCount ?? 0, chapterSpan);
+    const turnInChapter = ((Number(turnCount) || 0) % chapterSpan) + 1;
+    const chapterPct = Math.min(100, (turnInChapter / chapterSpan) * 100);
+    const chapterName = getChapterName(chapterNames, chapterNum);
+    return (
+        <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
+            <div className="wing-chrono-facts">
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">
+                        Location
+                        {locationPinBtn}
+                    </span>
                     <span className="wing-chrono-val">
                         <AnalystPendingMark pending={locationPending} hideValueWhenPending>
                             {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
                         </AnalystPendingMark>
                     </span>
-                    {locationPinBtn}
                 </div>
-            </div>
-            <div className="wing-chrono-cell">
-                <span className="wing-chrono-lbl">Weather</span>
-                <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
-                    {weather || '—'}
-                </span>
-            </div>
-            {temp ? (
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Temp</span>
-                    <span className="wing-chrono-val">{temp}</span>
-                </div>
-            ) : null}
-            {showTurn ? (
-                <div className="wing-chrono-cell">
-                    <span className="wing-chrono-lbl">Turn</span>
-                    <span className="wing-chrono-val">{Number(turnCount)}</span>
-                </div>
-            ) : null}
-        </div>
-    );
-    return (
-        <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
-            {timeOn ? (
-                <>
-                    <div className="wing-chrono-dow" role="list" aria-label={`Weekday ${weekday}`}>
-                        {CHRONO_DOW_FULL.map((name, i) => (
-                            <span
-                                key={name}
-                                role="listitem"
-                                className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
-                            >
-                                {name.slice(0, 3)}
-                            </span>
-                        ))}
-                    </div>
-                    <p
-                        className="wing-chrono-band"
-                        role="status"
-                        aria-busy={timePending || undefined}
-                        aria-label={
-                            timePending
-                                ? 'Updating in-world time'
-                                : `In-world time ${weekday}, ${band}`
-                        }
-                    >
-                        <span className="wing-chrono-band__phase">
+                {timeOn ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">
+                            Time
+                            {phaseAdvanceBtn}
+                            {timePinBtn}
+                        </span>
+                        <div
+                            className="wing-chrono-dow"
+                            role="list"
+                            aria-label={`Weekday ${weekday}`}
+                        >
+                            {CHRONO_DOW_FULL.map((name, i) => (
+                                <span
+                                    key={name}
+                                    role="listitem"
+                                    className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
+                                >
+                                    {name.slice(0, 3)}
+                                </span>
+                            ))}
+                        </div>
+                        <span
+                            className="wing-chrono-val"
+                            role="status"
+                            aria-busy={timePending || undefined}
+                            aria-label={
+                                timePending
+                                    ? 'Updating in-world time'
+                                    : `In-world time ${weekday}, ${band}`
+                            }
+                        >
                             <AnalystPendingMark pending={timePending} hideValueWhenPending>
                                 {band}
                             </AnalystPendingMark>
                         </span>
-                        <span className="wing-chrono-band__actions">
-                            {phaseAdvanceBtn}
-                            {timePinBtn}
+                    </div>
+                ) : null}
+                <div className="wing-chrono-cell">
+                    <span className="wing-chrono-lbl">Weather</span>
+                    <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
+                        {weather || '—'}
+                    </span>
+                </div>
+                {temp ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Temp</span>
+                        <span className="wing-chrono-val">{temp}</span>
+                    </div>
+                ) : null}
+                {showTurn ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Turn</span>
+                        <span className="wing-chrono-val">{Number(turnCount)}</span>
+                    </div>
+                ) : null}
+                {chaptersEnabled ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Chapter</span>
+                        <span className="wing-chrono-val">
+                            {chapterName ? `${chapterNum}: ${chapterName}` : chapterNum}
                         </span>
-                    </p>
-                    {facts}
-                </>
-            ) : facts}
-            {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
-                <div className="wing-chrono-verbosity">
-                    <span className="wing-chrono-lbl">Prose</span>
-                    <span className="wing-chrono-val">{sessionPrefs.narration_verbosity}</span>
-                </div>
-            ) : null}
-            {sessionPrefs?.narration_cast && sessionPrefs.narration_cast !== 'focused' ? (
-                <div className="wing-chrono-verbosity">
-                    <span className="wing-chrono-lbl">Cast</span>
-                    <span className="wing-chrono-val">{sessionPrefs.narration_cast}</span>
-                </div>
-            ) : null}
+                        <div className="wing-chrono-chapter-meta">
+                            <span className="wing-chrono-chapter-count">{turnInChapter} / {chapterSpan}</span>
+                            <div
+                                className="tt-progress-track"
+                                aria-label={`Progress toward next chapter ${turnInChapter} of ${chapterSpan}`}
+                            >
+                                <div className="tt-progress-fill" style={{ width: `${chapterPct}%` }} />
+                            </div>
+                        </div>
+                    </div>
+                ) : null}
+                {sessionPrefs?.narration_verbosity && sessionPrefs.narration_verbosity !== 'normal' ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Prose</span>
+                        <span className="wing-chrono-val">{sessionPrefs.narration_verbosity}</span>
+                    </div>
+                ) : null}
+                {sessionPrefs?.narration_cast && sessionPrefs.narration_cast !== 'focused' ? (
+                    <div className="wing-chrono-cell">
+                        <span className="wing-chrono-lbl">Cast</span>
+                        <span className="wing-chrono-val">{sessionPrefs.narration_cast}</span>
+                    </div>
+                ) : null}
+            </div>
         </div>
     );
 }
@@ -382,6 +453,8 @@ function PlayChatChrome({
     turnLog,
     eventLog,
     worldState,
+    ledger = null,
+    liveSystems = null,
     turns,
     sessionId,
     sessionLabel = '',
@@ -415,7 +488,7 @@ function PlayChatChrome({
     loading = false,
     generating = false,
     onHelp = null,
-    helpLabel = 'Around Chat',
+    onFindOpen = null,
 }) {
     const lockTime = Boolean(sessionPrefs?.lock_time);
     const lockLocation = Boolean(sessionPrefs?.lock_location);
@@ -432,6 +505,8 @@ function PlayChatChrome({
     const pinsDisabled = loading || generating || analystPending;
     const trackSelectOptions = useMemo(() => playTrackSelectOptions(tracks), [tracks]);
     const [timelineOpen, setTimelineOpen] = useState(false);
+    const [mobileAroundIndex, setMobileAroundIndex] = useState(true);
+    const [loreAtlasMobilePane, setLoreAtlasMobilePane] = useState('menu');
     const narrowPlay = useNarrowLayout();
     const { notify } = useNotifications();
 
@@ -461,19 +536,87 @@ function PlayChatChrome({
         persistDirectStatPref(on);
     }, [setDirectStatEdit]);
 
-    const closePlayDrawers = useCallback(() => {
-        setLeftWingOpen(false);
-        setRightWingOpen(false);
-    }, [setLeftWingOpen, setRightWingOpen]);
-
     const blurComposer = useCallback(() => {
         if (!narrowPlay || typeof document === 'undefined') return;
         const el = document.activeElement;
         if (el instanceof HTMLElement && el.closest('.input-zone')) el.blur();
     }, [narrowPlay]);
 
+    const closePlayDrawers = useCallback(() => {
+        setLeftWingOpen(false);
+        setRightWingOpen(false);
+    }, [setLeftWingOpen, setRightWingOpen]);
+
+    const resetMobileSheetUi = useCallback(() => {
+        setMobileAroundIndex(true);
+        setLoreAtlasMobilePane('menu');
+    }, []);
+
+    const openMobileAround = useCallback(() => {
+        blurComposer();
+        setMobileAroundIndex(true);
+        setRightWingOpen(false);
+        setLeftWingOpen(true);
+    }, [blurComposer, setLeftWingOpen, setRightWingOpen]);
+
+    const backToMobileAroundIndex = useCallback(() => {
+        setMobileAroundIndex(true);
+        setLoreAtlasMobilePane('menu');
+        setLeftWingOpen(true);
+        setRightWingOpen(false);
+    }, [setLeftWingOpen, setRightWingOpen]);
+
+    const pickMobileAroundSection = useCallback(
+        (entry) => {
+            if (entry.action === 'find') {
+                closePlayDrawers();
+                onFindOpen?.();
+                return;
+            }
+            if (entry.action === 'help') {
+                closePlayDrawers();
+                onHelp?.();
+                return;
+            }
+            blurComposer();
+            setMobileAroundIndex(false);
+            setLoreAtlasMobilePane('menu');
+            if (entry.wing === 'left') {
+                setLeftWingTab(entry.tab);
+                setRightWingOpen(false);
+                setLeftWingOpen(true);
+            } else {
+                setRightWingTab(entry.tab);
+                setLeftWingOpen(false);
+                setRightWingOpen(true);
+            }
+        },
+        [
+            blurComposer,
+            closePlayDrawers,
+            onFindOpen,
+            onHelp,
+            setLeftWingOpen,
+            setLeftWingTab,
+            setRightWingOpen,
+            setRightWingTab,
+        ],
+    );
+
     const selectLeft = (tab) => {
         blurComposer();
+        if (narrowPlay) {
+            if (leftWingOpen && leftWingTab === tab && !mobileAroundIndex) {
+                setLeftWingOpen(false);
+                setMobileAroundIndex(true);
+                return;
+            }
+            setMobileAroundIndex(false);
+            setLeftWingTab(tab);
+            setRightWingOpen(false);
+            setLeftWingOpen(true);
+            return;
+        }
         if (leftWingOpen && leftWingTab === tab) {
             setLeftWingOpen(false);
             return;
@@ -487,6 +630,18 @@ function PlayChatChrome({
 
     const selectRight = (tab) => {
         blurComposer();
+        if (narrowPlay) {
+            if (rightWingOpen && rightWingTab === tab && !mobileAroundIndex) {
+                setRightWingOpen(false);
+                setMobileAroundIndex(true);
+                return;
+            }
+            setMobileAroundIndex(false);
+            setRightWingTab(tab);
+            setLeftWingOpen(false);
+            setRightWingOpen(true);
+            return;
+        }
         if (rightWingOpen && rightWingTab === tab) {
             setRightWingOpen(false);
             return;
@@ -510,6 +665,22 @@ function PlayChatChrome({
         return () => window.removeEventListener('resize', onResize);
     }, [leftWingOpen, rightWingOpen, setLeftWingOpen, setRightWingOpen]);
 
+    const showLeftDrawer = narrowPlay ? leftWingOpen && !rightWingOpen : leftWingOpen;
+    const showRightDrawer = narrowPlay ? rightWingOpen && !leftWingOpen : rightWingOpen;
+    const mobileSheetOpen = narrowPlay && (leftWingOpen || rightWingOpen);
+    const leftDrawerShowsIndex = narrowPlay && mobileAroundIndex && leftWingOpen && !rightWingOpen;
+
+    const onDrawerSpringRest = useCallback(() => {
+        if (!narrowPlay || leftWingOpen || rightWingOpen) return;
+        resetMobileSheetUi();
+    }, [narrowPlay, leftWingOpen, rightWingOpen, resetMobileSheetUi]);
+
+    const sheetSwipe = useBottomSheetSwipe({
+        enabled: narrowPlay,
+        open: mobileSheetOpen,
+        onDismiss: closePlayDrawers,
+    });
+
     // Phone drawers are bottom sheets, so they slide on Y; desktop wings slide on X.
     // `.play-workspace` clips, so a phone sheet can slide alone — no opacity fade,
     // which keeps the moving layer cheap and reads as a real sheet.
@@ -522,12 +693,18 @@ function PlayChatChrome({
         transform: leftWingOpen ? drawerOpenT : leftClosedT,
         opacity: narrowPlay || leftWingOpen ? 1 : 0,
         config: drawerConfig,
+        onRest: (result) => {
+            if (result.finished && narrowPlay && !leftWingOpen) onDrawerSpringRest();
+        },
     });
 
     const rightDrawerSpring = useSpring({
         transform: rightWingOpen ? drawerOpenT : rightClosedT,
         opacity: narrowPlay || rightWingOpen ? 1 : 0,
         config: drawerConfig,
+        onRest: (result) => {
+            if (result.finished && narrowPlay && !rightWingOpen) onDrawerSpringRest();
+        },
     });
 
     const uiCfg = worldConfig?.ui_config || {};
@@ -656,6 +833,12 @@ function PlayChatChrome({
         if (!loreSelWorld) return;
         if (!loreWorldFiltered.some((e) => e.id === loreSelWorld.id)) setLoreSelWorld(null);
     }, [loreWorldFiltered, loreSelWorld]);
+
+    const jumpToLore = (entry) => {
+        if (!entry) return;
+        if (entry.category === 'People') setLoreSelPerson(entry);
+        else setLoreSelWorld(entry);
+    };
 
     const isCharacterDm = isCharacterDmSession(chatMode, worldName);
     const dmTargetId = String(targetCharacterId || '').trim().toLowerCase();
@@ -893,9 +1076,23 @@ function PlayChatChrome({
         }).catch(() => {});
     }, []);
 
+    const renderMobileDrawerBack = () => (
+        narrowPlay && !mobileAroundIndex ? (
+            <GhostButton
+                type="button"
+                className="play-drawer-back"
+                aria-label="Back to Around"
+                title="Back"
+                onClick={backToMobileAroundIndex}
+            >
+                <CaretLeft size={22} weight="bold" aria-hidden />
+            </GhostButton>
+        ) : null
+    );
+
     return (
         <div className="play-workspace">
-            <div className="play-rail-dock">
+            <div className={`play-rail-dock${narrowPlay ? ' play-rail-dock--phone-hidden' : ''}`}>
             <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
                 <div className="play-rail-icons" data-et-tour="play-rail-left">
                 <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} highlight={!!playRailHints?.cast} onClick={() => selectLeft('social')}>
@@ -942,24 +1139,31 @@ function PlayChatChrome({
                 </RailIcon>
                 </div>
             </aside>
-            {narrowPlay && typeof onHelp === 'function' ? (
-                <GhostButton
-                    type="button"
-                    className="play-rail-help"
-                    aria-label={helpLabel}
-                    title={helpLabel}
-                    onClick={() => {
-                        blurComposer();
-                        onHelp();
-                    }}
-                >
-                    <Question size={RAIL_ICON} aria-hidden />
-                    <span className="play-rail-icon__tip" aria-hidden>Help</span>
-                </GhostButton>
-            ) : null}
             </div>
 
             <main className="play-narrative-stage" data-et-tour="play-stage">
+                {narrowPlay ? (
+                    <div className="play-around-bar">
+                        <GhostButton
+                            type="button"
+                            className="play-around-trigger"
+                            data-et-tour="play-around-trigger"
+                            aria-label="Around this chat"
+                            aria-expanded={leftWingOpen || rightWingOpen}
+                            onClick={() => {
+                                if (leftWingOpen || rightWingOpen) {
+                                    if (mobileAroundIndex) closePlayDrawers();
+                                    else backToMobileAroundIndex();
+                                } else {
+                                    openMobileAround();
+                                }
+                            }}
+                        >
+                            <List size={22} weight="bold" aria-hidden />
+                            <span className="play-around-trigger__label">Around</span>
+                        </GhostButton>
+                    </div>
+                ) : null}
                 <div className="play-stage-inner">{narrative}</div>
             </main>
 
@@ -974,20 +1178,34 @@ function PlayChatChrome({
 
             <animated.aside
                 className="play-drawer play-drawer--dock-left glass specular-edge"
-                aria-hidden={!leftWingOpen}
+                aria-hidden={!showLeftDrawer && !leftWingOpen}
                 style={{
                     ...leftDrawerSpring,
-                    pointerEvents: leftWingOpen ? 'auto' : 'none',
+                    transform: narrowPlay && (showLeftDrawer || leftWingOpen)
+                        ? to([leftDrawerSpring.transform, sheetSwipe.dragY], (t, y) => `${t} translateY(${y}px)`)
+                        : leftDrawerSpring.transform,
+                    pointerEvents: showLeftDrawer ? 'auto' : 'none',
                 }}
             >
-                    <div className="play-drawer-inner" data-et-tour="play-drawer-left">
+                    <div
+                        className="play-drawer-inner"
+                        data-et-tour="play-drawer-left"
+                        {...(narrowPlay && mobileSheetOpen && showLeftDrawer ? sheetSwipe.bind : {})}
+                    >
                         <header className="play-drawer-head">
+                            {renderMobileDrawerBack()}
                             <h2 className="play-drawer-title">
-                                {leftWingTab === 'social' && 'Cast'}
-                                {leftWingTab === 'god' && 'Sandbox'}
-                                {leftWingTab === 'atlas' && 'People, lore & setting'}
-                                {leftWingTab === 'ambiance' && 'Customization'}
-                                {leftWingTab === 'hard-rules' && 'Hard rules'}
+                                {leftDrawerShowsIndex
+                                    ? 'Around'
+                                    : (
+                                        <>
+                                            {leftWingTab === 'social' && 'Cast'}
+                                            {leftWingTab === 'god' && 'Sandbox'}
+                                            {leftWingTab === 'atlas' && 'Lore'}
+                                            {leftWingTab === 'ambiance' && 'Look'}
+                                            {leftWingTab === 'hard-rules' && 'Rules'}
+                                        </>
+                                    )}
                             </h2>
                             <ModalCloseButton
                                 className="play-drawer-close"
@@ -996,7 +1214,16 @@ function PlayChatChrome({
                             />
                         </header>
                         <div className="play-drawer-body">
-                            {leftWingTab === 'social' && (
+                            {showLeftDrawer && leftDrawerShowsIndex ? (
+                                <PlayMobileAroundIndex
+                                    onPick={pickMobileAroundSection}
+                                    highlights={{
+                                        cast: playRailHints?.cast,
+                                        diagnostics: playRailHints?.diagnostics || analystPending,
+                                    }}
+                                />
+                            ) : null}
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'social' && (
                                 charDetail && charDetailHost === 'left' ? (
                                     <CharacterDetailPanel
                                         {...charDetailProps}
@@ -1044,7 +1271,7 @@ function PlayChatChrome({
                                 </>
                                 )
                             )}
-                            {leftWingTab === 'god' && (
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'god' && (
                                 <GodModePanel
                                     characters={characters}
                                     scene={scene}
@@ -1054,7 +1281,157 @@ function PlayChatChrome({
                                     onEditsChange={setSandboxEdits}
                                 />
                             )}
-                            {leftWingTab === 'atlas' && (
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'atlas' && narrowPlay ? (
+                                <div className="wing-atlas-mobile">
+                                    {loreAtlasMobilePane === 'menu' ? (
+                                        <ul className="play-around-index__list">
+                                            <li>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="play-around-index__row"
+                                                    onClick={() => setLoreAtlasMobilePane('people')}
+                                                >
+                                                    People
+                                                </GhostButton>
+                                            </li>
+                                            <li>
+                                                <GhostButton
+                                                    type="button"
+                                                    className="play-around-index__row"
+                                                    onClick={() => setLoreAtlasMobilePane('world')}
+                                                >
+                                                    World &amp; lore
+                                                </GhostButton>
+                                            </li>
+                                        </ul>
+                                    ) : null}
+                                    {loreAtlasMobilePane === 'people' || loreAtlasMobilePane === 'person' ? (
+                                        <>
+                                            {loreAtlasMobilePane === 'people' ? (
+                                                <>
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="play-drawer-back play-drawer-back--inline"
+                                                        onClick={() => setLoreAtlasMobilePane('menu')}
+                                                    >
+                                                        <CaretLeft size={18} aria-hidden /> Categories
+                                                    </GhostButton>
+                                                    <input
+                                                        className="wing-search"
+                                                        placeholder="Search people…"
+                                                        value={lorePeopleQuery}
+                                                        onChange={(e) => setLorePeopleQuery(e.target.value)}
+                                                        aria-label="Search people"
+                                                    />
+                                                    <ul className="wing-lore-list wing-lore-list--mobile">
+                                                        {lorePeopleFiltered.map((e) => (
+                                                            <li key={e.id}>
+                                                                <GhostButton
+                                                                    type="button"
+                                                                    className="wing-lore-item"
+                                                                    onClick={() => {
+                                                                        setLoreSelPerson(e);
+                                                                        setLoreAtlasMobilePane('person');
+                                                                    }}
+                                                                >
+                                                                    <span className="wing-lore-name">{e.title}</span>
+                                                                    {e.category ? (
+                                                                        <span className="wing-lore-cat">{e.category}</span>
+                                                                    ) : null}
+                                                                </GhostButton>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="play-drawer-back play-drawer-back--inline"
+                                                        onClick={() => setLoreAtlasMobilePane('people')}
+                                                    >
+                                                        <CaretLeft size={18} aria-hidden /> People
+                                                    </GhostButton>
+                                                    {loreSelPerson ? (
+                                                        <div className="wing-lore-detail wing-lore-detail--mobile">
+                                                            <div className="wing-lore-detail-h">{loreSelPerson.title}</div>
+                                                            <div className="wing-lore-detail-meta">{loreSelPerson.category}</div>
+                                                            <LoreEntryBody
+                                                                text={loreSelPerson.body}
+                                                                entries={loreEntries}
+                                                                onJump={jumpToLore}
+                                                            />
+                                                        </div>
+                                                    ) : null}
+                                                </>
+                                            )}
+                                        </>
+                                    ) : null}
+                                    {loreAtlasMobilePane === 'world' || loreAtlasMobilePane === 'worldEntry' ? (
+                                        <>
+                                            {loreAtlasMobilePane === 'world' ? (
+                                                <>
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="play-drawer-back play-drawer-back--inline"
+                                                        onClick={() => setLoreAtlasMobilePane('menu')}
+                                                    >
+                                                        <CaretLeft size={18} aria-hidden /> Categories
+                                                    </GhostButton>
+                                                    <input
+                                                        className="wing-search"
+                                                        placeholder="Search world, locations, lore…"
+                                                        value={loreWorldQuery}
+                                                        onChange={(e) => setLoreWorldQuery(e.target.value)}
+                                                        aria-label="Search world and lore"
+                                                    />
+                                                    <ul className="wing-lore-list wing-lore-list--mobile">
+                                                        {loreWorldFiltered.map((e) => (
+                                                            <li key={e.id}>
+                                                                <GhostButton
+                                                                    type="button"
+                                                                    className="wing-lore-item"
+                                                                    onClick={() => {
+                                                                        setLoreSelWorld(e);
+                                                                        setLoreAtlasMobilePane('worldEntry');
+                                                                    }}
+                                                                >
+                                                                    <span className="wing-lore-name">{e.title}</span>
+                                                                    {e.category ? (
+                                                                        <span className="wing-lore-cat">{e.category}</span>
+                                                                    ) : null}
+                                                                </GhostButton>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <GhostButton
+                                                        type="button"
+                                                        className="play-drawer-back play-drawer-back--inline"
+                                                        onClick={() => setLoreAtlasMobilePane('world')}
+                                                    >
+                                                        <CaretLeft size={18} aria-hidden /> World &amp; lore
+                                                    </GhostButton>
+                                                    {loreSelWorld ? (
+                                                        <div className="wing-lore-detail wing-lore-detail--mobile">
+                                                            <div className="wing-lore-detail-h">{loreSelWorld.title}</div>
+                                                            <div className="wing-lore-detail-meta">{loreSelWorld.category}</div>
+                                                            <LoreEntryBody
+                                                                text={loreSelWorld.body}
+                                                                entries={loreEntries}
+                                                                onJump={jumpToLore}
+                                                            />
+                                                        </div>
+                                                    ) : null}
+                                                </>
+                                            )}
+                                        </>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'atlas' && !narrowPlay ? (
                                 <div className="wing-atlas-duo">
                                     <section className="wing-atlas-pane" aria-labelledby="atlas-people-title">
                                         <h3 id="atlas-people-title" className="wing-atlas-pane-title">
@@ -1080,6 +1457,7 @@ function PlayChatChrome({
                                                                 onClick={() => setLoreSelPerson(e)}
                                                             >
                                                                 <span className="wing-lore-name">{e.title}</span>
+                                                                {e.category ? <span className="wing-lore-cat">{e.category}</span> : null}
                                                             </GhostButton>
                                                         </li>
                                                     ))
@@ -1090,7 +1468,7 @@ function PlayChatChrome({
                                                     <>
                                                         <div className="wing-lore-detail-h">{loreSelPerson.title}</div>
                                                         <div className="wing-lore-detail-meta">{loreSelPerson.category}</div>
-                                                        <LoreEntryBody text={loreSelPerson.body} />
+                                                        <LoreEntryBody text={loreSelPerson.body} entries={loreEntries} onJump={jumpToLore} />
                                                     </>
                                                 ) : (
                                                     <p className="wing-muted">Select a person.</p>
@@ -1121,8 +1499,8 @@ function PlayChatChrome({
                                                                 className={`wing-lore-item ${loreSelWorld?.id === e.id ? 'active' : ''}`}
                                                                 onClick={() => setLoreSelWorld(e)}
                                                             >
-                                                                <span className="wing-lore-cat">{e.category}</span>
                                                                 <span className="wing-lore-name">{e.title}</span>
+                                                                {e.category ? <span className="wing-lore-cat">{e.category}</span> : null}
                                                             </GhostButton>
                                                         </li>
                                                     ))
@@ -1133,7 +1511,7 @@ function PlayChatChrome({
                                                     <>
                                                         <div className="wing-lore-detail-h">{loreSelWorld.title}</div>
                                                         <div className="wing-lore-detail-meta">{loreSelWorld.category}</div>
-                                                        <LoreEntryBody text={loreSelWorld.body} />
+                                                        <LoreEntryBody text={loreSelWorld.body} entries={loreEntries} onJump={jumpToLore} />
                                                     </>
                                                 ) : (
                                                     <p className="wing-muted">Select a lore entry.</p>
@@ -1142,8 +1520,22 @@ function PlayChatChrome({
                                         </div>
                                     </section>
                                 </div>
-                            )}
-                            {leftWingTab === 'ambiance' && (
+                            ) : null}
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'ambiance' && narrowPlay ? (
+                                <SessionCustomization
+                                    phoneLookOnly
+                                    scene={scene}
+                                    chronoState={chronoState}
+                                    sessionPrefs={sessionPrefs}
+                                    turnCount={turnCount}
+                                    onSceneChange={onSceneChange}
+                                    onSceneDisplayChange={onSceneDisplayChange}
+                                    onChronoChange={onChronoChange}
+                                    onSessionPrefsChange={onSessionPrefsChange}
+                                    characters={characters}
+                                />
+                            ) : null}
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'ambiance' && !narrowPlay ? (
                                 <WingAccordion defaultOpenId="layout">
                                     <WingSection id="layout" title="Layout & look" defaultOpen>
                                     <div className="hud-look">
@@ -1231,10 +1623,11 @@ function PlayChatChrome({
                                         onSessionPrefsChange={onSessionPrefsChange}
                                         playBackgroundDataUrl={playBackgroundDataUrl}
                                         setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
+                                        characters={characters}
                                     />
                                 </WingAccordion>
-                            )}
-                            {leftWingTab === 'hard-rules' && (
+                            ) : null}
+                            {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'hard-rules' && (
                                 <PlaySessionRulesScroll apiBase={API_BASE} worldName={worldName} characters={characters} />
                             )}
                         </div>
@@ -1243,19 +1636,23 @@ function PlayChatChrome({
 
             <animated.aside
                 className="play-drawer play-drawer--dock-right glass specular-edge"
-                aria-hidden={!rightWingOpen}
+                aria-hidden={!showRightDrawer && !rightWingOpen}
                 style={{
                     ...rightDrawerSpring,
-                    pointerEvents: rightWingOpen ? 'auto' : 'none',
+                    transform: narrowPlay && (showRightDrawer || rightWingOpen)
+                        ? to([rightDrawerSpring.transform, sheetSwipe.dragY], (t, y) => `${t} translateY(${y}px)`)
+                        : rightDrawerSpring.transform,
+                    pointerEvents: showRightDrawer ? 'auto' : 'none',
                 }}
             >
-                    <div className="play-drawer-inner">
+                    <div
+                        className="play-drawer-inner"
+                        {...(narrowPlay && mobileSheetOpen && showRightDrawer ? sheetSwipe.bind : {})}
+                    >
                         <header className="play-drawer-head">
+                            {renderMobileDrawerBack()}
                             <h2 className="play-drawer-title">
-                                {rightWingTab === 'history' && 'Past'}
-                                {rightWingTab === 'settings' && 'Sampling'}
-                                {rightWingTab === 'vitals' && 'You'}
-                                {rightWingTab === 'memory' && 'Diagnostics'}
+                                {playAroundTitle('right', rightWingTab)}
                             </h2>
                             <ModalCloseButton
                                 className="play-drawer-close"
@@ -1264,7 +1661,7 @@ function PlayChatChrome({
                             />
                         </header>
                         <div className="play-drawer-body">
-                            {rightWingTab === 'history' && (() => {
+                            {showRightDrawer && rightWingTab === 'history' && (() => {
                                     const persistedIds = new Set(
                                         (savedSessions || []).map((s) => s.session_id).filter(Boolean),
                                     );
@@ -1405,7 +1802,7 @@ function PlayChatChrome({
                                     );
                                 })()}
 
-                            {rightWingTab === 'vitals' && (
+                            {showRightDrawer && rightWingTab === 'vitals' && (
                                 charDetail && charDetailHost === 'right' ? (
                                     <CharacterDetailPanel
                                         {...charDetailProps}
@@ -1446,45 +1843,41 @@ function PlayChatChrome({
                                             />
                                         </div>
                                     )}
+                                    <WhatsTrue ledger={ledger} pending={analystPending} />
+                                    <LiveSystems systems={liveSystems} diagnostics={diagnostics} />
                                     <ChronoLiveBlock
                                         chronoState={chronoState}
                                         scene={scene}
                                         sceneDisplay={sceneDisplay}
                                         sessionPrefs={sessionPrefs}
                                         placement="top"
-                                        turnCount={!chaptersEnabled && showTurnCounter ? turnCount : null}
+                                        turnCount={chaptersEnabled || showTurnCounter ? turnCount : null}
+                                        chaptersEnabled={chaptersEnabled}
+                                        chapterTurns={chapterTurns}
+                                        chapterNames={sessionPrefs?.chapter_names}
                                         locationPending={locationPending}
                                         timePending={timePending}
                                         pinsDisabled={pinsDisabled}
                                         onSessionPrefsChange={onSessionPrefsChange}
                                         onChronoChange={onChronoChange}
                                     />
-                                    {chaptersEnabled ? (
-                                        <div className="wing-vitals-meta">
-                                            <div className="wing-subhead">Chapters</div>
-                                            <TurnTracker
-                                                turnCount={turnCount}
-                                                chapterTurns={chapterTurns}
-                                                chapterNames={sessionPrefs?.chapter_names}
-                                            />
-                                        </div>
-                                    ) : null}
                                     </div>
                                 </>
                                 )
                             )}
-                            {rightWingTab === 'memory' && (
+                            {showRightDrawer && rightWingTab === 'memory' && (
                                 <AnalystLogs
                                     diagnostics={diagnostics}
                                     characters={characters}
                                     worldName={worldName}
                                     onOpenStudioCharacter={onOpenStudioCharacter}
                                     pending={analystPending}
+                                    systems={liveSystems}
                                 />
                             )}
-                            {rightWingTab === 'settings' && (
+                            {showRightDrawer && rightWingTab === 'settings' && (
                                 <>
-                                    {onOpenModelSettings ? (
+                                    {onOpenModelSettings && isHostBrowser() ? (
                                         <GhostButton
                                             type="button"
                                             className="wing-linkish wing-inference-open-settings"
@@ -1492,6 +1885,11 @@ function PlayChatChrome({
                                         >
                                             Open model settings
                                         </GhostButton>
+                                    ) : null}
+                                    {!isHostBrowser() ? (
+                                        <p className="wing-muted wing-inference-host-note">
+                                            Model routes and keys are set on the computer running the engine.
+                                        </p>
                                     ) : null}
                                     {routingSummary ? (
                                         <div className="wing-routing-summary" aria-label="Active model routes">
