@@ -6,6 +6,8 @@ import { useNotifications } from '../../context/NotificationContext';
 
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
+import { isHostBrowser } from '../../utils/pairToken';
+import { loadTtsSettings } from '../../utils/speakNarration';
 
 const TIME_PRESETS = [
     { label: 'Frozen (clock off)', value: 'off' },
@@ -52,12 +54,15 @@ export default function SessionCustomization({
     onSessionPrefsChange,
     playBackgroundDataUrl = '',
     setPlayBackgroundDataUrl,
+    characters = [],
+    phoneLookOnly = false,
 }) {
     const { notify } = useNotifications();
     const [prefs, setPrefs] = useState(null);
     const [timeMode, setTimeMode] = useState('pause');
     const [customMinutes, setCustomMinutes] = useState('0');
     const [sceneDraft, setSceneDraft] = useState(scene || '');
+    const [authorNoteDraft, setAuthorNoteDraft] = useState('');
     const [chapterTurnsDraft, setChapterTurnsDraft] = useState(20);
     const [chapterNameDraft, setChapterNameDraft] = useState('');
     const [weatherDraft, setWeatherDraft] = useState('');
@@ -179,7 +184,8 @@ export default function SessionCustomization({
     useEffect(() => {
         setWeatherDraft(String(p.weather ?? sessionPrefs?.weather ?? ''));
         setTempDraft(String(p.temp ?? sessionPrefs?.temp ?? ''));
-    }, [p.weather, p.temp, sessionPrefs?.weather, sessionPrefs?.temp]);
+        setAuthorNoteDraft(String(p.author_note ?? sessionPrefs?.author_note ?? ''));
+    }, [p.weather, p.temp, p.author_note, sessionPrefs?.weather, sessionPrefs?.temp, sessionPrefs?.author_note]);
 
     useEffect(() => {
         setHpColorDraft(hpSaved);
@@ -232,6 +238,138 @@ export default function SessionCustomization({
         notify('World time pace saved', 'success');
     };
 
+    if (phoneLookOnly) {
+        return (
+            <div className="wing-custom-stack wing-custom-stack--phone-look">
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Scene</div>
+                    <input
+                        className="wing-search wing-custom-input"
+                        value={sceneDraft}
+                        onChange={(e) => {
+                            const v = e.target.value;
+                            setSceneDraft(v);
+                            pushPatch({ scene: v });
+                        }}
+                        placeholder="Location or scene title…"
+                        aria-label="Scene name"
+                    />
+                </section>
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">World time</div>
+                    <CustomSelect
+                        value={timeMode}
+                        onChange={(v) => applyTimeMode(v)}
+                        options={TIME_PRESETS}
+                    />
+                    {timeMode === 'custom' ? (
+                        <div className="wing-custom-row">
+                            <input
+                                type="number"
+                                min={0}
+                                max={1440}
+                                className="wing-search wing-custom-input wing-custom-input--narrow"
+                                value={customMinutes}
+                                onChange={(e) => setCustomMinutes(e.target.value)}
+                                aria-label="Minutes advanced per turn"
+                            />
+                            <GhostButton
+                                type="button"
+                                className="wing-custom-apply et-btn--sm"
+                                onClick={applyCustomMinutes}
+                                disabled={!customMinutesDirty}
+                            >
+                                Apply pace
+                            </GhostButton>
+                        </div>
+                    ) : null}
+                </section>
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Weather</div>
+                    <div className="wing-custom-row wing-custom-row--stack">
+                        <input
+                            className="wing-search wing-custom-input"
+                            value={weatherDraft}
+                            onChange={(e) => setWeatherDraft(e.target.value)}
+                            placeholder="Weather"
+                            aria-label="Weather"
+                        />
+                        <input
+                            className="wing-search wing-custom-input"
+                            value={tempDraft}
+                            onChange={(e) => setTempDraft(e.target.value)}
+                            placeholder="Temperature"
+                            aria-label="Temperature"
+                        />
+                    </div>
+                    <GhostButton
+                        type="button"
+                        className="wing-custom-apply et-btn--sm"
+                        onClick={applyAtmosphere}
+                        disabled={!atmosphereDirty}
+                    >
+                        Apply atmosphere
+                    </GhostButton>
+                </section>
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Chapters</div>
+                    <label className="wing-custom-check">
+                        <input
+                            type="checkbox"
+                            checked={chaptersEnabled}
+                            onChange={(e) => toggleChapters(e.target.checked)}
+                        />
+                        <span>Track chapters in this chat</span>
+                    </label>
+                    {chaptersEnabled ? (
+                        <>
+                            <input
+                                className="wing-search wing-custom-input"
+                                value={chapterNameDraft}
+                                onChange={(e) => setChapterNameDraft(e.target.value)}
+                                placeholder="Chapter title"
+                                aria-label="Chapter name"
+                            />
+                            <GhostButton
+                                type="button"
+                                className="wing-custom-apply et-btn--sm"
+                                onClick={applyChapterName}
+                                disabled={!chapterNameDirty}
+                            >
+                                Apply chapter name
+                            </GhostButton>
+                            <input
+                                type="number"
+                                min={1}
+                                max={500}
+                                className="wing-search wing-custom-input wing-custom-input--narrow"
+                                value={chapterTurnsDraft}
+                                onChange={(e) => setChapterTurnsDraft(e.target.value)}
+                                aria-label="Turns per chapter"
+                            />
+                            <GhostButton
+                                type="button"
+                                className="wing-custom-apply et-btn--sm"
+                                onClick={applyChapterPacing}
+                                disabled={!chapterDirty}
+                            >
+                                Apply chapter pacing
+                            </GhostButton>
+                        </>
+                    ) : null}
+                </section>
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Narration length</div>
+                    <CustomSelect
+                        value={p.narration_verbosity || sessionPrefs?.narration_verbosity || 'normal'}
+                        onChange={(v) => pushPatch({ narration_verbosity: v })}
+                        options={VERBOSITY_OPTIONS}
+                    />
+                </section>
+            </div>
+        );
+    }
+
     return (
         <div className="wing-custom-stack">
             <WingSection id="atmosphere" title="Atmosphere">
@@ -247,6 +385,22 @@ export default function SessionCustomization({
                     }}
                     placeholder="Location or scene title…"
                     aria-label="Scene name"
+                />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Author&apos;s note</div>
+                <textarea
+                    className="wing-search wing-custom-input et-home-deploy-note"
+                    value={authorNoteDraft}
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        setAuthorNoteDraft(v);
+                        pushPatch({ author_note: v });
+                    }}
+                    placeholder="How this session should be played. Empty leaves it off."
+                    aria-label="Author's note"
+                    rows={3}
                 />
             </section>
 
@@ -538,7 +692,146 @@ export default function SessionCustomization({
                 </section>
             ) : null}
             </WingSection>
-
+            {isHostBrowser() ? <VoiceSettings notify={notify} characters={characters} /> : null}
         </div>
+    );
+}
+
+function VoiceSettings({ notify, characters = [] }) {
+    const [settings, setSettings] = useState(null);
+    const [voices, setVoices] = useState([]);
+    const [elevenKey, setElevenKey] = useState('');
+    const host = isHostBrowser();
+
+    useEffect(() => {
+        let cancel = false;
+        loadTtsSettings().then((data) => {
+            if (!cancel && data) setSettings(data);
+        }).catch(() => {});
+        return () => { cancel = true; };
+    }, []);
+
+    useEffect(() => {
+        if (!settings?.provider) return;
+        const base = String(API_BASE || '').replace(/\/$/, '');
+        fetch(`${base}/api/tts/voices?provider=${encodeURIComponent(settings.provider)}`)
+            .then((r) => r.json())
+            .then((data) => setVoices(Array.isArray(data.voices) ? data.voices : []))
+            .catch(() => setVoices([]));
+    }, [settings?.provider]);
+
+    const save = async (patch) => {
+        const base = String(API_BASE || '').replace(/\/$/, '');
+        const res = await fetch(`${base}/api/tts/settings`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            notify(typeof data.detail === 'string' ? data.detail : 'Could not save voice', 'error');
+            return;
+        }
+        setSettings(data);
+        setElevenKey('');
+    };
+
+    if (!settings) return null;
+    const voiceOptions = [
+        { value: '', label: 'Default' },
+        ...voices.map((name) => ({ value: name, label: name.includes('|') ? name.split('|')[0] : name })),
+    ];
+    const roster = [];
+    const seen = new Set();
+    for (const person of characters || []) {
+        const name = String(person?.name || '').trim();
+        const key = name.toLowerCase();
+        if (!name || seen.has(key)) continue;
+        seen.add(key);
+        roster.push(name);
+    }
+    const namedVoices = settings.character_voices || {};
+    return (
+        <WingSection id="voice" title="Voice">
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Provider</div>
+                <CustomSelect
+                    value={settings.provider || 'system'}
+                    onChange={(v) => save({ provider: v })}
+                    options={[
+                        { value: 'system', label: 'Windows voice' },
+                        { value: 'openai', label: settings.openai_configured ? 'OpenAI' : 'OpenAI (needs a key)' },
+                        { value: 'elevenlabs', label: settings.elevenlabs_configured ? 'ElevenLabs' : 'ElevenLabs (needs a key)' },
+                    ]}
+                />
+                <div className="hud-audio-label">Read</div>
+                <CustomSelect
+                    value={settings.spans || 'both'}
+                    onChange={(v) => save({ spans: v })}
+                    options={[
+                        { value: 'both', label: 'Narration and speech' },
+                        { value: 'speech', label: 'Spoken lines only' },
+                        { value: 'narration', label: 'Narration only' },
+                    ]}
+                />
+                <label className="wing-custom-check">
+                    <input
+                        type="checkbox"
+                        checked={Boolean(settings.auto_read)}
+                        onChange={(e) => save({ auto_read: e.target.checked })}
+                    />
+                    {' '}Read new replies aloud
+                </label>
+                <div className="hud-audio-label">Narrator voice</div>
+                <CustomSelect
+                    value={settings.narrator_voice || ''}
+                    onChange={(v) => save({ narrator_voice: v })}
+                    options={voiceOptions}
+                />
+                <div className="hud-audio-label">Character voice</div>
+                <CustomSelect
+                    value={settings.character_voice || ''}
+                    onChange={(v) => save({ character_voice: v })}
+                    options={voiceOptions}
+                />
+                {roster.map((name) => (
+                    <div key={name}>
+                        <div className="hud-audio-label">{name}</div>
+                        <CustomSelect
+                            value={namedVoices[name] || ''}
+                            onChange={(v) => {
+                                const next = { ...namedVoices };
+                                if (v) next[name] = v;
+                                else delete next[name];
+                                save({ character_voices: next });
+                            }}
+                            options={[
+                                { value: '', label: 'Shared character voice' },
+                                ...voiceOptions.filter((opt) => opt.value),
+                            ]}
+                        />
+                    </div>
+                ))}
+                {host && settings.provider === 'elevenlabs' ? (
+                    <label className="hud-audio-label">
+                        ElevenLabs key
+                        <input
+                            type="password"
+                            className="wing-search wing-custom-input"
+                            value={elevenKey}
+                            placeholder={settings.elevenlabs_configured ? 'Saved on this computer' : 'Paste a key'}
+                            onChange={(e) => setElevenKey(e.target.value)}
+                            onBlur={() => {
+                                if (elevenKey.trim()) save({ elevenlabs_key: elevenKey.trim() });
+                            }}
+                            autoComplete="off"
+                        />
+                    </label>
+                ) : null}
+                {host && settings.provider === 'openai' && !settings.openai_configured ? (
+                    <p className="wing-muted wing-custom-hint">Set the OpenAI key under Settings, Models. It stays on this computer.</p>
+                ) : null}
+            </section>
+        </WingSection>
     );
 }
