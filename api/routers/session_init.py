@@ -71,6 +71,7 @@ class InitRequest(BaseModel):
     start_weekday: Optional[int] = None
     weather: Optional[str] = None
     temp: Optional[str] = None
+    author_note: Optional[str] = None
 
 
 def _normalize_rp_style(raw: Optional[str]) -> str:
@@ -281,6 +282,10 @@ def run_init_game(req: InitRequest):
         sp["chapters_enabled"] = True
     else:
         sp.setdefault("chapters_enabled", True)
+    if req.author_note is not None:
+        from engine.ooc import normalize_author_note
+
+        sp["author_note"] = normalize_author_note(req.author_note)
     if any(
         v is not None
         for v in (
@@ -301,12 +306,6 @@ def run_init_game(req: InitRequest):
                 temp=req.temp,
             ),
         )
-    if standalone_mode:
-        GAME_SESSION["context"]["standalone"] = True
-        GAME_SESSION["context"]["standalone_world_context"] = (
-            "No world defined. The world and its rules emerge naturally from conversation."
-        )
-        GAME_SESSION["context"]["world_state"] = ""
     if is_character_dm:
         GAME_SESSION["context"]["chat_mode"] = "character_dm"
         GAME_SESSION["context"]["target_character_id"] = target_char_id
@@ -315,34 +314,6 @@ def run_init_game(req: InitRequest):
         GAME_SESSION["context"]["sandbox_world_id"] = sandbox_world_id
         GAME_SESSION["context"]["memory_isolated"] = True
 
-    if req.persona_id:
-        from engine.studio.library_manager import find_persona_by_id
-
-        found = find_persona_by_id(req.persona_id)
-        if not found:
-            raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
-        GAME_SESSION["context"]["persona_id"] = str(req.persona_id)
-        _inject_persona_bootstrap(GAME_SESSION["context"], found.get("character") or {})
-    if standalone_mode:
-        GAME_SESSION["context"]["standalone"] = True
-        GAME_SESSION["context"]["standalone_world_context"] = (
-            "No world defined. The world and its rules emerge naturally from conversation."
-        )
-        GAME_SESSION["context"]["world_state"] = ""
-
-    if req.persona_id:
-        try:
-            from engine.studio.library_manager import find_persona_by_id
-
-            found = find_persona_by_id(req.persona_id)
-            if not found:
-                raise HTTPException(status_code=404, detail=f"Persona '{req.persona_id}' not found")
-            GAME_SESSION["context"]["persona_id"] = str(req.persona_id)
-            _inject_persona_bootstrap(GAME_SESSION["context"], found.get("character") or {})
-        except HTTPException:
-            raise
-        except Exception as ex:
-            raise HTTPException(status_code=500, detail=f"Persona bootstrap failed: {ex}") from ex
     if standalone_mode:
         GAME_SESSION["context"]["standalone"] = True
         GAME_SESSION["context"]["standalone_world_context"] = (
@@ -354,7 +325,12 @@ def run_init_game(req: InitRequest):
     if req.persona_id:
         found = persona_found
         GAME_SESSION["context"]["persona_id"] = str(req.persona_id)
-        _inject_persona_bootstrap(GAME_SESSION["context"], (found or {}).get("character") or {})
+        try:
+            _inject_persona_bootstrap(GAME_SESSION["context"], (found or {}).get("character") or {})
+        except HTTPException:
+            raise
+        except Exception as ex:
+            raise HTTPException(status_code=500, detail=f"Persona bootstrap failed: {ex}") from ex
         persona_display_name = str((((found or {}).get("character") or {}).get("name") or "")).strip()
 
     explicit_player_label = str(req.user_character_label or "").strip()

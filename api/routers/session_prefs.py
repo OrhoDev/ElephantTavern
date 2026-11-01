@@ -41,6 +41,7 @@ def _default_session_prefs() -> Dict[str, Any]:
         "style_steering_enabled": True,
         "inherit_world_style_steering": True,
         "style_steering_refresh_threshold": 3,
+        "author_note": "",
     }
 
 
@@ -62,6 +63,7 @@ SESSION_SCOPED_PREF_KEYS = frozenset({
     "style_steering_enabled",
     "inherit_world_style_steering",
     "style_steering_refresh_threshold",
+    "author_note",
 })
 
 
@@ -146,6 +148,7 @@ class SessionPlayPrefsBody(BaseModel):
     style_steering_enabled: Optional[bool] = None
     inherit_world_style_steering: Optional[bool] = None
     style_steering_refresh_threshold: Optional[int] = None
+    author_note: Optional[str] = None
     advance_chrono_phase: Optional[bool] = None
     token_economy_preset: Optional[str] = None  # ignored; kept so old clients do not 422
 
@@ -195,6 +198,7 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "style_steering_enabled": sp.get("style_steering_enabled", True) is not False,
         "inherit_world_style_steering": sp.get("inherit_world_style_steering", True) is not False,
         "style_steering_refresh_threshold": max(1, min(10, int(sp.get("style_steering_refresh_threshold") or 3))),
+        "author_note": str(sp.get("author_note") or ""),
         "style_steering_pending": _style_pending(ctx),
         "style_steering_refreshed_at": _style_refreshed_at(ctx),
     }
@@ -257,6 +261,10 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         sp["style_steering_enabled"] = bool(body.style_steering_enabled)
     if body.inherit_world_style_steering is not None:
         sp["inherit_world_style_steering"] = bool(body.inherit_world_style_steering)
+    if body.author_note is not None:
+        from engine.ooc import normalize_author_note
+
+        sp["author_note"] = normalize_author_note(body.author_note)
     if body.style_steering_refresh_threshold is not None:
         sp["style_steering_refresh_threshold"] = max(
             1, min(10, int(body.style_steering_refresh_threshold))

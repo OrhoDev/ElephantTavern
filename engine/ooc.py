@@ -1,4 +1,4 @@
-"""Out-of-character player directives (OOC).
+"""Out-of-character player directives (OOC) and the standing session author's note.
 
 Extracted from the player line, injected as <player_directive> for the narrator /
 intent models, and kept out of in-character history / memory ingest.
@@ -97,3 +97,37 @@ def split_player_ooc(raw: str) -> Tuple[str, str]:
 def format_ooc_user_action_placeholder(speaker: str) -> str:
     who = (speaker or "Player").strip() or "Player"
     return f"{who}: (no in-character action — obey <player_directive>)"
+
+
+AUTHOR_NOTE_MAX_CHARS = 2000
+
+
+def normalize_author_note(raw: str) -> str:
+    """Collapse a standing session note. Empty means no note."""
+    text = re.sub(r"\s+", " ", str(raw or "")).strip()
+    return text[:AUTHOR_NOTE_MAX_CHARS]
+
+
+def author_note_from_context(context) -> str:
+    if not isinstance(context, dict):
+        return ""
+    prefs = context.get("session_prefs")
+    if not isinstance(prefs, dict):
+        return ""
+    return normalize_author_note(prefs.get("author_note"))
+
+
+def author_note_prompt_block(context) -> str:
+    """Standing session instruction. A same-turn player_directive still wins."""
+    note = author_note_from_context(context)
+    if not note:
+        return ""
+    from engine.user_input_segments import _escape_xml_text
+
+    return (
+        "<author_note>\n"
+        "Standing instruction for this session. It is not spoken in-world. "
+        "Follow it on every turn. A <player_directive> on this turn overrides it where they conflict.\n"
+        f"{_escape_xml_text(note)}\n"
+        "</author_note>\n"
+    )
