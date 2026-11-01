@@ -1,6 +1,7 @@
 import './playMessagePencil.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
+import PinMessageButton from './PinMessageButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../../utils/turnEditing';
@@ -29,6 +30,9 @@ export default function PlayMessagePencil({
     userOverrideRef,
     onRegenerateUser,
     onPatchAiPanels,
+    turnNumber = null,
+    pinnedMessages = [],
+    onTogglePin = null,
 }) {
     const [open, setOpen] = useState(false);
     const [copied, setCopied] = useState(false);
@@ -97,6 +101,14 @@ export default function PlayMessagePencil({
         <div className={`et-msg-pencil et-msg-pencil--${role}`}>
             {!open ? (
                 <div className="et-msg-pencil__actions">
+                    <PinMessageButton
+                        turn={turnNumber ?? turn?.turn ?? turn?.turn_count}
+                        role={role === 'user' ? 'user' : 'narrator'}
+                        text={copyText}
+                        pins={pinnedMessages}
+                        busy={disabled}
+                        onToggle={onTogglePin}
+                    />
                     <GhostButton
                         type="button"
                         className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"

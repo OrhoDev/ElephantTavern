@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from functools import wraps
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from api.init_runtime import _play_world_id, sanitize_characters_for_client, slice_turn_log_before_turn
 from api.localhost_guard import require_localhost
@@ -68,8 +69,6 @@ from engine.timeline_ops import (
     truncate_turn_log,
     validate_rewind_target,
 )
-from engine.universe_manager import sync_character_progression
-
 router = APIRouter(tags=["session"])
 
 
@@ -174,6 +173,32 @@ def analyst_live_summary(analyst_pipeline: Any, diagnostics: Any = None) -> Dict
     }
 
 
+def _live_ledger(ctx: Dict[str, Any], *, pending: bool) -> Dict[str, Any]:
+    try:
+        from engine.ledger_view import project_play_ledger
+
+        ledger = project_play_ledger(ctx)
+    except Exception:
+        ledger = {"frozen": False, "pending": False, "cards": [], "relations": [], "knowledge": [], "secrets": []}
+    ledger["pending"] = bool(pending) or bool(ledger.get("pending"))
+    return ledger
+
+
+def _live_pins(ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
+    from engine.pins import normalize_pins
+
+    return normalize_pins(ctx.get("important"))
+
+
+def _live_systems(ctx: Dict[str, Any], diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    try:
+        from engine.systems_view import project_play_systems
+
+        return project_play_systems(ctx, diagnostics)
+    except Exception:
+        return {}
+
+
 @router.get("/session/live")
 def session_live() -> Dict[str, Any]:
     """Live session slice for UI sync after deferred analyst completes."""
@@ -216,6 +241,9 @@ def session_live() -> Dict[str, Any]:
         "global_inventory": ctx.get("global_inventory") or [],
         "chrono": ctx.get("chrono") or {},
         "world_state": ctx.get("world_state") or "",
+        "ledger": _live_ledger(ctx, pending=bool(worker_busy)),
+        "systems_live": _live_systems(ctx, turn_diagnostics),
+        "important": _live_pins(ctx),
         "turn_count": int(ctx.get("turn_count") or 0),
         "session_id": GAME_SESSION.get("session_id"),
         "play_profile": ctx.get("play_profile") or "adaptive",
@@ -240,6 +268,8 @@ def session_live() -> Dict[str, Any]:
             "dpr": turn_diagnostics.get("dpr"),
             "analyst_material": turn_diagnostics.get("analyst_material"),
             "analyst_skip": turn_diagnostics.get("analyst_skip"),
+            "social_take": turn_diagnostics.get("social_take"),
+            "social_stage": turn_diagnostics.get("social_stage"),
             "npc_technique_rejections": turn_diagnostics.get("npc_technique_rejections"),
         },
         "pending_analyst": bool(worker_busy),
@@ -309,6 +339,50 @@ def get_session_play_prefs():
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
     return {"status": "ok", "prefs": _play_prefs_from_context(ctx)}
+
+
+class SessionPinsBody(BaseModel):
+    turn: int = Field(..., ge=0)
+    role: str
+    text: str = ""
+    pinned: bool = True
+
+
+@router.post("/session/pins")
+def post_session_pins(body: SessionPinsBody):
+    """Pin or unpin one chat line so it always rides in the narrator prompt."""
+    ctx = GAME_SESSION.get("context")
+    if not ctx:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    try:
+        acquire_session_mutation("pins")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        from engine.pins import toggle_pin
+
+        try:
+            pins = toggle_pin(
+                ctx,
+                turn=body.turn,
+                role=body.role,
+                text=body.text,
+                pinned=body.pinned,
+            )
+        except ValueError as ex:
+            raise HTTPException(status_code=400, detail=str(ex)) from ex
+        try:
+            save_session(
+                ctx,
+                session_id=GAME_SESSION.get("session_id"),
+                label=GAME_SESSION.get("session_label"),
+                turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+            )
+        except Exception as ex:
+            print(f"[API] pins save warning: {ex}")
+        return {"status": "ok", "important": pins}
+    finally:
+        release_session_mutation()
 
 
 @router.post("/session/play_prefs")
@@ -404,14 +478,35 @@ def get_session_tree(session_id: str = ""):
 
 
 @router.get("/sessions/search")
-def search_session_turns(q: str = "", limit: int = 30):
-    """Full-text search over stored turn text (user input + narration)."""
-    from engine.session_store import search_turns
+def search_session_turns(q: str = "", limit: int = 30, scope: str = ""):
+    """Full-text search over stored turn text (user input + narration).
 
+    ``scope=live`` searches only the open session with FTS. The unscoped
+    scan is the library title filter.
+    """
     q = (q or "").strip()
     if not q:
         return {"results": []}
     lim = max(1, min(int(limit), 100))
+    if str(scope or "").strip().lower() == "live":
+        from engine.session_store import search_session_turns as search_one
+
+        sid = str(GAME_SESSION.get("session_id") or "").strip()
+        if not sid:
+            return {"results": []}
+        rows = search_one(sid, q, limit=lim)
+        return {
+            "results": [
+                {
+                    "turn_no": row.get("turn_no"),
+                    "snippet": str(row.get("snippet") or ""),
+                }
+                for row in rows
+                if isinstance(row, dict)
+            ]
+        }
+    from engine.session_store import search_turns
+
     return {"results": search_turns(q, limit=lim)}
 
 
@@ -714,22 +809,3 @@ def migrate_to_event_sourced(body: MigrateEventSourcedBody):
         "memory_mode": "event_sourced",
         "turn_count": turn_no,
     }
-
-
-@router.post("/sync_progression")
-def sync_progression():
-    """Push current session character state into the universe layer."""
-    if "context" not in GAME_SESSION:
-        raise HTTPException(status_code=400, detail="No active session")
-    
-    ctx = GAME_SESSION["context"]
-    world_name = "unknown"
-    if hasattr(ctx.get("state_manager"), "world_name"):
-        world_name = ctx["state_manager"].world_name
-    
-    synced = sync_character_progression(
-        world_name,
-        ctx.get("characters", []),
-        session_id=GAME_SESSION.get("session_id")
-    )
-    return {"status": "synced", "changes": synced}
