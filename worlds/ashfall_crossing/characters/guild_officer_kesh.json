@@ -1,3 +1,7 @@
 {
-  "_link": "guild_officer_kesh"
+  "_link": "guild_officer_kesh",
+  "_patch": {
+    "location": "Crossing Gate",
+    "work_location": "Crossing Gate"
+  }
 }

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "source_mtime": 1791630178.727252,
+  "source_mtime": 1792441456.2468915,
   "entries": [
     {
       "id": "world:setting::33f1510591",
@@ -66,6 +66,28 @@
       "insertion_order": 150,
       "group": "",
       "source": "world:the_glow"
+    },
+    {
+      "id": "lb:imported_notes::bf948bfa42",
+      "title": "Ash Rite",
+      "keys": [],
+      "content": "Travelers leave a pinch of salt at the [[Old Gate]].",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 100,
+      "group": "",
+      "source": "lorebook:imported_notes"
+    },
+    {
+      "id": "lb:imported_notes::15a84dd7c9",
+      "title": "Old Gate",
+      "keys": [],
+      "content": "The gate faces the caldera and the ash wind.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 100,
+      "group": "",
+      "source": "lorebook:imported_notes"
     }
   ],
   "chunks": [
@@ -98,6 +120,18 @@
       "parent_entry_id": "world:the_glow::8a221f892d",
       "text": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
       "token_count": 48
+    },
+    {
+      "chunk_id": "lb:imported_notes::bf948bfa42#0",
+      "parent_entry_id": "lb:imported_notes::bf948bfa42",
+      "text": "Travelers leave a pinch of salt at the [[Old Gate]].",
+      "token_count": 13
+    },
+    {
+      "chunk_id": "lb:imported_notes::15a84dd7c9#0",
+      "parent_entry_id": "lb:imported_notes::15a84dd7c9",
+      "text": "The gate faces the caldera and the ash wind.",
+      "token_count": 11
     }
   ],
   "adjacency": {
@@ -105,6 +139,13 @@
     "world:physics_and_combat::c5a363b3b5": [],
     "world:subspace::5e79f8dd42": [],
     "world:factions::1ddc1037ec": [],
-    "world:the_glow::8a221f892d": []
+    "world:the_glow::8a221f892d": [],
+    "lb:imported_notes::bf948bfa42": [
+      {
+        "target_id": "lb:imported_notes::15a84dd7c9",
+        "weight": 0.7
+      }
+    ],
+    "lb:imported_notes::15a84dd7c9": []
   }
 }

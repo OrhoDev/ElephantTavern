@@ -1,6 +1,12 @@
 {
   "scenarios": [
     {
+      "title": "The Gate Gift",
+      "scenario": "Kesh is on the Crossing Gate counter. Mira is at the Ember Market and was not in this room. A silver cord is on the counter. Kesh calls it a gate-gift. The cord is later gold. Only the people at the counter learn the metal.",
+      "location": "Crossing Gate",
+      "characters": ["Guild Officer Kesh"]
+    },
+    {
       "title": "Ash Arrives",
       "scenario": "Ash drifts over the crossing. The night bell hasn't rung yet, and someone is already arguing about tolls at the gate. Guild scribes scratch ledgers while Free Company mercs spit gray grit and wait.",
       "location": "Crossing Gate",

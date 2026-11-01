@@ -1,6 +1,8 @@
 {
   "_link": "mira_ashford",
   "_patch": {
+    "location": "Ember Market",
+    "work_location": "Ember Market",
     "goals": [
       "Get the player's help on a rim escort before sundown"
     ]

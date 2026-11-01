@@ -1,7 +1,7 @@
 {
   "downtime": {
     "input": "Player sits in awkward silence at the table.",
-    "output": "<narration>\nKim uses the broken end of a drumstick to push an empty sugar packet across the laminate table, while Ramona methodically tears the wet cardboard sleeve off her coffee cup into thin, even strips.\n\nKim Pine: \"If we're just going to sit here breathing secondhand espresso steam for another half hour, someone should tell me, because I left my coat in Stephen's van and the front door keeps blowing open.\"\n\nRamona Flowers: \"The waitress hasn't brought the bill yet.\"\n\nKim Pine: \"That's because Scott hid behind the condiment rack when she walked past with the tray.\"\n</narration>"
+    "output": "<narration>\nKim uses the broken end of a drumstick to push an empty sugar packet across the laminate table, while Ramona methodically tears the wet cardboard sleeve off her coffee cup into thin, even strips.\n\nKim Pine: \"I'm not paying for Scott's extra shot. My coat is still in the van and that door won't stay shut.\"\n\nRamona Flowers: \"The waitress hasn't brought the bill yet.\"\n\nKim Pine: \"That's because Scott hid behind the condiment rack when she walked past with the tray.\"\n</narration>"
   },
   "tier1": {
     "input": "Scott uses Bass Solo Assault on Matthew Patel.",
@@ -9,6 +9,6 @@
   },
   "tier2": {
     "input": "Ramona opens the Subspace Suitcase during an argument.",
-    "output": "<narration>\nRamona yanks the brass zipper across the top of her canvas duffel bag, and a draft of winter air rolls out across the linoleum floor, smelling faintly of subway exhaust and damp wool.\n\nRamona Flowers: \"Give me five minutes, because if I have to stand in this kitchen and listen to you explain the bass solo one more time, I'm throwing the toaster out the window.\"\n\nShe steps one boot into the open lining, drops down past her shoulders, and pulls the zipper shut from the inside.\n</narration>"
+    "output": "<narration>\nRamona yanks the brass zipper across the top of her canvas duffel bag, and a draft of winter air rolls out across the linoleum floor, smelling faintly of subway exhaust and damp wool.\n\nRamona Flowers: \"Give me five minutes. I'm not listening to the bass solo again.\"\n\nShe steps one boot into the open lining, drops down past her shoulders, and pulls the zipper shut from the inside.\n</narration>"
   }
 }
