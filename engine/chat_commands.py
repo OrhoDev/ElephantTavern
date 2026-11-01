@@ -2,7 +2,6 @@ import json
 import re
 
 from engine.context import get_active_character, record_narration_feedback
-from engine.universe_manager import mark_character_dead
 from engine.inventory import (
     add_item,
     lookup_catalog_entry,
@@ -291,6 +290,59 @@ def _parse_quoted_target_payload(rest: str):
     return target, tail
 
 
+def _pop_slash_token(rest: str) -> tuple[str | None, str]:
+    """First quoted or bare token, plus the unparsed remainder."""
+    text = str(rest or "").strip()
+    if not text:
+        return None, ""
+    if text.startswith('"'):
+        end = text.find('"', 1)
+        if end < 1:
+            return None, ""
+        return text[1:end].strip(), text[end + 1:].strip()
+    head, _, tail = text.partition(" ")
+    return head.strip(), tail.strip()
+
+
+def _strip_wrapping_quotes(text: str) -> str:
+    s = str(text or "").strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        return s[1:-1].strip()
+    return s
+
+
+def _roster_name(context, token: str) -> str | None:
+    hit = get_active_character(context, str(token or "").strip())
+    if not hit:
+        return None
+    name = str(hit.get("name") or "").strip()
+    return name or None
+
+
+def _finish_god_op(context, op, turn_events) -> bool:
+    """Apply one God Mode op. Live cards and SQLite stay on that path."""
+    from engine.god_mode import apply_god_ops
+
+    result = apply_god_ops(context, [op])
+    errors = [str(e).strip() for e in (result.get("errors") or []) if str(e).strip()]
+    if errors or not (result.get("applied") or []):
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": errors[0] if errors else "Command did not apply.",
+            })
+        return False
+    if isinstance(context, dict):
+        # persist_turn_from_data pops this and invalidates an in-flight analyst.
+        context["_canon_override_applied"] = True
+    return True
+
+
+def _slash_usage(turn_events, text: str) -> None:
+    if turn_events is not None:
+        turn_events.append({"type": "system", "text": text})
+
+
 _WEEKDAY_ALIASES = {
     "sun": 0, "sunday": 0,
     "mon": 1, "monday": 1,
@@ -413,6 +465,7 @@ _HELP_LINES = [
     "/dead character - drop to 0 HP and remove from scene",
     "/use TechniqueName [action] - declare a named technique this turn",
     "/ooc your instruction - narrator directive for this turn only",
+    "/summary - refresh the extension summary (off unless systems.extension_summary)",
     "/good [world] [N|@N] [refresh] optional note - save liked narration (last turn, or turn N)",
     "/bad [world] [N|@N] [refresh] optional note - disliked sample for the style summary only",
     "/give \"Character Name\" \"Item name\" - add an item",
@@ -422,9 +475,14 @@ _HELP_LINES = [
     "/gadd \"Item name\" - add a global item",
     "/guse \"Item name\" - consume a global item",
     "/time 14:30 - set the world clock",
+    "/pass 8h - advance the clock (30m, 8h, 1h30m)",
     "/day 3 - set the in-world day",
     "/weekday fri - set the weekday anchor",
     "/location Market square - set the scene location (alias /scene, /loc)",
+    "/place \"Character\" location - that character's place, not the scene",
+    "/mood is retired — tone stays in the scene, not a stat",
+    "/rel \"Subject\" \"Object\" predicate [memo] - stance, valence stays neutral",
+    "/combat on|off - set the combat flag",
     "/weather light rain - set weather (empty clears)",
     "/chapter 20 - turns per chapter",
     "/lock time|location - pin clock or scene against auto updates",
@@ -619,6 +677,11 @@ def handle_command(cmd_input, context, turn_events=None):
     command = parts[0]
     rest = parts[1].strip() if len(parts) > 1 else ""
 
+    from engine.extensions.host import dispatch_command
+
+    if dispatch_command(command, rest, context, turn_events):
+        return
+
     if command in ("/help", "/commands", "/?"):
         if turn_events is not None:
             turn_events.append({
@@ -630,8 +693,15 @@ def handle_command(cmd_input, context, turn_events=None):
         if len(math_parts) == 2:
             try:
                 amt = int(math_parts[0])
-                target = get_active_character(context, math_parts[1])
-                if target:
+                target_name = _strip_wrapping_quotes(math_parts[1])
+                target = get_active_character(context, target_name)
+                if not target:
+                    if turn_events is not None:
+                        turn_events.append({
+                            "type": "system",
+                            "text": f"No one named {target_name} is in the scene.",
+                        })
+                elif target:
                     if "Incapacitated" in target["state"].get("conditions",[]): return
                     
                     stats = target["state"]["stats"]
@@ -694,7 +764,9 @@ def handle_command(cmd_input, context, turn_events=None):
             if not spawned:
                 import copy
 
-                context.setdefault("characters", []).append(copy.deepcopy(char))
+                fresh = copy.deepcopy(char)
+                fresh["_presence_origin"] = "spawn"
+                context.setdefault("characters", []).append(fresh)
                 spawned = True
                 try:
                     from engine.memory.policy import is_event_sourced_context
@@ -722,6 +794,7 @@ def handle_command(cmd_input, context, turn_events=None):
                 except Exception:
                     pass
             if spawned:
+                context["_canon_override_applied"] = True
                 allowed = context.setdefault("_turn_allowed_spawns", [])
                 for token in (
                     char.get("character_id"),
@@ -840,12 +913,6 @@ def handle_command(cmd_input, context, turn_events=None):
                             "(not in scene or protected)."
                         ),
                     })
-            if command == "/dead" and removed:
-                try:
-                    world_name = state.world_name if hasattr(state, "world_name") else "jjk"
-                    mark_character_dead(world_name, removed["name"], session_id=context.get("session_id"))
-                except Exception:
-                    pass
         elif turn_events is not None and rest.strip():
             turn_events.append({
                 "type": "system",
@@ -1180,3 +1247,57 @@ def handle_command(cmd_input, context, turn_events=None):
                 turn_events.append({"type": "system", "text": "Location pin released."})
         elif turn_events is not None:
             turn_events.append({"type": "system", "text": "Usage: /unlock time  or  /unlock location"})
+    elif command == "/mood":
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": "Mood is not stored. Tone stays in the scene.",
+            })
+    elif command == "/rel":
+        subject, tail = _pop_slash_token(rest)
+        obj, tail = _pop_slash_token(tail)
+        predicate, memo = _pop_slash_token(tail)
+        memo = _strip_wrapping_quotes(memo)
+        if not subject or not obj or not predicate:
+            _slash_usage(
+                turn_events,
+                'Usage: /rel "Subject" "Object" trusts  (optional memo after the predicate)',
+            )
+        else:
+            subj = _roster_name(context, subject) or subject
+            target = _roster_name(context, obj) or obj
+            op = {
+                "op": "relation",
+                "subject": subj,
+                "object": target,
+                "predicate": predicate,
+            }
+            if memo:
+                op["memo"] = memo
+            op["visibility"] = "public"
+            if _finish_god_op(context, op, turn_events):
+                bit = f"{subj} {predicate} {target}."
+                if memo:
+                    bit = f"{subj} {predicate} {target} ({memo})."
+                _slash_usage(turn_events, bit)
+    elif command == "/place":
+        name, label = _pop_slash_token(rest)
+        label = _strip_wrapping_quotes(label)
+        if not name or not label:
+            _slash_usage(turn_events, 'Usage: /place "Character" back room')
+        else:
+            who = _roster_name(context, name) or name
+            if _finish_god_op(
+                context,
+                {"op": "location", "entity": who, "label": label},
+                turn_events,
+            ):
+                _slash_usage(turn_events, f"{who} place set to {label}.")
+    elif command == "/combat":
+        flag = rest.strip().lower()
+        if flag not in ("on", "off"):
+            _slash_usage(turn_events, "Usage: /combat on  or  /combat off")
+        elif _finish_god_op(
+            context, {"op": "combat", "active": flag == "on"}, turn_events
+        ):
+            _slash_usage(turn_events, f"Combat {flag}.")

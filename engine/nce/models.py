@@ -84,7 +84,7 @@ class NceConfig:
 @dataclass
 class NceInjectionResult:
     """Output of one NCE turn - ready for prompt assembly."""
-    world_block: str            # full gravity-split string for [1] STATIC WORLD STATE
+    world_block: str            # full gravity-split string for <canon>
     immediate_block: str        # depth_0 - placed nearest to user action
     context_block: str          # depth_2
     background_block: str       # depth_4

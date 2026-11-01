@@ -38,6 +38,57 @@ def _lore_key_display_title(key: str) -> str:
     base = str(key).replace("_", " ").strip()
     return base.title() if base else str(key)
 
+def _lore_preview(body: str) -> str:
+    text = str(body or "").strip()
+    return text if len(text) <= 400 else text[:397] + "…"
+
+
+def _lorebook_title(entry: dict, fallback: str) -> str:
+    title = str(entry.get("comment") or entry.get("name") or "").strip()
+    if title:
+        return title
+    keys = entry.get("keys") if entry.get("keys") is not None else entry.get("key")
+    if isinstance(keys, str):
+        keys = [keys]
+    if isinstance(keys, list):
+        for key in keys:
+            text = str(key or "").strip()
+            if text:
+                return text
+    return fallback
+
+
+def _append_imported_lorebook_entries(entries: list, world: str) -> None:
+    """Card lorebooks and Obsidian notes compiled under worlds/<id>/lorebooks."""
+    lb_dir = Path(_PROJECT_ROOT) / "worlds" / world / "lorebooks"
+    if not lb_dir.is_dir():
+        return
+    for path in sorted(lb_dir.glob("*.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for index, raw in enumerate(data.get("entries") or []):
+            if not isinstance(raw, dict) or not raw.get("enabled", True):
+                continue
+            body = str(raw.get("content") or "").strip()
+            if not body:
+                continue
+            title = _lorebook_title(raw, path.stem)
+            entry_id = str(raw.get("id") or f"{path.stem}:{index}").strip()
+            entries.append(
+                {
+                    "id": f"lorebook:{path.stem}:{entry_id}",
+                    "title": title,
+                    "category": "Imported",
+                    "body": body,
+                    "preview": _lore_preview(body),
+                }
+            )
+
+
 _LORE_CATEGORY = {
     "physics": "Lore",
     "soul": "Religion & Soul",
@@ -79,6 +130,7 @@ def get_world_lore(world: str = ""):
                 "preview": preview,
             }
         )
+    _append_imported_lorebook_entries(entries, world)
     chars_path = os.path.join(
         str(_PROJECT_ROOT), "worlds", world, "characters.json"
     )

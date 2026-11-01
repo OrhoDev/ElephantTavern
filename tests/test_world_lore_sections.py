@@ -38,3 +38,32 @@ def test_merge_world_lore_sections_writes_top_level_keys(tmp_path, monkeypatch):
     assert data["setting"] == "Toronto in winter."
     assert "factions" in data
     assert "sections" not in data
+
+
+def test_world_lore_includes_imported_lorebook(tmp_path, monkeypatch):
+    import api.routers.catalog as catalog
+
+    world = tmp_path / "worlds" / "demo"
+    (world / "lorebooks").mkdir(parents=True)
+    (world / "world.json").write_text('{"setting": "A city by the gate."}', encoding="utf-8")
+    (world / "lorebooks" / "notes.json").write_text(
+        json.dumps(
+            {
+                "entries": [
+                    {
+                        "name": "Old Gate",
+                        "content": "The road runs to [[A City By The Gate]] and stops.",
+                        "enabled": True,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(catalog, "_PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(catalog, "_validate_world_slug", lambda slug: slug)
+    out = catalog.get_world_lore("demo")
+    imported = next(row for row in out["entries"] if row["title"] == "Old Gate")
+    assert imported["category"] == "Imported"
+    assert "Old Gate" in imported["preview"] or "road" in imported["body"]
+    assert len(imported["preview"]) <= 400

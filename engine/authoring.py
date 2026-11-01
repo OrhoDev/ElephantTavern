@@ -82,6 +82,23 @@ def expand_dialogue_placeholders(
     return expand_authoring_placeholders(t, user=user, character_name=character_name, world=world)
 
 
+def _example_item_to_line(item: Any) -> str:
+    """One example row → ``Name: words`` or a bare line. Never a Python repr."""
+    if item is None:
+        return ""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, dict):
+        speaker = str(item.get("speaker") or item.get("name") or "").strip()
+        text = str(item.get("text") or item.get("line") or item.get("content") or "").strip()
+        if speaker and text:
+            return f"{speaker}: {text}"
+        if text:
+            return text
+        return ""
+    return str(item).strip()
+
+
 def _coerce_dialogue_examples(raw: Any) -> str:
     """Normalize mes_example / dialogue_templates from string, list, or empty."""
     if raw is None:
@@ -89,14 +106,20 @@ def _coerce_dialogue_examples(raw: Any) -> str:
     if isinstance(raw, str):
         return raw.strip()
     if isinstance(raw, list):
-        lines = [str(x).strip() for x in raw if str(x).strip()]
-        return "\n".join(lines)
+        lines = [_example_item_to_line(x) for x in raw]
+        return "\n".join(line for line in lines if line)
     if isinstance(raw, dict):
+        row = _example_item_to_line(raw)
+        if row and (raw.get("speaker") or raw.get("name")) and (raw.get("text") or raw.get("line")):
+            return row
         # Some imports nest examples under a single key.
         for key in ("lines", "examples", "content", "text"):
             nested = raw.get(key)
-            if nested is not None:
+            if nested is not None and not (
+                key == "text" and (raw.get("speaker") or raw.get("name"))
+            ):
                 return _coerce_dialogue_examples(nested)
+        return row
     return str(raw).strip()
 
 
@@ -396,7 +419,7 @@ def build_npc_voice_reference_block(
     *,
     user: str = "",
     world: str = "",
-    max_chars_per_npc: int = 900,
+    max_chars_per_npc: int = 240,
     cadence: bool = True,
 ) -> str:
     """
@@ -424,20 +447,13 @@ def build_npc_voice_reference_block(
         ex = voice_sample_without_player_lines(ex, user)
         if not ex.strip():
             continue
-        chunk_lines = [
-            f"## {name}",
-            "**Example dialogue (voice guide — match tone and rhythm; write NEW lines for this scene):**\n"
-            f"{ex}",
-        ]
-        sections.append("\n".join(chunk_lines))
+        sections.append(f"## {name}\n{ex}")
     if not sections:
         return ""
     header = (
         "<voice_reference>\n"
-        "Cadence only: vocabulary, rhythm, attitude. Write new lines for this scene.\n"
-        "The sample's topic, place, and objects are not this scene. Answer <user_action>.\n"
-        "This layout is not your reply. Spoken lines in the reply are [[D1:Name]] markers.\n"
-        "Never copy example lines verbatim.\n\n"
+        "Optional cadence only. Write new lines. Do not copy wording or sentence shape.\n"
+        "The sample's topic is not this scene.\n\n"
     )
     return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
 
@@ -687,12 +703,6 @@ def create_world_bundle(
 
     if not (world_dir / "techniques.json").exists():
         write_json_atomic(world_dir / "techniques.json", {}, ensure_ascii=True)
-
-    uni = world_dir / "universe.json"
-    if not uni.exists():
-        from engine.universe_manager import _default_universe
-
-        write_json_atomic(uni, _default_universe(), ensure_ascii=True, default=str)
 
 
 def list_world_ids(include_dm_sandboxes: bool = False) -> List[str]:

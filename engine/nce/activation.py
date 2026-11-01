@@ -7,9 +7,11 @@ the scan buffer; inclusion-group conflicts resolve by insertion order.
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, List, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from engine.nce.models import LoreEntry
+
+_LOREBOOK_PREFIX = "lorebook:"
 
 
 def build_scan_buffer(
@@ -78,6 +80,66 @@ def activate(
                 keyword_hits.append(e)
                 break
     return constants, keyword_hits
+
+
+def lorebook_owner(source: str) -> Optional[str]:
+    """Character key for a bound book. World entries return None."""
+    src = str(source or "").strip()
+    if not src.lower().startswith(_LOREBOOK_PREFIX):
+        return None
+    owner = src.split(":", 1)[1].strip().lower()
+    return owner or None
+
+
+def present_lore_keys(characters: Sequence[dict] | None) -> List[str]:
+    """Ids a live roster row can own a lorebook under."""
+    from engine.authoring import slugify
+
+    out: List[str] = []
+    seen: set[str] = set()
+    for char in characters or []:
+        if not isinstance(char, dict):
+            continue
+        bits = [
+            str(char.get("character_id") or "").strip(),
+            str(char.get("char_key") or "").strip(),
+            slugify(str(char.get("name") or "")),
+        ]
+        for bit in bits:
+            key = bit.lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
+    return out
+
+
+def filter_lorebook_entries(
+    entries: List[LoreEntry],
+    *,
+    present_ids: Iterable[str],
+    mention_text: str,
+    whole_word: bool = False,
+) -> Tuple[List[LoreEntry], List[str]]:
+    """Keep world lore. A character book stays only for its owner, or a user-line key.
+
+    Standing next to someone else does not make their book eligible. Naming a
+    key in the player line still can — that person is being talked about.
+    """
+    present = {str(x).strip().lower() for x in (present_ids or []) if str(x).strip()}
+    mention = str(mention_text or "").lower()
+    kept: List[LoreEntry] = []
+    dropped: List[str] = []
+    for entry in entries:
+        owner = lorebook_owner(getattr(entry, "source", ""))
+        if owner is None or owner in present:
+            kept.append(entry)
+            continue
+        if any(_key_hits(key, mention, whole_word) for key in (entry.keys or [])):
+            kept.append(entry)
+            continue
+        dropped.append(entry.id)
+    return kept, dropped
 
 
 def resolve_inclusion_groups(entries: List[LoreEntry]) -> List[LoreEntry]:

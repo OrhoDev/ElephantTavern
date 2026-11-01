@@ -1,11 +1,26 @@
 """Slash-command behaviours that the live QA gauntlet caught drifting."""
 
 import unittest
+from contextlib import contextmanager
 from unittest.mock import patch
 
 from engine.chat import handle_command
 from engine.context import create_context
 from engine.state_manager import StateManager
+
+
+@contextmanager
+def _god_writes():
+    """Keep canon slash tests off saves/engine.db. Live cards still update."""
+    def _eid(name, **_kwargs):
+        return {"maki zenin": 1, "kim pine": 2}.get(str(name).lower(), 3)
+
+    with patch("engine.god_mode.set_attribute") as set_attribute, \
+         patch("engine.god_mode.set_relation") as set_relation, \
+         patch("engine.god_mode.get_entity_id_by_name", side_effect=_eid), \
+         patch("engine.god_mode.create_entity", return_value=9), \
+         patch("engine.god_mode.ensure_memory_event_id", return_value=None):
+        yield set_attribute, set_relation
 
 
 def _char(name="Maki Zenin", char_id="maki"):
@@ -37,7 +52,7 @@ class TestSlashCommands(unittest.TestCase):
         handle_command("/help", self.context, events)
         self.assertEqual(len(events), 1)
         text = events[0]["text"]
-        for cmd in ("/damage", "/inv", "/condition", "/weather", "/chapter"):
+        for cmd in ("/damage", "/inv", "/condition", "/weather", "/chapter", "/pass", "/mood", "/rel", "/place", "/combat"):
             self.assertIn(cmd, text)
 
     def test_condition_dual_writes_status_and_conditions(self):
@@ -114,6 +129,88 @@ class TestSlashCommands(unittest.TestCase):
                 handle_command('/remove "Maki Zenin"', self.context, events)
         self.assertEqual([c["name"] for c in self.context["characters"]], [])
         self.assertTrue(any("Removed Maki" in e.get("text", "") for e in events))
+
+    def test_mood_command_does_not_store_a_stat(self):
+        events = []
+        handle_command('/mood "Maki Zenin" Annoyed', self.context, events)
+        self.assertNotIn("mood", (self.maki.get("state") or {}).get("status") or {})
+        self.assertTrue(any("not stored" in e.get("text", "") for e in events))
+
+    def test_mood_rejects_someone_not_in_scene(self):
+        events = []
+        with _god_writes() as (set_attribute, _set_relation):
+            handle_command('/mood "Nobody" annoyed', self.context, events)
+        set_attribute.assert_not_called()
+        self.assertNotIn("_canon_override_applied", self.context)
+        self.assertIn("not stored", events[0]["text"])
+
+    def test_rel_records_stance_on_the_live_card(self):
+        kim = _char(name="Kim Pine", char_id="kim_pine")
+        self.context["characters"].append(kim)
+        events = []
+        with _god_writes() as (_set_attribute, set_relation):
+            handle_command(
+                '/rel "Maki Zenin" "Kim Pine" trusts shared the stall',
+                self.context,
+                events,
+            )
+        args, kwargs = set_relation.call_args
+        self.assertEqual(args[0], 1)
+        self.assertEqual(args[1], "trusts")
+        self.assertEqual(args[2], 2)
+        self.assertEqual(kwargs.get("valence"), "neutral")
+        self.assertEqual(kwargs.get("memo"), "shared the stall")
+        self.assertEqual(kwargs.get("source"), "god")
+        self.assertEqual(self.maki["state"]["relationships"]["Kim Pine"], "trusts")
+        self.assertTrue(self.context.get("_canon_override_applied"))
+        self.assertIn("shared the stall", events[0]["text"])
+
+    def test_place_sets_character_location_without_renaming_the_scene(self):
+        kim = _char(name="Kim Pine", char_id="kim_pine")
+        self.context["characters"].append(kim)
+        events = []
+        with _god_writes() as (set_attribute, _set_relation):
+            with patch("engine.presence.boundary.commit_scene_with_side_effects") as scene_writer:
+                handle_command('/place "Maki Zenin" back room', self.context, events)
+                scene_writer.assert_not_called()
+        self.assertEqual(self.context["scene"], "Training hall")
+        self.assertEqual(self.maki["location"]["current"], "back room")
+        self.assertIsNone(kim.get("location"))
+        loc_calls = [
+            call for call in set_attribute.call_args_list
+            if len(call.args) > 2 and call.args[1] == "location.current"
+        ]
+        self.assertEqual(len(loc_calls), 1)
+        self.assertEqual(loc_calls[0].args[2], "back room")
+        self.assertTrue(self.context.get("_canon_override_applied"))
+        self.assertTrue(any("back room" in e.get("text", "") for e in events))
+
+    def test_combat_on_off_uses_the_god_flag(self):
+        events = []
+        with _god_writes():
+            handle_command("/combat on", self.context, events)
+            self.assertTrue(self.context.get("combat_active"))
+            self.assertTrue(self.context.get("_combat_manual"))
+            handle_command("/combat off", self.context, events)
+        self.assertFalse(self.context.get("combat_active"))
+        self.assertNotIn("_combat_manual", self.context)
+        self.assertTrue(any(e.get("text") == "Combat off." for e in events))
+
+    def test_damage_missing_target_names_them(self):
+        events = []
+        handle_command('/damage 15 "Matthew Patel"', self.context, events)
+        self.assertTrue(any("Matthew Patel" in e.get("text", "") for e in events))
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 100)
+
+    def test_spawn_sets_canon_flag(self):
+        self.sm.characters["matthew_patel"] = _char(name="Matthew Patel", char_id="matthew_patel")
+        events = []
+        with patch("engine.memory.policy.is_event_sourced_context", return_value=False):
+            handle_command('/spawn "Matthew Patel"', self.context, events)
+        names = [c["name"] for c in self.context["characters"]]
+        self.assertIn("Matthew Patel", names)
+        self.assertTrue(self.context.get("_canon_override_applied"))
+        self.assertIn("matthew patel", self.context.get("_turn_allowed_spawns") or [])
 
 
 if __name__ == "__main__":

@@ -280,7 +280,6 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "world_rules": wr if isinstance(wr, dict) else {},
         "world_lore": load_world_lore_bundle(world_id),
         "dialogue_exchanges": load_dialogue_exchanges(world_id),
-        "universe": load_universe_file(world_id),
         "locations": load_locations(world_id),
         "secrets": load_secrets(world_id),
         "starting_scenarios": load_scenarios(world_id),
@@ -668,21 +667,6 @@ def save_dialogue_exchanges(world_id: str, entries: List[Dict[str, Any]]) -> Non
         if isinstance(ent, dict)
     )
     write_text_atomic(path, body)
-
-
-def load_universe_file(world_id: str) -> Dict[str, Any]:
-    from engine.universe_manager import get_universe_state
-
-    uni = get_universe_state(world_id, include_play=False)
-    return uni if isinstance(uni, dict) else {}
-
-
-def save_universe_file(world_id: str, data: Dict[str, Any]) -> None:
-    from engine.universe_manager import save_universe_state
-
-    if not isinstance(data, dict):
-        raise ValueError("universe must be a JSON object")
-    save_universe_state(world_id, data)
 
 
 def _slug_location_id(name: str) -> str:

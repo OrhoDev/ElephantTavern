@@ -10,7 +10,6 @@ retriever; Lane A (canon lore) uses the Narrative Context Engine.
 import json
 from pathlib import Path
 
-from engine.universe_manager import apply_universe_to_character, get_universe_state
 from engine.technique_retrieval import TechniqueRetriever
 from engine.dialogue_bank import DialogueExchangeBank
 from engine.catalog_resolve import (
@@ -70,7 +69,6 @@ class StateManager:
         # world_rules = world.json only; lorebooks are NCE/compiler canon, not merged here.
         self.world_rules = dict(wr)
         self.config = self._load_json("config.json")
-        self.universe = get_universe_state(world_name)
         # Lane M - technique BM25 (canon lore is Lane A / NCE).
         self.retriever = (
             TechniqueRetriever(
@@ -193,7 +191,6 @@ class StateManager:
             found_char = None
         if found_char:
             ensure_character_stats(found_char, self.config.get("system_math"))
-            found_char = apply_universe_to_character(self.world_name, found_char)
             ensure_state_inventory(found_char, self.items_catalog)
 
         return found_char
@@ -259,6 +256,8 @@ class StateManager:
         max_token_budget=None,
         forced_entry_ids=None,
         muted_entry_ids=None,
+        present_character_ids=None,
+        mention_text=None,
     ) -> "NceInjectionResult | None":
         """
         Lane A canon retrieval. Returns None when NCE is disabled or unavailable
@@ -274,6 +273,8 @@ class StateManager:
             max_token_budget=max_token_budget,
             forced_entry_ids=forced_entry_ids,
             muted_entry_ids=muted_entry_ids,
+            present_character_ids=present_character_ids,
+            mention_text=mention_text,
         )
 
     def run_retrieval_bundle(
@@ -294,6 +295,9 @@ class StateManager:
         nce_budget_tokens=None,
         forced_entry_ids=None,
         muted_entry_ids=None,
+        include_dialogue=True,
+        present_character_ids=None,
+        mention_text=None,
     ):
         """
         Unified retrieval fan-out for one turn.
@@ -317,16 +321,22 @@ class StateManager:
             max_token_budget=nce_budget_tokens,
             forced_entry_ids=forced_entry_ids,
             muted_entry_ids=muted_entry_ids,
+            present_character_ids=present_character_ids,
+            mention_text=mention_text,
         )
 
-        exchanges = self.select_dialogue_exchanges(
-            active_ids=active_ids or [],
-            state=dialogue_state,
-            tier=dialogue_tier,
-            query_text=query_text,
-            economy=dialogue_economy or {},
-        )
-        dialogue_debug = self.get_dialogue_bank_debug()
+        if include_dialogue:
+            exchanges = self.select_dialogue_exchanges(
+                active_ids=active_ids or [],
+                state=dialogue_state,
+                tier=dialogue_tier,
+                query_text=query_text,
+                economy=dialogue_economy or {},
+            )
+            dialogue_debug = self.get_dialogue_bank_debug()
+        else:
+            exchanges = []
+            dialogue_debug = {"skipped": "unused"}
 
         return {
             "retrieved": retrieved,
@@ -374,7 +384,6 @@ class StateManager:
         """Re-read authored JSON and rebuild FTS in place. Keeps this object identity."""
         self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
-        self.universe = get_universe_state(self.world_name)
         self.reload_lore_index()
         self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         from engine.studio.world_authoring import (

@@ -20,7 +20,12 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from engine.nce.activation import activate, build_scan_buffer, resolve_inclusion_groups
+from engine.nce.activation import (
+    activate,
+    build_scan_buffer,
+    filter_lorebook_entries,
+    resolve_inclusion_groups,
+)
 from engine.nce.compiler import (
     compile_world,
     deserialize_entries,
@@ -114,6 +119,8 @@ class NceEngine:
         forced_entry_ids: Iterable[str] | None = None,
         muted_entry_ids: Iterable[str] | None = None,
         intent_boost_multiplier: float = 1.25,
+        present_character_ids: Iterable[str] | None = None,
+        mention_text: str | None = None,
     ) -> NceInjectionResult:
         if not self.config.enabled:
             return NceInjectionResult.empty(reason="nce_disabled")
@@ -134,6 +141,16 @@ class NceEngine:
             if str(x).strip() and str(x).strip() not in muted_set
         }
         eligible_entries = [e for e in self.entries if e.id not in muted_set]
+        lore_dropped: List[str] = []
+        if present_character_ids is not None:
+            eligible_entries, lore_dropped = filter_lorebook_entries(
+                eligible_entries,
+                present_ids=present_character_ids,
+                mention_text=mention_text or "",
+                whole_word=cfg.match_whole_words,
+            )
+            muted_set |= {str(eid) for eid in lore_dropped if str(eid).strip()}
+            forced_set -= muted_set
 
         scan = build_scan_buffer(history or [], cfg.scan_depth, scene=scene, extras=extras)
 
@@ -158,6 +175,7 @@ class NceEngine:
                     "keyword_hits": [],
                     "intent_forced": intent_forced,
                     "muted_entries": sorted(muted_set),
+                    "lore_ineligible": list(lore_dropped),
                     "groups_resolved_to": [],
                     "direct_hits": [],
                     "graph_hits": [],
@@ -215,6 +233,7 @@ class NceEngine:
             "keyword_hits": [e.id for e in keyword_hits],
             "intent_forced": intent_forced,
             "muted_entries": sorted(muted_set),
+            "lore_ineligible": list(lore_dropped),
             "groups_resolved_to": sorted(gated_ids),
             "direct_hits": list(direct_hits.keys()),
             "graph_hits": sorted(graph_hit_ids),

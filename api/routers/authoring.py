@@ -65,7 +65,7 @@ class AuthoringTechniquesBody(BaseModel):
 def authoring_create_world(body: AuthoringCreateWorld):
     """
     Create worlds/<slug>/ with config.json, world.json, empty characters/techniques,
-    starter examples.json, and universe.json. Pure JSON - no LLM.
+    and starter examples.json. Pure JSON - no LLM.
     """
     slug = _validate_world_slug(body.world_slug)
     root = os.path.join(str(_PROJECT_ROOT), "worlds", slug)

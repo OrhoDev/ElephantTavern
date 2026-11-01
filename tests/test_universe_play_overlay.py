@@ -1,52 +1,88 @@
-"""Play facts stay in SQLite; authored universe.json is not rewritten."""
+"""Play facts stay on the save. A leftover world_play_state row is not a character source."""
 
 import json
 
-from engine.universe_manager import (
-    apply_universe_to_character,
-    get_universe_state,
-    mark_character_dead,
-    save_universe_state,
-    sync_character_progression,
-)
+from engine.chat import handle_command
+from engine.context import create_context
+from engine.memory.schema import ensure_schema, get_db_connection
+from engine.state_manager import StateManager
 
 
-def test_play_death_does_not_mutate_authored_pack(tmp_path, monkeypatch):
-    monkeypatch.setattr("engine.universe_manager.data_root", lambda: tmp_path)
-    world = "play_overlay_world"
-    pack = tmp_path / "worlds" / world / "universe.json"
-    pack.parent.mkdir(parents=True)
-    save_universe_state(world, {"flags": {"authored": True}, "dead_characters": []})
-
-    assert mark_character_dead(world, "Kim Pine", session_id="s1") is True
-    authored = json.loads(pack.read_text(encoding="utf-8"))
-    assert authored.get("dead_characters") == []
-    assert authored.get("flags", {}).get("authored") is True
-
-    studio = get_universe_state(world, include_play=False)
-    assert studio.get("dead_characters") == []
-
-    merged = get_universe_state(world, include_play=True)
-    assert "kim_pine" in merged.get("dead_characters", [])
+def _play_rows():
+    ensure_schema()
+    conn = get_db_connection()
+    try:
+        return [
+            (row["world"], row["state_json"])
+            for row in conn.execute(
+                "SELECT world, state_json FROM world_play_state ORDER BY world"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
 
 
-def test_play_unlocks_apply_without_pack_write(tmp_path, monkeypatch):
-    monkeypatch.setattr("engine.universe_manager.data_root", lambda: tmp_path)
-    world = "play_overlay_unlock"
-    save_universe_state(world, {"flags": {"pack": 1}})
-    synced = sync_character_progression(
-        world,
-        [{"name": "Scott Pilgrim", "state": {"unlocked_techniques": ["Bass Drop"]}}],
-        session_id="s2",
+def test_character_load_ignores_world_play_state():
+    ensure_schema()
+    payload = json.dumps(
+        {
+            "character_overrides": {
+                "kim_pine": {"unlocked_techniques": ["overlay_tech"], "form": "titan"},
+            },
+            "relationship_updates": {"kim_pine": {"Scott": "ex"}},
+            "dead_characters": ["kim_pine"],
+        }
     )
-    assert "scott_pilgrim" in synced
-    pack = json.loads(
-        (tmp_path / "worlds" / world / "universe.json").read_text(encoding="utf-8")
-    )
-    overrides = pack.get("character_overrides") or {}
-    assert "Bass Drop" not in str(overrides)
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            """
+            INSERT INTO world_play_state (world, state_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(world) DO UPDATE SET
+                state_json = excluded.state_json,
+                updated_at = excluded.updated_at
+            """,
+            ("standalone", payload, "2020-01-01T00:00:00"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
-    char = apply_universe_to_character(
-        world, {"name": "Scott Pilgrim", "state": {"unlocked_techniques": []}}
+    sm = StateManager(world_name="standalone", enable_retriever=False)
+    sm.characters["kim_pine"] = {
+        "name": "Kim Pine",
+        "state": {"unlocked_techniques": ["pack_only"]},
+    }
+    char = sm.get_character("Kim Pine")
+    state = char["state"]
+    assert state["unlocked_techniques"] == ["pack_only"]
+    assert state.get("form") != "titan"
+    assert "Scott" not in (state.get("relationships") or {})
+
+
+def test_dead_does_not_write_world_play_state():
+    sm = StateManager(world_name="standalone", enable_retriever=False)
+    kim = {
+        "name": "Kim Pine",
+        "character_id": "kim_pine",
+        "state": {
+            "stats": {"hp": 100, "max_hp": 100},
+            "conditions": [],
+        },
+    }
+    context = create_context(
+        state_manager=sm,
+        characters=[kim],
+        user_character="someone_else",
+        scene="The pit",
+        mode="api",
     )
-    assert "Bass Drop" in (char.get("state") or {}).get("unlocked_techniques", [])
+    before = _play_rows()
+    events = []
+    handle_command("/dead Kim Pine", context, events)
+    assert kim["state"]["stats"]["hp"] == 0
+    assert "Incapacitated" in kim["state"]["conditions"]
+    assert kim not in context["characters"]
+    assert events and "defeated" in events[0]["text"]
+    assert _play_rows() == before

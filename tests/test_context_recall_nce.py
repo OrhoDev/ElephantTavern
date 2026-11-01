@@ -191,6 +191,9 @@ def test_nce_world_and_immediate_lore_are_injected():
     assert "Ancient oath binds this glade." in prompt
     assert "<immediate_lore>" in prompt
     assert "Shards of old vows" in prompt
+    assert prompt.find("<canon>") < prompt.find("<history>")
+    assert prompt.find("</history>") < prompt.find("<immediate_lore>")
+    assert prompt.find("<immediate_lore>") < prompt.find("<turn_frame>")
     assert context.get("nce_active") == [{"chunk_id": "oath#0"}]
 
 
