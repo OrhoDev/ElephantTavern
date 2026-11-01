@@ -11,8 +11,12 @@ function sectionLabel(key) {
 }
 
 function previewText(text, max = 100) {
-    const s = String(text || '');
-    return s.length > max ? `${s.slice(0, max)}…` : s;
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (s.length <= max) return s;
+    const slice = s.slice(0, max);
+    const space = slice.lastIndexOf(' ');
+    const cut = space > Math.floor(max * 0.6) ? slice.slice(0, space) : slice;
+    return `${cut.trim()}…`;
 }
 
 function formatTags(tags) {
@@ -107,6 +111,8 @@ export default function ArchitectPendingPanel({
     schemaSuggest = [],
     techniqueSuggest = [],
     itemSuggest = [],
+    locationSuggest = [],
+    characterSuggest = [],
     onAcceptSection,
     onDismissSection,
     onAcceptAllSections,
@@ -118,6 +124,12 @@ export default function ArchitectPendingPanel({
     onAcceptItem,
     onDismissItem,
     onAcceptAllItems,
+    onAcceptLocation,
+    onDismissLocation,
+    onAcceptAllLocations,
+    onAcceptCharacter,
+    onDismissCharacter,
+    onAcceptAllCharacters,
     onDismissAll,
     acceptBusy = false,
     formFilled = false,
@@ -139,11 +151,13 @@ export default function ArchitectPendingPanel({
     const hasSchema = schemaSuggest.length > 0;
     const hasTechniques = techniqueSuggest.length > 0;
     const hasItems = itemSuggest.length > 0;
-    const hasAny = hasDraft || hasSections || hasSchema || hasTechniques || hasItems;
+    const hasLocations = locationSuggest.length > 0;
+    const hasCharacters = characterSuggest.length > 0;
+    const hasAny = hasDraft || hasSections || hasSchema || hasTechniques || hasItems || hasLocations || hasCharacters;
 
     if (!hasAny) return null;
 
-    const pendingCount = sections.length + schemaSuggest.length + techniqueSuggest.length + itemSuggest.length;
+    const pendingCount = sections.length + schemaSuggest.length + techniqueSuggest.length + itemSuggest.length + locationSuggest.length + characterSuggest.length;
     return (
         <section className="et-studio-section et-studio-architect-pending">
             <div className="et-studio-architect-pending__header">
@@ -250,6 +264,56 @@ export default function ArchitectPendingPanel({
                                 acceptLabel="Add field"
                                 onAccept={onAddSchemaField ? () => onAddSchemaField(s, i) : null}
                                 onDismiss={onDismissSchema ? () => onDismissSchema(i) : null}
+                            />
+                        ))}
+                    </EtRowList>
+                </div>
+            ) : null}
+
+            {hasLocations ? (
+                <div className="et-studio-architect-pending__block">
+                    <BlockHeader
+                        label="Locations"
+                        count={locationSuggest.length}
+                        onAcceptAll={onAcceptAllLocations}
+                        acceptAllLabel="Add all"
+                        acceptBusy={acceptBusy}
+                    />
+                    <EtRowList className="et-architect-suggest-list">
+                        {locationSuggest.map((row, i) => (
+                            <SuggestionRow
+                                key={`${row.name}-${i}`}
+                                title={row.name}
+                                trail={row.parent || null}
+                                preview={previewText(row.description, 90) || null}
+                                acceptLabel="Add location"
+                                onAccept={onAcceptLocation ? () => onAcceptLocation(row, i) : null}
+                                onDismiss={onDismissLocation ? () => onDismissLocation(i) : null}
+                            />
+                        ))}
+                    </EtRowList>
+                </div>
+            ) : null}
+
+            {hasCharacters ? (
+                <div className="et-studio-architect-pending__block">
+                    <BlockHeader
+                        label="Characters"
+                        count={characterSuggest.length}
+                        onAcceptAll={onAcceptAllCharacters}
+                        acceptAllLabel="Stage all"
+                        acceptBusy={acceptBusy}
+                    />
+                    <EtRowList className="et-architect-suggest-list">
+                        {characterSuggest.map((row, i) => (
+                            <SuggestionRow
+                                key={`${row.name}-${i}`}
+                                title={row.name}
+                                trail={row.personality ? previewText(row.personality, 40) : null}
+                                preview={previewText(row.background, 90) || null}
+                                acceptLabel="Stage character"
+                                onAccept={onAcceptCharacter ? () => onAcceptCharacter(row, i) : null}
+                                onDismiss={onDismissCharacter ? () => onDismissCharacter(i) : null}
                             />
                         ))}
                     </EtRowList>

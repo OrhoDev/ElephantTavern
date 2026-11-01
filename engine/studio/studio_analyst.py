@@ -8,7 +8,17 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+ArchitectProgressFn = Optional[Callable[[Dict[str, Any]], None]]
+
+_EXTRACT_PROGRESS_MESSAGES = (
+    "Assembling world…",
+    "Extracting locations…",
+    "Drafting characters…",
+    "Cataloging items and techniques…",
+    "Writing lore sections…",
+)
 
 import requests
 
@@ -299,6 +309,22 @@ def _sanitize_relationships(rel: Any, seed: str) -> List[Dict[str, str]]:
     return out[:12]
 
 
+def _resolve_architect_seed(seed: str) -> Tuple[str, str]:
+    """Expand https links. A failed fetch returns an error and must not reach the model."""
+    from engine.studio.seed_fetch import expand_seed_urls, extract_seed_urls
+
+    raw = str(seed or "")
+    if not extract_seed_urls(raw):
+        return raw, ""
+    expanded = expand_seed_urls(raw)
+    if expanded.get("blocked") or not expanded.get("fetched_any"):
+        fetches = expanded.get("fetches") or []
+        errs = [str(row.get("error") or "").strip() for row in fetches if not row.get("ok")]
+        msg = " ".join(err for err in errs if err) or "Could not fetch. Paste the page."
+        return "", msg
+    return str(expanded.get("seed") or ""), ""
+
+
 def run_character_analyst(
     seed: str,
     world_id: Optional[str],
@@ -306,6 +332,7 @@ def run_character_analyst(
     *,
     api_key_override: Optional[str] = None,
 ) -> Dict[str, Any]:
+    seed, seed_error = _resolve_architect_seed(seed)
     tier = resolve_studio_tier(api_key_override)
     empty = {
         "name": "",
@@ -318,14 +345,19 @@ def run_character_analyst(
         "world_fields": {},
         "suggested_relationships": [],
     }
+    if seed_error:
+        empty["seed_error"] = seed_error
+        return empty
 
     schema_fmt = ", ".join(schema_fields) if schema_fields else "(none)"
     from engine.context.prompt_system import get_prose_craft_authoring_prompt
 
     craft = get_prose_craft_authoring_prompt().strip()
     system_a = (
-        "You are a character extraction system for a roleplay engine.\n"
-        "Return JSON only, no markdown fences, no commentary.\n\n"
+        "You turn an author's description into a character an author could have written by hand.\n"
+        "Return JSON only, no markdown fences, no commentary.\n"
+        "You may write any character field the author could write.\n"
+        "Keep their facts. Add only what follows from what they wrote.\n\n"
         f"{craft}"
     )
 
@@ -349,13 +381,13 @@ World schema fields to extract (only if clearly present in the description; omit
 {schema_fmt}
 
 Grounding rules:
-- Fill as many fields as possible from the seed text.
-- Do not invent facts not present in the seed.
+- Fill every field an author could fill for this character: name, appearance, personality, speaking style, background, an opening line, world fields that are present, and relationships that are stated.
+- Do not add a past, a relationship, a place, or a trait the description does not contain or directly imply.
 - Do not extract inventory, items, techniques, abilities, goals, or enemies — those are authored separately.
 - Use concise, concrete relationship labels for suggested_relationships (examples: "Begrudging Girlfriend", "Older Brother", "Sworn Rival"), not sentence fragments.
-- Only include suggested_relationships when relationships are explicitly stated in the seed.
-- Only include example_dialogue when sample dialogue is explicitly present in the seed.
-- If first_message is not explicit, infer an in-character opener with brief action prose + speech from provided traits only.
+- Only include suggested_relationships when a relationship is stated or unmistakable from the description.
+- Only include example_dialogue when sample dialogue is present in the description.
+- If first_message is not written out, write an in-character opener from the traits that are present, with brief action prose and speech.
 - For first_message: mixed plain prose and quoted spoken lines only (no *asterisk* action wrappers). Never wrap the entire first_message in outer quotation marks.
 - When writing first_message or example_dialogue, follow PROSE CRAFT above.'''
 
@@ -458,6 +490,135 @@ _DISALLOWED_LORE_SECTION_KEYS = frozenset({"subspace", "the_glow"})
 _DEPRECATED_LORE_SECTION_KEYS = frozenset({"locations", "items_and_inventory"})
 
 
+def _author_notes_fallback(seed: str) -> bool:
+    """Short notes can backfill a draft. A fetched article must not be pasted into lore."""
+    text = str(seed or "").strip()
+    return bool(text) and len(text) <= 1800
+
+
+def _locations_from_prose(text: str) -> List[Dict[str, str]]:
+    rows: List[Dict[str, str]] = []
+    for line in str(text or "").splitlines():
+        cleaned = re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip()
+        if not cleaned:
+            continue
+        parts = re.split(r"\s+(?:—|–|:)\s+|\s+-\s+", cleaned, maxsplit=1)
+        name = parts[0].strip()
+        desc = parts[1].strip() if len(parts) > 1 else ""
+        if not name or len(name) > 120:
+            continue
+        rows.append({"name": name, "parent": "", "description": desc[:500]})
+    return rows
+
+
+def _architect_progress(on_progress: ArchitectProgressFn, event: Dict[str, Any]) -> None:
+    if not on_progress:
+        return
+    try:
+        on_progress(event)
+    except Exception:
+        pass
+
+
+def _dedupe_location_names(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """Drop shorter names contained in a longer place (New Vegas vs New Vegas Strip)."""
+    ordered = sorted(rows, key=lambda row: len(str(row.get("name") or "")), reverse=True)
+    kept: List[Dict[str, str]] = []
+    kept_names: List[str] = []
+    for row in ordered:
+        name = str(row.get("name") or "").strip()
+        folded = name.casefold()
+        if not folded:
+            continue
+        if any(folded != other and folded in other for other in kept_names):
+            continue
+        replace = [other for other in kept_names if other != folded and other in folded]
+        if replace:
+            kept = [r for r in kept if str(r.get("name") or "").strip().casefold() not in replace]
+            kept_names = [str(r.get("name") or "").strip().casefold() for r in kept]
+        kept.append(row)
+        kept_names.append(folded)
+        if len(kept) >= 12:
+            break
+    return kept
+
+
+def _collapse_physics_lore_sections(sections: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    """One combat/rules block — not physics, combat, and physics_and_combat together."""
+    by_key = {str(row.get("key") or ""): row for row in sections if str(row.get("key") or "")}
+    if "physics_and_combat" in by_key:
+        return [row for row in sections if str(row.get("key") or "") not in ("physics", "combat")]
+    if "physics" in by_key and "combat" in by_key:
+        merged = "\n\n".join(
+            part for part in (
+                str(by_key["physics"].get("text") or "").strip(),
+                str(by_key["combat"].get("text") or "").strip(),
+            ) if part
+        )
+        out = [row for row in sections if str(row.get("key") or "") not in ("physics", "combat")]
+        out.append({"key": "physics_and_combat", "text": merged})
+        return out
+    return sections
+
+
+def _coerce_suggested_locations(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
+    rows: List[Dict[str, str]] = []
+    raw = parsed.get("suggested_locations")
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str):
+                name = item.strip()
+                if name:
+                    rows.append({"name": name[:120], "parent": "", "description": ""})
+                continue
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            rows.append({
+                "name": name[:120],
+                "parent": str(item.get("parent") or "").strip()[:120],
+                "description": str(item.get("description") or "").strip()[:500],
+            })
+    for section in parsed.get("lore_sections") or []:
+        if isinstance(section, dict) and str(section.get("key") or "").strip() == "locations":
+            rows.extend(_locations_from_prose(section.get("text") or ""))
+    seen = set()
+    unique: List[Dict[str, str]] = []
+    for row in rows:
+        key = row["name"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(row)
+    return _dedupe_location_names(unique)
+
+
+def _coerce_suggested_characters(raw: Any) -> List[Dict[str, str]]:
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, str]] = []
+    seen = set()
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        out.append({
+            "name": name[:120],
+            "appearance": str(item.get("appearance") or "").strip()[:600],
+            "personality": str(item.get("personality") or "").strip()[:400],
+            "speaking_style": str(item.get("speaking_style") or "").strip()[:300],
+            "background": str(item.get("background") or "").strip()[:800],
+        })
+        if len(out) >= 8:
+            break
+    return out
+
+
 def _sanitize_lore_sections(rows: List[Dict[str, str]]) -> List[Dict[str, str]]:
     """Merge disallowed section keys (e.g. from example prose) into physics."""
     extras: List[str] = []
@@ -499,6 +660,8 @@ def _coerce_lore_sections(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
         body = str(text or "").strip()
         if not k or not body or k in seen or k in _DEPRECATED_LORE_SECTION_KEYS:
             return
+        if k not in PRESET_LORE_SECTION_KEYS and k not in _DISALLOWED_LORE_SECTION_KEYS:
+            return
         seen.add(k)
         rows.append({"key": k, "text": body})
 
@@ -514,7 +677,7 @@ def _coerce_lore_sections(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
                 _add(f"section_{len(rows)}", it)
 
     if rows:
-        return _sanitize_lore_sections(rows)
+        return _collapse_physics_lore_sections(_sanitize_lore_sections(rows))
 
     chunks = parsed.get("lore_chunks")
     if not isinstance(chunks, list):
@@ -528,7 +691,7 @@ def _coerce_lore_sections(parsed: Dict[str, Any]) -> List[Dict[str, str]]:
             continue
         preset = PRESET_LORE_SECTION_KEYS[i] if i < len(PRESET_LORE_SECTION_KEYS) else f"section_{i}"
         _add(preset, text)
-    return _sanitize_lore_sections(rows)
+    return _collapse_physics_lore_sections(_sanitize_lore_sections(rows))
 
 
 def _coerce_ability_tiers(raw: Any) -> List[Dict[str, Any]]:
@@ -845,7 +1008,495 @@ def merge_item_suggestion(base: Dict[str, Any], patch: Dict[str, Any]) -> Dict[s
     return out
 
 
-def run_world_analyst(seed: str, world_id: str, *, api_key_override: Optional[str] = None) -> Dict[str, Any]:
+def _page_batches(pages: List[Dict[str, str]], *, max_chars: int = 10000) -> List[List[Dict[str, str]]]:
+    batches: List[List[Dict[str, str]]] = []
+    current: List[Dict[str, str]] = []
+    size = 0
+    for page in pages:
+        text = str(page.get("text") or "")
+        if current and size + len(text) > max_chars:
+            batches.append(current)
+            current = []
+            size = 0
+        current.append(page)
+        size += len(text)
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _join_pages(pages: List[Dict[str, str]]) -> str:
+    blocks = []
+    for page in pages:
+        title = str(page.get("title") or "").strip()
+        text = str(page.get("text") or "").strip()
+        if not text:
+            continue
+        blocks.append(f"## {title}\n\n{text}" if title else text)
+    return "\n\n".join(blocks)
+
+
+_MULTI_NAME_RE = re.compile(r"\b[A-Z][a-zA-Z'’\-]+(?:\s+[A-Z][a-zA-Z'’\-]+){1,3}")
+_SINGLE_NAME_RE = re.compile(r"\b[A-Z][a-zA-Z'’\-]+\b")
+_NAME_STOP = frozenset({
+    "The", "A", "An", "Of", "And", "In", "On", "For", "To", "From", "With", "By",
+})
+_NAME_ALLOW = frozenset({"hp", "mp", "energy", "stamina", "mana"})
+# Ordinary sentence words. Invented proper names such as Eldoria are not in this set.
+_COMMON_CAPS = frozenset({
+    "After", "Before", "During", "When", "While", "Where", "Then", "There",
+    "These", "Those", "This", "That", "They", "Their", "She", "Her", "His",
+    "Him", "He", "It", "Its", "We", "You", "Your", "Our", "But", "Or", "If",
+    "So", "As", "At", "Into", "Over", "Under", "Across", "Through", "Without",
+    "Within", "Upon", "About", "Above", "Below", "Between", "Among", "Because",
+    "Since", "Until", "Although", "Though", "However", "Meanwhile", "Later",
+    "Once", "Here", "Now", "People", "Magic", "Mages", "Mage", "Spell", "Spells",
+    "World", "Power", "Powers", "Battle", "Combat", "War", "Time", "Years",
+    "Most", "Many", "Some", "Other", "Another", "Every", "Each", "Both", "All",
+    "One", "Two", "First", "Last", "New", "Old", "Great", "Long", "Young",
+    "Ancient", "Northern", "Southern", "Eastern", "Western",
+})
+
+
+def _corpus_blob(pages: List[Dict[str, str]]) -> str:
+    parts = []
+    for page in pages:
+        parts.append(str(page.get("title") or ""))
+        parts.append(str(page.get("text") or ""))
+    return "\n".join(parts).casefold()
+
+
+def _name_attested(name: str, corpus: str) -> bool:
+    token = str(name or "").strip()
+    if len(token) < 2:
+        return False
+    return token.casefold() in corpus
+
+
+def _unattested_names(text: str, corpus: str) -> List[str]:
+    """Proper names the crawl never contained.
+
+    Multi-word titles (Arcane Pulse, Era Meteor Shower) and uncommon single
+    capitals (Eldoria) count. Ordinary sentence words do not, so a paragraph
+    that only uses names from the crawl is kept.
+    """
+    raw = str(text or "")
+    bad: List[str] = []
+    seen: set[str] = set()
+    covered: List[Tuple[int, int]] = []
+
+    def _keep(token: str) -> None:
+        folded = token.casefold()
+        if folded in seen or folded in corpus or folded in _NAME_ALLOW:
+            return
+        seen.add(folded)
+        bad.append(token)
+
+    for match in _MULTI_NAME_RE.finditer(raw):
+        covered.append(match.span())
+        token = " ".join(part for part in match.group().split() if part not in _NAME_STOP).strip()
+        if len(token) < 4:
+            continue
+        _keep(token)
+    for match in _SINGLE_NAME_RE.finditer(raw):
+        if any(start <= match.start() < end for start, end in covered):
+            continue
+        token = match.group()
+        if len(token) < 4 or token in _NAME_STOP or token in _COMMON_CAPS:
+            continue
+        _keep(token)
+    return bad
+
+
+# Wiki category labels and gear buckets. A page can mention them without them being a thing.
+_GENERIC_ENTITY_NAMES = frozenset({
+    "apparel", "chem", "chems", "implant", "implants", "armor", "armour",
+    "weapon", "weapons", "ammo", "ammunition", "consumable", "consumables",
+    "companion", "companions", "perk", "perks", "quest", "quests",
+    "skill book", "skill books", "aid", "junk", "misc", "miscellaneous",
+    "item", "items", "ability", "abilities",
+    "object", "developer", "publisher", "platform", "genre", "system",
+    "edition", "feature", "expansion", "scenario", "game", "designer",
+    "composer", "engine", "series", "director", "writer", "producer",
+    "programmer", "artist", "release date", "release", "modes", "mode",
+    "distributor", "based on", "media type",
+})
+_META_PHRASES = (
+    "you are a world builder",
+    "extracting lore",
+    "world-building extraction",
+    "players can",
+    "the player",
+    "player can",
+    "prototype build",
+    "cut content",
+    "this article",
+    "this page",
+)
+_PROSE_STOP = frozenset({
+    "that", "this", "with", "from", "have", "been", "were", "they", "their",
+    "which", "when", "where", "what", "into", "over", "under", "also", "such",
+    "than", "then", "them", "some", "more", "most", "only", "just", "like",
+    "used", "using", "does", "each", "other", "about", "after", "before",
+    "still", "very", "your", "there", "here", "would", "could", "should",
+    "while", "because", "through", "between", "against", "within", "without",
+})
+_SUPPORT_RATIO = 0.6
+
+
+def _content_tokens(text: str) -> List[str]:
+    return [
+        token for token in re.findall(r"[a-z0-9']+", str(text or "").casefold())
+        if len(token) > 3 and token not in _PROSE_STOP
+    ]
+
+
+def _has_meta_phrase(text: str) -> bool:
+    folded = str(text or "").casefold()
+    return any(phrase in folded for phrase in _META_PHRASES)
+
+
+def _best_page_text(name: str, pages: List[Dict[str, str]]) -> str:
+    """The page that is about this name, else the page that mentions it most."""
+    folded = str(name or "").strip().casefold()
+    if not folded:
+        return ""
+    titled = ""
+    mention = ""
+    mention_count = 0
+    for page in pages:
+        title = str(page.get("title") or "")
+        text = str(page.get("text") or "")
+        blob = f"{title}\n{text}"
+        if folded in title.casefold():
+            if len(blob) > len(titled):
+                titled = blob
+            continue
+        count = text.casefold().count(folded)
+        if count > mention_count:
+            mention_count = count
+            mention = blob
+    return titled or mention
+
+
+def _prose_supported(prose: str, support: str) -> bool:
+    """True when this sentence is carried by one page, not by words gathered from the whole crawl."""
+    raw = str(prose or "").strip()
+    if not raw:
+        return True
+    if _has_meta_phrase(raw):
+        return False
+    body = str(support or "")
+    if not body:
+        return False
+    if _unattested_names(raw, body.casefold()):
+        return False
+    tokens = _content_tokens(raw)
+    if not tokens:
+        return raw.casefold() in body.casefold()
+    folded = body.casefold()
+    hits = sum(1 for token in tokens if token in folded)
+    return (hits / len(tokens)) >= _SUPPORT_RATIO
+
+
+def _clear_unsupported_fields(row: Dict[str, Any], keys: Tuple[str, ...], support: str) -> Dict[str, Any]:
+    out = dict(row)
+    for key in keys:
+        if not _prose_supported(str(out.get(key) or ""), support):
+            out[key] = ""
+    return out
+
+
+def _is_generic_entity_name(name: str) -> bool:
+    return str(name or "").strip().casefold() in _GENERIC_ENTITY_NAMES
+
+
+def _relocate_companion_items(package: Dict[str, Any]) -> None:
+    """A companion is a character. The item list is for carried objects."""
+    items: List[Dict[str, Any]] = []
+    characters = [dict(row) for row in (package.get("suggested_characters") or []) if isinstance(row, dict)]
+    known = {str(row.get("name") or "").strip().casefold() for row in characters}
+    for row in package.get("suggested_items") or []:
+        if not isinstance(row, dict):
+            continue
+        slot = str(row.get("slot") or "").strip().casefold()
+        if slot != "companion":
+            items.append(row)
+            continue
+        name = str(row.get("name") or "").strip()
+        if name and name.casefold() not in known:
+            characters.append({
+                "name": name,
+                "appearance": "",
+                "personality": "",
+                "speaking_style": "",
+                "background": str(row.get("description") or row.get("prompt_blurb") or "").strip(),
+            })
+            known.add(name.casefold())
+    package["suggested_items"] = items
+    package["suggested_characters"] = characters
+
+
+def _supported_sentences(text: str, pages: List[Dict[str, str]]) -> str:
+    kept: List[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", str(text or "").strip()):
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        if any(_prose_supported(sentence, f"{page.get('title') or ''}\n{page.get('text') or ''}") for page in pages):
+            kept.append(sentence)
+    return " ".join(kept).strip()
+
+
+def _ground_world_package(package: Dict[str, Any], pages: List[Dict[str, str]]) -> Dict[str, Any]:
+    """Drop names the crawl never contained, and prose a single page does not support."""
+    corpus = _corpus_blob(pages)
+    draft = package.get("world_draft") if isinstance(package.get("world_draft"), dict) else {}
+    for key in ("suggested_world_name", "intro_message", "system_directive", "narrator_style"):
+        value = str(draft.get(key) or "")
+        if _unattested_names(value, corpus) or not any(
+            _prose_supported(value, f"{page.get('title') or ''}\n{page.get('text') or ''}")
+            for page in pages
+        ):
+            draft[key] = ""
+    package["world_draft"] = draft
+    package["suggested_techniques"] = [
+        row for row in (package.get("suggested_techniques") or [])
+        if _name_attested(str(row.get("name") or ""), corpus)
+        and not _is_generic_entity_name(str(row.get("name") or ""))
+    ]
+    package["suggested_items"] = [
+        row for row in (package.get("suggested_items") or [])
+        if _name_attested(str(row.get("name") or ""), corpus)
+        and not _is_generic_entity_name(str(row.get("name") or ""))
+    ]
+    package["suggested_locations"] = [
+        row for row in (package.get("suggested_locations") or [])
+        if _name_attested(str(row.get("name") or ""), corpus)
+        and not _is_generic_entity_name(str(row.get("name") or ""))
+    ]
+    package["suggested_characters"] = [
+        row for row in (package.get("suggested_characters") or [])
+        if _name_attested(str(row.get("name") or ""), corpus)
+        and not _is_generic_entity_name(str(row.get("name") or ""))
+    ]
+    package["suggested_schema_fields"] = [
+        row for row in (package.get("suggested_schema_fields") or [])
+        if _name_attested(str(row.get("name") or ""), corpus)
+        and not _is_generic_entity_name(str(row.get("name") or ""))
+    ]
+    _relocate_companion_items(package)
+    technique_keys = (
+        "description", "root_concept", "mechanism", "output", "limitation", "cost", "requirements",
+    )
+    package["suggested_techniques"] = [
+        _clear_unsupported_fields(row, technique_keys, _best_page_text(str(row.get("name") or ""), pages))
+        for row in package["suggested_techniques"]
+        if isinstance(row, dict)
+    ]
+    package["suggested_items"] = [
+        _clear_unsupported_fields(
+            row,
+            ("description", "prompt_blurb", "effects", "slot"),
+            _best_page_text(str(row.get("name") or ""), pages),
+        )
+        for row in package["suggested_items"]
+        if isinstance(row, dict)
+    ]
+    package["suggested_locations"] = [
+        _clear_unsupported_fields(
+            row,
+            ("description", "parent"),
+            _best_page_text(str(row.get("name") or ""), pages),
+        )
+        for row in package["suggested_locations"]
+        if isinstance(row, dict)
+    ]
+    package["suggested_characters"] = [
+        _clear_unsupported_fields(
+            row,
+            ("appearance", "personality", "speaking_style", "background"),
+            _best_page_text(str(row.get("name") or ""), pages),
+        )
+        for row in package["suggested_characters"]
+        if isinstance(row, dict)
+    ]
+    sections = []
+    for section in package.get("lore_sections") or []:
+        if not isinstance(section, dict):
+            continue
+        text = _supported_sentences(str(section.get("text") or ""), pages)
+        if not text or _unattested_names(text, corpus):
+            continue
+        sections.append({"key": section.get("key") or "", "text": text})
+    package["lore_sections"] = sections
+    package["lore_chunks"] = [str(section.get("text") or "") for section in sections]
+    return package
+
+
+def _merge_world_packages(packages: List[Dict[str, Any]]) -> Dict[str, Any]:
+    merged: Dict[str, Any] = {
+        "world_draft": {},
+        "lore_sections": [],
+        "lore_chunks": [],
+        "suggested_schema_fields": [],
+        "suggested_techniques": [],
+        "suggested_items": [],
+        "suggested_locations": [],
+        "suggested_characters": [],
+    }
+    draft: Dict[str, Any] = {}
+    lore: Dict[str, str] = {}
+    for package in packages:
+        incoming = package.get("world_draft") if isinstance(package.get("world_draft"), dict) else {}
+        for key, value in incoming.items():
+            if key not in draft or draft.get(key) in ("", [], {}, None):
+                draft[key] = value
+        for section in package.get("lore_sections") or []:
+            key = str(section.get("key") or "")
+            text = str(section.get("text") or "")
+            if key and len(text) > len(lore.get(key) or ""):
+                lore[key] = text
+        for field in (
+            "suggested_schema_fields",
+            "suggested_techniques",
+            "suggested_items",
+            "suggested_locations",
+            "suggested_characters",
+        ):
+            merged[field].extend(package.get(field) or [])
+    merged["world_draft"] = draft
+    merged["lore_sections"] = [{"key": key, "text": text} for key, text in lore.items()]
+    merged["lore_chunks"] = [text for text in lore.values()]
+    merged["suggested_techniques"] = _coerce_suggested_techniques_list(merged["suggested_techniques"])
+    merged["suggested_items"] = _coerce_suggested_items_list(merged["suggested_items"])
+    merged["suggested_locations"] = _coerce_suggested_locations({"suggested_locations": merged["suggested_locations"]})
+    merged["suggested_characters"] = _coerce_suggested_characters(merged["suggested_characters"])
+    merged["suggested_schema_fields"] = _coerce_schema_fields(merged["suggested_schema_fields"])
+    merged["lore_sections"] = _collapse_physics_lore_sections(merged["lore_sections"])
+    merged["lore_chunks"] = [str(section.get("text") or "") for section in merged["lore_sections"]]
+    return merged
+
+
+def _coerce_schema_fields(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    clean: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for it in raw:
+        if not isinstance(it, dict):
+            continue
+        nm = str(it.get("name") or "").strip()
+        if not nm or _is_generic_entity_name(nm):
+            continue
+        key = nm.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        typ = str(it.get("type") or "text").strip().lower()
+        if typ not in ("text", "number", "enum", "list"):
+            typ = "text"
+        vals = it.get("values")
+        if not isinstance(vals, list):
+            vals = []
+        clean.append({"name": nm, "type": typ, "values": [str(x) for x in vals if str(x).strip()]})
+    return clean
+
+
+def _package_from_parsed(parsed: Dict[str, Any]) -> Dict[str, Any]:
+    sections = _coerce_lore_sections(parsed)
+    return {
+        "world_draft": _coerce_world_draft(parsed),
+        "lore_sections": sections,
+        "lore_chunks": [str(section.get("text") or "") for section in sections],
+        "suggested_schema_fields": _coerce_schema_fields(parsed.get("suggested_schema_fields")),
+        "suggested_techniques": _coerce_suggested_techniques_list(parsed.get("suggested_techniques")),
+        "suggested_items": _coerce_suggested_items_list(parsed.get("suggested_items")),
+        "suggested_locations": _coerce_suggested_locations(parsed),
+        "suggested_characters": _coerce_suggested_characters(parsed.get("suggested_characters")),
+    }
+
+
+def _seed_author_guidance(seed: str) -> str:
+    """Non-URL text the author typed beside a link (scope, era, focus)."""
+    from engine.studio.seed_fetch import extract_seed_urls
+
+    text = str(seed or "")
+    for url in extract_seed_urls(text):
+        text = text.replace(url, " ")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _ask_world_json(
+    source: str,
+    system: str,
+    preset_keys: str,
+    max_tok: int,
+    api_key_override: Optional[str],
+    *,
+    guidance: str = "",
+) -> Optional[Dict[str, Any]]:
+    from engine.studio.world_analyst_schema import (
+        WORLD_ANALYST_RESPONSE_SCHEMA,
+        WORLD_ANALYST_SCHEMA_NAME,
+    )
+
+    guide = str(guidance or "").strip()
+    guide_block = ""
+    if guide:
+        guide_block = f'''AUTHOR GUIDANCE (scope and emphasis only; not a source of names):
+"""
+{guide[:2000]}
+"""
+
+'''
+    user = f'''{guide_block}SOURCE MATERIAL (only names that appear here are allowed):
+"""
+{(source or "")[:12000]}
+"""
+
+Return JSON only. Extract what this excerpt actually states. Leave a field empty rather than guess.
+Rules:
+- Prefer people, places, and eras the AUTHOR GUIDANCE asks for when those names appear in the source.
+- Every technique, item, location, and character name must appear in the source. Guidance must not invent names. If this excerpt has none, return empty arrays.
+- Do not emit a category label or a wiki infobox label as a thing. Apparel, Chem, Genre, Publisher, Developer, Platform, Edition, Expansion, and Scenario are not schema fields, items, or techniques.
+- suggested_schema_fields are in-world stats a character would have, such as a skill or a faction. Never publication data.
+- People, robots that travel with someone, and other companions are suggested_characters, never suggested_items.
+- A description may only restate the page that is about that name. Do not borrow a place, person, or event from a different page. Do not mention prototypes, cut content, or what the player does.
+- lore_sections keys ONLY: {preset_keys}. Each sentence must be true of one page in the excerpt. Drop a section rather than stitch pages together.
+- suggested_techniques: name and description only when the page states them. Leave cost, root_concept, mechanism, output, limitation, and requirements empty unless that same page states them. Do not invent Stamina, a perk slot, or the word exploit.
+- intro_message, narrator_style, and system_directive: empty unless the source states that line in-world. Never describe yourself as an extractor or a world builder.
+- suggested_items are specific carried objects named in the source. Never emit hair, personality, a category, or a companion as an item.
+- suggested_locations and suggested_characters are only people and places named in the source.
+'''
+    for attempt in range(2):
+        raw = _ask_architect(
+            system,
+            user,
+            max_tokens=max_tok,
+            api_key_override=api_key_override,
+            json_schema=WORLD_ANALYST_RESPONSE_SCHEMA,
+            json_schema_name=WORLD_ANALYST_SCHEMA_NAME,
+            json_schema_strict=False,
+        )
+        parsed = _parse_json_response(raw)
+        if parsed:
+            return parsed
+        if attempt == 0:
+            user += "\n\nYour previous reply was not valid JSON. Return ONLY the JSON object."
+    return None
+
+
+def run_world_analyst(
+    seed: str,
+    world_id: Optional[str] = None,
+    *,
+    api_key_override: Optional[str] = None,
+    on_progress: ArchitectProgressFn = None,
+) -> Dict[str, Any]:
+    # world_id is optional context for Studio callers; extraction is seed-driven.
+    from engine.studio.seed_fetch import crawl_url, extract_seed_urls
+
     tier = resolve_studio_tier(api_key_override)
     empty: Dict[str, Any] = {
         "world_draft": {},
@@ -854,103 +1505,165 @@ def run_world_analyst(seed: str, world_id: str, *, api_key_override: Optional[st
         "suggested_schema_fields": [],
         "suggested_techniques": [],
         "suggested_items": [],
+        "suggested_locations": [],
+        "suggested_characters": [],
     }
+    crawled_pages: List[Dict[str, str]] = []
+    urls = extract_seed_urls(seed)
+    guidance = _seed_author_guidance(seed) if urls else ""
+    _architect_progress(on_progress, {"phase": "start", "message": "Starting Architect…"})
+    if urls:
+        errors: List[str] = []
+        for url in urls:
+            _architect_progress(on_progress, {"phase": "crawl", "message": "Crawling wiki…", "url": url})
+            crawled = crawl_url(url, on_progress=on_progress, guidance=guidance)
+            if not crawled.get("ok"):
+                errors.append(str(crawled.get("error") or "Could not fetch. Paste the page."))
+            else:
+                crawled_pages.extend(crawled.get("pages") or [])
+        if errors or not crawled_pages:
+            empty["seed_error"] = " ".join(err for err in errors if err) or "Could not fetch. Paste the page."
+            return empty
+    else:
+        seed, seed_error = _resolve_architect_seed(seed)
+        if seed_error:
+            empty["seed_error"] = seed_error
+            return empty
     if tier == "C":
         return empty
-
-    preset_keys = ", ".join(PRESET_LORE_SECTION_KEYS)
+    sources = [_join_pages(batch) for batch in _page_batches(crawled_pages)] if crawled_pages else [seed]
 
     from engine.context.prompt_system import get_prose_craft_authoring_prompt
 
-    craft = get_prose_craft_authoring_prompt().strip()
-    system = (
-        "You are a world-building extraction system for a tabletop / narrative RPG engine.\n"
-        "Return JSON only, no markdown fences, no commentary.\n"
-        "Infer simulation tone from prose even when not stated explicitly.\n\n"
-        f"{craft}"
-    )
+    preset_keys = ", ".join(PRESET_LORE_SECTION_KEYS)
+    if crawled_pages:
+        system = (
+            "You extract a world package from source pages. Return JSON only, no markdown fences.\n"
+            "Copy facts the pages state. Do not invent a description, a cost, or a relationship.\n"
+            "Leave a field empty rather than guess. Stay close to the page's own wording.\n"
+            "Do not write a narrator role about extracting, world-building, or the player.\n"
+        )
+    else:
+        craft = get_prose_craft_authoring_prompt().strip()
+        system = (
+            "You turn an author's description into a playable world package.\n"
+            "Return JSON only, no markdown fences, no commentary.\n"
+            "You may write any field the author could write.\n"
+            "Keep their names, places, and facts. Do not invent a different setting.\n"
+            "Add only what follows from what they wrote.\n\n"
+            f"{craft}"
+        )
 
-    user = f'''Given this world description:
-"{(seed or "")[:14000]}"
+    if crawled_pages:
+        max_tok = 8000 if tier == "A" else 4000
+        packages = []
+        total_batches = len(sources)
+        for index, batch_text in enumerate(sources):
+            _architect_progress(on_progress, {
+                "phase": "extract",
+                "message": _EXTRACT_PROGRESS_MESSAGES[index % len(_EXTRACT_PROGRESS_MESSAGES)],
+                "batch": index + 1,
+                "total": total_batches,
+            })
+            parsed_batch = _ask_world_json(
+                batch_text,
+                system,
+                preset_keys,
+                max_tok,
+                api_key_override,
+                guidance=guidance,
+            )
+            if parsed_batch:
+                packages.append(_package_from_parsed(parsed_batch))
+        if not packages:
+            return empty
+        _architect_progress(on_progress, {"phase": "ground", "message": "Checking names against source…"})
+        return _ground_world_package(_merge_world_packages(packages), crawled_pages)
 
-Extract a full world package. Return JSON only:
+    source = (seed or "")[:12000]
+    user = f'''SOURCE MATERIAL (authoritative; convert it, do not paste it back):
+"""
+{source}
+"""
+
+Extract a playable world package from the SOURCE MATERIAL only. Return JSON only:
 {{
   "world_draft": {{
-    "suggested_world_name": "Short display title for the world",
+    "suggested_world_name": "Short display title taken from the source when possible",
     "intro_message": "One-sentence session opener in second person or neutral.",
     "system_directive": "Narrator orders: what the engine simulates and must track, plus how to write (genre, pacing, voice).",
     "narrator_style": "",
-    "forbidden_words": ["magic", "mana"],
+    "forbidden_words": [],
     "terminology": {{
-      "magic_system": "In-world label for powers (e.g. Video Game Physics)",
-      "ultimate_move": "Label for big attacks (e.g. Special Attack)",
-      "energy": "Label for resource stat (e.g. Willpower)"
+      "magic_system": "In-world label for powers if the source has one; else empty",
+      "ultimate_move": "Label for big attacks if the source has one; else empty",
+      "energy": "Label for resource stat if the source has one; else empty"
     }},
     "mechanics": true,
     "lore": true,
     "system_math": {{
       "health_stat": "HP",
-      "energy_stat": "Willpower",
+      "energy_stat": "Energy",
       "base_max_health": 100,
       "base_max_energy": 100,
-      "ability_tiers": [
-        {{ "name": "Basic Move", "triggers": ["strike", "block"], "cost": 5, "cooldown": 0 }},
-        {{ "name": "Special Attack", "triggers": ["glowing sword", "summon"], "cost": 40, "cooldown": 3 }}
-      ]
+      "ability_tiers": []
     }}
   }},
   "lore_sections": [
     {{ "key": "setting", "text": "..." }},
     {{ "key": "factions", "text": "..." }},
-    {{ "key": "physics_and_combat", "text": "..." }},
-    {{ "key": "locations", "text": "..." }}
+    {{ "key": "physics_and_combat", "text": "..." }}
   ],
-  "suggested_schema_fields": [{{ "name": "level", "type": "number", "values": [] }}],
+  "suggested_schema_fields": [],
   "suggested_techniques": [
     {{
-      "id": "ember-lance",
-      "name": "Ember Lance",
-      "description": "Short-range ash-rite strike. Channels ember-salt along a blade edge. Piercing heat in a 2m line. Fails without ember-salt.",
-      "cost": "15 Stamina",
-      "requirements": "Ember-salt on person",
-      "tags": ["offensive", "ash-rite"]
+      "name": "Ability name copied from the source",
+      "description": "What it is, how it is used, the effect, and the limit.",
+      "root_concept": "The move in this world's own terms.",
+      "mechanism": "How it is performed.",
+      "output": "The concrete effect.",
+      "limitation": "Cost, range, or condition.",
+      "cost": "Resource amount",
+      "requirements": "What must be true to use it",
+      "tags": []
     }}
   ],
-  "suggested_items": [
-    {{
-      "id": "ember-salt-vial",
-      "name": "Ember-salt vial",
-      "description": "Refined volcanic salt; fuel for ash-rites.",
-      "prompt_blurb": "Glass vial of glowing red salt.",
-      "slot": "consumable",
-      "effects": "Fuel for ash-rite techniques",
-      "tags": ["reagent"],
-      "stackable": true,
-      "default_qty": 1
-    }}
+  "suggested_items": [],
+  "suggested_locations": [
+    {{ "name": "Place name from the source", "parent": "Containing place or empty", "description": "What a person finds there." }}
+  ],
+  "suggested_characters": [
+    {{ "name": "Person from the source", "appearance": "", "personality": "", "speaking_style": "", "background": "Playable history, not the whole article." }}
   ]
 }}
 
 Rules:
-- world_draft: INFER everything - suggested_world_name, directive, narrator voice, terminology labels, stat names, ability_tiers, and forbidden_words from tone even when the prose never names them explicitly. forbidden_words: genre clichés that break the tone (e.g. "magic", "mana" in a video-game-logic modern city).
-- When writing system_directive or narrator_style, follow PROSE CRAFT: no antithesis crutches, no deadpan-punchline / short-panel coaching that trains staccato zingers, no em-dash stacking instructions.
-- lore_sections: split prose into RAG-ready sections. ALWAYS try these keys first when supported: {preset_keys}. snake_case only. Add other custom keys when needed. Never use subspace or the_glow as section keys - fold that content into physics, setting, or factions. Each text = 1–2 dense paragraphs.
-- Do NOT return lore_chunks; use lore_sections only.
-- suggested_schema_fields: per-character mechanical fields (level, band_affiliation), not pure flavor.
-- suggested_techniques: structured objects (not bare strings). REQUIRED per entry: name, description, cost, requirements. Optional: id (kebab-case), tags. description is dense prose covering what the move is, how it works, the concrete effect, and limits. Do NOT use ROOT/MECHANISM/OUTPUT/LIMITATION labels.
-- suggested_items: structured objects. REQUIRED: name, slot, prompt_blurb (one clear sentence under 15 words), description (lore), effects. Optional: id, tags, stackable, default_qty.'''
+- You may fill every field an author can fill: world name, opening line, narrator orders, narrator style, forbidden words, terminology, stat names, lore, schema fields, techniques, items, locations, and characters.
+- The source is the world. Do not replace it with a different setting, and do not add a proper name the source did not give you.
+- Write what logic requires. If the source names a power but not its cost, state the cost in that world's own terms. If a person is named with a manner, write their voice. If a city burns its dead, the lore can say fire is the burial rite. Leave a field empty when nothing in the source decides it.
+- Do not invent a second culture, a surprise villain, or a place that exists only to fill a list.
+- Cover the source. Every named place, person, power, and object that matters should appear, with the fields an author would fill for it.
+- When writing system_directive or narrator_style, follow PROSE CRAFT: no antithesis crutches, no deadpan-punchline coaching, no em-dash stacking.
+- lore_sections: ONLY these keys: {preset_keys}. No other keys. Never use locations, items, character traits, appearance, or title notes as section keys — those belong in locations, items, and characters. Each text is 1–2 dense paragraphs. Forbidden words are only clichés that would break THIS source.
+- Do NOT return lore_chunks.
+- suggested_locations: every distinct place the source names that someone could travel to. Fill the description from the source and from what that place must be, given the rest.
+- suggested_characters: the named people. Fill appearance, personality, speaking style, and a short background from the source and from what those traits imply.
+- suggested_schema_fields: stats and labels a character would track in this world. Not publication data, and not flavor notes.
+- suggested_techniques: one full card per named ability. Fill description, root_concept, mechanism, output, limitation, cost, and requirements when the source or plain logic decides them. Do not invent a new ability name. Optional: id (kebab-case), tags.
+- suggested_items: objects the source names. Fill slot, prompt_blurb, description, and effects the same way. Never emit hair, eyes, clothing-as-flavor, or personality as an item.'''
 
     from engine.studio.world_analyst_schema import (
         WORLD_ANALYST_RESPONSE_SCHEMA,
         WORLD_ANALYST_SCHEMA_NAME,
     )
 
-    max_tok = 6000 if tier == "A" else 3000
+    max_tok = 8000 if tier == "A" else 4000
+    _architect_progress(on_progress, {"phase": "extract", "message": "Assembling world…", "batch": 1, "total": 1})
     parsed: Optional[Dict[str, Any]] = None
     for attempt in range(2):
         raw = _ask_architect(
             system,
-            user[:12000],
+            user,
             max_tokens=max_tok,
             api_key_override=api_key_override,
             json_schema=WORLD_ANALYST_RESPONSE_SCHEMA,
@@ -964,8 +1677,9 @@ Rules:
             user = user + "\n\nYour previous reply was not valid JSON. Return ONLY the JSON object, complete and closed."
 
     seed_clean = str(seed or "").strip()
-    fallback_draft = _coerce_world_draft(_fallback_world_draft(seed_clean)) if seed_clean else {}
-    fallback_sections = _fallback_world_lore_sections(seed_clean) if seed_clean else []
+    notes = _author_notes_fallback(seed_clean)
+    fallback_draft = _coerce_world_draft(_fallback_world_draft(seed_clean)) if notes else {}
+    fallback_sections = _fallback_world_lore_sections(seed_clean) if notes else []
 
     if not parsed:
         empty["world_draft"] = fallback_draft
@@ -984,25 +1698,11 @@ Rules:
             sections[0] = fb_setting
     empty["lore_sections"] = sections
     empty["lore_chunks"] = [s["text"] for s in sections]
-    sch = parsed.get("suggested_schema_fields")
-    if isinstance(sch, list):
-        clean = []
-        for it in sch:
-            if not isinstance(it, dict):
-                continue
-            nm = str(it.get("name") or "").strip()
-            if not nm:
-                continue
-            typ = str(it.get("type") or "text").strip().lower()
-            if typ not in ("text", "number", "enum", "list"):
-                typ = "text"
-            vals = it.get("values")
-            if not isinstance(vals, list):
-                vals = []
-            clean.append({"name": nm, "type": typ, "values": [str(x) for x in vals if str(x).strip()]})
-        empty["suggested_schema_fields"] = clean
+    empty["suggested_schema_fields"] = _coerce_schema_fields(parsed.get("suggested_schema_fields"))
     empty["suggested_techniques"] = _coerce_suggested_techniques_list(parsed.get("suggested_techniques"))
     empty["suggested_items"] = _coerce_suggested_items_list(parsed.get("suggested_items"))
+    empty["suggested_locations"] = _coerce_suggested_locations(parsed)
+    empty["suggested_characters"] = _coerce_suggested_characters(parsed.get("suggested_characters"))
 
     return empty
 

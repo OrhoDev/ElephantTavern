@@ -22,7 +22,8 @@ class StudioAnalystCharacterBody(BaseModel):
 
 class StudioAnalystWorldBody(BaseModel):
     seed: str = ""
-    world_id: str
+    # Optional: Architect may run before the world folder exists / is named.
+    world_id: Optional[str] = None
 
 
 class StudioSeedFetchBody(BaseModel):
@@ -550,18 +551,91 @@ def studio_analyst_character(body: StudioAnalystCharacterBody):
 
 
 @router.post("/analyst/world")
-def studio_analyst_world(body: StudioAnalystWorldBody):
+async def studio_analyst_world(body: StudioAnalystWorldBody):
+    """Run off the event loop so ping/catalog stay responsive during a wiki crawl."""
+    import asyncio
+
     from engine.studio.studio_analyst import run_world_analyst
 
     w = (body.world_id or "").strip().lower()
-    if not w:
-        raise HTTPException(status_code=400, detail="world_id required")
-    from engine.studio.world_authoring import world_exists
+    if w:
+        from engine.studio.world_authoring import world_exists
 
-    if not world_exists(w):
-        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+        if not world_exists(w):
+            raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    # Access logs only fire when the response finishes. A wiki crawl can take minutes.
+    print(
+        f"[studio] architect/world start world_id={w or '-'} "
+        f"seed_chars={len(body.seed or '')}",
+        flush=True,
+    )
     api_key = _studio_groq_override()
-    return run_world_analyst(body.seed or "", w, api_key_override=api_key)
+    out = await asyncio.to_thread(
+        run_world_analyst,
+        body.seed or "",
+        w or None,
+        api_key_override=api_key,
+    )
+    print(
+        f"[studio] architect/world done world_id={w or '-'} "
+        f"seed_error={bool(out.get('seed_error'))} "
+        f"tech={len(out.get('suggested_techniques') or [])} "
+        f"loc={len(out.get('suggested_locations') or [])} "
+        f"char={len(out.get('suggested_characters') or [])}",
+        flush=True,
+    )
+    return out
+
+
+@router.post("/analyst/world/stream")
+async def studio_analyst_world_stream(body: StudioAnalystWorldBody):
+    """NDJSON progress while crawling/extracting; final line has phase=done and result."""
+    import asyncio
+    import json
+
+    from fastapi.responses import StreamingResponse
+
+    from engine.studio.studio_analyst import run_world_analyst
+
+    w = (body.world_id or "").strip().lower()
+    if w:
+        from engine.studio.world_authoring import world_exists
+
+        if not world_exists(w):
+            raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue = asyncio.Queue()
+    api_key = _studio_groq_override()
+
+    def on_progress(event: dict) -> None:
+        loop.call_soon_threadsafe(queue.put_nowait, event)
+
+    async def worker() -> None:
+        try:
+            result = await asyncio.to_thread(
+                run_world_analyst,
+                body.seed or "",
+                w or None,
+                api_key_override=api_key,
+                on_progress=on_progress,
+            )
+            await queue.put({"phase": "done", "result": result})
+        except Exception as exc:
+            await queue.put({"phase": "error", "message": str(exc) or "Architect failed"})
+
+    async def event_stream():
+        task = asyncio.create_task(worker())
+        try:
+            while True:
+                item = await queue.get()
+                yield json.dumps(item, ensure_ascii=False) + "\n"
+                if item.get("phase") in ("done", "error"):
+                    break
+        finally:
+            await task
+
+    return StreamingResponse(event_stream(), media_type="application/x-ndjson")
 
 
 @router.post("/portrait")

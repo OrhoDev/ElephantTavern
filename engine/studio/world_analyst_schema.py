@@ -21,6 +21,10 @@ TECHNIQUE_SUGGESTION_SCHEMA: Dict[str, Any] = {
     "required": [
         "name",
         "description",
+        "root_concept",
+        "mechanism",
+        "output",
+        "limitation",
         "cost",
         "requirements",
     ],
@@ -148,6 +152,34 @@ WORLD_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
             "type": "array",
             "items": ITEM_SUGGESTION_SCHEMA,
         },
+        "suggested_locations": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "parent": {"type": "string"},
+                    "description": {"type": "string"},
+                },
+                "required": ["name", "parent", "description"],
+                "additionalProperties": False,
+            },
+        },
+        "suggested_characters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "appearance": {"type": "string"},
+                    "personality": {"type": "string"},
+                    "speaking_style": {"type": "string"},
+                    "background": {"type": "string"},
+                },
+                "required": ["name", "appearance", "personality", "speaking_style", "background"],
+                "additionalProperties": False,
+            },
+        },
     },
     "required": [
         "world_draft",
@@ -155,6 +187,8 @@ WORLD_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
         "suggested_schema_fields",
         "suggested_techniques",
         "suggested_items",
+        "suggested_locations",
+        "suggested_characters",
     ],
     "additionalProperties": False,
 }

@@ -26,7 +26,10 @@ def test_world_analyst_schema_requires_technique_description():
     assert "description" in tech["properties"]
     assert "description" in tech["required"]
     assert "name" in tech["required"]
-    assert "root_concept" not in tech["required"]
+    assert "root_concept" in tech["required"]
+    assert "mechanism" in tech["required"]
+    assert "output" in tech["required"]
+    assert "limitation" in tech["required"]
 
 
 def test_world_analyst_schema_requires_item_fields():
@@ -79,8 +82,52 @@ def test_sanitize_openai_compatible_schema_drops_lookaround_patterns():
         },
     }
     cleaned = sanitize_openai_compatible_schema(raw)
-    assert cleaned["properties"]["ok"]["pattern"] == r"^[A-Z]+$"
+    # Cohere rejects many patterns (including simple ones on dialogue ids); strip all.
+    assert "pattern" not in cleaned["properties"]["ok"]
     assert "pattern" not in cleaned["properties"]["bad"]
+
+
+def test_sanitize_openai_compatible_schema_strips_length_and_item_caps():
+    from engine.provider_json_schema import sanitize_openai_compatible_schema
+
+    raw = {
+        "type": "object",
+        "properties": {
+            "narration": {"type": "string", "minLength": 40, "maxLength": 800},
+            "changes": {"type": "array", "maxItems": 12, "minItems": 0},
+        },
+    }
+    cleaned = sanitize_openai_compatible_schema(raw)
+    narration = cleaned["properties"]["narration"]
+    changes = cleaned["properties"]["changes"]
+    assert "minLength" not in narration and "maxLength" not in narration
+    assert "maxItems" not in changes and "minItems" not in changes
+    assert narration["type"] == "string"
+
+
+def test_sanitize_openai_compatible_schema_types_empty_properties_and_strips_patterns():
+    from engine.analyst.schema import _ATTRIBUTE_CHANGE
+    from engine.narration_panels.schemas import build_narration_schema
+    from engine.provider_json_schema import sanitize_openai_compatible_schema
+
+    attr = sanitize_openai_compatible_schema(_ATTRIBUTE_CHANGE)
+    assert attr["properties"]["old_value"].get("type")
+    assert attr["properties"]["new_value"].get("type")
+
+    empty = sanitize_openai_compatible_schema(
+        {"type": "object", "properties": {"old_value": {}, "flag": {"description": "x"}}}
+    )
+    assert empty["properties"]["old_value"]["type"]
+    assert empty["properties"]["flag"]["type"]
+
+    narr = sanitize_openai_compatible_schema(
+        build_narration_schema([{"name": "Kim Pine"}], context={"scene": "Apartment"})
+    )
+    dialogue_id = narr["properties"]["dialogue"]["items"]["properties"]["id"]
+    dialogue_text = narr["properties"]["dialogue"]["items"]["properties"]["text"]
+    assert "pattern" not in dialogue_id
+    assert "pattern" not in dialogue_text
+    assert dialogue_id["type"] == "string"
 
 
 def _schema_types(node, acc=None):
