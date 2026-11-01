@@ -22,7 +22,8 @@ def test_format_continuation_user_action_includes_anchor():
     assert "<continuation>" in block
     assert "<anchor_narration>" in block
     assert "Kim waits" in block
-    assert "absent from this turn" in block.lower()
+    assert "did not take a new turn" in block.lower()
+    assert "listening" in block.lower()
 
 
 def test_commit_pending_skips_player_line_for_continuation():
@@ -117,6 +118,41 @@ def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
+
+
+def test_build_prompt_continuation_includes_engagement_and_time_cut():
+    from engine.context import build_prompt, create_context
+    from engine.state_manager import StateManager
+
+    sm = StateManager(world_name="standalone")
+    ctx = create_context(
+        state_manager=sm,
+        characters=[
+            {
+                "name": "Kim Pine",
+                "character_id": "kim",
+                "is_player": False,
+                "state": {"stats": {}, "inventory": []},
+            },
+            {
+                "name": "Jack Doyle",
+                "character_id": "jack",
+                "type": "persona",
+                "is_player": True,
+                "state": {"stats": {}, "inventory": []},
+            },
+        ],
+        user_character="jack",
+        scene="Apartment",
+        mode="api",
+    )
+    begin_continuation_turn(ctx, "Kim pulls the duvet up.")
+    prompt = build_prompt(ctx, CONTINUATION_SENTINEL)
+    blob = prompt.lower()
+    assert "continuation" in blob
+    assert "time cuts" in blob
+    assert "do not force banter" in blob or "did not speak aloud" in blob
+    assert "listening" in blob or "no new action" in blob
 
 
 def test_time_cut_directive_does_not_invent_a_skip():

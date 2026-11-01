@@ -1,4 +1,4 @@
-"""Scene continuation turns (player off-screen; NPCs and environment advance)."""
+"""Scene continuation turns — no new player line; scene may still address the PC."""
 
 from __future__ import annotations
 
@@ -54,9 +54,8 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
     anchor = str(anchor or "").strip()
     player = str(player_name or "the player character").strip()
     autonomy = (
-        f"CRITICAL: You are FORBIDDEN from writing {player}'s spoken dialogue, "
-        f"internal thoughts, or voluntary physical actions. {player} is completely "
-        "absent from this turn. Focus ONLY on NPCs and the environment."
+        f"CRITICAL: {player} is still in the scene and took no new turn. "
+        "Continue from the anchor: NPC speech, reactions, and the room."
     )
     if anchor:
         return (
@@ -65,15 +64,16 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
             f"{_escape_xml_text(anchor)}\n"
             "</anchor_narration>\n"
             f"{autonomy}\n"
-            "Continue the scene from the anchor: advance NPC dialogue, reactions, "
-            "and the environment. Do not repeat the anchor verbatim.\n"
+            "Pick up unfinished address to the PC, ongoing speeches, or tension "
+            "and land them. Environment and silence are valid beats (kernel rule 5). "
+            "Write the next moment after the anchor.\n"
             "</continuation>"
         )
     return (
         "<continuation>\n"
         f"{autonomy}\n"
-        "Continue from the last narrator line in <history>. Advance NPC dialogue, "
-        "reactions, and the environment.\n"
+        "Continue from the last narrator line in <history>. Unfinished speech to the "
+        "PC may keep going or conclude. Reactions, the room, and silence are valid.\n"
         "</continuation>"
     )
 
@@ -81,18 +81,41 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
 def continuation_directive_block(player_name: str = "") -> str:
     player = str(player_name or "the player character").strip()
     return (
-        f"0c. CONTINUATION: {player} is OFF-SCREEN this turn. You MUST NOT write "
-        f"{player}'s dialogue, thoughts, or voluntary actions. Focus entirely on "
-        "NPCs advancing the scene — pick up unfinished lines, reactions, and tension. "
-        "Do not stall or re-describe the same closing moment.\n"
+        f"0c. CONTINUATION: {player} is listening and sent no new action. "
+        "Finish the address to them, continue the speech, or land the beat. "
+        "The room and silence count (kernel rule 5). Write the next moment.\n"
     )
 
 
-def time_cut_directive_block() -> str:
-    """Standing hint so the narrator does not linger after a cut-point, or invent a skip."""
-    return (
+_TIME_CUT_TRIGGERS = (
+    "sleep",
+    "go to bed",
+    "went to bed",
+    "/pass",
+    "/time",
+    "next morning",
+    "i leave",
+    "walk out",
+    "head home",
+    "pass out",
+)
+
+
+def time_cut_directive_block(user_input: str | None = None) -> str:
+    """Hint so the narrator does not linger after a cut, or invent a skip.
+
+    With no ``user_input`` (continuation / tests), always emit. On a normal
+    turn, only emit when the line looks like a cut.
+    """
+    body = (
         "0d. TIME CUTS: If the player character has gone to sleep, left, or otherwise "
         "ended the waking moment, do not linger watching them. Close the scene. Do not "
         "write the next morning or a dream unless the player used skip language "
         "(/pass, /time, 'the next morning'). Python owns the clock.\n"
     )
+    if user_input is None:
+        return body
+    text = str(user_input).lower()
+    if any(token in text for token in _TIME_CUT_TRIGGERS):
+        return body
+    return ""
