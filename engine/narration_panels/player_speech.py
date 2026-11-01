@@ -108,15 +108,9 @@ def player_engagement_prompt_block(
             user_input, roster, player_name=player_name
         )
     who = str(player_name or "The player").strip() or "The player"
-    return "\n".join(
-        [
-            f"{who} did not speak aloud this turn (no <player_dialogue>). "
-            "Do not narrate that they spoke, answered, or asked a question.",
-            "<player_prose> is not spoken. NPCs may react only to what would be visibly "
-            "shown; do not mind-read private motive or treat prose as dialogue.",
-            "NPC quoted lines are optional — silence, sleep, environment, and small "
-            "physical beats still advance the turn. Do not force banter to empty air.",
-        ]
+    return (
+        f"{who} did not speak aloud this turn (no <player_dialogue>). "
+        "Do not narrate that they spoke."
     )
 
 

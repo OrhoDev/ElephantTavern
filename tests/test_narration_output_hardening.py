@@ -214,24 +214,39 @@ def _run_stream(first_stream):
     return asyncio.run(_run()), diagnostics
 
 
-def test_stream_failure_chunk_after_output_does_not_fall_through():
+def test_short_partial_is_discarded_and_the_next_hop_starts_clean():
     async def partial_then_error():
         yield "Kim steps forward."
         yield "\n[Stream Error: 500 upstream]"
 
     chunks, diag = _run_stream(partial_then_error)
-    assert chunks == ["Kim steps forward."]
-    assert diag["stream_interrupted"]["failed_provider"] == "gemini"
+    assert chunks == ["SECOND ANSWER"]
+    assert "stream_interrupted" not in diag
+    assert diag["stream_partial_discarded"][0]["failed_provider"] == "gemini"
 
 
-def test_stream_exception_after_output_does_not_fall_through():
+def test_stream_exception_after_short_output_starts_the_next_hop_clean():
     async def partial_then_raise():
         yield "Kim steps forward."
         raise ConnectionError("socket closed")
 
     chunks, diag = _run_stream(partial_then_raise)
-    assert chunks == ["Kim steps forward."]
-    assert "socket closed" in diag["stream_interrupted"]["error"]
+    assert chunks == ["SECOND ANSWER"]
+    assert "stream_interrupted" not in diag
+    assert "socket closed" in diag["stream_partial_discarded"][0]["error"]
+
+
+def test_acceptable_partial_is_kept_and_does_not_splice():
+    prose = ("Kim steps into the hall and the room goes quiet. " * 6).strip()
+
+    async def partial_then_raise():
+        yield prose
+        raise ConnectionError("socket closed")
+
+    chunks, diag = _run_stream(partial_then_raise)
+    assert chunks == [prose]
+    assert "stream_interrupted" not in diag
+    assert diag["stream_partial_kept"]["failed_provider"] == "gemini"
 
 
 def test_stream_failure_before_output_still_falls_back():
@@ -278,18 +293,13 @@ def test_hard_cap_split_mid_user_action_closes_it_before_marker():
     assert "Final directive." in capped
 
 
-def test_system_contract_matches_structured_mode():
+def test_system_contract_matches_tagged_mode():
     from engine.context.prompt_system import compile_system_prompt
 
-    structured = compile_system_prompt("tier3", "Jack Doyle", context={})
-    assert "[[D1:Name]]" in structured
-    assert '"dialogue"' in structured
-    assert "FORBIDDEN inside narration" in structured
-    assert "Wrap spoken dialogue" not in structured
-    assert "Not your reply format" in structured
-    assert "use the dialogue wrapper" not in structured
-    assert "hazelnut" not in structured
-    assert "not X, but Y" in structured
+    tagged = compile_system_prompt("tier3", "Jack Doyle", context={})
+    assert "roster element tag" in tagged
+    assert "Reply with one JSON object only" not in tagged
+    assert "hazelnut" not in tagged
 
     light = compile_system_prompt(
         "tier3",
@@ -297,16 +307,10 @@ def test_system_contract_matches_structured_mode():
         context={},
         economy={"light_dialogue_contract": True},
     )
-    assert "[[D1:Dana]]" in light
-    assert "<style_constraints>" in light
-    assert "Sentence craft is in" not in light
-    assert len(light) < len(structured)
-
-    legacy = compile_system_prompt("tier3", "Jack Doyle", context={"narration_structured_output": False})
-    assert "[[D" not in legacy.split("<output_contract>")[1]
-    assert "Write grounded, direct prose" in legacy
-    assert "not X, but Y" in legacy
-    assert "use the dialogue wrapper" in legacy
+    assert "<style_constraints>" not in light
+    assert "Write what these people do next." in light
+    assert "<world_narrator_orders>" not in light
+    assert len(light) < len(tagged)
 
 
 GARAGE_ROSTER = ROSTER + [{"name": "Scott Pilgrim"}]

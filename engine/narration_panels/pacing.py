@@ -9,9 +9,17 @@ CAST_TIERS = frozenset({"minimal", "focused", "social", "ensemble"})
 
 NARRATION_TEMP_DEFAULT = 0.75
 NARRATION_TEMP_CEILING = 0.85
+# Regenerates are a fresh draw of the same prompt. The normal ceiling pins
+# every swipe at the same temperature, so a regen may sit higher.
+NARRATION_REGEN_TEMP_CEILING = 1.1
 
 
-def clamp_narration_temperature(raw: Any, *, default: float = NARRATION_TEMP_DEFAULT) -> float:
+def clamp_narration_temperature(
+    raw: Any,
+    *,
+    default: float = NARRATION_TEMP_DEFAULT,
+    ceiling: float = NARRATION_TEMP_CEILING,
+) -> float:
     """Keep narrator sampling in a stable band (avoids >1.0 JSON/schema blowups)."""
     try:
         t = float(raw)
@@ -19,7 +27,16 @@ def clamp_narration_temperature(raw: Any, *, default: float = NARRATION_TEMP_DEF
         return float(default)
     if t <= 0:
         return float(default)
-    return min(NARRATION_TEMP_CEILING, max(0.05, t))
+    return min(float(ceiling), max(0.05, t))
+
+
+def clamp_regen_narration_temperature(raw: Any, *, default: float = 0.95) -> float:
+    """Regen temperature band. Wider than a normal turn so swipes are not one sample."""
+    return clamp_narration_temperature(
+        raw,
+        default=default,
+        ceiling=NARRATION_REGEN_TEMP_CEILING,
+    )
 
 _PROSE_MIN_CHARS: Dict[str, int] = {
     "minimal": 80,
@@ -53,26 +70,11 @@ _CAST_DIALOGUE_MAX_ITEMS: Dict[str, int] = {
 }
 
 _LENGTH_HINTS: Dict[str, str] = {
-    "minimal": (
-        "Narration length: minimal. 1-3 clear, functional sentences focused on direct "
-        "physical action and setting."
-    ),
-    "brief": (
-        "Narration length: brief. 2-4 sentences with balanced syntactic connections. "
-        "Resolve the immediate beat without dragging."
-    ),
-    "normal": (
-        "Narration length: standard. 3-6 sentences with varied sentence structures; "
-        "develop the physical beat and character posture fully before concluding."
-    ),
-    "rich": (
-        "Narration length: rich. 6-10 sentences; provide concrete environmental detail, "
-        "mechanical cause-and-effect, and sustained physical staging."
-    ),
-    "vivid": (
-        "Narration length: vivid. A fully developed scene beat with sensory density, "
-        "varied rhythm, and precise physical consequences; conclude cleanly once the action lands."
-    ),
+    "minimal": "Narration length: minimal (about 1-3 sentences).",
+    "brief": "Narration length: brief (about 2-4 sentences).",
+    "normal": "Narration length: standard (about 3-6 sentences).",
+    "rich": "Narration length: rich (about 6-10 sentences).",
+    "vivid": "Narration length: vivid (a full scene beat).",
 }
 
 _RESPONSE_LENGTH_BY_PROSE: Dict[str, str] = {
@@ -89,14 +91,10 @@ _CAST_ACT_FOCUS: Dict[str, str] = {
         "Keep speech mundane and direct."
     ),
     "focused": (
-        "Focus on 1-2 characters engaged by <user_action>. Let characters respond naturally: "
-        "awkward hesitations, interrupted thoughts, or practical clarifications rather than "
-        "packaged one-liners. Idle roster NPCs stay unmentioned."
+        "Focus on 1-2 characters engaged by <user_action>. Idle roster NPCs stay unmentioned."
     ),
     "social": (
-        "2-3 characters speak when the scene invites exchange. Avoid uniform line lengths: "
-        "allow one character to ramble defensively while another gives a flat, short deflection. "
-        "Do not turn the scene into a rapid-fire comedy routine."
+        "2-3 characters speak when the scene invites exchange. Idle roster NPCs stay unmentioned."
     ),
     "ensemble": (
         "Up to four named speakers may contribute when the scene warrants it. Allow natural "
@@ -231,8 +229,8 @@ def prose_variety_cast_rule(context: Optional[dict] = None) -> str:
     return variety
 
 
-# Default narrator completion when nothing is configured (tier caps apply on top).
-NARRATOR_MAX_TOKENS_DEFAULT = 2048
+# Kept for callers that still import the old name. 0 means no completion cap.
+NARRATOR_MAX_TOKENS_DEFAULT = 0
 
 
 def resolve_narrator_max_tokens(
@@ -240,13 +238,11 @@ def resolve_narrator_max_tokens(
     *,
     assignment_max: Optional[int] = None,
 ) -> int:
-    """Narrator output token budget.
+    """Narrator completion cap. ``0`` means do not send one.
 
-    Priority: explicit ``token_economy.narration_max_tokens`` (world/session overlay),
-    then ``min(routing assignment max_tokens, prose-tier cap)``, then tier-capped default.
-    Value ``0`` in token_economy means unlimited → use ``NARRATOR_MAX_TOKENS_DEFAULT`` (tier-capped).
+    A positive ``token_economy.narration_max_tokens`` wins. Otherwise a positive
+    routing assignment cap is used. The prose tier does not add a cap.
     """
-    tier_cap = narration_max_completion_tokens(context)
     ctx = context if isinstance(context, dict) else {}
     te = ctx.get("token_economy") if isinstance(ctx.get("token_economy"), dict) else {}
     if "narration_max_tokens" in te and te.get("narration_max_tokens") is not None:
@@ -254,26 +250,23 @@ def resolve_narrator_max_tokens(
             cap = int(te.get("narration_max_tokens"))
         except (TypeError, ValueError):
             cap = 0
-        if cap > 0:
-            return min(cap, tier_cap) if tier_cap > 0 else cap
-        return min(NARRATOR_MAX_TOKENS_DEFAULT, tier_cap)
+        return cap if cap > 0 else 0
     routed = 0
     if assignment_max is not None:
         try:
             routed = int(assignment_max)
         except (TypeError, ValueError):
             routed = 0
-    if routed > 0:
-        return min(routed, tier_cap)
-    return min(NARRATOR_MAX_TOKENS_DEFAULT, tier_cap)
+    return routed if routed > 0 else 0
 
 
 def resolve_narrator_output_mode(context: Optional[dict] = None) -> str:
-    """Narrator turn contract: marker-spliced JSON unless the session opted out of structured output."""
+    """Narrator turn contract: tagged prose only."""
+    from engine.narration_output_format import sync_narration_output_mode
+
     ctx = context if isinstance(context, dict) else {}
-    if ctx.get("narration_structured_output") is False:
-        return "prose"
-    return "structured_json"
+    sync_narration_output_mode(ctx)
+    return "tagged_prose"
 
 
 def resolve_narration_output_mode(
@@ -300,9 +293,5 @@ def resolve_narration_output_mode(
 
 
 def narration_uses_json_schema(context: Optional[dict] = None) -> bool:
-    from engine.narration_panels.schemas import structured_narration_enabled
-
-    mode = str((context or {}).get("_narration_output_mode") or "").strip()
-    if not mode:
-        return structured_narration_enabled(context)
-    return mode == "structured_json"
+    _ = context
+    return False

@@ -1,0 +1,609 @@
+"""Normalize narrator raw text into parseable roster-tagged prose."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional, Tuple
+
+from engine.narration_panels.normalize_document import _LEGACY_LINE_DIALOGUE_RE
+from engine.narration_panels.schemas import resolve_roster_speaker
+from engine.narration_panels.tagged_prose import (
+    _build_tag_open_re,
+    _roster_tag_aliases,
+    strip_narration_wrapper,
+)
+
+_SCREENPLAY_INLINE_RE = re.compile(
+    r'([A-Za-z][A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s\'-]{0,39}):\s*["“«\'](.+?)["”»\']',
+)
+
+_SPEECH_VERBS = (
+    "says|said|asks|asked|mutters|muttered|snaps|snapped|replies|replied|"
+    "whispers|whispered|calls|called|adds|added|continues|continued|"
+    "offers|offered|answers|answered|remarks|remarked|scoffs|scoffed|"
+    "tells|told|yells|yelled|shouts|shouted|murmurs|murmured|"
+    "breathes|hissed|hisses|laughs|laughed|deadpans|deadpanned|"
+    "manages|managed|muttering|saying|asking"
+)
+_LOOSE_QUOTE_RE = re.compile(r'["“«]([^"“”«»]{1,600})["”»]')
+_ATTR_WHO = (
+    r"(?P<who>\b(?:she|he|they)\b|"
+    r"[A-Z][A-Za-z'’-]+(?:\s+[A-Z][A-Za-z'’-]+){0,3})"
+)
+_ATTR_BEFORE_RE = re.compile(
+    rf"(?is){_ATTR_WHO}[^\n.]{{0,80}}(?:{_SPEECH_VERBS})\b[^.\n]{{0,24}}\s*$"
+)
+_ATTR_AFTER_RE = re.compile(
+    rf"(?is)^\s*,?\s*{_ATTR_WHO}\s+(?:{_SPEECH_VERBS})\b"
+)
+_CLOSED_TAG_RE = re.compile(
+    r"<\s*([^<>/][^<>]{0,80}?)\s*>.*?</\s*\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+_PRONOUN_TEXT_KEYS = (
+    "appearance",
+    "personality",
+    "psychology_and_rp",
+    "speech_style",
+    "description",
+)
+
+_BLEED_STAGE_RE = re.compile(
+    r"(?i)\b(she|he|they)\s+(?:flicks|leans|stares|walks|turns|sets|drops|angles|caps|press|rolls|sighs|taps|folds|crosses|watches|glances|mutters|shrugs)"
+)
+
+_SPEECH_THEN_STAGE_RE = re.compile(
+    r"^(.+?[.!?][\"”»\']?)\s+((?:She|He|They)\b.+)$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _screenplay_lines_to_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
+    """Convert ``Name: "quote"`` lines (and inline screenplay) to roster tags."""
+    converted = 0
+    out_lines: List[str] = []
+    for line in str(text or "").splitlines():
+        stripped = line.strip()
+        m = _LEGACY_LINE_DIALOGUE_RE.match(stripped)
+        if m:
+            name = m.group(1).strip()
+            quote = m.group(2).strip()
+            canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
+            out_lines.append(f"<{canon}>{quote}</{canon}>")
+            converted += 1
+            continue
+        if _SCREENPLAY_INLINE_RE.search(stripped):
+            new_line = stripped
+            for sm in _SCREENPLAY_INLINE_RE.finditer(stripped):
+                name = sm.group(1).strip()
+                quote = sm.group(2).strip()
+                canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
+                repl = f"<{canon}>{quote}</{canon}>"
+                new_line = new_line.replace(sm.group(0), repl, 1)
+                converted += 1
+            out_lines.append(new_line)
+            continue
+        out_lines.append(line)
+    return "\n".join(out_lines), converted
+
+
+def _narration_resumes_after(inner: str) -> int:
+    """Index where an unclosed tag starts staging again, or -1.
+
+    ``<Kim>If you want to stay alive.\\nKim leans back`` should not swallow the lean.
+    """
+    body = str(inner or "")
+    match = re.search(
+        r"\n+\s*(?=(?:She|He|They|The|A|An)\b|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+"
+        r"(?:leans|sits|stands|walks|watches|looks|stays|turns|drops|picks|reaches)\b)",
+        body,
+    )
+    if not match or match.start() < 8:
+        return -1
+    return match.start()
+
+
+def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
+    names = _roster_tag_aliases(roster)
+    open_re = _build_tag_open_re(names)
+    if not open_re:
+        return text, 0
+    closed = 0
+    raw = str(text or "")
+    pos = 0
+    out: List[str] = []
+    length = len(raw)
+    while pos < length:
+        m = open_re.search(raw, pos)
+        if not m:
+            out.append(raw[pos:])
+            break
+        if m.start() > pos:
+            out.append(raw[pos : m.start()])
+        tag_label = m.group(1)
+        open_end = m.end()
+        close_pat = re.compile(
+            rf"</\s*{re.escape(tag_label)}\s*>",
+            re.IGNORECASE,
+        )
+        close_m = close_pat.search(raw, open_end)
+        if close_m:
+            out.append(raw[m.start() : close_m.end()])
+            pos = close_m.end()
+            continue
+        next_open = open_re.search(raw, open_end)
+        end = next_open.start() if next_open else length
+        inner = raw[open_end:end]
+        cut = _narration_resumes_after(inner)
+        if cut > 0:
+            speech = inner[:cut].rstrip()
+            rest = inner[cut:]
+            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+            out.append(rest)
+        else:
+            out.append(f"<{tag_label}>{inner.rstrip()}</{tag_label}>")
+        closed += 1
+        pos = end
+    return "".join(out), closed
+
+
+def _merge_adjacent_same_speaker_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
+    """Collapse ``<Name>a</Name><Name>b</Name>`` into one tag (canonical / history shape)."""
+    raw = str(text or "")
+    if not raw:
+        return raw, 0
+    merged = 0
+    names = _roster_tag_aliases(roster)
+    changed = True
+    while changed:
+        changed = False
+        for name in names:
+            canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
+            esc = re.escape(name)
+            pat = re.compile(
+                rf"<\s*{esc}\s*>(.*?)<\s*/\s*{esc}\s*>\s*<\s*{esc}\s*>(.*?)<\s*/\s*{esc}\s*>",
+                re.IGNORECASE | re.DOTALL,
+            )
+            m = pat.search(raw)
+            if not m:
+                continue
+            inner1, inner2 = m.group(1).strip(), m.group(2).strip()
+            if inner1 and inner2:
+                combined = f"{inner1} {inner2}"
+            else:
+                combined = inner1 or inner2
+            repl = f"<{canon}>{combined}</{canon}>"
+            raw = raw[: m.start()] + repl + raw[m.end() :]
+            merged += 1
+            changed = True
+            break
+    return raw, merged
+
+
+def _tail_looks_like_staging(tail: str) -> bool:
+    if _BLEED_STAGE_RE.search(tail):
+        return True
+    return bool(
+        re.match(
+            r"(?i)^[A-Za-z][A-Za-zÀ-ÿ' -]{0,40}\s+"
+            r"(?:sighs|leans|sets|flicks|rolls|folds|crosses|watches|glances|mutters|shrugs)\b",
+            tail.strip(),
+        )
+    )
+
+
+def _split_speech_from_staging_in_tag_inner(inner: str) -> Tuple[str, Optional[str]]:
+    """Move trailing stage direction out of a dialogue tag's inner text."""
+    body = str(inner or "").strip()
+    if len(body) < 48:
+        return body, None
+    m = _SPEECH_THEN_STAGE_RE.match(body)
+    if m:
+        speech, tail = m.group(1).strip(), m.group(2).strip()
+        if len(speech) >= 8 and len(tail) >= 16 and _tail_looks_like_staging(tail):
+            return speech, tail
+    for punct in (". ", "? ", "! "):
+        idx = body.find(punct)
+        if idx < 0 or idx > len(body) - 20:
+            continue
+        speech = body[: idx + 1].strip()
+        tail = body[idx + len(punct) :].strip()
+        if len(speech) < 8 or len(tail) < 16:
+            continue
+        if _tail_looks_like_staging(tail):
+            return speech, tail
+    return body, None
+
+
+def _normalize_roster_tag_inners(text: str, roster: List[dict]) -> Tuple[str, dict]:
+    """Strip quotes, drop empty tags, split narration bleed out of dialogue tags."""
+    diag: Dict[str, Any] = {"empty_tags_removed": 0, "dialogue_bleed_splits": 0}
+    names = _roster_tag_aliases(roster)
+    open_re = _build_tag_open_re(names)
+    if not open_re:
+        return text, diag
+    raw = str(text or "")
+    pos = 0
+    out: List[str] = []
+    while pos < len(raw):
+        m = open_re.search(raw, pos)
+        if not m:
+            out.append(raw[pos:])
+            break
+        out.append(raw[pos : m.start()])
+        tag_label = m.group(1)
+        open_end = m.end()
+        close_pat = re.compile(
+            rf"</\s*{re.escape(tag_label)}\s*>",
+            re.IGNORECASE,
+        )
+        close_m = close_pat.search(raw, open_end)
+        if not close_m:
+            out.append(raw[m.start() :])
+            break
+        inner = raw[open_end : close_m.start()].strip()
+        if len(inner) >= 2 and inner[0] in '"“«\'' and inner[-1] in '"”»\'':
+            inner = inner[1:-1].strip()
+        if not inner:
+            diag["empty_tags_removed"] += 1
+            pos = close_m.end()
+            continue
+        if re.match(r"(?i)^(she|he|they)\b", inner) and _BLEED_STAGE_RE.search(inner):
+            diag["dialogue_bleed_splits"] = diag.get("dialogue_bleed_splits", 0) + 1
+            out.append(f"\n\n{inner}")
+            pos = close_m.end()
+            continue
+        speech, tail = _split_speech_from_staging_in_tag_inner(inner)
+        if tail:
+            diag["dialogue_bleed_splits"] += 1
+            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+            out.append(f"\n\n{tail}")
+        else:
+            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+        pos = close_m.end()
+    return "".join(out), diag
+
+
+def dialogue_text_looks_like_bleed(text: str) -> bool:
+    """Heuristic: stage directions stuffed into a dialogue segment."""
+    body = str(text or "")
+    if not body:
+        return False
+    if len(body) > 320:
+        return True
+    if body.count("\n") >= 2:
+        return True
+    if len(body) > 120 and _BLEED_STAGE_RE.search(body):
+        return True
+    return False
+
+
+def segments_have_dialogue_format_issues(
+    segments: List[dict],
+    active_roster: Optional[List[dict]] = None,
+) -> bool:
+    for seg in segments or []:
+        if str(seg.get("type") or "") != "dialogue":
+            continue
+        inner = str(seg.get("text") or "").strip()
+        if not inner:
+            return True
+        if dialogue_text_looks_like_bleed(inner):
+            return True
+    return False
+
+
+def _strip_quotes_inside_tags(text: str, roster: List[dict]) -> str:
+    names = _roster_tag_aliases(roster)
+    open_re = _build_tag_open_re(names)
+    if not open_re:
+        return text
+    raw = str(text or "")
+    pos = 0
+    out: List[str] = []
+    while pos < len(raw):
+        m = open_re.search(raw, pos)
+        if not m:
+            out.append(raw[pos:])
+            break
+        out.append(raw[pos : m.start()])
+        tag_label = m.group(1)
+        open_end = m.end()
+        close_pat = re.compile(
+            rf"</\s*{re.escape(tag_label)}\s*>",
+            re.IGNORECASE,
+        )
+        close_m = close_pat.search(raw, open_end)
+        if not close_m:
+            out.append(raw[m.start() :])
+            break
+        inner = raw[open_end : close_m.start()].strip()
+        if len(inner) >= 2 and inner[0] in '"“«\'' and inner[-1] in '"”»\'':
+            inner = inner[1:-1].strip()
+        out.append(f"<{tag_label}>{inner}</{tag_label}>")
+        pos = close_m.end()
+    return "".join(out)
+
+
+def _npc_rows(roster: List[dict]) -> List[dict]:
+    rows: List[dict] = []
+    for row in roster or []:
+        if not isinstance(row, dict) or row.get("is_player"):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name and name.lower() != "narrator":
+            rows.append(row)
+    return rows
+
+
+def _pronoun_bucket(row: dict) -> str:
+    explicit = str(row.get("gender") or row.get("pronouns") or "").strip().lower()
+    if explicit.startswith("she") or explicit in {"f", "female", "woman", "w"}:
+        return "she"
+    if explicit.startswith("he") or explicit in {"m", "male", "man"}:
+        return "he"
+    if "they" in explicit or explicit in {"nb", "nonbinary", "non-binary"}:
+        return "they"
+    blob = " ".join(str(row.get(key) or "") for key in _PRONOUN_TEXT_KEYS)
+    counts = {
+        "she": len(re.findall(r"\b(she|her|hers)\b", blob, re.IGNORECASE)),
+        "he": len(re.findall(r"\b(he|him|his)\b", blob, re.IGNORECASE)),
+        "they": len(re.findall(r"\b(they|them|their)\b", blob, re.IGNORECASE)),
+    }
+    ranked = sorted(counts.items(), key=lambda item: item[1], reverse=True)
+    winner, top = ranked[0]
+    second = ranked[1][1]
+    if top >= 2 and top > second:
+        return winner
+    return ""
+
+
+def _bind_pronoun(pronoun: str, npcs: List[dict]) -> str:
+    matches: List[dict] = []
+    unknown = 0
+    for row in npcs:
+        bucket = _pronoun_bucket(row)
+        if not bucket:
+            unknown += 1
+        elif bucket == pronoun:
+            matches.append(row)
+    if len(matches) == 1 and unknown == 0:
+        return str(matches[0].get("name") or "")
+    if len(matches) == 1 and len(npcs) == 1:
+        return str(matches[0].get("name") or "")
+    if not matches and len(npcs) == 1:
+        return str(npcs[0].get("name") or "")
+    return ""
+
+
+def _classify_who(who: str, roster: List[dict], npcs: List[dict]) -> Tuple[str, str]:
+    """'npc' plus a name, 'leave' when the quote must stay prose, or 'none'."""
+    token = str(who or "").strip()
+    if token.lower() in {"she", "he", "they"}:
+        bound = _bind_pronoun(token.lower(), npcs)
+        return ("npc", bound) if bound else ("none", "")
+    canon = resolve_roster_speaker(token, roster, fuzzy=True, include_player=True)
+    if not canon or canon == "Narrator":
+        return ("leave", "")
+    for row in roster:
+        if (
+            str(row.get("name") or "").strip().lower() == canon.lower()
+            and row.get("is_player")
+        ):
+            return ("leave", "")
+    return ("npc", canon)
+
+
+def _after_attributes_this_quote(after: str, inner: str) -> Optional[re.Match[str]]:
+    hit = _ATTR_AFTER_RE.search(after or "")
+    if not hit:
+        return None
+    # "…man?" / "she says" is a dialogue tag. "…again." / "She says nothing" is the next sentence.
+    if re.search(r"[.?!]\s*$", inner or ""):
+        tail = str(after or "").lstrip()
+        if tail[:1].isupper() and tail.lower().startswith(("she", "he", "they")):
+            return None
+    return hit
+
+
+def _attribution_speaker(
+    before: str,
+    after: str,
+    inner: str,
+    roster: List[dict],
+    npcs: List[dict],
+) -> Tuple[str, bool]:
+    """Return (speaker or ''), and whether an attribution told us to leave the quote."""
+    found: List[str] = []
+    matched = False
+    sides: List[Optional[re.Match[str]]] = [
+        _ATTR_BEFORE_RE.search(before or ""),
+        _after_attributes_this_quote(after, inner),
+    ]
+    for hit in sides:
+        if not hit:
+            continue
+        matched = True
+        kind, name = _classify_who(hit.group("who"), roster, npcs)
+        if kind == "leave":
+            return "", True
+        if kind == "npc" and name:
+            found.append(name)
+    unique = list(dict.fromkeys(found))
+    if len(unique) == 1:
+        return unique[0], False
+    if matched:
+        return "", True
+    return "", False
+
+
+def _quote_is_loose_speech(inner: str, before: str, npcs: List[dict]) -> bool:
+    body = str(inner or "").strip()
+    if len(body) < 12 or " " not in body:
+        return False
+    if not re.search(r"[.?!]$", body):
+        return False
+    if not re.search(r"(?:\A|\n)\s*$", before):
+        return False
+    paragraphs = re.split(r"\n\s*\n", str(before or "").strip())
+    previous = paragraphs[-1].lower() if paragraphs and paragraphs[-1] else ""
+    if re.search(r"\b(she|he|they|her|him|his|hers)\b", previous):
+        return True
+    for row in npcs:
+        name = str(row.get("name") or "").strip().lower()
+        if name and name in previous:
+            return True
+        first = name.split()[0] if name else ""
+        if len(first) >= 3 and re.search(rf"\b{re.escape(first)}\b", previous):
+            return True
+    return False
+
+
+def _lift_loose_quotes(text: str, roster: List[dict]) -> Tuple[str, int]:
+    """Move a quoted line into the speaker's tag when the speaker is one NPC.
+
+    A name plus a speech verb, or she/he/they when that pronoun fits one person
+    here, is enough. A quoted title in the middle of a sentence stays prose.
+    """
+    npcs = _npc_rows(roster)
+    if not npcs:
+        return text, 0
+    slots: List[str] = []
+
+    def _mask(match: re.Match[str]) -> str:
+        slots.append(match.group(0))
+        return f"\x00{len(slots) - 1}\x00"
+
+    masked = _CLOSED_TAG_RE.sub(_mask, str(text or ""))
+    replacements: List[Tuple[int, int, str]] = []
+    for match in _LOOSE_QUOTE_RE.finditer(masked):
+        inner = match.group(1).strip()
+        if not inner or "\x00" in inner:
+            continue
+        before = masked[: match.start()]
+        after = masked[match.end() :]
+        speaker, leave = _attribution_speaker(before[-180:], after[:160], inner, roster, npcs)
+        if leave:
+            continue
+        if not speaker and len(npcs) == 1 and _quote_is_loose_speech(inner, before, npcs):
+            speaker = str(npcs[0].get("name") or "")
+        if not speaker:
+            continue
+        span_start = match.start()
+        if _ATTR_BEFORE_RE.search(before[-180:]):
+            comma = re.search(r",\s*$", before)
+            if comma and match.start() - comma.start() <= 6:
+                span_start = comma.start()
+        replacements.append((span_start, match.end(), f"\n\n<{speaker}>{inner}</{speaker}>\n\n"))
+    if not replacements:
+        return text, 0
+    out = masked
+    for start, end, repl in reversed(replacements):
+        out = out[:start] + repl + out[end:]
+    for index, slot in enumerate(slots):
+        out = out.replace(f"\x00{index}\x00", slot)
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip(), len(replacements)
+
+
+_TITLE_NUMBER_RE = re.compile(
+    r"\b([A-Za-z][A-Za-z][A-Za-z'-]{0,40}) (\d{1,4}(?:\.\d+)?)\b"
+)
+
+
+def restore_spaced_title_numbers(text: str, source: str) -> Tuple[str, int]:
+    """Put back the space in ``Fallout 1`` when the source had it and the text glued it.
+
+    Only titles the player (or another source line) already wrote with a space.
+    """
+    raw = str(text or "")
+    src = str(source or "")
+    if not raw or not src:
+        return raw, 0
+    restored = 0
+    out = raw
+    seen: set[str] = set()
+    for match in _TITLE_NUMBER_RE.finditer(src):
+        title, number = match.group(1), match.group(2)
+        key = f"{title.lower()}\0{number}"
+        if key in seen:
+            continue
+        seen.add(key)
+        glued = re.compile(rf"\b{re.escape(title)}{re.escape(number)}\b", re.IGNORECASE)
+        next_out, n = glued.subn(f"{title} {number}", out)
+        if n:
+            out = next_out
+            restored += n
+    return out, restored
+
+
+def repair_tagged_narrator_raw(
+    raw: str,
+    active_roster: Optional[List[dict]] = None,
+    *,
+    source_text: str = "",
+) -> Tuple[str, dict]:
+    """Screenplay → tags, lift loose quotes, close orphans, strip wrapping quotes inside tags."""
+    diag: Dict[str, Any] = {}
+    roster = list(active_roster or [])
+    text = strip_narration_wrapper(str(raw or ""))
+    if not text:
+        return "", {**diag, "error": "empty"}
+    text, n_titles = restore_spaced_title_numbers(text, source_text)
+    if n_titles:
+        diag["title_numbers_restored"] = n_titles
+    text, n_screen = _screenplay_lines_to_tags(text, roster)
+    if n_screen:
+        diag["screenplay_converted"] = n_screen
+    text, n_lifted = _lift_loose_quotes(text, roster)
+    if n_lifted:
+        diag["loose_quotes_lifted"] = n_lifted
+    text, n_closed = _close_orphan_roster_tags(text, roster)
+    if n_closed:
+        diag["orphan_tags_closed"] = n_closed
+    text, inner_diag = _normalize_roster_tag_inners(text, roster)
+    diag.update({k: v for k, v in inner_diag.items() if v})
+    # Bleed dumps can leave a quoted line in narration; lift once more.
+    text, n_lifted_after = _lift_loose_quotes(text, roster)
+    if n_lifted_after:
+        diag["loose_quotes_lifted"] = int(diag.get("loose_quotes_lifted") or 0) + n_lifted_after
+    text, n_merged = _merge_adjacent_same_speaker_tags(text, roster)
+    if n_merged:
+        diag["same_speaker_tags_merged"] = n_merged
+    return text.strip(), diag
+
+
+def narration_text_has_leaked_roster_tag(
+    text: str,
+    active_roster: Optional[List[dict]] = None,
+) -> bool:
+    """True when narration prose still contains an unclosed roster open tag."""
+    roster = list(active_roster or [])
+    names = _roster_tag_aliases(roster)
+    open_re = _build_tag_open_re(names)
+    if not open_re:
+        return False
+    raw = str(text or "")
+    for m in open_re.finditer(raw):
+        tag_label = m.group(1)
+        close_pat = re.compile(
+            rf"</\s*{re.escape(tag_label)}\s*>",
+            re.IGNORECASE,
+        )
+        if not close_pat.search(raw, m.end()):
+            return True
+    return False
+
+
+def segments_have_leaked_roster_tags(
+    segments: List[dict],
+    active_roster: Optional[List[dict]] = None,
+) -> bool:
+    for seg in segments or []:
+        if str(seg.get("type") or "") != "narration":
+            continue
+        if narration_text_has_leaked_roster_tag(
+            str(seg.get("text") or ""), active_roster
+        ):
+            return True
+    return False

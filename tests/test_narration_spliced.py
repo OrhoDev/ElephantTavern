@@ -46,6 +46,14 @@ SAMPLE_DOC = {
 }
 
 
+def test_build_narration_schema_requires_scene_update_when_unlocked():
+    schema = build_narration_schema(ROSTER, context={"scene": "Hot Dog Cart"})
+    assert "scene_update" in schema["required"]
+    assert schema["properties"]["scene_update"]["type"] == "string"
+    locked = build_narration_schema(ROSTER)
+    assert "scene_update" not in locked["required"]
+
+
 def test_build_narration_schema_constrains_speakers():
     schema = build_narration_schema(ROSTER)
     speaker_enum = schema["properties"]["dialogue"]["items"]["properties"]["speaker"]["enum"]
@@ -316,14 +324,7 @@ def test_resolve_narrator_few_shot_rejects_world_raw_wheres_scott():
         {"name": "Kim Pine"},
         {"name": "Ramona Flowers"},
     ]
-    shot = resolve_narrator_few_shot(
-        example,
-        roster=roster,
-        structured_json=True,
-    )
-    assert shot is not None
-    assert shot.pop("_source") == "generic"
-    assert "Where's Scott?" not in shot["input"]
+    assert resolve_narrator_few_shot(example, roster=roster, structured_json=True) is None
 
 
 def test_resolve_narrator_few_shot_custom_opening_uses_generic_only():
@@ -337,15 +338,15 @@ def test_resolve_narrator_few_shot_custom_opening_uses_generic_only():
             "</narration>"
         ),
     }
-    shot = resolve_narrator_few_shot(
-        example,
-        roster=[{"name": "Kim Pine"}, {"name": "Ramona Flowers"}],
-        custom_starting_scenario=True,
-        structured_json=True,
+    assert (
+        resolve_narrator_few_shot(
+            example,
+            roster=[{"name": "Kim Pine"}, {"name": "Ramona Flowers"}],
+            custom_starting_scenario=True,
+            structured_json=True,
+        )
+        is None
     )
-    assert shot is not None
-    assert shot.pop("_source") == "generic"
-    assert "FORMAT ONLY" in shot["input"]
 
 
 def test_resolve_narrator_few_shot_never_injects_world_vignette():
@@ -358,11 +359,7 @@ def test_resolve_narrator_few_shot_never_injects_world_vignette():
             '"Welcome back," he says quietly.</narration>'
         ),
     }
-    shot = resolve_narrator_few_shot(
-        example,
-        roster=[{"name": "Reed"}],
-        structured_json=True,
+    assert (
+        resolve_narrator_few_shot(example, roster=[{"name": "Reed"}], structured_json=True)
+        is None
     )
-    assert shot is not None
-    assert shot.pop("_source") == "generic"
-    assert "Welcome back" not in shot["output"]

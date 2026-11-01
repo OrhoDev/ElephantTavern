@@ -165,6 +165,7 @@ def set_pending_turn(
         "narration": narr,
         "turn_number": int(turn_number or context.get("turn_count") or 0),
         "witnesses": list(witnesses or []),
+        "degraded": bool(context.pop("_narration_fallback_used", False)),
     }
 
 
@@ -281,6 +282,15 @@ def commit_episodic_for_pending_turn(context) -> bool:
 
     turn_no = int(pending.get("turn_number") or context.get("turn_count") or 0)
     if turn_no <= 0:
+        return False
+
+    if pending.get("degraded"):
+        try:
+            from engine.memory.events import delete_turn_episodic_event
+
+            delete_turn_episodic_event(mem_sid_int, turn_no)
+        except Exception:
+            return False
         return False
 
     witnesses = pending.get("witnesses")

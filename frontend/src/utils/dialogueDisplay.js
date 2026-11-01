@@ -130,6 +130,25 @@ export function isEchoedPlayerDialogue(panelText, userInput, { speaker = '', use
 /**
  * Drop a trailing standalone quote that merely repeats the player's last line.
  */
+const LEAKED_ENGINE_TAGS = [
+    'resolved_npc_actions',
+    'user_action',
+    'turn_frame',
+    'scene_update',
+    'world_update',
+    'analysis',
+];
+
+/** Drop engine prompt blocks the narrator echoed into the story. */
+export function stripLeakedEngineTags(text) {
+    let out = String(text || '');
+    for (const tag of LEAKED_ENGINE_TAGS) {
+        const re = new RegExp(`<\\s*${tag}\\b[^>]*>[\\s\\S]*?<\\s*/\\s*${tag}\\s*>`, 'gi');
+        out = out.replace(re, '');
+    }
+    return out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 export function stripTrailingEchoedUserQuote(narration, userInput) {
     const spoken = normalizeDialogueCompare(userInput);
     if (!spoken) return String(narration || '');

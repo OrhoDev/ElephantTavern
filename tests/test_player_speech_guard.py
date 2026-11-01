@@ -24,8 +24,7 @@ ASLEEP = (
 def test_no_dialogue_engagement_block_discourages_air_monologue():
     block = player_engagement_prompt_block(ASLEEP, ROSTER, player_name="Jack Doyle")
     assert "did not speak aloud" in block
-    assert "player_prose" in block
-    assert "mind-read" in block.lower() or "not spoken" in block.lower()
+    assert "Do not narrate that they spoke" in block
 
 
 def test_whisper_extracts_the_spoken_line_and_kim_as_hearer():

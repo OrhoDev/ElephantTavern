@@ -64,6 +64,7 @@ Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/ru
 | Combat turn math | `engine/pipeline/dpr.py`, `engine/combat/` |
 | Incapacitation / combat flags | `engine/combat_state/` |
 | Narration parse / panels | `engine/narration_panels/` |
+| Narrator wire-format A/B | `scripts/narration_format_ab.py`, `docs/architecture/NARRATION_FORMAT_SCORECARD.md` |
 | Narration pacing / lint | `engine/narration_panels/pacing.py` (shim: `engine/narration_pacing.py`) |
 | Providers | `engine/providers/` (shim: `engine/engine_*.py`) |
 | Library CRUD | `engine/library/` (shim: `engine/library_*.py`) |

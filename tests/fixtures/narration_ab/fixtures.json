@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "tier": "tier3",
+  "roster": [
+    {"name": "Julie Powers"},
+    {"name": "Kim Pine"},
+    {"name": "Jack Doyle", "is_player": true}
+  ],
+  "user_character": "Jack Doyle",
+  "fixtures": [
+    {
+      "id": "apartment_ramen",
+      "label": "Scott apartment — fridge and futon",
+      "scene": "Scott and Wallace's Apartment",
+      "user_input": "*opens the fridge, then closes it without taking anything* \"Kim, we're out of milk again.\"",
+      "history": [
+        {"role": "narrator", "content": "The apartment smells like old takeout and amplifier dust. Kim Pine is on the futon with her sticks across her knees."},
+        {"role": "player", "content": "Jack Doyle: *drops his bag by the door* Long day."}
+      ],
+      "turn_frame": "Jack just opened the fridge. Kim is on the futon; Julie is not present."
+    },
+    {
+      "id": "doorway_julie",
+      "label": "Julie at the door (spliced gold)",
+      "scene": "Scott and Wallace's Apartment",
+      "user_input": "I look up from the couch. \"What's going on?\"",
+      "history": [
+        {"role": "player", "content": "Jack Doyle: *flops on the couch*"}
+      ],
+      "turn_frame": "Julie Powers has just arrived at the doorway with a clipboard. Kim Pine is on the couch behind Jack."
+    },
+    {
+      "id": "amp_unimpressed",
+      "label": "Kim at the amp",
+      "scene": "Stephen Stills' Practice Space",
+      "user_input": "*tunes his bass without looking at her* \"You wanted to talk. Talk.\"",
+      "history": [
+        {"role": "narrator", "content": "Kim Pine leans against the amp, arms folded, watching Jack fiddle with the tuning pegs."}
+      ],
+      "turn_frame": "Social beat. Kim initiated; Jack is playing it cool."
+    },
+    {
+      "id": "receipt_dana_style",
+      "label": "Waiting-room tone (Dana-style cast)",
+      "scene": "Second Cup",
+      "user_input": "I check my phone, then put it away. \"How long have we been here?\"",
+      "history": [],
+      "turn_frame": "Jack and Kim are in line or at a table. Mundane impatience, not banter ping-pong.",
+      "roster_override": [
+        {"name": "Kim Pine"},
+        {"name": "Jack Doyle", "is_player": true}
+      ]
+    },
+    {
+      "id": "post_show_exhausted",
+      "label": "After show — tired, not quippy",
+      "scene": "The Rockit",
+      "user_input": "*sits on the edge of the stage, legs dangling* \"That was a mess.\"",
+      "history": [
+        {"role": "narrator", "content": "The house lights are half up. Kim Pine is coiling a cable without speaking."},
+        {"role": "player", "content": "Jack Doyle: *wipes sweat off his neck*"}
+      ],
+      "turn_frame": "Exhaustion after a rough set. One grounding detail max."
+    },
+    {
+      "id": "continuation_beat",
+      "label": "Short follow-up line",
+      "scene": "Scott and Wallace's Apartment",
+      "user_input": "\"Seriously though — are you staying over?\"",
+      "history": [
+        {"role": "narrator", "content": "Kim Pine: \"Your couch smells like defeat.\" She doesn't move from the futon."},
+        {"role": "player", "content": "Jack Doyle: \"It's Wallace's couch.\""}
+      ],
+      "turn_frame": "Jack presses a practical question. Kim answers in character."
+    }
+  ]
+}

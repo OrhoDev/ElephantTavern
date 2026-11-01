@@ -25,14 +25,9 @@ def _roster_names(active_roster: List[dict], *, include_player: bool = False) ->
 
 
 def structured_narration_enabled(context: Optional[dict] = None) -> bool:
-    """Whether the narrator uses the marker/dialogue JSON document contract."""
-    ctx = context if isinstance(context, dict) else {}
-    mode = str(ctx.get("_narration_output_mode") or "").strip()
-    if mode in ("prose", "prose_markers"):
-        return False
-    if mode == "structured_json":
-        return True
-    return ctx.get("narration_structured_output", True) is not False
+    """Live narrator uses tagged prose; marker JSON is for import/tests/tooling."""
+    _ = context
+    return False
 
 
 def build_narration_schema(
@@ -103,6 +98,7 @@ def build_narration_schema(
                 "items": dialogue_item_schema,
             },
         }
+    required = ["narration", "dialogue"]
     try:
         from engine.session_locks import is_location_locked
 
@@ -110,17 +106,18 @@ def build_narration_schema(
             properties["scene_update"] = {
                 "type": "string",
                 "description": (
-                    "Omit unless this turn establishes a new macro site (building, street, venue). "
-                    "Do not repeat the current scene from context."
+                    "New macro site (building, street, venue), or an empty string when "
+                    "the scene does not change. Do not repeat the current scene from context."
                 ),
             }
+            required.append("scene_update")
     except Exception:
         pass
 
     return {
         "type": "object",
         "properties": properties,
-        "required": ["narration", "dialogue"],
+        "required": required,
         "additionalProperties": False,
     }
 

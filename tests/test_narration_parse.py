@@ -31,6 +31,19 @@ def test_extract_narration_plain_prose_strips_auxiliary_tags():
     assert diag.get("source") == "plain_prose"
 
 
+def test_extract_narration_strips_echoed_resolved_npc_actions():
+    raw = (
+        "<narration>\n"
+        "<resolved_npc_actions>- Kim Pine: stays put.</resolved_npc_actions> "
+        "Kim stays by the counter.\n"
+        "</narration>"
+    )
+    text, diag = _extract_narration_from_response(raw)
+    assert "resolved_npc_actions" not in text
+    assert "Kim stays by the counter." in text
+    assert diag == {}
+
+
 def test_extract_narration_empty_response():
     text, diag = _extract_narration_from_response("   ")
     assert text == "(No narration block returned.)"

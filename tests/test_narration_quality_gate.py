@@ -101,7 +101,9 @@ def test_narrator_quality_gate_fails_after_max_attempts():
     assert len(tc.diagnostics.get("narration_quality_retries") or []) == 3
 
 
-def test_narrator_quality_gate_prose_fallback_after_json_retries():
+def test_narrator_quality_gate_tagged_format_repair_retry():
+    from unittest.mock import patch
+
     tc = _tc()
     long_ok = (
         "Kim finishes the riff and grins at the band. The room settles into a "
@@ -109,19 +111,27 @@ def test_narrator_quality_gate_prose_fallback_after_json_retries():
         "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
         "wide open outside the venue doors."
     )
+    calls = 0
 
-    async def fake_llm(_prompt, _system, _kw):
+    async def fake_llm(prompt, _system, _kw):
+        nonlocal calls
+        calls += 1
         tc.response = long_ok
         return long_ok, ""
 
     stages = _stages(tc)
     stages._narrator_llm_call = fake_llm  # type: ignore[method-assign]
 
-    accepted, reason = asyncio.run(
-        stages._narrator_with_quality_gate("prompt", "sys", {"json_schema": {}}, 8192)
-    )
+    accept_outcomes = [(False, "tagged_format_unparsed"), (True, "")]
+    with patch(
+        "engine.narration_quality.narration_turn_acceptance",
+        side_effect=lambda *a, **k: accept_outcomes.pop(0),
+    ):
+        accepted, reason = asyncio.run(
+            stages._narrator_with_quality_gate("prompt", "sys", {}, 8192)
+        )
 
     assert accepted is True
     assert reason == ""
-    assert tc.diagnostics.get("narration_prose_fallback") is True
-    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 2
+    assert calls == 2
+    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 1

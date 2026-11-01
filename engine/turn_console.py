@@ -1,7 +1,10 @@
 """Colored per-turn console dump for play debugging.
 
-Shows narration, routes/models, tokens, memory hits, analyst skip/deltas, and
-timing — distinct from uvicorn access lines.
+Shows player input, narrator output, routes/models, tokens, memory hits,
+analyst skip/deltas, and timing — distinct from uvicorn access lines.
+
+``narration`` is the committed **canonical** tagged text (after ``repair_tagged_narrator_raw``).
+When it differs from the model, a **narrator raw** block shows ``diagnostics.raw_response``.
 
 Enable (default on outside pytest): TURN_CONSOLE=1
 Disable: TURN_CONSOLE=0
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sys
 from typing import Any, Dict, List, Optional
 
@@ -86,6 +90,12 @@ def _c(text: str, *codes: str) -> str:
         return text
     _ensure_windows_ansi()
     return f"{''.join(codes)}{text}{_RESET}"
+
+
+def _normalize_turn_console_narration(text: str) -> str:
+    """Loose compare for raw vs repaired narrator text in console dumps."""
+    s = str(text or "").replace("\r\n", "\n").strip()
+    return re.sub(r"\s+", " ", s)
 
 
 def _clip(text: Any, limit: int = 900) -> str:
@@ -222,6 +232,17 @@ def _format_analyst(diag: Dict[str, Any]) -> List[str]:
     reason = str(pipe.get("reason") or "").strip()
     if status:
         lines.append(f"    status={status}" + (f" reason={reason}" if reason else ""))
+    cache = diag.get("cache_telemetry") if isinstance(diag.get("cache_telemetry"), dict) else {}
+    debug = pipe.get("extract_debug") if isinstance(pipe.get("extract_debug"), dict) else {}
+    extract_cache = debug.get("cache_telemetry") if isinstance(debug.get("cache_telemetry"), dict) else {}
+    hit = cache.get("analyst_cache_hit_tokens") or cache.get("analyst_cache_read_tokens")
+    miss = cache.get("analyst_cache_miss_tokens")
+    if hit is None:
+        hit = extract_cache.get("cache_hit_tokens") or extract_cache.get("cache_read_tokens")
+    if miss is None:
+        miss = extract_cache.get("cache_miss_tokens")
+    if hit not in (None, "", 0) or miss not in (None, ""):
+        lines.append(f"    cache: hit={hit or 0} miss={miss if miss is not None else '-'}")
     coalesced = diag.get("analyst_coalesced")
     if isinstance(coalesced, dict):
         lines.append(
@@ -343,7 +364,15 @@ def format_turn_console_lines(
             lines.extend(_indent_block(_clip("\n".join(cmd_text), 800)))
         else:
             lines.extend(_indent_block("(no output)"))
-    lines.append(_c("  narration:", _WHITE, _BOLD))
+    raw_narr = str(diag.get("raw_response") or diag.get("narrator_raw") or "").strip()
+    narr_label = "narration (canonical):"
+    if raw_narr and _normalize_turn_console_narration(raw_narr) != _normalize_turn_console_narration(
+        narr
+    ):
+        lines.append(_c("  narrator raw:", _DIM, _BOLD))
+        lines.extend(_indent_block(_clip(raw_narr, 1200)))
+        narr_label = "narration (canonical):"
+    lines.append(_c(f"  {narr_label}", _WHITE, _BOLD))
     if narr.strip():
         lines.extend(_indent_block(_clip(narr, 2500)))
     elif not diag.get("command_mode"):

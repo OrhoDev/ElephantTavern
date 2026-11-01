@@ -61,6 +61,22 @@ def prose_example_to_narration_document(
     return {"narration": narration, "dialogue": dialogue}
 
 
+def _tagged_prose_few_shot() -> Dict[str, str]:
+    """Format-only tagged prose (multiple tags per NPC allowed)."""
+    return {
+        "input": (
+            "FORMAT ONLY. Wrap spoken lines in roster tags; multiple tags per beat are fine. "
+            "Do not copy this scene."
+        ),
+        "output": (
+            "Kim Pine drums two fingers on the amp and doesn't look up.\n"
+            "<Kim Pine>You're late. Again.</Kim Pine>\n"
+            "She angles the mic stand away from the door.\n"
+            "<Kim Pine>If Scott shows, tell him the set list changed.</Kim Pine>"
+        ),
+    }
+
+
 def _compact_spliced_few_shot() -> Dict[str, str]:
     """One-beat format shot for small models. Same shape as the live contract, less to copy."""
     doc = {
@@ -93,8 +109,8 @@ def _generic_spliced_few_shot() -> Dict[str, str]:
                 "id": "D1",
                 "speaker": "Dana",
                 "text": (
-                    "If you're going to change the plan tell me before they call our number, "
-                    "because I'm not walking back across the lot for a different one."
+                    "They said twenty minutes. I'm not walking back across the lot "
+                    "for a different copy."
                 ),
             },
             {
@@ -257,26 +273,14 @@ def resolve_narrator_few_shot(
     structured_json: bool = True,
     light: bool = False,
 ) -> Optional[Dict[str, str]]:
-    """
-    Single narrator few-shot gate for the pipeline.
-
-    Runtime always uses the format-only generic example (tempo + marker/dialogue
-    shape).     Live narrator always uses the format-only generic example; world examples.json
-    is retired (see docs/whitepaper).
-    """
-    _ = example, custom_starting_scenario
-    if not structured_json:
-        if not force_reprime:
-            return None
-    if light:
-        shot = _compact_spliced_few_shot()
-        shot["_source"] = "compact"
-        return shot
-    return narration_few_shot_from_world(
-        None,
-        tier=tier,
-        roster=roster,
-        allow_generic_fallback=True,
-        fallback_generic_on_reject=True,
-        prefer_generic=True,
+    """Retired for live play — use world ``narrator_format_few_shot`` on context if ever needed."""
+    _ = (
+        example,
+        custom_starting_scenario,
+        structured_json,
+        tier,
+        roster,
+        force_reprime,
+        light,
     )
+    return None

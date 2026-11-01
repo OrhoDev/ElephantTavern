@@ -9,6 +9,8 @@ import api as api_mod
 from engine.narration_pacing import (
     CAST_TIERS,
     PROSE_TIERS,
+    clamp_narration_temperature,
+    clamp_regen_narration_temperature,
     narration_max_chars,
     narration_min_chars,
     narration_uses_json_schema,
@@ -23,6 +25,12 @@ from engine.narration_panels.schemas import build_narration_schema
 @pytest.fixture
 def client():
     return TestClient(api_mod.app)
+
+
+def test_regen_temperature_can_sit_above_a_normal_turn():
+    assert clamp_narration_temperature(1.0) == 0.85
+    assert clamp_regen_narration_temperature(1.0) == 1.0
+    assert clamp_regen_narration_temperature(1.4) == 1.1
 
 
 def test_resolve_prose_tier_expanded():
@@ -42,9 +50,11 @@ def test_narration_max_chars_by_tier():
     assert narration_max_chars({"session_prefs": {"narration_verbosity": "vivid"}}) == 2800
 
 
-def test_resolve_narrator_output_mode_defaults_json():
-    assert resolve_narrator_output_mode({}) == "structured_json"
-    assert resolve_narrator_output_mode({"narration_structured_output": False}) == "prose"
+def test_resolve_narrator_output_mode_defaults_tagged():
+    assert resolve_narrator_output_mode({}) == "tagged_prose"
+    assert resolve_narrator_output_mode(
+        {"session_prefs": {"narration_output_format": "legacy_prose"}}
+    ) == "tagged_prose"
 
 
 def test_resolve_narration_output_mode_tiers(monkeypatch):
@@ -55,7 +65,7 @@ def test_resolve_narration_output_mode_tiers(monkeypatch):
         lambda *_a, **_k: StructuredOutputTier.JSON_SCHEMA_STRICT,
     )
     assert resolve_narration_output_mode({}, provider="openai", model="gpt-4o") == "structured_json"
-    assert narration_uses_json_schema({"_narration_output_mode": "structured_json"}) is True
+    assert narration_uses_json_schema({"_narration_output_mode": "structured_json"}) is False
     assert narration_uses_json_schema({"_narration_output_mode": "prose"}) is False
 
 

@@ -100,4 +100,16 @@ def test_compile_system_prompt_includes_prose_markers():
     prompt = compile_system_prompt("tier2", "Player", context={})
     assert "<prose_markers>" in prompt
     assert "%%...%%" in prompt
-    assert "Not your reply format" in prompt
+    assert "roster element tag" in prompt
+
+
+def test_compile_omits_default_markers_and_prompt_tags():
+    from engine.context.runtime import compile_system_prompt
+    from engine.user_input_segments import DEFAULT_PROSE_MARKERS
+
+    save_prose_markers(DEFAULT_PROSE_MARKERS)
+    prompt = compile_system_prompt("tier2", "Player", context={})
+    assert "<prose_markers>" not in prompt
+    assert "<prompt_tags>" not in prompt
+    assert "<protocol>" in prompt
+    assert "<output_contract>" in prompt

@@ -63,6 +63,25 @@ def test_turn_console_formats_core_fields(monkeypatch):
     assert "continuation_turn" in blob
 
 
+def test_turn_console_shows_narrator_raw_when_different(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    lines = turn_console.format_turn_console_lines(
+        user_input="Hi.",
+        narration="<Kim Pine>One line.</Kim Pine>",
+        diagnostics={
+            "dpr": {"mode": "social"},
+            "raw_response": '<Kim Pine>A.</Kim Pine><Kim Pine>B.</Kim Pine>',
+            "stage_timing_ms": {"total_ms": 1},
+            "llm_stages": {"narrator": True},
+        },
+        result={"turn_count": 1, "narration_text": "<Kim Pine>One line.</Kim Pine>"},
+    )
+    blob = "\n".join(lines)
+    assert "narrator raw:" in blob
+    assert "narration (canonical):" in blob
+    assert "<Kim Pine>A.</Kim Pine><Kim Pine>B." in blob
+
+
 def test_deferred_analyst_console_block(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)

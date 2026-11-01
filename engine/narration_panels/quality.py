@@ -12,6 +12,17 @@ _SAFETY_META_RE = re.compile(
 )
 
 
+def _user_expects_spoken_reply(user_input: str) -> bool:
+    text = str(user_input or "").strip().lower()
+    if not text:
+        return False
+    if "?" in text:
+        return True
+    return text.startswith(
+        ("what ", "why ", "how ", "when ", "where ", "who ", "can you", "will you", "could you")
+    )
+
+
 def narration_turn_acceptance(
     context: Optional[dict],
     *,
@@ -19,6 +30,8 @@ def narration_turn_acceptance(
     raw_response: str = "",
     parse_diag: Optional[Dict[str, Any]] = None,
     structured_diag: Optional[Dict[str, Any]] = None,
+    narration_segments: Optional[list] = None,
+    user_input: str = "",
 ) -> Tuple[bool, str]:
     """Return (accepted, reason). Empty reason when accepted."""
     from engine.narration_pacing import narration_min_chars
@@ -54,6 +67,35 @@ def narration_turn_acceptance(
 
     if plen < max(20, int(min_len * 0.4)) and not _SENTENCE_END_RE.search(prose):
         return False, "prose_incomplete"
+
+    segs = list(narration_segments or [])
+    if segs:
+        from engine.context.prompts.blocks import _narrator_social_scene
+        from engine.narration_panels.tagged_prose_repair import (
+            segments_have_dialogue_format_issues,
+            segments_have_leaked_roster_tags,
+        )
+
+        roster = (context or {}).get("characters") or []
+        if segments_have_leaked_roster_tags(segs, roster):
+            return False, "tagged_format_unparsed"
+        if segments_have_dialogue_format_issues(segs, roster):
+            return False, "tagged_format_unparsed"
+        if _narrator_social_scene(context):
+            npc_names = [
+                str(r.get("name") or "").strip()
+                for r in roster
+                if isinstance(r, dict) and not r.get("is_player") and str(r.get("name") or "").strip()
+            ]
+            dialogue_count = sum(1 for s in segs if str(s.get("type") or "") == "dialogue")
+            if (
+                npc_names
+                and dialogue_count == 0
+                and _user_expects_spoken_reply(
+                    user_input or str((context or {}).get("user_input") or "")
+                )
+            ):
+                return False, "tagged_format_unparsed"
 
     return True, ""
 
