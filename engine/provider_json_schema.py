@@ -25,6 +25,10 @@ def consume_schema_dropped() -> bool:
     _schema_dropped.set(False)
     return dropped
 
+
+def mark_schema_dropped() -> None:
+    _schema_dropped.set(True)
+
 # Groq: only these model IDs accept response_format.type=json_schema (see Groq structured-outputs docs).
 GROQ_JSON_SCHEMA_MODELS = frozenset({
     "openai/gpt-oss-20b",

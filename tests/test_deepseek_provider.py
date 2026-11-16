@@ -63,6 +63,51 @@ def test_deepseek_structured_output_is_json_object():
     assert resolve_tier("deepseek", "deepseek-flash") == StructuredOutputTier.JSON_OBJECT
 
 
+def test_deepseek_ask_sends_json_object_not_json_schema(monkeypatch):
+    captured: dict = {}
+
+    class Usage:
+        prompt_tokens = 3
+        completion_tokens = 1
+        prompt_tokens_details = None
+
+    class FakeMessage:
+        content = '{"changes":[]}'
+
+    class FakeChoice:
+        message = FakeMessage()
+
+    class FakeResp:
+        choices = [FakeChoice()]
+        usage = Usage()
+
+    class FakeCompletions:
+        @staticmethod
+        def create(**kwargs):
+            captured.update(kwargs)
+            return FakeResp()
+
+    class FakeChat:
+        completions = FakeCompletions()
+
+    class FakeClient:
+        chat = FakeChat()
+
+    monkeypatch.setattr(openai_compat, "_build_client", lambda spec, key: FakeClient())
+    openai_compat.ask(
+        "Extract.",
+        "You extract JSON.",
+        provider="deepseek",
+        model="deepseek-flash",
+        api_key="sk-test",
+        json_schema={"type": "object", "properties": {"changes": {"type": "array"}}},
+        json_schema_name="analyst_extraction",
+        json_schema_strict=False,
+    )
+    fmt = captured.get("response_format") or {}
+    assert fmt == {"type": "json_object"}
+
+
 def test_deepseek_thinking_defaults_disabled():
     params: dict = {}
     openai_compat._apply_deepseek_thinking(params, provider="deepseek", kwargs={})

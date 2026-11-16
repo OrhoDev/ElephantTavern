@@ -207,10 +207,11 @@ def resolve_openai_compat_model(spec: OpenAICompatProvider, model: str = "") -> 
     mid = str(model or "").strip()
     if mid:
         return mid
-    if spec.model_env:
+    model_env = getattr(spec, "model_env", "")
+    if model_env:
         from engine.keys import get_key
 
-        env_model = (get_key(spec.model_env) or "").strip()
+        env_model = (get_key(model_env) or "").strip()
         if env_model:
             return env_model
     return str(spec.default_model or "").strip()

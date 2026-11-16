@@ -242,7 +242,7 @@ def test_unreachable_fallbacks_do_not_downgrade_the_guarantee(monkeypatch):
     "module_name, builder",
     [
         ("engine.engine_local", "ollama_format_payload"),
-        ("engine.engine_openai_compat", "apply_openai_compatible_schema"),
+        ("engine.engine_openai_compat", "_apply_compat_response_format"),
         ("engine.engine_anthropic", "pop_json_schema_kwargs"),
     ],
 )
@@ -281,7 +281,7 @@ def stub_play_session(monkeypatch):
 
 
 def _turn_data(*, deferred: bool):
-    diagnostics = {"command_mode": True}
+    diagnostics = {"command_mode": not deferred}
     if deferred:
         diagnostics["_deferred_analyst_payload"] = {"message": "something happened"}
     return {"scene": "a room", "panels": [], "diagnostics": diagnostics}
@@ -349,12 +349,15 @@ def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
     live_ctx = {"turn_count": 5, "memory_session_id": "sess-cp", "characters": []}
     GAME_SESSION["context"] = live_ctx
     GAME_SESSION["session_id"] = "save-1"
-    GAME_SESSION["turn_log"] = []
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0}]
 
     checkpointed = []
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
     monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: False)
+    monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda c: 1)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline", lambda *a, **k: {"extractions": []}
     )

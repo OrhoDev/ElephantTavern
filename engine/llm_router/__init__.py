@@ -493,9 +493,12 @@ def ask_sync(
                 system_text=system,
                 max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
             )
+            # Merge into one dict: ``f(**a, **b)`` raises if both share a key
+            # (e.g. caller already set enable_prefix_cache from token_economy).
             prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
+            call_kw = {**kwargs, **prefix_kw}
             content, p, c, status = _call_provider_sync(
-                assignment, hop_prompt, system, **kwargs, **prefix_kw
+                assignment, hop_prompt, system, **call_kw
             )
             if _is_failed_response(content):
                 err_text = (content or "(empty response)")[:240]
@@ -668,9 +671,11 @@ async def ask_stream(
                 system_text=system,
                 max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
             )
+            # Same merge as ask_sync — overlapping keys in ``f(**a, **b)`` raise.
             prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
+            call_kw = {**kwargs, **prefix_kw}
             stream = await _call_provider_stream(
-                assignment, hop_prompt, system, **kwargs, **prefix_kw
+                assignment, hop_prompt, system, **call_kw
             )
             async for chunk in stream:
                 safe, failure = _split_stream_chunk(chunk)

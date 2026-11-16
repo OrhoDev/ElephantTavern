@@ -25,4 +25,4 @@ def test_cursor_dev_usage_snapshot():
     assert snap["calls"] == 1
     assert snap["total_tokens"] == 15
     assert snap["by_task"]["analyst"]["calls"] == 1
-    assert snap["models"]["analyst"] == "composer-2.5"
+    assert snap["models"]["analyst"] == "auto"

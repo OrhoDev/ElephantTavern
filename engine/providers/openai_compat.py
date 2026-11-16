@@ -159,6 +159,26 @@ def _resolve_key(provider: str, api_key: str = "") -> tuple[Optional[object], st
     return spec, ""
 
 
+def _apply_compat_response_format(
+    params: dict,
+    provider: str,
+    schema: dict,
+    name: str,
+    *,
+    strict: bool,
+) -> None:
+    """JSON_OBJECT-tier hops (DeepSeek, Qwen, …) reject ``json_schema``."""
+    from engine.llm_router.capabilities import StructuredOutputTier, resolve_tier
+    from engine.provider_json_schema import apply_openai_compatible_schema, mark_schema_dropped
+
+    model_id = str(params.get("model") or "")
+    if resolve_tier(provider, model_id) == StructuredOutputTier.JSON_OBJECT:
+        params["response_format"] = {"type": "json_object"}
+        mark_schema_dropped()
+        return
+    apply_openai_compatible_schema(params, schema, name, strict=strict)
+
+
 def _build_messages(
     prompt: str,
     system: str,
@@ -289,11 +309,13 @@ def ask(
         or_model_route=or_model_route,
     )
 
-    from engine.provider_json_schema import apply_openai_compatible_schema, pop_json_schema_kwargs
+    from engine.provider_json_schema import pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
-        apply_openai_compatible_schema(params, schema, schema_name, strict=strict)
+        _apply_compat_response_format(
+            params, provider, schema, schema_name, strict=strict
+        )
 
     try:
         t0 = time.monotonic()
@@ -400,11 +422,13 @@ async def ask_stream(
 
     # The router picks the incremental JSON path based on this provider's declared
     # structured-output tier, so the schema has to reach the request here too.
-    from engine.provider_json_schema import apply_openai_compatible_schema, pop_json_schema_kwargs
+    from engine.provider_json_schema import pop_json_schema_kwargs
 
     schema, schema_name, strict = pop_json_schema_kwargs(kwargs)
     if schema:
-        apply_openai_compatible_schema(payload, schema, schema_name, strict=strict)
+        _apply_compat_response_format(
+            payload, provider, schema, schema_name, strict=strict
+        )
 
     url = resolve_openai_compat_base_url(spec) + "/chat/completions"
     headers = {
