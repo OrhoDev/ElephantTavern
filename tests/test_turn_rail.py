@@ -32,7 +32,7 @@ def test_turn_rail_occupancy_same_site_and_combat():
     assert combat[0]["reason"] == "combat"
     off = build_turn_rail({"encounter": {"applied": False, "reason": "systems_encounters_off"}})
     assert off[0]["reason"] == "off"
-    empty = build_turn_rail({"encounter": {"applied": False, "reason": "no_authored_occupants", "location": "Burger joint"}})
+    empty = build_turn_rail({"encounter": {"applied": False, "reason": "empty_pool", "location": "Burger joint"}})
     assert empty[0]["reason"] == "empty"
     assert empty[0]["detail"] == "Burger joint"
 

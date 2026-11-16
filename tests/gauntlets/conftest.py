@@ -228,9 +228,15 @@ def char_by(ctx, name):
     return None
 
 
-def wrap_narration(text: str, *, mood: str = "downtime") -> str:
+def wrap_narration(
+    text: str,
+    *,
+    mood: str = "downtime",
+    scene_update: str | None = None,
+    present: str | None = None,
+) -> str:
     _ = mood  # legacy kwarg; mood is engine-derived on the turn payload
-    return stub_narrator_body(text)
+    return stub_narrator_body(text, scene_update=scene_update, present=present)
 
 
 @contextmanager

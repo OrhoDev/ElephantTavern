@@ -28,8 +28,8 @@ ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"
 
 EXTRACTION_CHANGES_MAX_ITEMS = MAX_ATTRIBUTE_CHANGES_PER_TURN
 
-# Types the extractor LLM may emit. Python-authored ESE (occupancy, /spawn, clock,
-# replay) still uses combat_state, spawn_entity, and time_skip via apply_ese_ops.
+# Types the extractor LLM may emit. Occupancy, /spawn, and replay still write
+# spawn_entity through apply_ese_ops; the model does not propose cast joins.
 _CHANGE_TYPES: List[str] = [
     "attribute",
     "relation",
@@ -38,6 +38,7 @@ _CHANGE_TYPES: List[str] = [
     "secret_discover",
     "lore_invalidate",
     "vitals_delta",
+    "combat_state",
     "itinerary",
     "time_skip",
 ]
@@ -148,34 +149,9 @@ _COMBAT_STATE_CHANGE: Dict[str, Any] = {
     "properties": {
         "type": {"type": "string", "const": "combat_state"},
         "combat_active": {"type": "boolean"},
-        "evidence": {"type": ["string", "null"]},
         "confidence": {"type": "number"},
     },
     "required": ["type", "combat_active", "confidence"],
-    "additionalProperties": False,
-}
-
-_SPAWN_ENTITY_CHANGE: Dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "type": {"type": "string", "const": "spawn_entity"},
-        "entity_id": {"type": "string"},
-        "confidence": {"type": "number"},
-        "evidence": {"type": ["string", "null"]},
-    },
-    "required": ["type", "entity_id", "confidence"],
-    "additionalProperties": False,
-}
-
-_DESPAWN_ENTITY_CHANGE: Dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "type": {"type": "string", "const": "despawn_entity"},
-        "entity_id": {"type": "string"},
-        "confidence": {"type": "number"},
-        "evidence": {"type": ["string", "null"]},
-    },
-    "required": ["type", "entity_id", "confidence"],
     "additionalProperties": False,
 }
 
@@ -227,7 +203,7 @@ def _register_change_fragments() -> None:
         "secret_discover": _SECRET_DISCOVER_CHANGE,
         "lore_invalidate": _LORE_INVALIDATE_CHANGE,
         "vitals_delta": _VITALS_DELTA_CHANGE,
-        "despawn_entity": _DESPAWN_ENTITY_CHANGE,
+        "combat_state": _COMBAT_STATE_CHANGE,
         "itinerary": _ITINERARY_CHANGE,
         "time_skip": _TIME_SKIP_CHANGE,
     }

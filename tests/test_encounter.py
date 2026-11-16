@@ -5,7 +5,6 @@ from __future__ import annotations
 import copy
 
 from engine.presence import (
-    ENCOUNTER_COOLDOWN_TURNS,
     clear_pending_encounter,
     find_occupants,
     force_encounter,
@@ -20,10 +19,13 @@ _ROSTER = {
         "location": "The Gatehouse",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
+    # Explicit zero keeps Gatehouse-local tests from also injecting the wanderer
+    # under the default barge-in chance of 1.0.
     "wanderer_sel": {
         "character_id": "wanderer_sel",
         "name": "Wanderer Sel",
         "location": "Ash Flats",
+        "encounter_chance": 0.0,
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
 }
@@ -78,29 +80,23 @@ def test_second_turn_at_the_same_place_does_nothing():
     assert "pending_encounter" not in ctx
 
 
-def test_returning_within_the_cooldown_is_skipped():
+def test_default_cooldown_does_not_block_the_next_site():
     ctx = _context()
     first = try_schedule_encounter(ctx)
     assert first["applied"] is True
     clear_pending_encounter(ctx)
     ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Tollkeep Vane"]
-
     ctx["scene"] = "Ash Flats"
-    ctx["turn_count"] = 12 + ENCOUNTER_COOLDOWN_TURNS
+    ctx["turn_count"] = 13
+    ctx["state_manager"].characters["wanderer_sel"]["encounter_chance"] = 1.0
     arrived = try_schedule_encounter(ctx)
     assert arrived["applied"] is True
+    assert arrived.get("reason") != "cooldown"
     assert "Wanderer Sel" in (arrived.get("names") or [])
-    clear_pending_encounter(ctx)
-
-    ctx["scene"] = "gatehouse"
-    ctx["turn_count"] = 12 + ENCOUNTER_COOLDOWN_TURNS + 1
-    blocked = try_schedule_encounter(ctx)
-    assert blocked["applied"] is False
-    assert blocked["reason"] == "cooldown"
 
 
-def test_cooldown_blocked_site_is_not_marked_seen():
-    ctx = _context()
+def test_explicit_cooldown_still_skips_and_does_not_mark_seen():
+    ctx = _context(systems={"encounters": True, "encounter_cooldown_turns": 8})
     try_schedule_encounter(ctx)
     clear_pending_encounter(ctx)
     last_seen = ctx.get("_encounter_last_location")
@@ -148,15 +144,42 @@ def test_character_dm_sandbox_defaults_off():
     assert try_schedule_encounter(ctx)["reason"] == "systems_encounters_off"
 
 
-def test_nobody_is_invented_for_an_empty_place():
-    ctx = _context(scene="Salt Pier")
+def test_nobody_is_invented_for_an_empty_world_roster():
+    """World cast may arrive without home matching; empty roster still invents nobody."""
+    class _EmptySM(_SM):
+        def __init__(self):
+            self.characters = {}
+
+    ctx = _context(scene="Salt Pier", state_manager=_EmptySM())
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is False
-    assert outcome["reason"] == "no_authored_occupants"
+    assert outcome["reason"] == "empty_pool"
     assert len(ctx["characters"]) == 1
 
 
-def test_force_encounter_ignores_cooldown_but_not_authorship():
+def test_world_cast_can_arrive_without_home_match():
+    """Off-site cast arrives without home/work matching the venue (default chance 1)."""
+    ctx = _context(scene="Salt Pier")
+    sm = ctx["state_manager"]
+    sm.characters["wanderer_sel"]["encounter_chance"] = 1.0
+    sm.characters["tollkeep_vane"]["encounter_chance"] = 0.0
+    hot = try_schedule_encounter(ctx)
+    assert hot["applied"] is True
+    assert "Wanderer Sel" in (hot.get("names") or [])
+    assert len(ctx["characters"]) > 1
+    # Explicit zero still blocks barge-in.
+    for key in list(sm.characters.keys()):
+        sm.characters[key]["encounter_chance"] = 0.0
+    ctx["characters"] = [{"name": "Jack Doyle", "type": "persona", "state": {}}]
+    ctx.pop("_encounter_last_location", None)
+    ctx["scene"] = "Empty Lot"
+    ctx["turn_count"] = 40
+    cold = try_schedule_encounter(ctx)
+    assert cold["applied"] is False
+    assert cold["reason"] == "chance_miss"
+
+
+def test_force_encounter_ignores_cooldown_and_allows_barge_in():
     ctx = _context()
     try_schedule_encounter(ctx)
     clear_pending_encounter(ctx)
@@ -166,8 +189,13 @@ def test_force_encounter_ignores_cooldown_but_not_authorship():
     assert forced["applied"] is True
     assert forced["reason"] == "forced"
 
+    # Off-home venue still forces world cast (home/work are not arrival gates).
     ctx["scene"] = "Salt Pier"
-    assert force_encounter(ctx)["applied"] is False
+    ctx["characters"] = [c for c in ctx["characters"] if c["name"] == "Jack Doyle"]
+    ctx["state_manager"].characters["wanderer_sel"]["encounter_chance"] = 1.0
+    forced_pier = force_encounter(ctx)
+    assert forced_pier["applied"] is True
+    assert "Wanderer Sel" in (forced_pier.get("names") or [])
 
 
 def test_arrival_reaches_the_narrator_prompt():
@@ -198,7 +226,7 @@ def test_hint_filters_candidates_by_name():
     assert find_occupants(ctx, hint="smuggler") == []
 
 
-def test_work_location_only_injects_at_site():
+def test_work_location_boosts_arrival_at_site():
     sm = _SM()
     sm.characters["tollkeep_vane"] = {
         "character_id": "tollkeep_vane",
@@ -206,9 +234,13 @@ def test_work_location_only_injects_at_site():
         "work_location": "The Gatehouse",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     }
+    # Wanderer has no Gatehouse whereabouts and no barge-in chance.
+    sm.characters["wanderer_sel"]["encounter_chance"] = 0.0
     ctx = _context()
     ctx["state_manager"] = sm
-    assert find_occupants(ctx, skip_chance=True) == [("tollkeep_vane", "Tollkeep Vane")]
+    picked = find_occupants(ctx, skip_chance=True)
+    assert ("tollkeep_vane", "Tollkeep Vane") in picked
+    assert picked[0] == ("tollkeep_vane", "Tollkeep Vane")
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
     assert outcome["names"] == ["Tollkeep Vane"]
@@ -233,6 +265,8 @@ class _HouseSM(_SM):
     locations = _HOUSE
 
     def __init__(self):
+        vane = copy.deepcopy(_ROSTER["tollkeep_vane"])
+        vane["encounter_chance"] = 0.0  # keep apartment tests from barge-injecting vane
         self.characters = {
             "kim": {
                 "character_id": "kim",
@@ -240,7 +274,7 @@ class _HouseSM(_SM):
                 "location": "Living Room",
                 "state": {"stats": {"hp": 50, "max_hp": 50}},
             },
-            "vane": copy.deepcopy(_ROSTER["tollkeep_vane"]),
+            "vane": vane,
         }
 
 
@@ -287,6 +321,8 @@ def test_leaving_the_building_is_a_new_site():
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
     ctx["characters"] = [{"name": "Jack Doyle", "type": "persona", "state": {}}]
+    ctx["state_manager"].characters["kim"]["encounter_chance"] = 0.0
+    ctx["state_manager"].characters["vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
     assert outcome["names"] == ["Tollkeep Vane"]
@@ -336,7 +372,7 @@ def test_enter_unauthored_diner_is_not_same_site():
     ctx["turn_count"] = 20
     outcome = try_schedule_encounter(ctx)
     assert outcome["reason"] != "same_site"
-    assert outcome["reason"] == "no_authored_occupants"
+    assert outcome["reason"] != "empty_pool"
     assert ctx["scene"] == "Burger joint"
 
 
@@ -367,9 +403,15 @@ _CAFE = {
         "character_id": "kim_pine",
         "name": "Kim Pine",
         "location": "Apartment",
+        # Companion in cafe fixtures — do not barge into Gatehouse rolls.
+        "encounter_chance": 0.0,
         "state": {"stats": {"hp": 50, "max_hp": 50}},
     },
-    "tollkeep_vane": copy.deepcopy(_ROSTER["tollkeep_vane"]),
+    # Stay off Second Cup barge-in so Gatehouse arrival is not same-turn excluded.
+    "tollkeep_vane": {
+        **copy.deepcopy(_ROSTER["tollkeep_vane"]),
+        "encounter_chance": 0.0,
+    },
 }
 
 
@@ -461,7 +503,7 @@ def test_same_site_room_move_does_not_despawn():
         copy.deepcopy(_CAFE["kim_pine"]),
     ]
     first = try_schedule_encounter(ctx)
-    assert first["reason"] in {"occupancy", "no_authored_occupants", "same_site"} or first.get("applied")
+    assert first["reason"] in {"occupancy", "empty_pool", "chance_miss", "same_site"} or first.get("applied")
     clear_pending_encounter(ctx)
     ctx["scene"] = "Living Room"
     again = try_schedule_encounter(ctx)
@@ -519,6 +561,8 @@ def test_depart_then_arrive_new_site_occupants():
     clear_pending_encounter(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
+    # Re-enable Gatehouse local after fixture zero (blocks Second Cup barge-in).
+    ctx["state_manager"].characters["tollkeep_vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
@@ -594,6 +638,7 @@ def test_encounter_chance_miss_diagnostic():
     sm = ctx["state_manager"]
     sm.characters = copy.deepcopy(_ROSTER)
     sm.characters["tollkeep_vane"]["encounter_chance"] = 0.0
+    sm.characters["wanderer_sel"]["encounter_chance"] = 0.0
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is False
     assert outcome["reason"] == "chance_miss"

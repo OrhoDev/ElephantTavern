@@ -295,7 +295,7 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
     player = user_character_label_for_prompt(ctx)
     uc = get_active_character(ctx, ctx.get("user_character") or "") or {}
     voice_bits: List[str] = []
-    for key in ("speech_style", "personality", "psychology_and_rp"):
+    for key in ("speech_style", "personality"):
         bit = str(uc.get(key) or "").strip()
         if bit and bit not in voice_bits:
             voice_bits.append(bit)
@@ -397,6 +397,7 @@ def build_suggest_prompt(
     *,
     seed: int = 0,
     choice_count: int = 0,
+    opening: bool = False,
 ) -> str:
     from engine.prompt_markup import prompt_xml_block
 
@@ -463,15 +464,23 @@ def build_suggest_prompt(
             "Vary the tactic: ease the tension, raise it, or change what they do."
         )
     elif draft_text and not is_mechanical_slash(draft_text):
+        # Real composer text only. Stage directions / sim coaching must not use <draft>.
         blocks.append(
             "<draft>\n"
             f"{neutralize_prompt_markup(draft_text)}\n"
             "</draft>\n"
             "Rewrite or complete that draft as the player's next line. Keep their intent."
         )
+    elif opening:
+        blocks.append(
+            "First line in this scene. Use <scene>, <present>, and <setting> above. "
+            "Do one small thing you would actually do. "
+            "Do not invent a quest or mission briefing. "
+            "Do not write stage directions or meta instructions into the line."
+        )
     else:
         blocks.append(
-            "Write the player's next line that answers the latest narration. "
+            "Write the player's next line that continues from the scene and history above. "
             "Do not repeat their last action. React only to what they could perceive."
         )
     return "\n".join(blocks)

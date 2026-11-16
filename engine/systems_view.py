@@ -170,6 +170,9 @@ def _occupancy(ctx: dict, diag: dict) -> Dict[str, Any]:
         "reason": str(enc.get("reason") or ""),
         "arrived": names,
         "departed": departed,
+        "eligible": list(enc.get("eligible") or [])[:12],
+        "rolled_in": list(enc.get("rolled_in") or [])[:8],
+        "rolled_out": list(enc.get("rolled_out") or [])[:8],
     }
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 DEFAULT_MAX_ARRIVALS = 2
-DEFAULT_COOLDOWN_TURNS = 8
+DEFAULT_COOLDOWN_TURNS = 0
 
 
 def encounters_enabled(context: Dict[str, Any]) -> bool:

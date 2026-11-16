@@ -71,9 +71,9 @@ def apply_token_budget(context: dict) -> None:
     row_cap = max(2, hist_turns * 2)
     context["max_his_size"] = row_cap
     te["max_history_turns"] = hist_turns
-    hist = context.get("history")
-    if isinstance(hist, list) and len(hist) > row_cap:
-        context["history"] = hist[-row_cap:]
+    from engine.turn_history import compact_live_history
+
+    compact_live_history(context)
 
     try:
         snippet_cap = int(getattr(budget, "episodic_snippet_max_chars", 1200) or 1200)
@@ -181,14 +181,26 @@ def _output_contract_narration(
     scene_json = ""
     if allow_scene_update:
         scene_json = (
-            '- scene_update: optional string. Include ONLY when this turn establishes a new macro site '
-            '(building, street, venue). Omit when restating the current scene.\n'
+            '- scene_update: required string when this turn arrives at a new macro site '
+            '(building, street, venue); empty string when unchanged. Prefer a named place. '
+            'A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. '
+            'Python commits the place from this field.\n'
+            '- present: optional array of world-roster names who are actually in this beat. '
+            'One name each. Never "a bartender" or "some guy". Omit when nobody new is there.\n'
         )
     scene_tag = ""
     if allow_scene_update:
         scene_tag = (
-            "When the turn moves to a new macro site, append on its own line: "
-            "<scene_update>Site name</scene_update>. Omit if the scene is unchanged.\n"
+            "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
+            "append on its own line <scene_update>Site name</scene_update>. "
+            "Python commits the place from that tag — prose alone is not enough. "
+            "Prefer a named place. A bare kind (cafe, road, sidewalk) names that kind, "
+            "not a second cafe. Omit only when the macro site is unchanged.\n"
+            "When a set character is actually there, append one tag per person, roster name only: "
+            "<present>Scott Pilgrim</present>. If the player named a set character "
+            "at the new site, emit present for them. Never a bartender, a bouncer, or some guy.\n"
+            "Party split (player stays, others leave): omit scene_update; emit <present> "
+            "only for who remains with the player. Python removes the rest.\n"
         )
     if structured:
         # One reply shape for every model: markers in narration, words in dialogue[].
@@ -415,7 +427,7 @@ def compile_system_prompt(
         allow_scene_update,
         str((context or {}).get("_narration_output_mode") or ""),
         bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
-        26,  # bump when narration output contract / library.yaml revision changes
+        28,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 

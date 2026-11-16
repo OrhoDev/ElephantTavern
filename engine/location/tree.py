@@ -40,7 +40,21 @@ def resolve_location_node(
     key = loose_location_key(label)
     if not key:
         return None
-    return index.get(key)
+    hit = index.get(key)
+    if hit:
+        return hit
+    # Compound labels like "Chaos Theatre - back alley load-in" → catalog Chaos Theatre.
+    best: Optional[Dict[str, Any]] = None
+    best_len = 0
+    for node in index.values():
+        for raw in (node.get("name"), node.get("id")):
+            nk = loose_location_key(raw)
+            if not nk or len(nk) < 4:
+                continue
+            if key.startswith(nk) and len(nk) > best_len:
+                best = node
+                best_len = len(nk)
+    return best
 
 
 def site_key(label: str, index: Optional[Dict[str, Dict[str, Any]]] = None) -> str:

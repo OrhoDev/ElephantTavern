@@ -49,7 +49,7 @@ def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
     reason = str(enc.get("reason") or "").strip()
     if reason == "same_site":
         return {"id": "occupancy", "ran": False, "reason": "same_site", "detail": str(enc.get("site") or "")}
-    if reason == "no_authored_occupants":
+    if reason in ("no_authored_occupants", "empty_pool"):
         return {
             "id": "occupancy",
             "ran": False,

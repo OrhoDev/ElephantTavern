@@ -179,7 +179,11 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
     first = run_turn(
         ctx,
         "*Kim and I run to the Gatehouse.*",
-        wrap_narration("You run to the Gatehouse, still fighting.", mood="combat"),
+        wrap_narration(
+            "You run to the Gatehouse, still fighting.",
+            mood="combat",
+            scene_update="The Gatehouse",
+        ),
     )
     assert "error" not in first
     names = present_names(ctx)
@@ -210,7 +214,10 @@ def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
     result = run_turn(
         ctx,
         "*Kim and I walk to the Gatehouse.*",
-        wrap_narration("You reach the Gatehouse. The tollkeep is at the door."),
+        wrap_narration(
+            "You reach the Gatehouse. The tollkeep is at the door.",
+            scene_update="The Gatehouse",
+        ),
     )
     assert "error" not in result
     assert ctx["scene"] == "The Gatehouse"

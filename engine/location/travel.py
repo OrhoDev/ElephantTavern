@@ -28,8 +28,12 @@ _LOCATION_MOVE_RE = re.compile(
     r"(?ix)"
     r"\b(?:"
     r"enter(?:s|ed|ing)?"
-    r"|walk(?:s|ed|ing)?\s+(?:back\s+)?(?:in(?:to)?|to|toward|towards)"
-    r"|head(?:s|ed|ing)?\s+(?:back\s+)?(?:into|to|for|out(?:\s+to)?)"
+    r"|walk(?:s|ed|ing)?\s+(?:back\s+|out\s+)?(?:in(?:to)?|to|toward|towards)"
+    # Locomotion "head toward X" — not body-part "tilt my head toward her".
+    # Stacked fixed-width lookbehinds (Python re forbids variable-width).
+    r"|(?<!my )(?<!his )(?<!her )(?<!your )(?<!their )(?<!our )(?<!the )"
+    r"head(?:s|ed|ing)?\s+(?:back\s+)?"
+    r"(?:into|to|for|toward|towards|out(?:\s+to)?)"
     r"|go(?:es)?\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|went\s+(?:back\s+)?(?:in(?:to)?|to)"
     r"|run(?:s|ning)?\s+(?:back\s+)?(?:in(?:to)?|to|for|toward|towards)"
@@ -79,8 +83,18 @@ _INVITATION_RE = re.compile(
     r"tomorrow|someday|later\s+this|would\s+you\s+like|should\s+be\s+free"
     r")\b"
 )
-_MEAL_SITE_HINTS = ("diner", "cafe", "café", "restaurant", "burger", "joint")
+_MEAL_SITE_HINTS = (
+    "diner",
+    "cafe",
+    "café",
+    "restaurant",
+    "burger",
+    "joint",
+    "cup",
+    "coffee",
+)
 _BAR_SITE_HINTS = ("bar", "pub")
+_LEADING_ARTICLE_RE = re.compile(r"(?i)^(?:the|a|an)\s+")
 
 
 def extract_explicit_location_label(
@@ -109,6 +123,12 @@ def extract_explicit_location_label(
             continue
         if _is_transit_landmark(captured):
             continue
+        index = location_index_from_context(context)
+        node = resolve_location_node(captured, index) if index else None
+        if not node and captured.lower().startswith("the "):
+            node = resolve_location_node(captured[4:], index) if index else None
+        if node:
+            return str(node.get("name") or node.get("id") or captured).strip() or captured
         captured = _trim_to_place_head(captured)
         if not captured:
             continue
@@ -260,12 +280,14 @@ def analyst_location_corroborated(
     *,
     is_player: bool,
 ) -> bool:
-    """A new place commits only when the player line established it.
+    """A new place commits when this turn established it in travel language.
 
-    Same-scene restatements stay ungrounded. A soft travel label already set
-    from that player line still matches. Narration alone does not.
+    Player line, narration (including narrator scene shifts), or a soft travel
+    label already set this turn all count. Same-scene restatements stay
+    ungrounded for the player. NPCs may stamp onto the live scene when that
+    scene was committed this turn (soft travel / narrator / travel / analyst).
     """
-    _ = entity_name, turn_text, is_player
+    _ = entity_name
     new = str(new_label or "").strip()
     if not new:
         return False
@@ -274,16 +296,42 @@ def analyst_location_corroborated(
     scene = ""
     soft = ""
     user = ""
-    if isinstance(context, dict):
-        scene = str(context.get("scene") or "").strip()
-        soft = str(context.get("_soft_travel_label") or "").strip()
-        user = str(context.get("_turn_user_input") or "")
+    narr = ""
+    commit_src = ""
+    ctx = context if isinstance(context, dict) else None
+    if ctx is not None:
+        scene = str(ctx.get("scene") or "").strip()
+        soft = str(ctx.get("_soft_travel_label") or "").strip()
+        user = str(ctx.get("_turn_user_input") or "")
+        narr = str(ctx.get("_turn_narration") or "")
+        commit_src = str(ctx.get("_scene_commit_source") or "").strip().lower()
     if soft and same_location_label(soft, new):
+        return True
+    # NPC durable stamp onto a same-turn scene commit (cast follow / arrival).
+    if (
+        not is_player
+        and scene
+        and same_location_label(scene, new)
+        and (
+            soft
+            or commit_src
+            in {
+                "narrator_scene_update",
+                "soft_travel",
+                "travel",
+                "analyst",
+                "explicit",
+            }
+        )
+    ):
         return True
     if scene and same_location_label(scene, new):
         return False
-    established = turn_establishes_place(user, context if isinstance(context, dict) else None)
-    return bool(established and same_location_label(established, new))
+    for blob in (user, narr, turn_text):
+        established = turn_establishes_place(blob, ctx)
+        if established and same_location_label(established, new):
+            return True
+    return False
 
 
 def _label_has_hint(label: str, hints: tuple[str, ...]) -> bool:
@@ -300,6 +348,46 @@ def _same_kind_of_venue(label: str, scene: str) -> bool:
     if _label_has_hint(label, _BAR_SITE_HINTS) and _label_has_hint(scene, _BAR_SITE_HINTS):
         return True
     return False
+
+
+def bare_site_kind(label: str) -> str:
+    """A label that is only a venue kind (``cafe``, ``the road``), not a proper name."""
+    from engine.location.session import _SITE_HINTS
+
+    raw = _LEADING_ARTICLE_RE.sub("", str(label or "").strip().lower())
+    raw = raw.replace("é", "e")
+    if not raw or " " in raw:
+        return ""
+    hints = {hint.replace("é", "e") for hint in _SITE_HINTS}
+    return raw if raw in hints else ""
+
+
+def reuse_generic_site(label: str, context: Optional[dict]) -> str:
+    """Return an existing same-kind site instead of minting a second cafe or road."""
+    kind = bare_site_kind(label)
+    if not kind or not isinstance(context, dict):
+        return ""
+    names: List[str] = []
+    scene = str(context.get("scene") or "").strip()
+    if scene:
+        names.append(scene)
+    for row in context.get("session_locations") or []:
+        if isinstance(row, dict):
+            name = str(row.get("name") or "").strip()
+        else:
+            name = str(row or "").strip()
+        if name:
+            names.append(name)
+    sm = context.get("state_manager")
+    for loc in getattr(sm, "locations", None) or []:
+        if isinstance(loc, dict):
+            name = str(loc.get("name") or "").strip()
+            if name:
+                names.append(name)
+    for name in names:
+        if _same_kind_of_venue(label, name) or _label_has_hint(name, (kind,)):
+            return name
+    return ""
 
 
 def _mention_is_current_venue(
@@ -332,7 +420,10 @@ def should_skip_location_transfer(
         return False
     if same_location_label(label, scene):
         return True
-    return _same_kind_of_venue(label, scene)
+    if _same_kind_of_venue(label, scene):
+        return True
+    reused = reuse_generic_site(label, ctx)
+    return bool(reused and same_location_label(reused, scene))
 
 
 def turn_establishes_place(
@@ -405,6 +496,59 @@ def commit_scene_move(
     return {"label": label, "previous": previous}
 
 
+def cue_player_site_relocation(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Extract player travel and cue SITE MOVE without committing ``scene``.
+
+    Narrator ``<scene_update>`` (or ``/location`` / god) is the place authority.
+    Catalog / venue-hint extracts become a named soft cue; metaphor / short-proper
+    extracts only set a vague relocation cue so assemble does not force junk tags.
+    """
+    if not isinstance(context, dict):
+        return None
+    from engine.location.session import is_named_site_cue
+    from engine.session_locks import is_location_locked
+
+    if is_location_locked(context):
+        return None
+    context.pop("_vague_site_move_cued", None)
+    proposed = extract_explicit_location_label(str(user_input or ""), context)
+    if not proposed:
+        return None
+    reused = reuse_generic_site(proposed, context)
+    if reused:
+        if same_location_label(reused, context.get("scene")):
+            return None
+        label = reused
+    elif should_skip_location_transfer(proposed, context):
+        return None
+    else:
+        label = proposed
+    previous = str(context.get("scene") or "").strip()
+    context["_pending_site_cue"] = label
+    named = is_named_site_cue(label, context)
+    if named:
+        context["_soft_travel_label"] = label
+    else:
+        # Do not poison SITE MOVE with metaphor labels.
+        context.pop("_soft_travel_label", None)
+        context["_vague_site_move_cued"] = True
+    info: Dict[str, Any] = {
+        "label": label,
+        "previous": previous,
+        "cued": True,
+        "commit": False,
+        "named_cue": bool(named),
+    }
+    if reused:
+        info["reused"] = True
+        info["proposed"] = proposed
+    return info
+
+
 def apply_explicit_location_move(
     context: Optional[dict],
     *,
@@ -422,6 +566,9 @@ def apply_explicit_location_move(
     Occupancy runs after this so a new diner is a new site, not ``same_site``.
     ``/location`` still calls ``commit_scene_move`` directly.
 
+    Pre-narration turn staging uses ``cue_player_site_relocation`` instead so
+    place authority stays with narrator ``<scene_update>``.
+
     When ``durable`` is False, only the HUD scene moves (for occupancy/encounters);
     player ``location.current`` and ``_explicit_location_move_turn`` are left for
     the analyst / post-analyst fallback.
@@ -432,9 +579,18 @@ def apply_explicit_location_move(
 
     if is_location_locked(context):
         return None
-    label = extract_explicit_location_label(str(user_input or ""), context)
-    if not label or should_skip_location_transfer(label, context):
+    proposed = extract_explicit_location_label(str(user_input or ""), context)
+    if not proposed:
         return None
+    reused = reuse_generic_site(proposed, context)
+    if reused:
+        if same_location_label(reused, context.get("scene")):
+            return None
+        label = reused
+    elif should_skip_location_transfer(proposed, context):
+        return None
+    else:
+        label = proposed
     info = commit_scene_move(
         context,
         label,
@@ -445,6 +601,10 @@ def apply_explicit_location_move(
         context["_soft_travel_label"] = str(info.get("label") or label).strip()
         info = dict(info)
         info["durable"] = False
+    if info and reused:
+        info = dict(info)
+        info["reused"] = True
+        info["proposed"] = proposed
     return info
 
 

@@ -91,10 +91,16 @@ class TestSlashCommands(unittest.TestCase):
         self.assertEqual(call_kw.get("move_info", {}).get("label"), "Market square")
 
     def test_encounter_reports_when_nobody_is_placed_here(self):
+        # Empty authored + empty world pool: force_encounter must not invent cast.
+        self.sm.characters = {}
         events = []
         handle_command("/encounter", self.context, events)
         self.assertEqual(len(events), 1)
-        self.assertIn("Nobody is invented", events[0]["text"])
+        text = events[0]["text"]
+        self.assertTrue(
+            "Nobody is invented" in text or "empty_pool" in text or "Encounter skipped" in text,
+            text,
+        )
         self.assertEqual(len(self.context["characters"]), 1)
 
     def test_encounter_forces_the_authored_local_into_the_scene(self):

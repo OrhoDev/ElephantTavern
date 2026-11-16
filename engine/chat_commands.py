@@ -818,7 +818,7 @@ def handle_command(cmd_input, context, turn_events=None):
                     "type": "system",
                     "text": f"Encounter: {who} is here.",
                 })
-            elif outcome.get("reason") == "no_authored_occupants":
+            elif outcome.get("reason") in ("no_authored_occupants", "empty_pool"):
                 turn_events.append({
                     "type": "system",
                     "text": (

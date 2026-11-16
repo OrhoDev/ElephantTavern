@@ -57,6 +57,11 @@ _GENERIC_PLACE_LABELS = frozenset({
     "position", "spot", "way", "inside", "outside", "sleep", "hell", "work",
     "bed", "war", "pieces",
 })
+_PRONOUN_SITE_TOKENS = frozenset({
+    "i", "me", "my", "mine", "you", "your", "yours",
+    "he", "him", "his", "she", "her", "hers",
+    "we", "us", "our", "ours", "they", "them", "their", "theirs",
+})
 _ABSTRACT_SITE_NOUNS = frozenset({
     "moment", "silence", "pause", "sound", "efficiency", "beat",
     "time", "breath", "look", "glance", "air", "presence",
@@ -65,8 +70,18 @@ _ABSTRACT_SITE_NOUNS = frozenset({
     "awe", "wonder", "shock", "surprise", "tears", "laughter", "earnest",
     "earnestness", "character", "secret", "secrets", "trouble", "pain",
     "sorrow", "grief", "joy", "rage", "fury", "defiance", "denial",
+    "little", "bit", "lot", "while", "enough",
+    # Metaphor / situation NPs — not places ("Scott's mess together").
+    "mess", "together", "deal", "situation", "threat", "joke", "song",
+    "thing", "stuff", "night", "hostage", "setlist", "problem", "chaos",
+    "drama", "story", "life", "past", "future", "truth", "lie", "lies",
 })
 _DEST_PREPOSITIONS = frozenset({"of", "to", "for", "with", "from"})
+# Order and position leftovers from "walk in first" / "head in back".
+_ORDER_POSITION_WORDS = frozenset({
+    "first", "second", "third", "last", "next",
+    "ahead", "behind", "front", "back",
+})
 _PLACE_HEAD_WORDS = frozenset(
     tuple(h.replace("café", "cafe") for h in _SITE_HINTS)
     + (
@@ -221,12 +236,23 @@ def _trim_to_place_head(label: str) -> str:
 
 
 def _is_short_proper_noun_site(label: str) -> bool:
-    tokens = [_token_head_key(t) for t in str(label or "").split() if _token_head_key(t)]
+    raw = str(label or "").strip()
+    tokens = [_token_head_key(t) for t in raw.split() if _token_head_key(t)]
     if not 1 <= len(tokens) <= 3:
         return False
     if any(t in _DEST_PREPOSITIONS for t in tokens):
         return False
-    if any(t in _ABSTRACT_SITE_NOUNS or t in _GENERIC_PLACE_LABELS for t in tokens):
+    if any(
+        t in _ABSTRACT_SITE_NOUNS
+        or t in _GENERIC_PLACE_LABELS
+        or t in _ORDER_POSITION_WORDS
+        or t in _PRONOUN_SITE_TOKENS
+        for t in tokens
+    ):
+        return False
+    # A lone lowercase word is grammar, not a minted place. Site hints and
+    # authored nodes are accepted before this check.
+    if len(tokens) == 1 and raw[:1].islower():
         return False
     return True
 
@@ -255,6 +281,27 @@ def _label_is_acceptable_destination(
     if _is_interior_room(raw) or _is_new_site_label(raw):
         return True
     return _is_short_proper_noun_site(raw)
+
+
+def is_named_site_cue(label: str, context: Optional[dict] = None) -> bool:
+    """True when a travel extract is safe to name in SITE MOVE (catalog / venue hint).
+
+    Short proper nouns alone are not named cues — narrator picks Exact site name.
+    """
+    raw = str(label or "").strip()
+    if not raw:
+        return False
+    index = location_index_from_context(context)
+    node = resolve_location_node(raw, index) if index else None
+    if not node and raw.lower().startswith("the "):
+        node = resolve_location_node(raw[4:], index) if index else None
+    if node:
+        return True
+    if _is_new_site_label(raw):
+        return True
+    if _is_interior_room(raw) and _is_habitable_room(raw):
+        return True
+    return False
 
 
 def register_session_location(

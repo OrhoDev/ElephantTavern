@@ -11,6 +11,7 @@ _NARRATION_OPEN_RE = re.compile(
 _STREAM_ERROR_RE = re.compile(r"\[Stream Error:[^\]]*\]", re.IGNORECASE)
 _AUX_NARRATOR_TAG_NAMES = (
     "scene_update",
+    "present",
     "world_update",
     "analysis",
     "resolved_npc_actions",

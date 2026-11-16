@@ -135,10 +135,13 @@ def test_soft_tier_a_leaves_player_location_for_analyst():
             durable=False,
         )
     assert info and "Ember Market" in info["label"]
-    assert info.get("durable") is False
-    assert ctx["scene"] == "Ember Market"
+    assert info.get("cued") is True
+    assert info.get("commit") is False
+    # Cue-only: HUD scene stays put until narrator <scene_update>.
+    assert ctx["scene"] == "Crossing Gate"
     assert ctx.get("_explicit_location_move_turn") is None
     assert ctx.get("_soft_travel_label") == "Ember Market"
+    assert ctx.get("_pending_site_cue") == "Ember Market"
     assert ctx["characters"][0]["location"]["current"] == "Crossing Gate"
 
 

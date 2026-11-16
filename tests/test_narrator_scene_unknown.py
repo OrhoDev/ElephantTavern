@@ -1,4 +1,4 @@
-"""Unknown narrator scene_update labels are ignored when a location index exists."""
+"""Narrator scene_update mints an acceptable named site the catalog never listed."""
 
 from engine.context import create_context
 from engine.location.narrator_scene import apply_narrator_scene_update
@@ -19,5 +19,5 @@ def test_unknown_scene_label_skipped_when_index_nonempty():
     assert _canonical_narrator_label("The Moon Palace", ctx) == ""
     diag = {}
     out = apply_narrator_scene_update(ctx, label="The Moon Palace", diagnostics=diag)
-    assert out and out.get("skipped") is True
-    assert ctx.get("scene") == "Testing grounds"
+    assert out and not out.get("skipped")
+    assert ctx.get("scene") == "The Moon Palace"

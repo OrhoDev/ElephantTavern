@@ -330,8 +330,8 @@ def test_schema_shaped_extractor_json_parses_without_fences():
             {
                 "type": "attribute",
                 "entity": "Mira",
-                "attribute": "status.mood",
-                "new_value": "irritated",
+                "attribute": "location.current",
+                "new_value": "Ember Market",
                 "confidence": 0.9,
             }
         ]
@@ -339,7 +339,7 @@ def test_schema_shaped_extractor_json_parses_without_fences():
     parsed = parse_analyst_extraction(shaped, known_entities=["Mira"])
     assert len(parsed) == 1
     assert parsed[0]["entity"] == "Mira"
-    assert parsed[0]["new_value"] == "irritated"
+    assert parsed[0]["new_value"] == "Ember Market"
 
 
 def test_structured_output_mode_by_provider():

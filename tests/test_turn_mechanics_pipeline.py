@@ -133,7 +133,10 @@ def _char(ctx, name):
 def _departed_npc_names(diag: dict) -> list:
     diag = diag if isinstance(diag, dict) else {}
     explicit = diag.get("explicit_location_move")
+    narr = diag.get("narrator_scene_update")
     finalize = explicit.get("finalize") if isinstance(explicit, dict) else {}
+    if not isinstance(finalize, dict):
+        finalize = narr.get("finalize") if isinstance(narr, dict) else {}
     if not isinstance(finalize, dict):
         finalize = {}
     raw = (
@@ -148,7 +151,15 @@ def _departed_npc_names(diag: dict) -> list:
 def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home():
     ctx = _play_context()
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = (_NARRATION, 40, 10, "ok")
+        mock_ask.return_value = (
+            stub_narrator_body(
+                "You leave Second Cup and walk home.",
+                scene_update="Apartment",
+            ),
+            40,
+            10,
+            "ok",
+        )
         result = process_turn("*Kim and I walk back to the apartment.*", ctx)
 
     assert "error" not in result
@@ -169,16 +180,28 @@ def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home()
         assert str(loc or "") == "Apartment"
 
 
-def test_analyst_on_player_walk_moves_scene_without_scene_update():
+def test_player_walk_commits_only_with_narrator_scene_update():
     ctx = _play_context()
     ctx["systems"]["analyst"] = True
-    narration = stub_narrator_body("Kim keeps talking. Nobody names a new place.")
+    # Cue alone must not mint place — narrator tag is the authority.
+    bare = stub_narrator_body("Kim keeps talking. Nobody names a new place.")
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
+        mock_ask.return_value = (bare, 40, 10, "ok")
+        result = process_turn("I walk to the Gatehouse.", ctx)
+
+    assert "error" not in result
+    assert "<scene_update>" not in bare
+    assert ctx["scene"] == "Second Cup"
+
+    narration = stub_narrator_body(
+        "You reach the Gatehouse. The tollkeep waits.",
+        scene_update="The Gatehouse",
+    )
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (narration, 40, 10, "ok")
         result = process_turn("I walk to the Gatehouse.", ctx)
 
     assert "error" not in result
-    assert "<scene_update>" not in narration
     assert ctx["scene"] == "The Gatehouse"
     assert "Tollkeep Vane" in _present(ctx)
 
@@ -199,7 +222,8 @@ def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
     ctx = _play_context()
     narration = stub_narrator_body(
         "You leave Second Cup and walk to the Gatehouse. "
-        "The tollkeep is already at the door."
+        "The tollkeep is already at the door.",
+        scene_update="The Gatehouse",
     )
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (narration, 40, 10, "ok")
@@ -220,7 +244,12 @@ def test_kitchen_to_living_room_turn_does_not_despawn_kim():
     kim = copy.deepcopy(_WORLD_ROSTER["kim_pine"])
     ctx = _play_context(scene="Kitchen", characters=[_player(), kim])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = stub_narrator_return("You step into the living room.", prompt_tokens=20, completion_tokens=8)
+        mock_ask.return_value = stub_narrator_return(
+            "You step into the living room.",
+            prompt_tokens=20,
+            completion_tokens=8,
+            scene_update="Living Room",
+        )
         process_turn("I go to the living room.", ctx)
 
     assert ctx["scene"] == "Living Room"
@@ -329,9 +358,10 @@ def test_second_technique_turn_blocked_until_cooldown_expires():
         blocked = process_turn("/use Ember Lance", ctx)
 
     assert "error" not in first
-    assert "error" in blocked
-    assert "cooldown" in str(blocked.get("error") or "").lower()
-    mock_ask.assert_awaited_once()
+    assert "error" not in blocked
+    rej = (blocked.get("diagnostics") or {}).get("player_technique_rejection") or {}
+    assert "cooldown" in str(rej.get("reason") or "").lower()
+    assert mock_ask.await_count == 2
     jack = _char(ctx, "jack")
     assert int(jack["state"]["stats"]["energy"]) == 40 - 15
 
@@ -341,16 +371,18 @@ def test_empty_energy_does_not_charge_or_narrate():
     player["state"]["stats"]["energy"] = 4
     ctx = _play_context(characters=[player])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
+        mock_ask.return_value = (_NARRATION, 20, 8, "ok")
         result = process_turn("/use Ember Lance", ctx)
 
-    assert "error" in result
-    mock_ask.assert_not_awaited()
+    assert "error" not in result
+    rej = (result.get("diagnostics") or {}).get("player_technique_rejection") or {}
+    assert rej.get("reason")
     jack = _char(ctx, "jack")
     assert int(jack["state"]["stats"]["energy"]) == 4
     assert not (jack["state"].get("cooldowns") or {})
 
 
-def test_unnamed_attack_does_not_apply_python_vitals_without_combat_signal():
+def test_unnamed_attack_applies_python_kinetic_vitals():
     ctx = _play_context()
     clerk = _char(ctx, "cafe clerk")
     assert clerk is not None
@@ -365,17 +397,19 @@ def test_unnamed_attack_does_not_apply_python_vitals_without_combat_signal():
         result = process_turn("I punch the Cafe Clerk.", ctx)
 
     clerk = _char(ctx, "cafe clerk")
-    assert int(clerk["state"]["stats"]["hp"]) == start_hp
+    assert int(clerk["state"]["stats"]["hp"]) < start_hp
     py = (result.get("diagnostics") or {}).get("python_vitals") or {}
-    if py:
-        assert not py.get("applied")
+    assert py.get("applied")
 
 
 def test_combat_travel_turn_still_drops_staff_without_injecting_vane():
     ctx = _play_context()
     ctx["combat_active"] = True
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = stub_narrator_return("You run to the Gatehouse, still fighting.")
+        mock_ask.return_value = stub_narrator_return(
+            "You run to the Gatehouse, still fighting.",
+            scene_update="The Gatehouse",
+        )
         result = process_turn("*Kim and I run to the Gatehouse.*", ctx)
 
     names = _present(ctx)
@@ -452,6 +486,8 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     ctx = _play_context(characters=_fight_cast())
     ctx["systems"]["npc_intent"] = True
     ctx["systems"]["rules_validation"] = True
+    # Sticky combat required: kinetic-only false combat skips intent.
+    ctx["combat_active"] = True
     kim = _char(ctx, "kim_pine")
     rook = _char(ctx, "rook")
     kim_energy = int(kim["state"]["stats"]["energy"])

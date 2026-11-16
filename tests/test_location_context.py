@@ -568,6 +568,48 @@ def test_head_in_idiom_does_not_change_scene():
     assert apply_explicit_location_move(context, user_input=prose, narration="") is None
     assert context["scene"] == "Jack and Kim's apartment"
     assert extract_explicit_location_label("She arrived in disbelief.") is None
+    assert extract_explicit_location_label(
+        "Then you're walking in first, and I'm the shadow half a step behind."
+    ) is None
+    assert extract_explicit_location_label("I go to Costco.") == "Costco"
+    assert extract_explicit_location_label("I walk into the hospital.") == "Hospital"
+
+
+def test_tilt_head_toward_her_is_not_a_place():
+    ui = (
+        '*I don\'t look away from the stage, just tilt my head toward her a little.* '
+        '"This it, or does it get better?"'
+    )
+    assert extract_explicit_location_label(ui) is None
+    assert turn_establishes_place(ui, {"scene": "Bar"}) is None
+    from engine.location.session import _label_is_acceptable_destination
+
+    assert _label_is_acceptable_destination("Her a little", {}) is False
+    assert extract_explicit_location_label("I head toward Cameron House.") == "Cameron House"
+
+
+def test_metaphor_scotts_mess_is_not_a_place():
+    from engine.location.travel import cue_player_site_relocation
+    from engine.presence.preflight import apply_tier_a_location_move
+
+    ui = (
+        '*I flick the high beams on.* "Tonight\'s different — we\'re walking into '
+        'Scott\'s mess together."'
+    )
+    assert extract_explicit_location_label(ui) is None
+    assert turn_establishes_place(ui, {"scene": "Driveway"}) is None
+    ctx = {
+        "scene": "Driveway",
+        "characters": [{"name": "Jack", "location": {"current": "Driveway"}}],
+        "state_manager": SimpleNamespace(locations=[{"name": "Driveway"}], characters={}),
+    }
+    cue = cue_player_site_relocation(ctx, user_input=ui)
+    assert cue is None or cue.get("named_cue") is False
+    move = apply_tier_a_location_move(ctx, user_input=ui)
+    assert ctx["scene"] == "Driveway"
+    if move:
+        assert move.get("commit") is False
+        assert ctx["scene"] == "Driveway"
 
 
 def test_metaphor_and_purpose_clause_are_not_locations():
@@ -656,3 +698,80 @@ def test_negated_travel_does_not_extract_hardware_store():
         "Even if we didn't go to the hardware store, today was a good morning."
     )
     assert extract_explicit_location_label(text) is None
+
+
+def test_player_cafe_travel_reuses_second_cup_instead_of_minting():
+    ctx = {
+        "scene": "Second Cup",
+        "characters": [{"name": "Jack", "location": {"current": "Second Cup"}}],
+        "state_manager": SimpleNamespace(
+            locations=[{"name": "Second Cup"}],
+            characters={},
+        ),
+        "session_locations": [{"name": "Second Cup"}],
+    }
+    assert apply_explicit_location_move(
+        ctx, user_input="*I walk into a cafe.*", narration=""
+    ) is None
+    assert ctx["scene"] == "Second Cup"
+
+    ctx["scene"] = "Driveway"
+    ctx["characters"] = [{"name": "Jack", "location": {"current": "Driveway"}}]
+    move = apply_explicit_location_move(
+        ctx, user_input="*I walk into a cafe.*", narration=""
+    )
+    assert move is not None
+    assert move.get("reused") is True
+    assert move["label"] == "Second Cup"
+    assert ctx["scene"] == "Second Cup"
+
+
+def test_player_travel_attaches_named_roster_character():
+    from engine.location.narrator_scene import resolve_and_apply_narrator_scene
+    from engine.presence.preflight import apply_tier_a_location_move
+
+    class _CastSM:
+        def __init__(self):
+            self.locations = [{"name": "Cameron House"}, {"name": "Driveway"}]
+            self.characters = {
+                "scott_pilgrim": {
+                    "character_id": "scott_pilgrim",
+                    "name": "Scott Pilgrim",
+                }
+            }
+            self.world_name = "test"
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ui = "*I walk into Cameron House where Scott is waiting.*"
+    ctx = {
+        "scene": "Driveway",
+        "user_character": "Jack Doyle",
+        "_turn_user_input": ui,
+        "characters": [
+            {"name": "Jack Doyle", "location": {"current": "Driveway"}, "state": {}}
+        ],
+        "state_manager": _CastSM(),
+        "session_locations": [{"name": "Driveway"}, {"name": "Cameron House"}],
+        "systems": {"encounters": True},
+        "_narrator_site_move_cued": True,
+    }
+    cue = apply_tier_a_location_move(ctx, user_input=ui)
+    assert cue is not None
+    assert cue.get("cued") is True
+    assert cue.get("commit") is False
+    assert ctx["scene"] == "Driveway"
+    assert cue["label"] == "Cameron House"
+    diag = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="<scene_update>Cameron House</scene_update>",
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Cameron House"
+    assert "Scott Pilgrim" in [c["name"] for c in ctx["characters"]]

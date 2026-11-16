@@ -87,14 +87,25 @@ def list_eligible_occupants(
     context: Dict[str, Any],
     *,
     hint: str = "",
+    exclude_names: Optional[set] = None,
 ) -> List[Tuple[str, str, Dict[str, Any]]]:
-    """``(roster_key, display_name, world_record)`` for off-scene matches at this site."""
+    """``(roster_key, display_name, world_record)`` for off-scene world cast.
+
+    Home/work/location authored fields do **not** gate arrival — those are for
+    restore-on-drop and off-stage randomness. Live-at-site is recorded on the
+    record as ``_occupancy_live_here`` for priority + chance boost.
+    """
     sm = context.get("state_manager")
     roster = getattr(sm, "characters", None) or {}
     scene = current_location_label(context)
     if not roster or not scene:
         return []
     index = _location_index(context)
+    excluded = {
+        str(n or "").strip().lower()
+        for n in (exclude_names or set())
+        if str(n or "").strip()
+    }
 
     live_locations: Dict[str, str] = {}
     try:
@@ -112,21 +123,41 @@ def list_eligible_occupants(
         display = str(record.get("name") or key).strip()
         if not display:
             continue
-        if is_entity_in_active_scene(key, context):
+        if display.lower() in excluded:
             continue
-        live = live_locations.get(display) or live_locations.get(display.lower())
-        if live:
-            if not belongs_at_site(live, scene, index):
-                continue
-        elif not _authored_belongs_at_site(record, scene, index):
+        if is_entity_in_active_scene(key, context):
             continue
         if needle and needle not in _loose(display) and needle not in _loose(
             " ".join(str(t) for t in (record.get("tags") or []))
         ):
             continue
-        found.append((str(key), display, record if isinstance(record, dict) else {}))
+        live = live_locations.get(display) or live_locations.get(display.lower())
+        # Preferential chance when already "there" via live stamp or authored
+        # whereabouts — not an eligibility gate (barge-in still allowed).
+        live_here = bool(live and belongs_at_site(live, scene, index)) or _authored_belongs_at_site(
+            record if isinstance(record, dict) else {}, scene, index
+        )
+        row = dict(record) if isinstance(record, dict) else {}
+        row["_occupancy_live_here"] = live_here
+        found.append((str(key), display, row))
 
     return found
+
+
+def _occupancy_priority(record: Dict[str, Any]) -> int:
+    pri = encounter_priority_from_record(record)
+    if record.get("_occupancy_live_here"):
+        pri += 100
+    return pri
+
+
+def _occupancy_arrival_chance(record: Dict[str, Any]) -> float:
+    """Per-card ``encounter_chance`` (default 1.0). Live-at-site is priority-only.
+
+    Authored home/work no longer gate eligibility; a zero chance on the card is
+    the only way to keep someone out of barge-in rolls.
+    """
+    return encounter_chance_from_record(record)
 
 
 def find_occupants(
@@ -135,6 +166,7 @@ def find_occupants(
     hint: str = "",
     limit: Optional[int] = None,
     skip_chance: bool = False,
+    exclude_names: Optional[set] = None,
 ) -> List[Tuple[str, str]]:
     """Off-scene roster characters selected for inject (chance, priority, cap)."""
     scene = current_location_label(context)
@@ -142,17 +174,17 @@ def find_occupants(
     site = site_key(scene, index) if scene else ""
     cap = encounter_max_arrivals(context) if limit is None else max(0, int(limit))
 
-    eligible = list_eligible_occupants(context, hint=hint)
+    eligible = list_eligible_occupants(context, hint=hint, exclude_names=exclude_names)
     if not eligible:
         return []
 
     rolled_in: List[Tuple[str, str, int]] = []
     for key, display, record in eligible:
         if not skip_chance:
-            p = encounter_chance_from_record(record)
+            p = _occupancy_arrival_chance(record)
             if not roll_encounter(key, context, site, p):
                 continue
-        pri = encounter_priority_from_record(record)
+        pri = _occupancy_priority(record)
         rolled_in.append((key, display, pri))
 
     rolled_in.sort(key=lambda row: (-row[2], row[1].lower()))
@@ -164,6 +196,7 @@ def find_occupants_with_meta(
     *,
     hint: str = "",
     skip_chance: bool = False,
+    exclude_names: Optional[set] = None,
 ) -> Dict[str, Any]:
     """Diagnostics helper: eligible names, rolled in/out, final selection."""
     scene = current_location_label(context)
@@ -171,7 +204,7 @@ def find_occupants_with_meta(
     site = site_key(scene, index) if scene else ""
     cap = encounter_max_arrivals(context)
 
-    eligible = list_eligible_occupants(context, hint=hint)
+    eligible = list_eligible_occupants(context, hint=hint, exclude_names=exclude_names)
     eligible_names = [d for _, d, _ in eligible]
 
     rolled_in: List[str] = []
@@ -180,13 +213,13 @@ def find_occupants_with_meta(
 
     for key, display, record in eligible:
         if skip_chance:
-            pri = encounter_priority_from_record(record)
+            pri = _occupancy_priority(record)
             selected_rows.append((key, display, pri))
             rolled_in.append(display)
             continue
-        p = encounter_chance_from_record(record)
+        p = _occupancy_arrival_chance(record)
         if roll_encounter(key, context, site, p):
-            pri = encounter_priority_from_record(record)
+            pri = _occupancy_priority(record)
             selected_rows.append((key, display, pri))
             rolled_in.append(display)
         else:
@@ -274,14 +307,14 @@ def drop_old_site_occupants(
         record = world_roster.get(key) if key else None
         if not isinstance(record, dict):
             continue
-        if not _authored_belongs_at_site(record, departed_label, index):
-            continue
+        # Drop every site-local inject; restore via authored whereabouts when set.
         restore_label = _authored_whereabouts(record)
         ok, shown = remove_entity_from_active_scene(key or name, context)
         if not ok:
             continue
         departed.append(str(shown or name))
-        _restore_leaver_location(context, str(shown or name), restore_label)
+        if restore_label:
+            _restore_leaver_location(context, str(shown or name), restore_label)
     return departed
 
 
@@ -693,7 +726,8 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
             out["departed"] = departed
         return out
 
-    meta = find_occupants_with_meta(context)
+    exclude = {str(n).strip().lower() for n in departed if str(n).strip()}
+    meta = find_occupants_with_meta(context, exclude_names=exclude)
     occupants = meta["selected"]
     out_base = {
         "eligible": meta.get("eligible") or [],
@@ -705,7 +739,7 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
         context[_LAST_SEEN_KEY] = current_site
         out = {
             "applied": False,
-            "reason": "no_authored_occupants",
+            "reason": "empty_pool",
             "location": label,
             **out_base,
         }
@@ -765,7 +799,7 @@ def force_encounter(context: Dict[str, Any], hint: str = "") -> Dict[str, Any]:
         "rolled_out": meta.get("rolled_out") or [],
     }
     if not occupants:
-        reason = "no_authored_occupants" if not meta.get("eligible") else "roster_inject_failed"
+        reason = "empty_pool" if not meta.get("eligible") else "roster_inject_failed"
         return {"applied": False, "reason": reason, "location": label, **out_base}
 
     pending = _commit_arrival(context, occupants, reason="forced")

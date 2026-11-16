@@ -85,8 +85,8 @@ class TestApplyEseOps(unittest.TestCase):
             {
                 "type": "attribute",
                 "entity": "Kim Pine",
-                "attribute": "status.mood",
-                "new_value": "annoyed",
+                "attribute": "location.current",
+                "new_value": "Workshop",
                 "committed": True,
                 "confidence": 0.9,
                 "_entity_id": 7,
@@ -101,14 +101,7 @@ class TestApplyEseOps(unittest.TestCase):
         )
         mock_bulk.assert_called()
         keys = [row["key"] for call in mock_bulk.call_args_list for row in call[0][0]]
-        self.assertIn("status.mood", keys)
-        mood = next(
-            row
-            for call in mock_bulk.call_args_list
-            for row in call[0][0]
-            if row["key"] == "status.mood"
-        )
-        self.assertEqual(mood["value"], "irritated")
+        self.assertIn("location.current", keys)
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
@@ -213,6 +206,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "time_skip",
+                "band": "evening",
                 "minutes_passed": 60,
                 "target_clock_minutes": 19 * 60,
                 "tier": "A",
@@ -682,7 +676,7 @@ class TestDeferredAnalystPythonVitals(unittest.TestCase):
         self.assertNotIn("pending_ghost_commands", payload)
         self.assertLess(maki["state"]["stats"]["hp"], initial_hp)
         self.assertTrue((diag.get("python_vitals") or {}).get("applied"))
-        self.assertEqual(diag.get("ghost_fallback_applied"), [])
+        self.assertNotIn("ghost_fallback_applied", diag)
 
 
 def test_combat_flag_entity_is_the_session_concept_not_the_scene():

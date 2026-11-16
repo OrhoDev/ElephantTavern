@@ -97,6 +97,28 @@ def test_reroll_avoid_is_not_a_draft():
     assert "physical action" in prompt or "spoken dialogue" in prompt or "internal thought" in prompt or "tactic" in prompt
 
 
+def test_opening_guidance_is_instruction_not_draft():
+    snap = snapshot_suggest_context({
+        "user_character_label": "Jordan Reed",
+        "scene": "Crossing Gate",
+        "characters": [{"name": "Jordan Reed", "is_player": True}],
+    })
+    prompt = build_suggest_prompt(snap, draft="", opening=True, seed=1)
+    assert "<draft>" not in prompt
+    assert "I am already in this place" not in prompt
+    assert "First line in this scene" in prompt
+    assert "mission briefing" in prompt
+
+    continue_prompt = build_suggest_prompt(snap, draft="", opening=False, seed=1)
+    assert "continues from the scene and history" in continue_prompt
+    assert "First line in this scene" not in continue_prompt
+
+    drafted = build_suggest_prompt(snap, draft='*checks the chit*', opening=True, seed=1)
+    assert "<draft>" in drafted
+    assert "*checks the chit*" in drafted
+    assert "First line in this scene" not in drafted
+
+
 def test_snapshot_is_strings_only_and_skips_absent_npcs():
     ctx = {
         "user_character": "ren",

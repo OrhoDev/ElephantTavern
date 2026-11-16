@@ -16,33 +16,19 @@ def apply_tier_a_location_move(
     tier_a_source: str = "regex_tier_a",
     durable: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Player-input-only travel regex (no narration). Optionally runs occupancy finalize.
+    """Cue player-line travel for SITE MOVE without committing ``scene``.
 
-    When ``durable`` is False, scene/occupancy still update for the narrator, but
-    player ``location.current`` is not stamped so the analyst can own that write.
+    Place authority is narrator ``<scene_update>`` (or ``/location`` / god). Occupancy
+    runs after that commit via ``apply_scene_side_effects``, not here.
+    ``run_encounter`` / ``durable`` are kept for call-site compatibility; they no
+    longer pre-commit HUD place before narration.
     """
-    from engine.location import apply_explicit_location_move
-    from engine.presence.boundary import apply_scene_side_effects
+    del run_encounter, durable, tier_a_source
+    from engine.location.travel import cue_player_site_relocation
 
-    info = apply_explicit_location_move(
-        context,
-        user_input=user_input,
-        narration="",
-        durable=durable,
-    )
+    info = cue_player_site_relocation(context, user_input=user_input)
     if not info or not isinstance(context, dict):
         return info
-    if run_encounter:
-        fin = apply_scene_side_effects(
-            context, source=tier_a_source, move_info=info
-        )
-        info = dict(info)
-        info["finalize"] = fin
-        if not durable:
-            info["durable"] = False
-    elif not durable:
-        info = dict(info)
-        info["durable"] = False
     return info
 
 
@@ -68,6 +54,18 @@ def apply_explicit_move_with_occupancy(
     out = dict(info)
     if fin is not None:
         out["finalize"] = fin
+    try:
+        from engine.presence.narrator_cast import attach_roster_named_in_turn
+
+        attached = attach_roster_named_in_turn(
+            context,
+            str(user_input or ""),
+            evidence="player_named_on_travel",
+        )
+        if attached.get("spawned") or attached.get("dropped") or attached.get("already"):
+            out["named_cast"] = attached
+    except Exception:
+        pass
     return out
 
 
