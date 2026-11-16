@@ -154,7 +154,57 @@ def god_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
         "catalog": catalog_spawn_names(context),
         "chrono": context.get("chrono") or {},
         "weather": str((context.get("session_prefs") or {}).get("weather") or ""),
+        "itinerary": list(context.get("session_itinerary") or [])[:12]
+        if isinstance(context.get("session_itinerary"), list)
+        else [],
+        "commitments": list(context.get("session_commitments") or [])[:12]
+        if isinstance(context.get("session_commitments"), list)
+        else [],
     }
+
+
+def _sync_live_condition(char: Dict[str, Any], value: Any) -> None:
+    """Mirror analyst condition keys onto live roster status."""
+    from engine.status_mechanics import (
+        apply_status_to_character,
+        remove_status_from_character,
+        status_is_known,
+    )
+
+    raw = value
+    if isinstance(raw, (list, tuple)):
+        # Replace-style list write: clear unknown, apply known.
+        wanted = [str(x).strip() for x in raw if str(x or "").strip()]
+        existing = list((char.get("state") or {}).get("conditions") or [])
+        for old in list(existing):
+            if old not in wanted:
+                remove_status_from_character(char, old)
+        for name in wanted:
+            if status_is_known(name):
+                apply_status_to_character(char, name)
+            else:
+                st = char.setdefault("state", {})
+                conds = st.setdefault("conditions", [])
+                if isinstance(conds, list) and name not in conds:
+                    conds.append(name)
+        return
+    text = str(raw or "").strip()
+    if not text or text.lower() in ("none", "null", "clear", "false", "0"):
+        st = char.setdefault("state", {})
+        st["conditions"] = []
+        return
+    if text.lower().startswith("clear:") or text.lower().startswith("-"):
+        token = text.split(":", 1)[-1].lstrip("-").strip()
+        if token:
+            remove_status_from_character(char, token)
+        return
+    if status_is_known(text):
+        apply_status_to_character(char, text)
+    else:
+        st = char.setdefault("state", {})
+        conds = st.setdefault("conditions", [])
+        if isinstance(conds, list) and text not in conds:
+            conds.append(text)
 
 
 def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
@@ -169,6 +219,32 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
     eid = _ensure_entity(entity, context)
     if not eid:
         return False, f"no entity {entity}"
+    key_l = key.lower()
+    # Live pocket / status first — same paths analyst ESE uses — then durable attr.
+    if key_l.startswith("inventory."):
+        from engine.ese.attributes import _apply_inventory_attribute
+
+        change = {"entity": entity, "new_value": value}
+        if not _apply_inventory_attribute(
+            change,
+            key,
+            context,
+            turn_events=None,
+            turn_number=int(context.get("turn_count") or 0),
+        ):
+            return False, str(change.get("flag") or f"inventory rejected: {key}")
+        if change.get("item_id"):
+            key = f"inventory.{change['item_id']}"
+    elif char and key_l in ("status.condition", "status.conditions"):
+        _sync_live_condition(char, value)
+    else:
+        from engine.analyst.attributes import is_technique_unlock_key
+        from engine.ese.attributes import _apply_technique_unlock_attribute
+
+        if is_technique_unlock_key(key_l):
+            change = {"entity": entity, "new_value": value}
+            if not _apply_technique_unlock_attribute(change, key, context, turn_events=None):
+                return False, str(change.get("flag") or f"technique rejected: {key}")
     sid = _session_event_id(context)
     turn = int(context.get("turn_count") or 0)
     val_type = "str"
@@ -178,6 +254,11 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
         val_type = "int"
     elif isinstance(value, float):
         val_type = "float"
+    elif isinstance(value, (list, dict)):
+        import json as _json
+
+        val_type = "json"
+        value = _json.dumps(value)
     set_attribute(
         eid,
         key,
@@ -188,10 +269,24 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
         session_id=sid,
         turn_number=turn,
     )
-    if char and key == "location.current":
+    if char and key_l == "location.current":
         label = str(value or "").strip()
         if label:
             _set_live_location(char, label)
+    if char and (
+        key_l.startswith("inventory.")
+        or key_l.startswith("status.")
+        or key_l.startswith("vitals.")
+    ):
+        try:
+            push_state_to_db(
+                char,
+                session_id=context.get("memory_session_id"),
+                turn_number=turn,
+                world_id=_world_id(context),
+            )
+        except Exception:
+            pass
     return True, key
 
 
@@ -458,10 +553,187 @@ def _apply_vitals(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, st
     return True, name
 
 
+def _apply_cooldown(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    name = str(op.get("name") or op.get("entity") or "").strip()
+    tech = str(op.get("technique") or op.get("key") or op.get("id") or "").strip()
+    char = _char_by_name(context, name)
+    if not char:
+        return False, f"not in scene: {name}"
+    if not tech:
+        return False, "cooldown needs technique"
+    st = char.setdefault("state", {})
+    cds = st.setdefault("cooldowns", {})
+    if not isinstance(cds, dict):
+        cds = {}
+        st["cooldowns"] = cds
+    clear = bool(op.get("clear")) or str(op.get("value") or "").strip().lower() in {
+        "clear", "0", "none", "false",
+    }
+    if clear:
+        cds.pop(tech, None)
+    else:
+        try:
+            turns = int(op.get("turns") if op.get("turns") is not None else op.get("value") or 1)
+        except (TypeError, ValueError):
+            turns = 1
+        cds[tech] = max(0, turns)
+    try:
+        push_state_to_db(
+            char,
+            session_id=context.get("memory_session_id"),
+            turn_number=context.get("turn_count"),
+            world_id=_world_id(context),
+        )
+    except Exception:
+        pass
+    return True, tech
+
+
+def _apply_secret(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    from engine.secrets import record_discovery, revoke_discovery
+
+    action = str(op.get("action") or "discover").strip().lower()
+    secret_id = str(op.get("secret_id") or op.get("id") or op.get("secret") or "").strip()
+    audience = str(op.get("audience") or op.get("entity") or op.get("name") or "").strip()
+    if not secret_id:
+        return False, "secret needs secret_id"
+    if action in ("revoke", "clear", "remove"):
+        ok = revoke_discovery(context, secret_id, audience)
+        return (True, secret_id) if ok else (False, f"secret not found: {secret_id}")
+    if not audience:
+        return False, "secret discover needs audience"
+    ok = record_discovery(context, secret_id, audience)
+    return (True, secret_id) if ok else (False, f"already known: {secret_id}")
+
+
+def _apply_relation_clear(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    from engine.memory_store import delete_relation
+
+    subject = str(op.get("subject") or op.get("entity") or op.get("name") or "").strip()
+    obj = str(op.get("object") or op.get("target") or "").strip()
+    predicate = str(op.get("predicate") or op.get("relation") or "").strip() or "related"
+    if not subject or not obj:
+        return False, "relation_clear needs subject and object"
+    subj_id = _ensure_entity(subject, context)
+    obj_id = _ensure_entity(obj, context)
+    if not subj_id or not obj_id:
+        return False, "relation entities missing"
+    try:
+        delete_relation(subj_id, predicate, obj_id)
+    except Exception as ex:
+        return False, str(ex)
+    subj = _char_by_name(context, subject)
+    if subj:
+        st = subj.setdefault("state", {})
+        rels = st.get("relationships")
+        if isinstance(rels, dict):
+            rels.pop(obj, None)
+            # Also try case-insensitive key match
+            for k in list(rels.keys()):
+                if str(k).strip().lower() == obj.lower():
+                    rels.pop(k, None)
+    return True, predicate
+
+
+def _apply_itinerary(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    from engine.session_itinerary import apply_itinerary_change
+
+    action = str(op.get("action") or "").strip().lower()
+    change: Dict[str, Any] = {"action": action}
+    if action == "set_stops":
+        stops = op.get("stops")
+        if isinstance(stops, list):
+            change["stops"] = stops
+        elif op.get("label"):
+            change["stops"] = [{"label": str(op.get("label"))}]
+        else:
+            return False, "itinerary set_stops needs stops or label"
+    elif action == "complete_stop":
+        change["stop_id"] = str(op.get("stop_id") or op.get("id") or "").strip()
+    elif action == "clear":
+        pass
+    else:
+        return False, "itinerary action must be set_stops|complete_stop|clear"
+    if not apply_itinerary_change(context, change):
+        return False, str(change.get("flag") or "itinerary rejected")
+    return True, action
+
+
+def _apply_commitment(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    from engine.director.promises import session_commitments_list
+
+    action = str(op.get("action") or "set").strip().lower()
+    rows = session_commitments_list(context)
+    if action == "clear":
+        context["session_commitments"] = []
+        return True, "cleared"
+    if action in ("keep", "break", "resolve"):
+        cid = str(op.get("id") or "").strip()
+        status = "kept" if action == "keep" else "broken"
+        found = False
+        for row in rows:
+            if not cid or str(row.get("id") or "") == cid:
+                row["status"] = status
+                found = True
+                if cid:
+                    break
+        if not found:
+            return False, "commitment not found"
+        context["session_commitments"] = rows
+        return True, status
+    # add / set
+    what = str(op.get("what") or op.get("label") or "").strip()
+    if not what:
+        return False, "commitment needs what"
+    who = str(op.get("who") or op.get("entity") or "").strip() or "Someone"
+    with_name = str(op.get("with") or op.get("object") or "").strip() or "player"
+    cid = _SLUG_RE.sub("_", what.lower()).strip("_")[:40] or "promise"
+    rows.append({
+        "id": cid,
+        "who": who,
+        "with": with_name,
+        "what": what,
+        "status": str(op.get("status") or "open").strip() or "open",
+    })
+    context["session_commitments"] = rows[:12]
+    return True, cid
+
+
+def _apply_story_card(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
+    from engine.story_objects import ensure_item_card, set_card_fact
+
+    slug = str(op.get("slug") or op.get("id") or op.get("catalog_id") or "").strip()
+    label = str(op.get("label") or slug).strip()
+    if not slug and not label:
+        return False, "story_card needs slug or label"
+    eid = ensure_item_card(
+        context,
+        slug=slug or label,
+        label=label,
+        catalog_id=str(op.get("catalog_id") or "").strip(),
+        turn_number=int(context.get("turn_count") or 0),
+    )
+    if not eid:
+        return False, "story_card mint failed"
+    key = str(op.get("key") or "label").strip()
+    value = op.get("value", label)
+    if key and key != "label":
+        set_card_fact(
+            context,
+            int(eid),
+            key,
+            value,
+            turn_number=int(context.get("turn_count") or 0),
+            source="god",
+        )
+    return True, str(eid)
+
+
 _DISPATCH = {
     "attribute": _apply_attribute,
     "mood": lambda ctx, op: _apply_attribute(ctx, {**op, "key": "status.mood", "entity": op.get("entity") or op.get("name")}),
     "relation": _apply_relation,
+    "relation_clear": _apply_relation_clear,
     "location": _apply_location,
     "spawn": _apply_spawn,
     "stage": _apply_stage,
@@ -471,6 +743,11 @@ _DISPATCH = {
     "weather": _apply_weather,
     "agenda": _apply_agenda,
     "vitals": _apply_vitals,
+    "cooldown": _apply_cooldown,
+    "secret": _apply_secret,
+    "itinerary": _apply_itinerary,
+    "commitment": _apply_commitment,
+    "story_card": _apply_story_card,
 }
 
 

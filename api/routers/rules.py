@@ -217,26 +217,83 @@ def remove_rule_route(rule_id: int):
 
 class AnalystRevertBody(BaseModel):
     """Revert a single Analyst-committed state change."""
-    entity_name: str
+    entity_name: str = ""
     attribute: Optional[str] = None
     predicate: Optional[str] = None
     object_name: Optional[str] = None
+    extract_type: Optional[str] = None
+    secret_id: Optional[str] = None
+    stop_id: Optional[str] = None
 
 @router.post("/memory/analyst/revert")
 def analyst_revert(body: AnalystRevertBody):
-    """God-mode: undo a single Analyst-committed attribute or relation."""
+    """God-mode: undo a single Analyst-committed attribute, relation, or secret."""
     from engine.memory_store import get_entity_id_by_name, delete_attribute, delete_relation, world_id_from_context
 
     ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
     if not ctx:
         raise HTTPException(status_code=400, detail="No live session")
+
+    kind = str(body.extract_type or "").strip().lower()
+    if kind in ("secret_discover", "secret") or body.secret_id:
+        from engine.secrets import revoke_discovery
+
+        sid = str(body.secret_id or body.attribute or "").strip()
+        if not sid:
+            raise HTTPException(status_code=400, detail="secret_id required")
+        ok = revoke_discovery(ctx, sid, body.entity_name or "")
+        return {"status": "reverted" if ok else "not_found", "type": "secret"}
+
+    if kind == "itinerary" or (body.stop_id and kind in ("", "itinerary")):
+        from engine.session_itinerary import apply_itinerary_change, clear_session_itinerary
+
+        if body.stop_id:
+            change = {"action": "complete_stop", "stop_id": body.stop_id}
+            # Revert a stop add by clearing that stop: rebuild without it
+            rows = [r for r in (ctx.get("session_itinerary") or []) if isinstance(r, dict)
+                    and str(r.get("id") or "") != str(body.stop_id)]
+            ctx["session_itinerary"] = rows
+            return {"status": "reverted", "type": "itinerary"}
+        clear_session_itinerary(ctx)
+        return {"status": "reverted", "type": "itinerary"}
+
     world_id = world_id_from_context(ctx)
+    if not body.entity_name:
+        raise HTTPException(status_code=400, detail="entity_name required")
     subject_id = get_entity_id_by_name(body.entity_name, world_id=world_id)
     if not subject_id:
         raise HTTPException(status_code=404, detail=f"Entity not found: {body.entity_name!r}")
 
     if body.attribute:
         reverted = delete_attribute(subject_id, body.attribute)
+        # Best-effort live rollback for common analyst keys.
+        try:
+            from engine.god_mode import apply_god_ops
+
+            attr = str(body.attribute or "")
+            if attr.lower().startswith("inventory."):
+                apply_god_ops(ctx, [{
+                    "op": "attribute",
+                    "entity": body.entity_name,
+                    "key": attr,
+                    "value": 0,
+                }])
+            elif attr.lower().startswith("technique.") and attr.lower().endswith(".unlock"):
+                apply_god_ops(ctx, [{
+                    "op": "attribute",
+                    "entity": body.entity_name,
+                    "key": attr,
+                    "value": False,
+                }])
+            elif attr.lower() in ("status.condition", "status.conditions"):
+                apply_god_ops(ctx, [{
+                    "op": "attribute",
+                    "entity": body.entity_name,
+                    "key": attr,
+                    "value": "clear",
+                }])
+        except Exception:
+            pass
         return {"status": "reverted" if reverted else "not_found", "type": "attribute"}
 
     if body.predicate and body.object_name:
@@ -244,9 +301,20 @@ def analyst_revert(body: AnalystRevertBody):
         if not object_id:
             raise HTTPException(status_code=404, detail=f"Object entity not found: {body.object_name!r}")
         reverted = delete_relation(subject_id, body.predicate, object_id)
+        try:
+            from engine.god_mode import apply_god_ops
+
+            apply_god_ops(ctx, [{
+                "op": "relation_clear",
+                "subject": body.entity_name,
+                "object": body.object_name,
+                "predicate": body.predicate,
+            }])
+        except Exception:
+            pass
         return {"status": "reverted" if reverted else "not_found", "type": "relation"}
 
-    raise HTTPException(status_code=400, detail="Provide either 'attribute' or 'predicate'+'object_name'")
+    raise HTTPException(status_code=400, detail="Provide attribute, predicate+object_name, secret_id, or itinerary")
 
 
 class ArchiveItemBody(BaseModel):

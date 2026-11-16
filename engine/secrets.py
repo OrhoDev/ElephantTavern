@@ -148,6 +148,28 @@ def record_discovery(context: dict, secret_id: str, audience: str) -> bool:
     return True
 
 
+def revoke_discovery(context: dict, secret_id: str, audience: str = "") -> bool:
+    """Remove a session discovery (optionally for one audience)."""
+    sid = str(secret_id or "").strip()
+    if not sid or not isinstance(context, dict):
+        return False
+    discoveries = discoveries_from_context(context)
+    if sid not in discoveries:
+        return False
+    token = normalize_audience_token(audience)
+    if not token:
+        discoveries.pop(sid, None)
+        set_discoveries(context, discoveries)
+        return True
+    current = [a for a in (discoveries.get(sid) or []) if str(a).strip().lower() != token.lower()]
+    if not current:
+        discoveries.pop(sid, None)
+    else:
+        discoveries[sid] = current
+    set_discoveries(context, discoveries)
+    return True
+
+
 def _character_tokens(character: Optional[dict]) -> List[str]:
     if not isinstance(character, dict):
         return []

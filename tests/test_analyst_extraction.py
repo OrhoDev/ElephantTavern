@@ -76,9 +76,28 @@ def test_keeps_valid_items_and_drops_invalid_ones():
         }
       ]
     }"""
-    parsed = parse_analyst_extraction(raw)
+    drops = []
+    parsed = parse_analyst_extraction(raw, drop_reasons_out=drops)
     assert len(parsed) == 1
     assert parsed[0]["entity"] == "Maki"
+    assert any(d.get("reason") in ("normalize_failed", "validate_failed") for d in drops)
+
+
+def test_itinerary_survives_parse_validation():
+    raw = """{
+      "changes": [
+        {
+          "type": "itinerary",
+          "action": "set_stops",
+          "stops": [{"id": "stop-a", "label": "Chaos Theatre"}],
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw)
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "itinerary"
+    assert parsed[0]["action"] == "set_stops"
 
 
 def test_skip_validator_llm_dynamic_schema_social_mood():

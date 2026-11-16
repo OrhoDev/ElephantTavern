@@ -331,6 +331,19 @@ def execute_analyst_pipeline(
                 "classification": classification,
                 "extract_debug": extract_debug,
             }
+        claimed = extract_debug.get("claimed")
+        if parse_kind == "rejected":
+            reason = (
+                f"Extractor proposed {claimed} change(s); none survived normalization."
+                if isinstance(claimed, int)
+                else "Extractor proposed changes; none survived normalization."
+            )
+            return {
+                "status": "skipped",
+                "reason": reason,
+                "classification": classification,
+                "extract_debug": extract_debug,
+            }
         return {
             "status": "skipped",
             "reason": "Extractor returned no durable changes.",
@@ -378,7 +391,7 @@ def execute_analyst_pipeline(
 
     bypassed_indices, validation_targets = _build_validation_targets(extractions)
     analyst_strict = bool((context.get("systems") or {}).get("analyst_strict"))
-    if social_mode and not analyst_strict:
+    if not analyst_strict:
         validation_targets = []
     validation_detailed = (
         run_bulk_validator_detailed(validation_targets, db_state, ask_fn)

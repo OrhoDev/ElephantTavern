@@ -330,6 +330,15 @@ class TimeSkipChange(BaseModel):
     evidence: Optional[str] = None
 
 
+class ItineraryChange(BaseModel):
+    type: Literal['itinerary']
+    action: str
+    stops: List[Any] = Field(default_factory=list)
+    stop_id: Optional[str] = None
+    confidence: float
+    evidence: Optional[str] = None
+
+
 ExtractionChange = Union[
     AttributeChange,
     RelationChange,
@@ -342,6 +351,7 @@ ExtractionChange = Union[
     SpawnEntityChange,
     DespawnEntityChange,
     TimeSkipChange,
+    ItineraryChange,
 ]
 
 class AnalystExtraction(BaseModel):
@@ -368,6 +378,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return DespawnEntityChange.model_validate(norm)
         if norm.get("type") == "time_skip":
             return TimeSkipChange.model_validate(norm)
+        if norm.get("type") == "itinerary":
+            return ItineraryChange.model_validate(norm)
         if norm.get("type") == "lore_invalidate":
             return LoreInvalidateChange.model_validate(norm)
         if norm.get("type") == "secret_discover":

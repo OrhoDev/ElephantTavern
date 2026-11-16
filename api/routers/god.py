@@ -71,6 +71,13 @@ def post_god_edit(body: GodEditBody):
         raise HTTPException(status_code=409, detail=str(ex))
     try:
         result = apply_god_ops(ctx, body.ops or [])
+        # Keep Unlock/God sim edits on the active draft take so select/rewind restore them.
+        try:
+            from api.play_runtime import store_live_on_active_draft
+
+            store_live_on_active_draft(ctx, autosave=False)
+        except Exception as ex:
+            print(f"[API] god edit draft write-back warning: {ex}")
         try:
             sid = save_session(
                 ctx,

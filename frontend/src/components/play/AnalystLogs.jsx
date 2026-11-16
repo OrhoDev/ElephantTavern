@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
-import LiveSystems from './LiveSystems';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
 import { formatProofExtraction } from './turnProofCopy';
 import { isDeferredAnalystDiagnostics } from '../../utils/analystPending';
@@ -144,7 +143,6 @@ export default function AnalystLogs({
     worldName = '',
     onOpenStudioCharacter,
     pending = false,
-    systems = null,
 }) {
     const [reverted, setReverted] = useState({});
     const [reverting, setReverting] = useState({});
@@ -191,7 +189,6 @@ export default function AnalystLogs({
     if (!diagnostics) {
         return (
             <div className="analyst-logs analyst-logs--simple">
-                <LiveSystems systems={systems} diagnostics={diagnostics} />
                 <ArchiveSection groups={archiveGroups} busy={archiveBusy} onDecide={decideArchive} />
                 {archiveGroups.length ? null : (
                     <div className="analyst-logs-empty">No diagnostics for this turn yet.</div>
@@ -218,9 +215,32 @@ export default function AnalystLogs({
         const key = `${idx}`;
         setReverting((r) => ({ ...r, [key]: true }));
         try {
-            const body = ext.type === 'relation'
-                ? { entity_name: ext.subject, predicate: ext.predicate, object_name: ext.object }
-                : { entity_name: ext.entity, attribute: ext.attribute };
+            let body;
+            if (ext.type === 'relation') {
+                body = {
+                    entity_name: ext.subject,
+                    predicate: ext.predicate,
+                    object_name: ext.object,
+                    extract_type: 'relation',
+                };
+            } else if (ext.type === 'secret_discover' || ext.type === 'secret') {
+                body = {
+                    entity_name: ext.entity || ext.audience || '',
+                    secret_id: ext.secret_id || ext.id || ext.attribute,
+                    extract_type: 'secret',
+                };
+            } else if (ext.type === 'itinerary') {
+                body = {
+                    extract_type: 'itinerary',
+                    stop_id: ext.stop_id || ext.id || '',
+                };
+            } else {
+                body = {
+                    entity_name: ext.entity,
+                    attribute: ext.attribute,
+                    extract_type: ext.type || 'attribute',
+                };
+            }
             const res = await fetch(`${API_BASE}/api/memory/analyst/revert`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -238,7 +258,6 @@ export default function AnalystLogs({
 
     return (
         <div className="analyst-logs analyst-logs--simple">
-            <LiveSystems systems={systems} diagnostics={diagnostics} />
             <section className="analyst-section">
                 <header className="analyst-header">
                     <span className="analyst-title">What changed</span>
@@ -264,7 +283,13 @@ export default function AnalystLogs({
                             const key = `${idx}`;
                             const revertedRow = reverted[key];
                             const canRevert = ext.committed && !revertedRow
-                                && (ext.type === 'relation' || ext.type === 'attribute');
+                                && (
+                                    ext.type === 'relation'
+                                    || ext.type === 'attribute'
+                                    || ext.type === 'secret_discover'
+                                    || ext.type === 'secret'
+                                    || ext.type === 'itinerary'
+                                );
                             return (
                                 <li
                                     key={key}

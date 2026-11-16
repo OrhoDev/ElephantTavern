@@ -41,6 +41,7 @@ def parse_analyst_extraction(
     social_mode: bool = False,
     context: Optional[Dict[str, Any]] = None,
     overflow_out: Optional[List[Dict[str, Any]]] = None,
+    drop_reasons_out: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Parse extractor JSON with alias normalization; keep valid items only.
 
@@ -53,7 +54,19 @@ def parse_analyst_extraction(
     def _empty() -> List[Dict[str, Any]]:
         if overflow_out is not None:
             overflow_out.clear()
+        if drop_reasons_out is not None:
+            drop_reasons_out.clear()
         return []
+
+    def _drop(reason: str, tip: Any = None) -> None:
+        if drop_reasons_out is None:
+            return
+        row: Dict[str, Any] = {"reason": reason}
+        if isinstance(tip, dict):
+            kind = tip.get("type") or tip.get("attribute")
+            if kind:
+                row["type"] = kind
+        drop_reasons_out.append(row)
 
     try:
         raw = json.loads(_clean_json(response))
@@ -72,40 +85,50 @@ def parse_analyst_extraction(
     for item in changes:
         norm = _normalize_change_item(item)
         if not norm:
+            _drop("normalize_failed", item if isinstance(item, dict) else None)
             continue
         if norm.get("type") == "relation" and _contains_placeholder_entity(
             norm.get("subject"), norm.get("object"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         if norm.get("type") == "attribute" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         if norm.get("type") == "attribute":
             from engine.analyst.attributes import is_mood_attribute
 
             if is_mood_attribute(str(norm.get("attribute") or "")):
+                _drop("mood_not_stored", norm)
                 continue
         if norm.get("type") == "vitals_delta" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         if norm.get("type") in {"spawn_entity", "despawn_entity"} and _contains_placeholder_entity(
             norm.get("entity_id"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         if norm.get("type") == "milestone" and _milestone_uses_template_names(str(norm.get("content") or "")):
+            _drop("template_milestone", norm)
             continue
         if norm.get("type") == "complete_agenda" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         if norm.get("type") == "secret_discover" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
+            _drop("placeholder_entity", norm)
             continue
         validated = _validate_change_item(norm)
         if validated is None:
+            _drop("validate_failed", norm)
             continue
         row = validated.model_dump()
         if row.get("type") == "attribute":
@@ -114,14 +137,18 @@ def parse_analyst_extraction(
                 "location.current",
                 "location",
             ):
+                _drop("location_subkey", row)
                 continue
             if attr_key in ("location.current", "location"):
                 loc_val = str(row.get("new_value") or "").strip()
                 if not loc_val or not is_location_value_sane(loc_val):
+                    _drop("location_insane", row)
                     continue
             if social_mode and _social_player_mood(row, context):
+                _drop("social_player_mood", row)
                 continue
             if not is_allowed_analyst_attribute(attr_key):
+                _drop("disallowed_attribute", row)
                 continue
             if attr_key.lower().startswith("knowledge.") and context:
                 from engine.analyst.epistemic_context import authored_secret_id_map
@@ -138,6 +165,8 @@ def parse_analyst_extraction(
                     sd_val = _validate_change_item(sd_norm)
                     if sd_val is not None:
                         parsed.append(sd_val.model_dump())
+                    else:
+                        _drop("secret_discover_validate_failed", sd_norm)
                     continue
         if row.get("type") == "vitals_delta":
             sev = str(row.get("impact_severity") or "none").strip().lower()
@@ -145,6 +174,7 @@ def parse_analyst_extraction(
                 ca = str(row.get("condition_applied") or "none").strip().lower()
                 cr = str(row.get("condition_removed") or "none").strip().lower()
                 if ca in ("none", "", "null") and cr in ("none", "", "null"):
+                    _drop("vitals_noop", row)
                     continue
         parsed.append(row)
     if db_state:
@@ -557,6 +587,7 @@ def run_extractor(
     except (json.JSONDecodeError, ValueError, AttributeError, TypeError):
         pass
     overflow: List[Dict[str, Any]] = []
+    drop_reasons: List[Dict[str, Any]] = []
     parsed = parse_analyst_extraction(
         response,
         known_entities=known_entities,
@@ -564,6 +595,7 @@ def run_extractor(
         social_mode=(mode == "social"),
         context=extract_context if isinstance(extract_context, dict) else None,
         overflow_out=overflow,
+        drop_reasons_out=drop_reasons,
     )
     claimed = _analyst_raw_claimed_changes(response)
     if parsed:
@@ -581,6 +613,7 @@ def run_extractor(
         extract_debug["parse"] = parse_kind
         extract_debug["claimed"] = claimed
         extract_debug["archive_overflow"] = overflow
+        extract_debug["drop_reasons"] = drop_reasons
         extract_debug["analyst_prompt_pack"] = _fit
         extract_debug["schema_mode"] = mode
         extract_debug["schema_dynamic"] = schema_context is not None
@@ -602,7 +635,8 @@ def run_extractor(
             )
         elif parse_kind == "rejected":
             logging.getLogger(__name__).warning(
-                "Extraction validation failed: %d proposed change(s) rejected after normalization",
+                "Extraction normalization rejected %d proposed change(s) "
+                "(not applied — status will report rejected, not empty)",
                 claimed,
             )
         # empty ? intentional {"changes": []}; stay quiet

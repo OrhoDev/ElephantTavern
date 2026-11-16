@@ -97,6 +97,126 @@ def test_god_agenda_create():
     assert any(a.get("goal") == "Hold the gate" for a in snap["agendas"])
 
 
+def test_god_itinerary_commitment_and_story_card(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_itin.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+
+    ensure_schema()
+    _, ctx = _ctx()
+    out = apply_god_ops(ctx, [
+        {"op": "itinerary", "action": "set_stops", "label": "North Gate"},
+        {"op": "commitment", "action": "set", "what": "Guard the bridge", "who": "Jordan"},
+        {"op": "story_card", "slug": "ember_token", "label": "Ember Token"},
+    ])
+    assert out["errors"] == [], out
+    snap = god_snapshot(ctx)
+    assert any(s.get("label") == "North Gate" for s in snap["itinerary"])
+    assert any(c.get("what") == "Guard the bridge" for c in snap["commitments"])
+    stop_id = next(s["id"] for s in snap["itinerary"] if s.get("label") == "North Gate")
+    apply_god_ops(ctx, [{"op": "itinerary", "action": "complete_stop", "stop_id": stop_id}])
+    cid = next(c["id"] for c in snap["commitments"] if c.get("what") == "Guard the bridge")
+    apply_god_ops(ctx, [{"op": "commitment", "action": "keep", "id": cid}])
+    kept = next(c for c in god_snapshot(ctx)["commitments"] if c.get("what") == "Guard the bridge")
+    assert kept.get("status") == "kept"
+    apply_god_ops(ctx, [{"op": "itinerary", "action": "clear"}])
+    assert god_snapshot(ctx)["itinerary"] == []
+
+
+def test_analyst_revert_secret_and_itinerary(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api as api_mod
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_revert.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    apply_god_ops(ctx, [
+        {"op": "secret", "action": "discover", "secret_id": "rev_secret", "audience": player},
+        {"op": "itinerary", "action": "set_stops", "label": "West Dock"},
+    ])
+    stop_id = next(s["id"] for s in (ctx.get("session_itinerary") or []) if s.get("label") == "West Dock")
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["context"] = ctx
+    try:
+        client = TestClient(api_mod.app)
+        r1 = client.post("/api/memory/analyst/revert", json={
+            "extract_type": "secret",
+            "secret_id": "rev_secret",
+            "entity_name": player,
+        })
+        assert r1.status_code == 200
+        assert r1.json().get("status") == "reverted"
+        assert "rev_secret" not in (ctx.get("_secret_discoveries") or {})
+        r2 = client.post("/api/memory/analyst/revert", json={
+            "extract_type": "itinerary",
+            "stop_id": stop_id,
+        })
+        assert r2.status_code == 200
+        assert r2.json().get("status") == "reverted"
+        assert not any(s.get("id") == stop_id for s in (ctx.get("session_itinerary") or []))
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_god_cooldown_secret_and_relation_clear(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god2.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    out = apply_god_ops(ctx, [
+        {"op": "cooldown", "entity": player, "technique": "dash", "turns": 3},
+        {"op": "secret", "action": "discover", "secret_id": "test_secret", "audience": player},
+    ])
+    assert out["errors"] == [], out
+    char = next(c for c in ctx["characters"] if c.get("name") == player)
+    assert (char.get("state") or {}).get("cooldowns", {}).get("dash") == 3
+    assert "test_secret" in (ctx.get("_secret_discoveries") or {})
+    apply_god_ops(ctx, [{"op": "cooldown", "entity": player, "technique": "dash", "clear": True}])
+    assert "dash" not in ((char.get("state") or {}).get("cooldowns") or {})
+    apply_god_ops(ctx, [{"op": "secret", "action": "revoke", "secret_id": "test_secret", "audience": player}])
+    assert "test_secret" not in (ctx.get("_secret_discoveries") or {})
+
+
+def test_god_inventory_and_knowledge_sync_live(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    out = apply_god_ops(ctx, [
+        {"op": "attribute", "entity": player, "key": "inventory.spare_key", "value": 1},
+        {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+    ])
+    assert out["errors"] == [], out
+    char = next(c for c in ctx["characters"] if c.get("name") == player)
+    inv = (char.get("state") or {}).get("inventory") or []
+    assert any(
+        str(row.get("id") or row.get("name") or "").lower().find("spare_key") >= 0
+        or str(row.get("id") or "").lower() == "spare_key"
+        for row in inv
+        if isinstance(row, dict)
+    ) or any("spare" in str(row).lower() for row in inv)
+    snap = god_snapshot(ctx)
+    row = next(r for r in snap["characters"] if r["name"] == player)
+    attrs = row.get("attributes") or {}
+    assert any(str(k).startswith("knowledge.") for k in attrs)
+
+
 def test_rewind_snapshot_uses_active_draft():
     a = {"scene": "A"}
     b = {"scene": "B"}
