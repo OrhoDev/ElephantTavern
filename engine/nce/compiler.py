@@ -22,7 +22,7 @@ from typing import Any, Dict, Iterable, List, Tuple
 from engine.nce.models import GraphEdge, GraphNode, LoreChunk, LoreEntry
 
 PARAGRAPH_SPLIT = re.compile(r"\n\n+")
-INDEX_FORMAT_VERSION = 1
+INDEX_FORMAT_VERSION = 2
 
 
 def _stable_id(prefix: str, payload: str) -> str:
@@ -54,6 +54,56 @@ def _chunk_entry(entry: LoreEntry) -> List[LoreChunk]:
     return chunks
 
 
+_CAP_TOKEN = r"[A-Z][A-Za-z0-9'’]*(?:-[A-Z][A-Za-z0-9'’]*)*"
+_NAME_SPAN_RE = re.compile(rf"\b{_CAP_TOKEN}(?:\s+{_CAP_TOKEN}){{0,3}}\b")
+_NAME_STOPS = frozenset({"the", "a", "an"})
+
+
+def _strip_possessive(token: str) -> str:
+    return re.sub(r"['’]s$", "", str(token or ""), flags=re.IGNORECASE).strip(" .,-")
+
+
+def _name_keys_from_text(text: str) -> List[str]:
+    """Capitalized name spans inside canon text, for keyword activation.
+
+    Field names like ``factions`` never appear in play. ``League`` and
+    ``Sex Bob-Omb`` do. Sentence starters ``The`` / ``A`` / ``An`` are dropped,
+    and tokens shorter than 3 characters are skipped.
+    """
+    keys: List[str] = []
+    seen: set[str] = set()
+    for match in _NAME_SPAN_RE.finditer(text or ""):
+        parts = [_strip_possessive(part) for part in match.group(0).split()]
+        while parts and parts[0].lower() in _NAME_STOPS:
+            parts.pop(0)
+        parts = [part for part in parts if len(part) >= 3 and part.lower() not in _NAME_STOPS]
+        if not parts:
+            continue
+        span = " ".join(parts)
+        key = span.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(span)
+    return keys
+
+
+def _merge_activation_keys(*groups: Iterable[str]) -> List[str]:
+    out: List[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for raw in group:
+            key = str(raw or "").strip()
+            if len(key) < 3:
+                continue
+            folded = key.lower()
+            if folded in seen or folded in _NAME_STOPS:
+                continue
+            seen.add(folded)
+            out.append(key)
+    return out
+
+
 def _coerce_keys(raw: Any) -> List[str]:
     if raw is None:
         return []
@@ -81,6 +131,10 @@ def _entry_from_lorebook(raw: Dict[str, Any], char_key: str) -> LoreEntry | None
         # in-prompt section labels read naturally (e.g. "Crimson Blade" not
         # "crimson blade").
         title = keys[0].title() if keys else f"{char_key} entry"
+    # An authored title with no keys is unreachable. Use the title so the
+    # entry fires when someone says that name.
+    if not keys and title and title != f"{char_key} entry":
+        keys = [title]
     raw_id = str(raw.get("id") or "").strip()
     if not raw_id:
         raw_id = _stable_id(f"lb:{char_key}", title + "|" + content[:200])
@@ -120,9 +174,9 @@ def _load_lorebook_entries(world_path: Path) -> List[LoreEntry]:
 
 def _load_world_section_entries(world_path: Path) -> List[LoreEntry]:
     """
-    Convert flat world.json string fields and nested `sections` into constant
-    LoreEntry objects. Each section becomes one always-on canon entry with the
-    section name as key (so authors can still target it by name in chat).
+    Convert flat world.json string fields and nested `sections` into LoreEntry
+    objects. ``setting`` and ``description`` stay always-on. Other fields keep
+    the field name as a key and also the capitalized names in the text.
     """
     out: List[LoreEntry] = []
     path = world_path / "world.json"
@@ -138,7 +192,8 @@ def _load_world_section_entries(world_path: Path) -> List[LoreEntry]:
 
     # Top-level string fields:
     # - `setting` and `description` are world premise → constant.
-    # - Everything else becomes keyword-gated using the field name as the key.
+    # - Everything else is keyword-gated on the field name plus the names
+    #   written in the text (League, Sex Bob-Omb), not the field name alone.
     constant_top_level = {"setting", "description"}
     for key, val in data.items():
         if key in {"sections", "intro_message", "world_name"}:
@@ -146,11 +201,12 @@ def _load_world_section_entries(world_path: Path) -> List[LoreEntry]:
         if isinstance(val, str) and val.strip():
             entry_id = _stable_id(f"world:{key}", val[:200])
             is_constant = key in constant_top_level
+            body = val.strip()
             out.append(LoreEntry(
                 id=entry_id,
                 title=key.replace("_", " ").title(),
-                keys=[key.replace("_", " ")],
-                content=val.strip(),
+                keys=_merge_activation_keys([key.replace("_", " ")], _name_keys_from_text(body)),
+                content=body,
                 enabled=True,
                 constant=is_constant,
                 insertion_order=200 if is_constant else 150,

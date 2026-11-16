@@ -1,12 +1,19 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "source_mtime": 1788186318.1859062,
   "entries": [
     {
       "id": "world:setting::b122f85640",
       "title": "Setting",
       "keys": [
-        "setting"
+        "setting",
+        "Korakuen Underground Arena",
+        "Tokyo Dome",
+        "Tokyo",
+        "Japan",
+        "Managed",
+        "Mitsunari Tokugawa",
+        "Outside"
       ],
       "content": "The world is divided between ordinary civilization and an elite shadow hierarchy governed solely by physical violence. At the pinnacle sits the Korakuen Underground Arena, located six floors beneath the Tokyo Dome in Tokyo, Japan. Managed by Mitsunari Tokugawa, it is an unsanctioned combat pit with zero rules except two: no weapons without mutual consent, and the fight ends only when one man cannot stand, yields, or dies. Outside the dome, the martial world is a continuous street-level crucible where death row inmates, ancient kenpo grandmasters, prehistoric men, and modern apex athletes clash without referee or bell.",
       "enabled": true,
@@ -19,7 +26,24 @@
       "id": "world:physics_and_anatomy::ef74467aaa",
       "title": "Physics And Anatomy",
       "keys": [
-        "physics and anatomy"
+        "physics and anatomy",
+        "Combat",
+        "Key",
+        "Hanma Demon Back",
+        "Kimen",
+        "Latissimus",
+        "Hanma",
+        "Second Rule",
+        "Striking",
+        "Endorphin Flooding",
+        "Intentionally",
+        "Biomechanical Acceleration",
+        "Movements",
+        "Cockroach Dash",
+        "Nerve",
+        "Vascular Vulnerability",
+        "Strike",
+        "Muscle"
       ],
       "content": "Combat is governed by hyper-exaggerated human biomechanics, anatomical leverage, and neurochemistry. Key physiological principles include:\n1. The Hanma Demon Back (Kimen): Latissimus dorsi and back muscles compressing into the snarling face of a demon, unlocked through supreme Hanma genetics under lethal stress, multiplying kinetic power and pain tolerance exponentially.\n2. The 0.5-Second Rule: The neurological gap of 0.5 seconds between the human brain forming motor intent and the physical muscles contracting. Striking within this unconscious window renders attacks unblockable.\n3. Endorphin Flooding: Intentionally triggering massive natural endorphin release through pain or earlobe stimulation, replacing agony with supreme analytical focus and pain immunity.\n4. Biomechanical Acceleration: Movements like the Cockroach Dash relax 600+ muscles into a fluid state before exploding into instantaneous 168+ km/h linear velocity in 0.01 seconds.\n5. Nerve and Vascular Vulnerability: Strike force targets carotid arteries, vagus nerves, optic cords, and chin concussions. Muscle bulk cannot shield nerves from specialized laceration or whip-like kinetic diffusion.",
       "enabled": true,
@@ -32,7 +56,40 @@
       "id": "world:factions::b02667ccde",
       "title": "Factions",
       "keys": [
-        "factions"
+        "factions",
+        "Underground Arena Champions",
+        "Baki Hanma",
+        "Doppo Orochi",
+        "Gouki Shibukawa",
+        "Katsumi Orochi",
+        "Kaoru Hanayama",
+        "Jack Hanma",
+        "Tokugawa",
+        "Hanma Dynasty",
+        "Yujiro Hanma",
+        "Ogre",
+        "Shinshinkai Karate",
+        "One",
+        "God",
+        "War Doppo Orochi",
+        "Chinese Kenpo",
+        "Kaioh League",
+        "White Lotus Temple",
+        "Centennial Raitai Tournament",
+        "Supreme Grandmaster Kaku Kaioh",
+        "Retsu Kaioh",
+        "Hanayama Yakuza Syndicate",
+        "Tokyo",
+        "Standing Man",
+        "Otokodachi",
+        "Escaped Death Row Convicts",
+        "Global",
+        "Spec",
+        "Dorian",
+        "Hector Doyle",
+        "Sikorsky",
+        "Ryukou Yanagi",
+        "Anywhere"
       ],
       "content": "1. Underground Arena Champions — The inner circle led by Baki Hanma, Doppo Orochi, Gouki Shibukawa, Katsumi Orochi, Kaoru Hanayama, and Jack Hanma who defend Tokugawa's ring.\n2. The Hanma Dynasty — Yujiro Hanma (The Ogre, the strongest creature alive, holding non-aggression treaties with sovereign nations), Baki Hanma, and Jack Hanma.\n3. Shinshinkai Karate — One million active karate disciples worldwide, founded by the God of War Doppo Orochi and led in modern tournament combat by Katsumi Orochi.\n4. Chinese Kenpo & The Kaioh League — 4,000 years of martial history concentrated in the White Lotus Temple and the Centennial Raitai Tournament, headed by Supreme Grandmaster Kaku Kaioh and the fiercely honorable Retsu Kaioh.\n5. The Hanayama Yakuza Syndicate — Tokyo's premier brawling syndicate commanded by the young boss Kaoru Hanayama, fighting purely on natural born strength and chivalric tattoos (Standing Man / Otokodachi).\n6. Escaped Death Row Convicts — Global assassins (Spec, Dorian, Hector Doyle, Sikorsky, Ryukou Yanagi) operating under absolute guerrilla rules ('Anywhere, anytime, anything').",
       "enabled": true,
@@ -45,7 +102,15 @@
       "id": "world:rules_of_the_underground::3d70803bbe",
       "title": "Rules Of The Underground",
       "keys": [
-        "rules of the underground"
+        "rules of the underground",
+        "Absolute Freedom",
+        "Surrender",
+        "Incapacitation",
+        "Weapons Protocol",
+        "Weapons",
+        "Tokugawa",
+        "Street Rule",
+        "Outside"
       ],
       "content": "1. Absolute Freedom: In the sand pit, biting, eye-gouging, groin strikes, joint dislocation, and bone fractures are completely legal.\n2. Surrender or Incapacitation: A match ends when one combatant says 'I yield', loses consciousness, has all functional limbs broken, or dies.\n3. Weapons Protocol: Weapons are prohibited unless both fighters sign a mutual waiver before Tokugawa.\n4. The Street Rule: Outside the dome, there is no countdown, no referee, and no fair play. An attack during dinner, sleep, or traffic is legitimate combat.",
       "enabled": true,
@@ -58,7 +123,13 @@
       "id": "world:hanma_legacy::878f2e51f1",
       "title": "Hanma Legacy",
       "keys": [
-        "hanma legacy"
+        "hanma legacy",
+        "Yujiro Hanma",
+        "United States President",
+        "Hanma",
+        "Demon Back",
+        "Demon Brain",
+        "Defeating"
       ],
       "content": "Yujiro Hanma is recognized as a military superpower equivalent to an entire nation's nuclear arsenal. The United States President signs a formal friendship/non-aggression oath at every inauguration solely to appease him. The Hanma lineage carries unique anatomical traits: the Demon Back (grotesque demon-face muscularity) and the Demon Brain (a frontal lobe structure resembling a demonic skull). Defeating or earning the respect of Yujiro Hanma is the ultimate objective of every true martial artist in the world.",
       "enabled": true,
@@ -101,10 +172,71 @@
     }
   ],
   "adjacency": {
-    "world:setting::b122f85640": [],
-    "world:physics_and_anatomy::ef74467aaa": [],
-    "world:factions::b02667ccde": [],
-    "world:rules_of_the_underground::3d70803bbe": [],
-    "world:hanma_legacy::878f2e51f1": []
+    "world:setting::b122f85640": [
+      {
+        "target_id": "world:physics_and_anatomy::ef74467aaa",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::b02667ccde",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:rules_of_the_underground::3d70803bbe",
+        "weight": 1.0
+      }
+    ],
+    "world:physics_and_anatomy::ef74467aaa": [
+      {
+        "target_id": "world:factions::b02667ccde",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:hanma_legacy::878f2e51f1",
+        "weight": 0.85
+      }
+    ],
+    "world:factions::b02667ccde": [
+      {
+        "target_id": "world:setting::b122f85640",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics_and_anatomy::ef74467aaa",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:rules_of_the_underground::3d70803bbe",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:hanma_legacy::878f2e51f1",
+        "weight": 0.85
+      }
+    ],
+    "world:rules_of_the_underground::3d70803bbe": [
+      {
+        "target_id": "world:setting::b122f85640",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics_and_anatomy::ef74467aaa",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:factions::b02667ccde",
+        "weight": 0.85
+      }
+    ],
+    "world:hanma_legacy::878f2e51f1": [
+      {
+        "target_id": "world:physics_and_anatomy::ef74467aaa",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::b02667ccde",
+        "weight": 0.85
+      }
+    ]
   }
 }

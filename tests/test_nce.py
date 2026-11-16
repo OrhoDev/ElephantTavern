@@ -95,6 +95,60 @@ class TestCompiler(unittest.TestCase):
         finally:
             shutil.rmtree(wdir)
 
+    def test_world_fields_activate_on_names_inside_the_text(self):
+        wdir = _make_world(
+            "zz_nce_name_keys",
+            world_json={
+                "setting": "Toronto is a living comic panel.",
+                "factions": (
+                    "1. Sex Bob-Omb - Scott's band.\n"
+                    "2. League of Evil Exes - Gideon's gauntlet."
+                ),
+            },
+            lorebooks={
+                "notes": {
+                    "character_key": "notes",
+                    "entries": [
+                        {
+                            "comment": "Ash Rite",
+                            "keys": [],
+                            "content": "Travelers leave a pinch of salt.",
+                        }
+                    ],
+                },
+            },
+        )
+        try:
+            payload = compile_world(wdir)
+            self.assertEqual(payload["format_version"], 2)
+            setting = next(e for e in payload["entries"] if e["source"] == "world:setting")
+            self.assertTrue(setting["constant"])
+            factions = next(e for e in payload["entries"] if e["source"] == "world:factions")
+            self.assertFalse(factions["constant"])
+            keys = [str(k).lower() for k in factions["keys"]]
+            self.assertIn("factions", keys)
+            self.assertIn("league", keys)
+            self.assertIn("sex bob-omb", keys)
+            ash = next(e for e in payload["entries"] if e["title"] == "Ash Rite")
+            self.assertEqual([str(k).lower() for k in ash["keys"]], ["ash rite"])
+            entry = LoreEntry(
+                id=factions["id"],
+                title=factions["title"],
+                keys=factions["keys"],
+                content=factions["content"],
+                enabled=factions["enabled"],
+                constant=factions["constant"],
+                insertion_order=factions["insertion_order"],
+                group=factions["group"],
+                source=factions["source"],
+            )
+            _, hits = activate([entry], "the league showed up")
+            self.assertEqual([hit.id for hit in hits], [entry.id])
+            _, misses = activate([entry], "the truck heater rattled")
+            self.assertEqual(misses, [])
+        finally:
+            shutil.rmtree(wdir)
+
 
 class TestActivation(unittest.TestCase):
     def test_constants_always_pass(self):

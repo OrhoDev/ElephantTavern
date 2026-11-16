@@ -1,12 +1,15 @@
 {
-  "format_version": 1,
-  "source_mtime": 1792441456.2468915,
+  "format_version": 2,
+  "source_mtime": 1791630178.727252,
   "entries": [
     {
       "id": "world:setting::33f1510591",
       "title": "Setting",
       "keys": [
-        "setting"
+        "setting",
+        "Toronto",
+        "Video",
+        "Ordinary"
       ],
       "content": "Toronto is a living comic panel: diners, indie venues, streetcars, and apartments where rent and feelings are both overdue. Video-game logic is public knowledge among fighters. Ordinary people mostly notice the weirdness as nightlife and rumor.",
       "enabled": true,
@@ -19,7 +22,14 @@
       "id": "world:physics_and_combat::c5a363b3b5",
       "title": "Physics And Combat",
       "keys": [
-        "physics and combat"
+        "physics and combat",
+        "Punches",
+        "Special Attacks",
+        "Willpower",
+        "Named",
+        "Mundane",
+        "Defeat",
+        "League"
       ],
       "content": "Punches can knock enemies into coin sprays. Special Attacks cost Willpower. Named techniques must be granted. Mundane punches and kicks still deal damage. Defeat often means humiliation, not gore. League fights are binding social contracts.",
       "enabled": true,
@@ -32,7 +42,10 @@
       "id": "world:subspace::5e79f8dd42",
       "title": "Subspace",
       "keys": [
-        "subspace"
+        "subspace",
+        "Ramona",
+        "Routes",
+        "Getting"
       ],
       "content": "Subspace is a dreamlike transit layer accessed via Ramona's suitcase and rare doors. It is not free teleportation mid-combo. Routes have destinations and costs. Getting lost in subspace is a real risk if you treat it like a subway map you invented.",
       "enabled": true,
@@ -45,7 +58,17 @@
       "id": "world:factions::1ddc1037ec",
       "title": "Factions",
       "keys": [
-        "factions"
+        "factions",
+        "Sex Bob-Omb",
+        "Scott",
+        "League",
+        "Evil Exes",
+        "Gideon",
+        "Ramona",
+        "Chaos Theatre",
+        "Glow",
+        "High",
+        "Knives"
       ],
       "content": "1. Sex Bob-Omb - Scott's band; practice drama and tiny fame.\n2. League of Evil Exes - Gideon's organized gauntlet of Ramona's exes.\n3. Chaos Theatre / Gideon orbit - club culture, Glow influence, social malware.\n4. High-school / Knives orbit - sincerity, rumors, sudden martial upgrades.",
       "enabled": true,
@@ -58,7 +81,9 @@
       "id": "world:the_glow::8a221f892d",
       "title": "The Glow",
       "keys": [
-        "the glow"
+        "the glow",
+        "Glow",
+        "Gideon"
       ],
       "content": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
       "enabled": true,
@@ -66,28 +91,6 @@
       "insertion_order": 150,
       "group": "",
       "source": "world:the_glow"
-    },
-    {
-      "id": "lb:imported_notes::bf948bfa42",
-      "title": "Ash Rite",
-      "keys": [],
-      "content": "Travelers leave a pinch of salt at the [[Old Gate]].",
-      "enabled": true,
-      "constant": false,
-      "insertion_order": 100,
-      "group": "",
-      "source": "lorebook:imported_notes"
-    },
-    {
-      "id": "lb:imported_notes::15a84dd7c9",
-      "title": "Old Gate",
-      "keys": [],
-      "content": "The gate faces the caldera and the ash wind.",
-      "enabled": true,
-      "constant": false,
-      "insertion_order": 100,
-      "group": "",
-      "source": "lorebook:imported_notes"
     }
   ],
   "chunks": [
@@ -120,32 +123,41 @@
       "parent_entry_id": "world:the_glow::8a221f892d",
       "text": "The Glow is Gideon's emotional infection vector: charisma tech that makes people docile, stylish, and controllable. It is not magic mana. It is diegetic influence with combat and social teeth.",
       "token_count": 48
-    },
-    {
-      "chunk_id": "lb:imported_notes::bf948bfa42#0",
-      "parent_entry_id": "lb:imported_notes::bf948bfa42",
-      "text": "Travelers leave a pinch of salt at the [[Old Gate]].",
-      "token_count": 13
-    },
-    {
-      "chunk_id": "lb:imported_notes::15a84dd7c9#0",
-      "parent_entry_id": "lb:imported_notes::15a84dd7c9",
-      "text": "The gate faces the caldera and the ash wind.",
-      "token_count": 11
     }
   ],
   "adjacency": {
     "world:setting::33f1510591": [],
-    "world:physics_and_combat::c5a363b3b5": [],
-    "world:subspace::5e79f8dd42": [],
-    "world:factions::1ddc1037ec": [],
-    "world:the_glow::8a221f892d": [],
-    "lb:imported_notes::bf948bfa42": [
+    "world:physics_and_combat::c5a363b3b5": [
       {
-        "target_id": "lb:imported_notes::15a84dd7c9",
+        "target_id": "world:factions::1ddc1037ec",
         "weight": 0.7
       }
     ],
-    "lb:imported_notes::15a84dd7c9": []
+    "world:subspace::5e79f8dd42": [
+      {
+        "target_id": "world:factions::1ddc1037ec",
+        "weight": 0.7
+      }
+    ],
+    "world:factions::1ddc1037ec": [
+      {
+        "target_id": "world:physics_and_combat::c5a363b3b5",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:subspace::5e79f8dd42",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:the_glow::8a221f892d",
+        "weight": 0.85
+      }
+    ],
+    "world:the_glow::8a221f892d": [
+      {
+        "target_id": "world:factions::1ddc1037ec",
+        "weight": 0.85
+      }
+    ]
   }
 }

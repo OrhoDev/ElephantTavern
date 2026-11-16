@@ -1,12 +1,24 @@
 {
-  "format_version": 1,
+  "format_version": 2,
   "source_mtime": 1783683844.2163532,
   "entries": [
     {
       "id": "world:setting::72386ab4ca",
       "title": "Setting",
       "keys": [
-        "setting"
+        "setting",
+        "Ashfall Crossing",
+        "Trade",
+        "Guild",
+        "Winters",
+        "Ash Guild",
+        "Free Companies",
+        "Cinder Church",
+        "Death",
+        "Key",
+        "Crossing Gate",
+        "Ember Market",
+        "Caldera Rim"
       ],
       "content": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
       "enabled": true,
@@ -19,7 +31,12 @@
       "id": "world:factions::4ec8da6a8e",
       "title": "Factions",
       "keys": [
-        "factions"
+        "factions",
+        "Ash Guild",
+        "Guild",
+        "Officers",
+        "Free Companies",
+        "Cinder Church"
       ],
       "content": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
       "enabled": true,
@@ -32,7 +49,13 @@
       "id": "world:locations::45f7777b26",
       "title": "Locations",
       "keys": [
-        "locations"
+        "locations",
+        "Crossing Gate",
+        "Guild",
+        "Ember Market",
+        "Caldera Rim",
+        "Cinder Chapel",
+        "Church"
       ],
       "content": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
       "enabled": true,
@@ -45,7 +68,14 @@
       "id": "world:physics::870d60cb56",
       "title": "Physics",
       "keys": [
-        "physics"
+        "physics",
+        "Ash",
+        "Guild",
+        "Overuse",
+        "Stamina",
+        "Rite",
+        "Unbinding",
+        "Save"
       ],
       "content": "1. Ash-rites draw heat from ember-salt; illegal without Guild license.\n2. Overuse causes ash-lung — coughing, reduced Stamina recovery.\n3. Rite of Unbinding is the ultimate ash-rite; burns all Stamina and requires a full vial.\n4. Save points exist at Guild stations; record body and mind state once per week per person.",
       "enabled": true,
@@ -58,7 +88,12 @@
       "id": "world:economy::19fa109cdc",
       "title": "Economy",
       "keys": [
-        "economy"
+        "economy",
+        "Scarcity",
+        "Barter",
+        "Guild",
+        "Free Companies",
+        "Ember"
       ],
       "content": "Scarcity is real: food, salt, medicine tracked. Barter common. Guild script valid at tolls only. Free Companies pay in coin. Ember-salt price spikes after rim ambushes.",
       "enabled": true,
@@ -71,7 +106,12 @@
       "id": "world:items_and_inventory::8186fc6141",
       "title": "Items And Inventory",
       "keys": [
-        "items and inventory"
+        "items and inventory",
+        "Tracked",
+        "Guild",
+        "Gear",
+        "Contraband",
+        "Gate"
       ],
       "content": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
       "enabled": true,
@@ -206,73 +246,283 @@
   "adjacency": {
     "world:setting::72386ab4ca": [
       {
-        "target_id": "lore:crossing_gate",
+        "target_id": "world:factions::4ec8da6a8e",
         "weight": 1.0
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 0.7
       },
       {
         "target_id": "lore:ember_market",
-        "weight": 1.0
+        "weight": 0.85
       },
       {
         "target_id": "lore:ash_guild",
-        "weight": 1.0
+        "weight": 0.85
       },
       {
         "target_id": "lore:ash_lung",
-        "weight": 1.0
+        "weight": 0.7
       }
     ],
     "world:factions::4ec8da6a8e": [
       {
-        "target_id": "lore:ash_guild",
+        "target_id": "world:setting::72386ab4ca",
         "weight": 1.0
       },
       {
-        "target_id": "lore:ash_lung",
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
         "weight": 1.0
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:ash_lung",
+        "weight": 0.7
       }
     ],
     "world:locations::45f7777b26": [
       {
-        "target_id": "lore:crossing_gate",
+        "target_id": "world:setting::72386ab4ca",
         "weight": 1.0
       },
       {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ember_market",
-        "weight": 1.0
+        "weight": 0.85
       }
     ],
     "world:physics::870d60cb56": [
       {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_lung",
-        "weight": 1.0
+        "weight": 0.7
       }
     ],
     "world:economy::19fa109cdc": [
       {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
         "target_id": "lore:ash_guild",
-        "weight": 1.0
+        "weight": 0.7
       }
     ],
     "world:items_and_inventory::8186fc6141": [
       {
-        "target_id": "lore:crossing_gate",
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
         "weight": 1.0
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 0.7
       }
     ],
     "lore:crossing_gate": [
       {
-        "target_id": "lore:ash_guild",
+        "target_id": "world:setting::72386ab4ca",
         "weight": 1.0
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:ash_guild",
+        "weight": 0.7
       }
     ],
     "lore:ember_market": [
       {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_guild",
-        "weight": 1.0
+        "weight": 0.7
       }
     ],
-    "lore:ash_guild": [],
-    "lore:ash_lung": []
+    "lore:ash_guild": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      }
+    ],
+    "lore:ash_lung": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::45f7777b26",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 1.0
+      }
+    ]
   }
 }
