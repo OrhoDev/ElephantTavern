@@ -194,7 +194,12 @@ Text:
                                     />
                                 </label>
                                 <label className="et-studio-field">
-                                    <span className="et-studio-field__l">Text</span>
+                                    <span className="et-studio-field__head">
+                                        <span className="et-studio-field__l">Text</span>
+                                        <span className="et-studio-field__meta">
+                                            Recommended: {(row.text || '').length}/700 chars
+                                        </span>
+                                    </span>
                                     <textarea
                                         className="et-studio-textarea et-studio-textarea--lore"
                                         rows={8}

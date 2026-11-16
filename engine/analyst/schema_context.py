@@ -108,6 +108,8 @@ class AnalystSchemaContext:
             types = [t for t in types if t != "secret_discover"]
         if not self.include_lore_invalidate:
             types = [t for t in types if t != "lore_invalidate"]
+        if not self.agenda_keys:
+            types = [t for t in types if t != "complete_agenda"]
         return types
 
     def entity_names_for_attributes(self) -> List[str]:
@@ -152,7 +154,6 @@ def build_dynamic_extraction_schema(
     entity_enum = ctx.entity_names_for_attributes()
     attr_enum = ctx.attribute_keys_enum()
     rel_names = ctx.relation_participant_names()
-    world_ids = list(dict.fromkeys([str(x).strip() for x in ctx.world_roster if str(x).strip()]))
 
     patched: List[Dict[str, Any]] = []
     for arm in any_of:
@@ -165,8 +166,6 @@ def build_dynamic_extraction_schema(
         elif const == "relation":
             props["subject"] = _string_prop(rel_names)
             props["object"] = _string_prop(rel_names)
-        elif const == "despawn_entity":
-            props["entity_id"] = _string_prop(world_ids or entity_enum)
         elif const == "complete_agenda":
             props["entity"] = _string_prop(entity_enum)
             if ctx.agenda_keys:

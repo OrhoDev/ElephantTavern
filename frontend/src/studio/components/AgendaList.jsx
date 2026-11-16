@@ -21,6 +21,23 @@ const EMPTY_ROW = {
     requires_agenda_key: '',
 };
 
+function slugifyGoalKey(text, index, rows) {
+    const base = String(text || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32) || `goal_${index + 1}`;
+    const used = new Set(
+        (rows || [])
+            .map((r, j) => (j === index ? '' : String(r?.agenda_key || '').trim()))
+            .filter(Boolean),
+    );
+    if (!used.has(base)) return base;
+    let n = 2;
+    while (used.has(`${base}_${n}`)) n += 1;
+    return `${base}_${n}`;
+}
+
 export default function AgendaList({ agendas, onChange }) {
     const scrollRef = useRef(null);
     const lastCount = useRef((agendas || []).length);
@@ -39,7 +56,34 @@ export default function AgendaList({ agendas, onChange }) {
     const rows = Array.isArray(agendas) ? agendas : [];
     const addRow = () => onChange([...rows, { ...EMPTY_ROW }]);
     const update = (i, field, v) => {
-        const next = rows.map((r, j) => (j === i ? { ...r, [field]: v } : r));
+        const next = rows.map((r, j) => {
+            if (j !== i) return r;
+            const updated = { ...r, [field]: v };
+            if (field === 'goal' && !String(updated.agenda_key || '').trim() && String(v || '').trim()) {
+                updated.agenda_key = slugifyGoalKey(v, i, rows);
+            }
+            return updated;
+        });
+        onChange(next);
+    };
+    const setPrerequisite = (i, targetIndexStr) => {
+        if (!targetIndexStr) {
+            update(i, 'requires_agenda_key', '');
+            return;
+        }
+        const targetIdx = Number(targetIndexStr);
+        const targetRow = rows[targetIdx];
+        if (!targetRow) return;
+        const targetKey = String(targetRow.agenda_key || '').trim() || slugifyGoalKey(targetRow.goal, targetIdx, rows);
+        const next = rows.map((r, j) => {
+            if (j === targetIdx && !String(r.agenda_key || '').trim()) {
+                return { ...r, agenda_key: targetKey };
+            }
+            if (j === i) {
+                return { ...r, requires_agenda_key: targetKey };
+            }
+            return r;
+        });
         onChange(next);
     };
     const remove = (i) => onChange(rows.filter((_, j) => j !== i));
@@ -69,7 +113,7 @@ export default function AgendaList({ agendas, onChange }) {
                                 )}
                             >
                                 <div className="et-rel-row">
-                                    <div className="et-rel-row__main">
+                                    <div className="et-agenda-pair">
                                         <label className="et-rel-field et-rel-field--grow">
                                             <span className="et-studio-field__l">Goal</span>
                                             <input
@@ -80,7 +124,7 @@ export default function AgendaList({ agendas, onChange }) {
                                                 placeholder="Pay off the Guild toll before sundown"
                                             />
                                         </label>
-                                        <label className="et-rel-field">
+                                        <label className="et-rel-field et-agenda-priority">
                                             <span className="et-studio-field__l">Priority</span>
                                             <CustomSelect
                                                 value={String(row.priority ?? 3)}
@@ -90,37 +134,41 @@ export default function AgendaList({ agendas, onChange }) {
                                         </label>
                                     </div>
                                     <label className="et-rel-backstory">
-                                        <span className="et-studio-field__l">Blocked by</span>
+                                        <span className="et-studio-field__l" title="Optional condition that blocks this goal until resolved in play.">Blocked until (condition)</span>
                                         <input
                                             type="text"
                                             className="et-studio-input et-studio-input--sm"
                                             value={row.blocking_condition || ''}
                                             onChange={(e) => update(i, 'blocking_condition', e.target.value)}
-                                            placeholder="e.g. needs guild papers"
+                                            placeholder="Optional: e.g. needs Guild papers or truce"
                                         />
                                     </label>
-                                    <div className="et-rel-row__main">
-                                        <label className="et-rel-field et-rel-field--grow">
-                                            <span className="et-studio-field__l">Key (optional)</span>
-                                            <input
-                                                type="text"
-                                                className="et-studio-input et-studio-input--sm"
-                                                value={row.agenda_key || ''}
-                                                onChange={(e) => update(i, 'agenda_key', e.target.value)}
-                                                placeholder="surpass_yujiro"
-                                            />
-                                        </label>
-                                        <label className="et-rel-field et-rel-field--grow">
-                                            <span className="et-studio-field__l">After key</span>
-                                            <input
-                                                type="text"
-                                                className="et-studio-input et-studio-input--sm"
-                                                value={row.requires_agenda_key || ''}
-                                                onChange={(e) => update(i, 'requires_agenda_key', e.target.value)}
-                                                placeholder="prior_arc_key"
-                                            />
-                                        </label>
-                                    </div>
+                                    <label className="et-rel-backstory">
+                                        <span className="et-studio-field__l" title="Prerequisite goal that must finish before this goal becomes active.">Unlocks after</span>
+                                        <CustomSelect
+                                            value={(() => {
+                                                const req = String(row.requires_agenda_key || '').trim();
+                                                if (!req) return '';
+                                                const idx = rows.findIndex((other, j) => j !== i && String(other.agenda_key || '').trim() === req);
+                                                return idx >= 0 ? String(idx) : '';
+                                            })()}
+                                            onChange={(next) => setPrerequisite(i, next)}
+                                            options={[
+                                                { value: '', label: 'None (active immediately)' },
+                                                ...rows
+                                                    .map((other, j) => ({ other, j }))
+                                                    .filter(({ other, j }) => j !== i && String(other.goal || '').trim())
+                                                    .map(({ other, j }) => {
+                                                        const text = String(other.goal || '').trim();
+                                                        return {
+                                                            value: String(j),
+                                                            label: text.length > 60 ? `${text.slice(0, 57)}…` : text,
+                                                        };
+                                                    }),
+                                            ]}
+                                            placeholder="None (active immediately)"
+                                        />
+                                    </label>
                                 </div>
                             </EtRow>
                         </EtRowItem>

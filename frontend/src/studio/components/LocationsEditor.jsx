@@ -142,7 +142,12 @@ function LocationTreeRow({
                     ) : null}
                 </div>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Description</span>
+                    <span className="et-studio-field__head">
+                        <span className="et-studio-field__l">Description</span>
+                        <span className="et-studio-field__meta">
+                            Recommended: {(row.description || '').length}/250 chars
+                        </span>
+                    </span>
                     <textarea
                         className="et-studio-textarea"
                         rows={2}
