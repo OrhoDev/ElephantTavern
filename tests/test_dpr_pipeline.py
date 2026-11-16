@@ -69,10 +69,12 @@ def test_talking_about_fighting_stays_social_without_combat_active():
 
 def test_kinetic_input_stays_social_until_analyst_or_sticky_combat():
     tc = _tc("I drive my elbow into his ribs.")
-    assert tc.diagnostics["dpr"]["mode"] == "social"
+    assert tc.diagnostics["dpr"]["mode"] == "combat"
+    assert tc.diagnostics["dpr"]["kinetic_input"] is True
+    assert tc.diagnostics["dpr"]["combat_active"] is False
     skip_intent, reason = _should_skip_intent(tc)
     assert skip_intent is True
-    assert reason == "dpr_social_mode"
+    assert reason == "kinetic_only_no_intent"
 
 
 def test_threat_in_dialogue_stays_social():
@@ -83,6 +85,32 @@ def test_threat_in_dialogue_stays_social():
 def test_plain_attack_is_kinetic():
     tc = _tc("*I punch the guard in the throat.*")
     assert tc.diagnostics["dpr"]["mode"] == "combat"
+
+
+def test_body_part_elbow_is_not_kinetic():
+    tc = _tc(
+        "*I hold my elbow out a half inch, not quite offering it.* "
+        '"Stay behind me."'
+    )
+    assert tc.diagnostics["dpr"]["mode"] == "social"
+    assert tc.diagnostics["dpr"]["kinetic_input"] is False
+
+
+def test_drive_elbow_into_ribs_is_still_kinetic():
+    tc = _tc("I drive my elbow into his ribs.")
+    assert tc.diagnostics["dpr"]["kinetic_input"] is True
+
+
+def test_boots_hitting_gravel_is_not_kinetic():
+    tc = _tc("*boots hitting gravel on the path*")
+    assert tc.diagnostics["dpr"]["kinetic_input"] is False
+    assert tc.diagnostics["dpr"]["mode"] == "social"
+
+
+def test_sound_of_boots_hitting_gravel_is_not_kinetic():
+    tc = _tc("the sound of boots hitting gravel")
+    assert tc.diagnostics["dpr"]["kinetic_input"] is False
+    assert tc.diagnostics["dpr"]["mode"] == "social"
 
 
 def test_combat_active_enables_combat_gear():

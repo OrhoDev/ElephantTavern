@@ -19,11 +19,11 @@ _DAY_MINUTES = 24 * 60
 _ELAPSED_TIME_RE = re.compile(
     r"(?ix)"
     r"(?:"
-    r"\bspend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|week|weekend|month)\b"
+    r"\bspend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month)\b"
     r"|\bthe\s+week\s+(?:passes|passed|goes\s+by|went\s+by|drags|melt(?:s|ed)|blurs|blurred)\b"
     r"|\b(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+"
     r"(?:hours?|days?|nights?|weeks?)\s+(?:later|pass(?:ed|es|ing)?|go\s+by|went\s+by)\b"
-    r"|\buntil\s+it'?s\s+finally\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
+    r"|\buntil\s+it(?:'s|\s+is)\s+finally\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|dawn|afternoon|evening|night|midnight)\b"
     r"|\bby\s+the\s+time\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
     r"|\bthe\s+next\s+(?:morning|dawn|evening|night|day)\b"
     r"|\bnext\s+(?:morning|dawn|evening|night|day)\b"
@@ -55,7 +55,10 @@ _SPEND_WEEKEND_RE = re.compile(
     r"(?i)\bspend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?weekend\b"
 )
 _SPEND_DAY_RE = re.compile(
-    r"(?i)\bspend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night)\b"
+    r"(?i)\bspend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|morning|afternoon|evening)\b"
+)
+_UNTIL_FINALLY_DAYPART_RE = re.compile(
+    r"(?i)\buntil\s+it(?:'s|\s+is)\s+finally\s+(morning|dawn|afternoon|evening|night|midnight)\b"
 )
 _NEXT_MORNING_RE = re.compile(r"(?i)\b(?:the\s+)?next\s+(?:morning|dawn)\b")
 _NEXT_EVENING_RE = re.compile(r"(?i)\b(?:the\s+)?next\s+(?:evening|night)\b")
@@ -401,6 +404,13 @@ def _estimate_time_skip_candidate(
                 else:
                     minutes_passed = n * _DAY_MINUTES
                 source = "counted_span"
+        if minutes_passed is None and _UNTIL_FINALLY_DAYPART_RE.search(blob):
+            dp = _UNTIL_FINALLY_DAYPART_RE.search(blob).group(1).lower()
+            dp_mins = _DAY_PART_MINUTES.get(dp)
+            if dp_mins is not None:
+                clock_minutes = dp_mins
+                minutes_passed = _minutes_forward_to_clock(context, dp_mins)
+                source = "clock_landing"
         if minutes_passed is None and _SPEND_DAY_RE.search(blob):
             minutes_passed = 12 * 60
             source = "spend_day"
@@ -456,7 +466,7 @@ def classify_time_skip_tier(
     source = str(est.get("source") or "")
     if source in ("spend_week", "spend_weekend"):
         return "A"
-    if _UNTIL_FINALLY_WEEKDAY_RE.search(blob):
+    if _UNTIL_FINALLY_WEEKDAY_RE.search(blob) or _UNTIL_FINALLY_DAYPART_RE.search(blob):
         return "A"
     if source == "clock_landing" and _until_clock_is_elapsed(blob):
         return "A"

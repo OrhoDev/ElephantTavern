@@ -60,7 +60,31 @@ def _resolve_character(context: Dict[str, Any], spec: str) -> Optional[Dict[str,
     return None
 
 
-def _infer_player_attack_target(tc: Any) -> Optional[Dict[str, Any]]:
+def _name_mentioned_in_user(name: str, user_lower: str) -> bool:
+    """True when the full display name or a first name (>=3 chars) appears in the line."""
+    import re
+
+    full = str(name or "").strip()
+    if not full:
+        return False
+    low = full.lower()
+    if low in user_lower:
+        return True
+    parts = full.split()
+    if len(parts) >= 2:
+        first = parts[0]
+        if len(first) >= 3 and re.search(
+            rf"(?i)(?<!\w){re.escape(first)}(?!\w)", user_lower
+        ):
+            return True
+    return False
+
+
+def _infer_player_attack_target(
+    tc: Any,
+    *,
+    allow_fallback: bool = True,
+) -> Optional[Dict[str, Any]]:
     from engine.combat_state import is_defeated
     from engine.context import is_session_player
 
@@ -72,8 +96,10 @@ def _infer_player_attack_target(tc: Any) -> Optional[Dict[str, Any]]:
         if is_defeated(row):
             continue
         name = str(row.get("name") or "").strip()
-        if name and name.lower() in user:
+        if name and _name_mentioned_in_user(name, user):
             return row
+    if not allow_fallback:
+        return None
     for row in context.get("characters") or []:
         if not isinstance(row, dict) or is_session_player(row, context):
             continue
@@ -147,8 +173,22 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
             sev = _technique_severity(str(tc.tech_name), catalog)
             name_key = str(target.get("name") or "").strip().lower()
             if name_key and name_key not in applied_entities:
+                if _apply_vitals_row(target, sev, context, turn_events, vitals_applied):
                     applied_entities.add(name_key)
-                    out["applied"].append({"entity": target.get("name"), "severity": "minor", "source": "player_kinetic"})
+                    out["applied"].append(
+                        {"entity": target.get("name"), "severity": sev, "source": "player_technique"}
+                    )
+    elif kinetic:
+        # Kinetic HP needs a named roster target in the player line — no first-NPC fallback.
+        target = _infer_player_attack_target(tc, allow_fallback=False)
+        if target:
+            name_key = str(target.get("name") or "").strip().lower()
+            if name_key and name_key not in applied_entities:
+                if _apply_vitals_row(target, "minor", context, turn_events, vitals_applied):
+                    applied_entities.add(name_key)
+                    out["applied"].append(
+                        {"entity": target.get("name"), "severity": "minor", "source": "player_kinetic"}
+                    )
 
     for row in _iter_intent_rows(tc):
         action = str(row.get("action") or row.get("do") or "").strip()

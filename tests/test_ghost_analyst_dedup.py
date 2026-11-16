@@ -71,20 +71,19 @@ class TestNarratorGhostRetired(unittest.TestCase):
             "Hit! [SYS_COMMAND: /damage 20 maki]",
         )
         initial_hp = self.maki["state"]["stats"]["hp"]
-        process_turn("I swing at Maki.", self.context)
+        process_turn("I look at Maki.", self.context)
         self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_unnamed_attack_does_not_apply_python_vitals_without_combat_signal(self, mock_llm_ask):
+    def test_unnamed_attack_applies_python_kinetic_vitals(self, mock_llm_ask):
         mock_llm_ask.return_value = _narrator_llm("The punch connects.")
         initial_hp = self.maki["state"]["stats"]["hp"]
         result = process_turn("I punch Maki in the jaw.", self.context)
-        self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
+        self.assertLess(self.maki["state"]["stats"]["hp"], initial_hp)
         diag = result.get("diagnostics") or {}
         py = diag.get("python_vitals") or {}
         self.assertNotIn("ghost_fallback_applied", diag)
-        if py:
-            self.assertFalse(py.get("applied"))
+        self.assertTrue(py.get("applied"))
 
 
 class TestNarratorCannotSummonViaGhost(unittest.TestCase):
@@ -106,6 +105,7 @@ class TestNarratorCannotSummonViaGhost(unittest.TestCase):
             "analyst": False,
             "memory": False,
             "npc_intent": False,
+            "encounters": False,
         }
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
@@ -139,35 +139,25 @@ class TestSceneUpdateCanonicalization(unittest.TestCase):
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_invented_scene_update_is_ignored_when_locations_exist(self, mock_llm_ask):
+        from tests.narrator_stub import stub_narrator_body
+
         self.sm.locations = [
             {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
         ]
-        pad = " ".join(["The scene holds."] * 18)
-        body = json.dumps(
-            {
-                "narration": f"They walk on. {pad}",
-                "dialogue": [],
-                "scene_update": "The Moon Palace",
-            }
-        )
+        body = stub_narrator_body("They walk on.", scene_update="The Moon Palace")
         mock_llm_ask.return_value = (body, 100, 20, "ok")
         process_turn("walk north", self.context)
         self.assertEqual(self.context["scene"], "Testing grounds")
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_authored_scene_update_is_canonicalized(self, mock_llm_ask):
+        from tests.narrator_stub import stub_narrator_body
+
         self.sm.locations = [
             {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
             {"id": "gatehouse", "name": "The Gatehouse", "parent": None},
         ]
-        pad = " ".join(["The scene holds."] * 18)
-        body = json.dumps(
-            {
-                "narration": f"They reach the gate. {pad}",
-                "dialogue": [],
-                "scene_update": "gatehouse",
-            }
-        )
+        body = stub_narrator_body("They reach the gate.", scene_update="gatehouse")
         mock_llm_ask.return_value = (body, 100, 20, "ok")
         process_turn("enter the gatehouse", self.context)
         self.assertEqual(self.context["scene"], "The Gatehouse")

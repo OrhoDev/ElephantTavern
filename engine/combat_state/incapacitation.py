@@ -90,6 +90,12 @@ def format_vitals_line(character: dict, context: Optional[dict] = None) -> str:
     return "\n".join(lines)
 
 
+_TAGGED_DIALOGUE_LINE_RE = re.compile(
+    r"^<\s*([^<>/]+?)\s*>.*?</\s*(?:\1)?\s*>\s*$",
+    re.DOTALL,
+)
+
+
 def suppress_defeated_dialogue(
     text: str,
     context: dict,
@@ -125,6 +131,10 @@ def suppress_defeated_dialogue(
             m2 = re.match(r'^([^,:]+)\s+said,\s*"(.*)"\s*$', stripped, re.IGNORECASE)
             if m2:
                 speaker = m2.group(1).strip()
+            else:
+                m3 = _TAGGED_DIALOGUE_LINE_RE.match(stripped)
+                if m3:
+                    speaker = m3.group(1).strip()
         if speaker:
             char = resolve(context, speaker)
             if char and not character_matches_user_token(char, ut) and is_defeated(char):

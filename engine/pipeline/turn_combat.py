@@ -116,10 +116,12 @@ class CombatStages:
             )
             if not ok:
                 # Gate records the miss. Narration still runs, and nothing is charged.
-                tc.diagnostics["player_technique_rejection"] = {
+                rej = {
                     "tech": tech_name,
                     "reason": str(blocker or "blocked"),
                 }
+                tc.diagnostics["player_technique_rejection"] = rej
+                tc.context["_turn_technique_rejection"] = rej
                 tc.is_combat = False
                 tc.tech_name = None
                 return
@@ -162,9 +164,8 @@ class CombatStages:
             and not is_continuation_turn(tc.context)
             and not bool(tc.diagnostics.get("command_mode"))
         )
-        # Player-line travel updates the scene before narration. When the
-        # analyst will run, the stamp stays soft until that extract commits
-        # a place or soft-travel finalize writes the player.
+        # Player-line travel cues SITE MOVE only — narrator <scene_update>
+        # commits place; occupancy inject runs after that commit.
         result = run_travel_occupancy_cycle(
             tc.context,
             user_input=tc.user_input,

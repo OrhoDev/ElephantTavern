@@ -40,19 +40,20 @@ _MATERIAL_STATE_RE = re.compile(
     r"walked\s+away|walk(?:s|ed|ing)?\s+into|drove\s+off|hopped\s+in|got\s+in|got\s+out|"
     r"head(?:s|ed|ing)?\s+(?:into|to|for|out)|go(?:es)?\s+into|went\s+into|step(?:s|ped)?\s+into|"
     r"trek(?:s|ed|ing)?\s+(?:to|for|toward|towards)|leave(?:s|ing)?\s+for|left\s+for|"
-    r"handed|picked\s+up|packed|unpacked|grabbed|"
+    r"handed|picked\s+up|pocket(?:s|ed|ing)?|packed|unpacked|grabbed|"
     r"took\s+(?:out|the|his|her|their|my)|"
     r"taken\s+(?:the|his|her|their|my|from)|"
     r"gave\s+(?:him|her|them|you|me)\s+(?:the|his|her|their)|"
     r"drew|sheathed|holstered|equipped|unequipped|"
-    r"punched|kicked|stabbed|shot|bled|bleeding|wounded|collapsed|dodged|blocked|"
+    r"punch(?:es|ed)?|kick(?:s|ed)?|stab(?:s|bed)?|shoot(?:s)?|shot|slash(?:es|ed)?|"
+    r"bled|bleeding|wounded|collapsed|dodged|blocked|"
     r"threatened|confessed|betrayed|"
     r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
     # Elapsed time passage only — invitations ("next week?") are not material.
-    r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|week|weekend|month)|"
+    r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month)|"
     r"(?:a|one|two|three|four|five|six|seven|\d+)\s+(?:hours?|days?|nights?|weeks?)\s+(?:later|pass(?:ed|es|ing)?|go\s+by|went\s+by)|"
     r"(?:hours?|days?|nights?|weeks?)\s+(?:later|pass(?:ed|es|ing)?|go\s+by|went\s+by)|"
-    r"until\s+it'?s\s+finally|"
+    r"until\s+it(?:'s|\s+is)\s+finally|"
     r"by\s+the\s+time\s+(?:saturday|sunday|monday|tuesday|wednesday|thursday|friday)|"
     r"(?:the\s+)?next\s+(?:morning|evening|night|dawn|day)|"
     r"time\s+(?:skip|skips|skipped|passes|passed|advances|advanced)|"
@@ -169,23 +170,69 @@ def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+_QUOTED_DIALOGUE_RE = re.compile(r'["“][^"”]*["”]')
+_KINETIC_COMBAT_RE = re.compile(
+    r"(?i)\b(?:"
+    r"punch(?:es|ed)?|kick(?:s|ed)?|strike(?:s)?|struck|slash(?:es|ed)?|"
+    r"stab(?:s|bed)?|shoot(?:s)?|shot|hit(?:s|ting)?|swing(?:s|ing)?|swung|"
+    r"tackle(?:s|d)?|headbutt(?:s|ed)?|uppercut(?:s)?|"
+    # Bare "elbow" is a body part ("hold my elbow out"). Strike forms only.
+    r"elbows|elbowed|elbow\s+(?:into|in)\b|"
+    r"slam(?:s|med)?|shove(?:s|d)?|attack(?:s|ed)?|lunge(?:s|d)?"
+    r")\b"
+)
+_KINETIC_MODAL_BEFORE_RE = re.compile(
+    r"(?i)\b(?:could|would|might|should|can|will|won't|wouldn't|couldn't|"
+    r"shouldn't|not|never|don't|didn't|gonna|going\s+to|want\s+to|if)\b"
+)
+# "hit the road / brakes / curb", boots hitting gravel, door/music "swing" are not strikes.
+_KINETIC_NONCOMBAT_AFTER_RE = re.compile(
+    r"(?i)^\s+(?:the\s+)?"
+    r"(?:road|brakes?|curb|pavement|gravel|ground|floor|path|trail|dirt|"
+    r"asphalt|concrete|cobblestone|stairs?|steps?|wood|metal|glass|water|"
+    r"gas|throttle|lights?|switch|send|"
+    r"door|gate|hinge|bat(?:ting)?\s+average|set\s+list|amp|"
+    r"around|up\s+(?:a\s+)?(?:conversation|chat)|me\s+up)\b"
+)
+
+
+def _looks_like_active_combat(user_input: str) -> bool:
+    """True when player narration/action describes an active physical strike."""
+    cleaned = _QUOTED_DIALOGUE_RE.sub(" ", str(user_input or ""))
+    if not cleaned.strip():
+        return False
+    for m in _KINETIC_COMBAT_RE.finditer(cleaned):
+        before = cleaned[max(0, m.start() - 40): m.start()]
+        if _KINETIC_MODAL_BEFORE_RE.search(before):
+            continue
+        after = cleaned[m.end(): m.end() + 48]
+        token = m.group(0).lower()
+        if token.startswith(("hit", "swing", "swung")) and _KINETIC_NONCOMBAT_AFTER_RE.search(
+            after
+        ):
+            continue
+        return True
+    return False
+
+
 def resolve_dpr(tc: "TurnContextState") -> Dict[str, Any]:
     """
-    Social mode: no sticky combat flag and no named technique.
-    Combat mode: sticky ``combat_active`` OR a named catalog technique.
-    Sticky flag is set this turn in ``_apply_dpr_to_context`` for techniques;
-    cleared after narration via ``sync_combat_active_after_analyst`` when analyst
-    ops do not sustain combat.
+    Social mode: no sticky combat flag, no named technique, and no active kinetic strike.
+    Combat mode: sticky ``combat_active``, a named catalog technique, or an active kinetic strike.
+    Sticky flag is set this turn in ``_apply_dpr_to_context`` for named techniques only;
+    kinetic-only turns enter combat mode for this turn without sticking ``combat_active``.
     """
     npc_count = len(_active_npc_roster(tc.context))
     combat_active = bool(tc.context.get("combat_active"))
     is_named_technique = bool(tc.is_combat)
-    mode = "combat" if (combat_active or is_named_technique) else "social"
+    kinetic_input = _looks_like_active_combat(getattr(tc, "user_input", ""))
+    mode = "combat" if (combat_active or is_named_technique or kinetic_input) else "social"
     return {
         "mode": mode,
         "tier": "tier2" if mode == "combat" else "tier3",
         "npc_count": npc_count,
         "is_combat_move": is_named_technique,
+        "kinetic_input": kinetic_input,
         "combat_active": combat_active,
     }
 
@@ -275,17 +322,16 @@ def _should_skip_analyst(
     command_mode: bool = False,
     same_turn_regen: bool = False,
     social_speech_only: bool = False,
+    deferred: bool = False,
 ) -> tuple[bool, str]:
-    """A narrated beat extracts unless a slash command skipped narration.
+    """A narrated beat always extracts unless a slash command skipped narration.
 
     ``systems.analyst`` off is a visible ledger freeze (``ledger_frozen``).
-    Strict mode extracts anyway. Fast-path, continuation, material-regex,
-    and cadence are not gates. ``same_turn_regen`` does not skip.
-    ``social_speech_only`` is kept for diagnostics and for the opt-in
-    ``systems.analyst_fast_path`` speech skip (no legal mark, no material
-    signal). Default play extracts every narrated beat.
+    Strict mode extracts anyway. Continuation, cadence, and regex material
+    heuristics do not skip the analyst. ``same_turn_regen`` does not skip.
+    ``social_speech_only`` remains the opt-in ``analyst_fast_path`` skip.
     """
-    _ = fast_path_eligible, material_change, continuation_turn, same_turn_regen
+    _ = fast_path_eligible, material_change, continuation_turn, same_turn_regen, deferred
     if command_mode:
         return True, "command_mode"
     if (systems or {}).get("analyst_strict"):
@@ -310,7 +356,8 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     """
     DPR intent gate:
     - Social mode: skip (narrator owns dialogue)
-    - Combat mode: run only when 2+ active NPCs need coordination
+    - Kinetic-only false combat: skip (no sticky fight, no named technique)
+    - Real combat (sticky combat_active or named technique): run when 2+ NPCs
     """
     from engine.continuation import is_continuation_turn
 
@@ -324,6 +371,11 @@ def _should_skip_intent(tc: "TurnContextState") -> tuple[bool, str]:
     dpr = tc.diagnostics.get("dpr") or {}
     if dpr.get("mode") == "social":
         return True, "dpr_social_mode"
+
+    sticky = bool(dpr.get("combat_active")) or bool(tc.context.get("combat_active"))
+    named_tech = bool(dpr.get("is_combat_move")) or bool(getattr(tc, "is_combat", False))
+    if not sticky and not named_tech:
+        return True, "kinetic_only_no_intent"
 
     npc_count = int(dpr.get("npc_count") or 0)
     if npc_count <= 0:
