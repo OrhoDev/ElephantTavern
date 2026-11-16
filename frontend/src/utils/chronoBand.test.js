@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+    CHRONO_BANDS,
     chronoBandFromMinutes,
     chronoWeekdayIndex,
     chronoWeekdayLabel,
+    minutesForChronoBand,
     startWeekdayAnchor,
     atmosphereFieldsFromDeploy,
     clockMinutesFromTimeInput,
@@ -66,5 +68,14 @@ describe('chronoWeekdayLabel', () => {
         expect(fields.start_day).toBe(5);
         expect(fields.start_weekday).toBe(anchor);
         expect(chronoWeekdayLabel(fields.start_day, fields.start_weekday)).toBe('Friday');
+    });
+});
+
+describe('minutesForChronoBand', () => {
+    it('returns band starts for known labels', () => {
+        expect(minutesForChronoBand('Morning')).toBe(420);
+        expect(minutesForChronoBand('evening')).toBe(1080);
+        expect(minutesForChronoBand('nope')).toBeNull();
+        expect(CHRONO_BANDS.length).toBe(8);
     });
 });

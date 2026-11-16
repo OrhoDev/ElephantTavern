@@ -23,6 +23,15 @@ describe('isDeferredAnalystDiagnostics', () => {
             analyst_pipeline: { status: 'skipped' },
         })).toBe(false);
     });
+
+    it('does not imply sync vitals must wait — deferred only covers analyst writes', () => {
+        // Contract: HUD consumers apply characters/global_inventory from the turn
+        // payload even when this returns true (regen would otherwise keep prior HP).
+        expect(isDeferredAnalystDiagnostics({
+            analyst_pipeline: { deferred: true, reason: 'queued_background' },
+            vitals_applied: { 'kim pine': ['hp'] },
+        })).toBe(true);
+    });
 });
 
 describe('nextAnalystPollDelayMs', () => {

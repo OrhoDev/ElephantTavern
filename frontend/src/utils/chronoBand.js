@@ -23,6 +23,9 @@ const CHRONO_BAND_STARTS = [
     { start: 1200, label: 'Night' },
 ];
 
+/** Public band list for pickers (label + start minutes). */
+export const CHRONO_BANDS = CHRONO_BAND_STARTS;
+
 export function clampChronoMinutes(minutes) {
     const n = Number(minutes);
     if (!Number.isFinite(n)) return 0;
@@ -37,6 +40,14 @@ export function chronoBandFromMinutes(minutes) {
         if (m >= band.start) label = band.label;
     }
     return label;
+}
+
+/** Start-of-band minutes for a band label, or null if unknown. */
+export function minutesForChronoBand(label) {
+    const want = String(label || '').trim().toLowerCase();
+    if (!want) return null;
+    const hit = CHRONO_BAND_STARTS.find((b) => b.label.toLowerCase() === want);
+    return hit ? hit.start : null;
 }
 
 export function chronoWeekdayIndex(day, startWeekday = 0) {

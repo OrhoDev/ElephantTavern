@@ -662,6 +662,123 @@ def test_hud_context_prefers_active_draft_runtime_scene():
     assert hud["scene"] == "Practice room"
 
 
+def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
+    """Regen payload must carry the new draft's HP immediately (not wait on analyst)."""
+    from api.routers.play import _finalize_regenerate
+    from api.state import GAME_SESSION
+
+    pre = {
+        "turn_count": 3,
+        "scene": "Practice room",
+        "_rehydrate_world": "test",
+        "characters": [
+            {
+                "name": "Kim Pine",
+                "character_id": "kim_pine",
+                "state": {"stats": {"hp": 100, "max_hp": 100}},
+            }
+        ],
+        "combat_active": False,
+        "chrono": {"day": 1, "minutes": 600},
+        "global_inventory": [],
+        "world_state": "",
+        "user_character": "Jack Doyle",
+    }
+    damaged = copy.deepcopy(pre)
+    damaged["characters"][0]["state"]["stats"]["hp"] = 95
+    damaged["combat_active"] = True
+
+    restored = copy.deepcopy(pre)
+    restored["_regen_nonce"] = "seed-2"
+    restored["combat_active"] = False
+
+    runtime = {
+        "turn": 3,
+        "user_input": "I punch Kim.",
+        "pre_context": copy.deepcopy(pre),
+        "draft_contexts": [copy.deepcopy(damaged)],
+    }
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = copy.deepcopy(damaged)
+    GAME_SESSION["session_id"] = "save-regen-vitals"
+    GAME_SESSION["analyst_generation"] = 0
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 3,
+            "user_input": "I punch Kim.",
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "panels": [],
+                    "diagnostics": {},
+                    "characters": copy.deepcopy(damaged["characters"]),
+                    "scene": "Practice room",
+                }
+            ],
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-regen-vitals")
+    monkeypatch.setattr("api.routers.play.launch_deferred_analyst", lambda **_k: None)
+    monkeypatch.setattr(
+        "api.play_runtime.sanitize_characters_for_client",
+        lambda chars, *_a, **_k: copy.deepcopy(chars),
+    )
+    monkeypatch.setattr("api.play_runtime.project_play_ledger", lambda *_a, **_k: None, raising=False)
+    monkeypatch.setattr(
+        "engine.ledger_view.project_play_ledger",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr(
+        "engine.systems_view.project_play_systems",
+        lambda *_a, **_k: {"combat_active": False},
+    )
+
+    turn_data = {
+        "panels": [],
+        "narration_text": "You miss.",
+        "characters": copy.deepcopy(restored["characters"]),
+        "scene": "Practice room",
+        "world_state": "",
+        "chrono": restored["chrono"],
+        "global_inventory": [],
+        "diagnostics": {
+            "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
+            "dpr": {"combat_active": False, "mode": "social"},
+            "_deferred_analyst_payload": {
+                "message": "x",
+                "memory_session_id": "n/a",
+            },
+        },
+    }
+
+    payload = _finalize_regenerate(
+        turn_data,
+        base_ctx=restored,
+        runtime=runtime,
+        latest_entry=GAME_SESSION["turn_log"][0],
+        regen_attempt=1,
+    )
+
+    kim = next(c for c in (payload.get("characters") or []) if c.get("name") == "Kim Pine")
+    assert kim["state"]["stats"]["hp"] == 100
+    live_kim = next(
+        c for c in (GAME_SESSION["context"].get("characters") or []) if c.get("name") == "Kim Pine"
+    )
+    assert live_kim["state"]["stats"]["hp"] == 100
+    assert GAME_SESSION["context"].get("combat_active") is False
+    slots = (GAME_SESSION["turn_log"][0].get("_runtime") or {}).get("draft_contexts") or []
+    assert len(slots) == 2
+    assert slots[0]["characters"][0]["state"]["stats"]["hp"] == 95
+    assert slots[1]["characters"][0]["state"]["stats"]["hp"] == 100
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
 def test_prepare_regenerate_seeds_pre_context_scene_not_active_draft():
     from api.routers.play import TurnRegenerateRequest, _prepare_regenerate
     from api.state import GAME_SESSION

@@ -112,14 +112,14 @@ function AppContent() {
         scene, setScene,
         sceneDisplay,
         setSceneDisplay,
+        setSceneAndMirrorDraft,
+        setChronoAndMirrorDraft,
         loading,
         generating,
         suggesting,
         analystPending,
         turnCount,
         worldState,
-        ledger,
-        liveSystems,
         pinnedMessages,
         toggleMessagePin,
         turnLog,
@@ -1525,8 +1525,6 @@ function AppContent() {
                             turnLog={turnLog}
                             eventLog={eventLog}
                             worldState={worldState}
-                            ledger={ledger}
-                            liveSystems={liveSystems}
                             turns={turns}
                 sessionId={sessionId}
                             sessionLabel={sessionLabel}
@@ -1536,9 +1534,9 @@ function AppContent() {
                             deleteSession={handleDeleteSession}
                             chronoState={chronoState}
                             sessionPrefs={sessionPrefs}
-                            onSceneChange={setScene}
+                            onSceneChange={setSceneAndMirrorDraft}
                             onSceneDisplayChange={setSceneDisplay}
-                            onChronoChange={setChronoState}
+                            onChronoChange={setChronoAndMirrorDraft}
                             onSessionPrefsChange={setSessionPrefs}
                             playMode={playMode}
                             setPlayTopTab={setPlayTopTab}

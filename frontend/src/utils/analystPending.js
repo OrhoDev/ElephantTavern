@@ -1,4 +1,10 @@
-/** Deferred-analyst HUD helpers. Live `pending_analyst` is the worker gate. */
+/** Deferred-analyst HUD helpers. Live `pending_analyst` is the worker gate.
+ *
+ * Sync roster fields (HP/energy/cooldowns/inventory, global_inventory) arrive on the
+ * turn/regen payload from Python math and must update the HUD immediately — do not
+ * gate them on deferred analyst. Location/time may still show a pending mark until
+ * the poll finishes; combat chrome reads per-draft diagnostics, which already flip.
+ */
 
 const DONE_STATUSES = new Set(['success', 'skipped', 'error', 'failed']);
 

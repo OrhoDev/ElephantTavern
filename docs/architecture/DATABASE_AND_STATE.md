@@ -347,6 +347,9 @@ merges roster/inventory/scene/`_turn_witnesses` and `_secret_discoveries`, and
 stores the post-analyst context on `draft_contexts[active_draft_index]`.
 Draft select restores that context and replays the draft's `ese_ledger` (or purges
 turn-N rows if the draft's analyst is still pending).
+Unlock / God Mode / character patch / draft-scoped play_prefs (scene, chrono day/time)
+also call `store_live_on_active_draft` so those edits land on the active take; draft
+select flushes live RAM onto the outgoing take before installing another slot.
 Persist failure skips the merge. `persist_changes=False` is not a no-write switch
 for live state.
 

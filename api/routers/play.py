@@ -26,6 +26,8 @@ from api.play_runtime import (
     launch_deferred_analyst,
     record_persist_failure,
     replace_turn_analyst_ledger,
+    store_live_on_active_draft,
+    store_live_on_draft_slot,
     write_turn_checkpoint,
 )
 from engine.turn_drafts import (
@@ -286,6 +288,11 @@ def patch_character_state(body: CharacterPatchBody):
                 )
             except Exception as ex:
                 print(f"[API] patch_character push_state_to_db: {ex}")
+
+        try:
+            store_live_on_active_draft(ctx, autosave=False)
+        except Exception as ex:
+            print(f"[API] patch_character draft write-back warning: {ex}")
 
         try:
             sid = save_session(
@@ -753,9 +760,9 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
         sync_turn_count_from_turn_log(live, turn_log)
 
     sid = _autosave_game_session_turn_log()
-    payload = _public_turn_payload(latest_entry)
-    if sid:
-        payload["session_id"] = sid
+    # Same enrich as persist_turn_from_data: sanitize roster (vitals/portraits) from the
+    # new draft's live context so the HUD can apply sync HP/energy before deferred analyst.
+    payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
     turn_no = int(latest_entry.get("turn") or 0)
     if deferred_payload:
         try:
@@ -1036,10 +1043,16 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
         raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
 
-    previous = int(latest_entry.get("active_draft_index") or 0)
-    if previous != idx:
-        # The extract still reading the take we are leaving must not commit onto this one.
-        bump_analyst_generation()
+    # Flush Unlock/God/live sim edits onto the outgoing take before installing another.
+    outgoing_idx = int(latest_entry.get("active_draft_index") or 0)
+    prefs_source = GAME_SESSION.get("context")
+    if isinstance(prefs_source, dict):
+        store_live_on_draft_slot(prefs_source, draft_index=outgoing_idx, autosave=False)
+        runtime = latest_entry.get("_runtime") if isinstance(latest_entry.get("_runtime"), dict) else runtime
+        draft_contexts = runtime.get("draft_contexts") if isinstance(runtime, dict) else draft_contexts
+        if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
+            raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
+
     latest_entry["active_draft_index"] = idx
     latest_entry["story_choices"] = []
     _sync_turn_entry_active_fields(latest_entry)
@@ -1050,7 +1063,6 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     # Keep Look / pacing / style prefs on the save, not on whichever draft take is active.
     from api.routers.session_prefs import overlay_session_scoped_prefs
 
-    prefs_source = GAME_SESSION.get("context")
     set_game_session_context(deepcopy_context(draft_contexts[idx]))
     live = GAME_SESSION.get("context")
     if isinstance(live, dict):

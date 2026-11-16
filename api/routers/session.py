@@ -432,6 +432,26 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
 
         turn_log = GAME_SESSION.get("turn_log") or []
         propagate_session_scoped_prefs_to_drafts(ctx, turn_log)
+        # Draft-scoped sim fields (scene / chrono / …) must land on the active take.
+        draft_sim = any(
+            v is not None
+            for v in (
+                scene_label,
+                body.chrono_enabled,
+                body.minutes_per_turn,
+                body.day,
+                body.minutes,
+                body.start_weekday,
+                body.advance_chrono_phase,
+            )
+        )
+        if draft_sim:
+            try:
+                from api.play_runtime import store_live_on_active_draft
+
+                store_live_on_active_draft(ctx, autosave=False)
+            except Exception as ex:
+                print(f"[API] play_prefs draft write-back warning: {ex}")
         runtime = (turn_log[-1].get("_runtime") if turn_log else None)
         if isinstance(runtime, dict):
             GAME_SESSION["latest_turn_runtime"] = runtime
