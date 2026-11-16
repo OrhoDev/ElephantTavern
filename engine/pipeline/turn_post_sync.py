@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from engine import llm_debug
 from engine.analyst import execute_analyst_pipeline
@@ -34,13 +34,51 @@ from engine.play_profile import enable_strict_analyst_runtime
 logger = logging.getLogger("engine.pipeline.turn")
 
 
+def apply_analyst_usage_to_turn_totals(tc, usage: Optional[Dict[str, Any]]) -> None:
+    """Fold analyst usage into the turn counters and republish the snapshots.
+
+    Narration records ``token_totals_this_turn`` before the analyst runs.
+    Leaving that snapshot in place makes later readers treat analyst tokens
+    as if they were already inside the narrator total.
+    """
+    usage = usage if isinstance(usage, dict) else {}
+    narr_p = int(tc.turn_p_tokens or 0)
+    narr_c = int(tc.turn_c_tokens or 0)
+    a_p = int(usage.get("prompt_tokens") or 0)
+    a_c = int(usage.get("completion_tokens") or 0)
+    if usage:
+        tc.diagnostics["analyst_tokens"] = usage
+    if a_p or a_c:
+        tc.turn_p_tokens = narr_p + a_p
+        tc.turn_c_tokens = narr_c + a_c
+        ctx = tc.context if isinstance(tc.context, dict) else None
+        if ctx is not None:
+            ctx["total_prompt_tokens"] = int(ctx.get("total_prompt_tokens") or 0) + a_p
+            ctx["total_completion_tokens"] = int(ctx.get("total_completion_tokens") or 0) + a_c
+    ctx = tc.context if isinstance(tc.context, dict) else {}
+    total_p = int(tc.turn_p_tokens or 0)
+    total_c = int(tc.turn_c_tokens or 0)
+    tc.diagnostics["token_totals_narrator"] = {"prompt": narr_p, "completion": narr_c}
+    tc.diagnostics["token_totals_this_turn"] = {"prompt": total_p, "completion": total_c}
+    tc.diagnostics["token_totals_session"] = {
+        "prompt": int(ctx.get("total_prompt_tokens") or 0),
+        "completion": int(ctx.get("total_completion_tokens") or 0),
+    }
+    tc.diagnostics["turn_tokens"] = {
+        "prompt": total_p,
+        "completion": total_c,
+        "total": total_p + total_c,
+    }
+
+
 def build_turn_panels_from_narration(tc) -> List[Dict[str, Any]]:
-    """Build chat panels from accepted narrator output (structured or legacy)."""
-    from engine.continuation import is_continuation_turn
+    """Build chat panels from accepted narrator output (structured or legacy).
+
+    Continuation turns use the same panel path — only the fake player line is
+    suppressed elsewhere. Empty panels would leave wire tags in narration_text.
+    """
     from engine.narration_panels import narration_to_panels, panels_from_narration_response
 
-    if is_continuation_turn(tc.context):
-        return []
     characters = tc.context.get("characters") or []
     from engine.context import user_character_label_for_prompt
 
@@ -58,6 +96,11 @@ def build_turn_panels_from_narration(tc) -> List[Dict[str, Any]]:
         salvaged = panels_from_narration_response(raw, characters=characters)
         if salvaged:
             return salvaged
+        from engine.narration_panels import panels_from_tagged_prose
+
+        tagged = panels_from_tagged_prose(raw, characters=characters)
+        if tagged:
+            return tagged
     return narration_to_panels(
         raw,
         characters=characters,
@@ -268,6 +311,7 @@ class PostSyncStages:
             command_mode=bool(tc.diagnostics.get("command_mode")),
             same_turn_regen=bool(tc.context.get("_analyst_regen")),
             social_speech_only=social_speech_only,
+            deferred=bool(self.defer_analyst),
         )
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         if analyst_reason == "ledger_frozen":
@@ -430,10 +474,7 @@ class PostSyncStages:
             except Exception as e:
                 tc.diagnostics["analyst_pipeline"] = {"error": str(e)}
 
-            if _analyst_usage:
-                tc.diagnostics["analyst_tokens"] = _analyst_usage
-                tc.turn_p_tokens += int(_analyst_usage.get("prompt_tokens") or 0)
-                tc.turn_c_tokens += int(_analyst_usage.get("completion_tokens") or 0)
+            apply_analyst_usage_to_turn_totals(tc, _analyst_usage)
 
             vitals_map: Dict[str, set] = {}
             for ent, kinds in (tc.context.get("_turn_vitals_committed") or {}).items():

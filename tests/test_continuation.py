@@ -22,8 +22,8 @@ def test_format_continuation_user_action_includes_anchor():
     assert "<continuation>" in block
     assert "<anchor_narration>" in block
     assert "Kim waits" in block
-    assert "did not take a new turn" in block.lower()
-    assert "listening" in block.lower()
+    assert "took no new turn" in block.lower()
+    assert "next moment after the anchor" in block.lower()
 
 
 def test_commit_pending_skips_player_line_for_continuation():
@@ -164,4 +164,42 @@ def test_time_cut_directive_does_not_invent_a_skip():
     assert "do not linger" in block.lower()
     assert "skip language" in block
     assert "Morning/Dream" not in block
+
+
+def test_continuation_turn_still_builds_dialogue_panels():
+    from types import SimpleNamespace
+
+    from engine.pipeline.turn_post_sync import build_turn_panels_from_narration
+
+    ctx = {
+        "_continuation_turn": True,
+        "characters": [
+            {"name": "Mira Ashford"},
+            {"name": "Jordan Reed", "is_player": True},
+        ],
+        "user_character": "Jordan Reed",
+        "user_character_label": "Jordan Reed",
+    }
+    tc = SimpleNamespace(
+        context=ctx,
+        narration_segments=[
+            {"type": "narration", "text": "Mira folds the receipt once."},
+            {"type": "dialogue", "speaker": "Mira Ashford", "text": "You're late again."},
+        ],
+        narration_document=None,
+        final_output=(
+            "Mira folds the receipt once.\n"
+            "<Mira Ashford>You're late again.</>"
+        ),
+        user_input=CONTINUATION_SENTINEL,
+    )
+    panels = build_turn_panels_from_narration(tc)
+    assert panels
+    dialogue = [p for p in panels if p.get("type") == "dialogue"]
+    assert len(dialogue) == 1
+    assert dialogue[0]["speaker"] == "Mira Ashford"
+    assert dialogue[0]["text"] == "You're late again."
+    blob = " ".join(str(p.get("text") or "") for p in panels)
+    assert "<Mira Ashford>" not in blob
+    assert "</>" not in blob
 
