@@ -63,7 +63,7 @@ def test_inno_script_has_versioninfo_info_before_and_launch_default():
     )
     assert info_before.is_file()
     text = info_before.read_text(encoding="utf-8")
-    assert "API key" in text
+    assert "OpenRouter key" in text
     assert "Private" in text
 
 
