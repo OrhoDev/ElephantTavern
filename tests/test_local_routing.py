@@ -40,7 +40,7 @@ def test_save_and_load_routing_mode():
     try:
         assert save_routing_mode("local") == ROUTING_MODE_LOCAL
         assert load_routing_mode() == ROUTING_MODE_LOCAL
-        assert effective_embedding_config().embedding_provider == "ollama"
+        assert effective_embedding_config().embedding_provider in ("bundled", "ollama")
         assert save_routing_mode("cloud") == ROUTING_MODE_CLOUD
         assert load_routing_mode() == ROUTING_MODE_CLOUD
     finally:

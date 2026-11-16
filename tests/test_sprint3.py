@@ -16,7 +16,10 @@ def _client():
 def test_embedding_health_endpoint_shallow(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with patch("engine.embedding._cached_ollama_reachable", return_value=False):
+    with (
+        patch("engine.embedding.bundled_model_ready", return_value=False),
+        patch("engine.embedding._cached_ollama_reachable", return_value=False),
+    ):
         r = _client().get("/api/settings/embedding/health")
     assert r.status_code == 200
     data = r.json()
