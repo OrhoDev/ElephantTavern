@@ -10,9 +10,21 @@ import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils
 import { isPlayerCharacter, resolveUserDisplayName, characterMatchesUserToken } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
-import { parsedNarrationToPlayBlocks, isMechanicalCommandPanel } from '../utils/narrationBlocks';
+import {
+    parsedNarrationToPlayBlocks,
+    streamingNarrationToPlayBlocks,
+    isMechanicalCommandPanel,
+} from '../utils/narrationBlocks';
 import { parseUserInputSegments, userBodyForPlay, needsSpaceBetweenSegments } from '../utils/userInputSegments';
-import { annotateDialogueHeaders, expandMixedNarrationBlocks, isEchoedPlayerDialogue, stripLeadingSpeakerPrefix, stripLeakedEngineTags, stripOuterDialogueQuotes, stripTrailingEchoedUserQuote } from '../utils/dialogueDisplay';
+import {
+    annotateDialogueHeaders,
+    expandMixedNarrationBlocks,
+    isEchoedPlayerDialogue,
+    stripLeadingSpeakerPrefix,
+    stripLeakedEngineTags,
+    stripOuterDialogueQuotes,
+    stripTrailingEchoedUserQuote,
+} from '../utils/dialogueDisplay';
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc, stripOocFromDisplayBlocks } from '../utils/ooc';
@@ -91,11 +103,24 @@ function toBlocks(turn, { userLabel = '', worldName = '', characters = [], soleN
         else if (cleaned) blocks.push({ kind: 'narration', text: cleaned });
     };
 
-    // While tokens are in flight, keep one plain narration surface — do not
-    // client-parse half-baked `Name: "…"` lines into KP panels mid-stream.
+    // While tokens are in flight: format closed `<Name>…</>` spans immediately so
+    // wire tags never sit raw until late content_ready. Skip full mixed-prose
+    // parsing (`Name: "…"`) so half-open quote lines do not flicker mid-stream.
     if (turn._isStreaming && turn.narration_text) {
-        const cleaned = stripTrailingEchoedUserQuote(stripLeakedEngineTags(turn.narration_text || ''), userInput);
-        return cleaned ? [{ kind: 'narration', text: cleaned }] : [];
+        const cleaned = stripTrailingEchoedUserQuote(
+            stripLeakedEngineTags(turn.narration_text || ''),
+            userInput,
+        );
+        if (!cleaned) return [];
+        const streamed = streamingNarrationToPlayBlocks(cleaned, {
+            characters,
+            userCharacterName: userLabel,
+        });
+        return annotateDialogueHeaders(
+            mergeAdjacentNarrationBlocks(streamed),
+            characters,
+            { soleNpcName },
+        );
     }
 
     const panels = turn.panels || [];

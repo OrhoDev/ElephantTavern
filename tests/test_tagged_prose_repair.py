@@ -19,7 +19,31 @@ def test_screenplay_line_to_tags():
     assert not segments_have_leaked_roster_tags(segs, _ROSTER)
 
 
-def test_close_orphan_tag():
+def test_escaped_close_tag_is_a_real_close():
+    raw = "<Kim Pine>Yeah. He's got an ex.&lt;/Kim Pine&gt;"
+    fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
+    assert "</>" in fixed
+    assert fixed.count("</>") == 1
+    assert "&lt;" not in fixed
+    assert not diag.get("orphan_tags_closed")
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
+    spoken = [s.get("text") for s in segs if s.get("type") == "dialogue"]
+    assert spoken == ["Yeah. He's got an ex."]
+    assert not segments_have_leaked_roster_tags(segs, _ROSTER)
+
+
+def test_amp_before_bare_close_still_parses():
+    raw = (
+        "Kim watched the sign.\n"
+        "<Kim Pine>Anyway. You asked, that's all.&</>\n"
+        "She killed the heat."
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
+    assert diag.get("amp_before_close") == 1
+    assert "&</>" not in fixed
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
+    assert [s["type"] for s in segs] == ["narration", "dialogue", "narration"]
+    assert segs[1]["text"] == "Anyway. You asked, that's all."
     raw = "<Kim Pine>Line one without close\nMore narration."
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("orphan_tags_closed", 0) >= 1

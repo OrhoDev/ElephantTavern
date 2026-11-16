@@ -16,6 +16,7 @@ from engine.narration_panels.splice import merge_consecutive_narration
 _RESERVED_TAG_NAMES = frozenset({
     "narration",
     "scene_update",
+    "present",
     "world_update",
     "analysis",
     "player_action",
@@ -114,6 +115,15 @@ def strip_narration_wrapper(prose: str) -> str:
     return text
 
 
+def speaker_close_re(tag_label: str) -> re.Pattern:
+    """Close is ``</>`` or the older ``</Name>``. The open tag supplies the name.
+
+    Models sometimes emit a stray ``&`` before the close (``&</>``); accept that too.
+    """
+    name = re.escape(str(tag_label or "").strip())
+    return re.compile(rf"&?</\s*(?:{name})?\s*>", re.IGNORECASE)
+
+
 def tagged_prose_to_segments(
     prose: str,
     *,
@@ -159,11 +169,7 @@ def tagged_prose_to_segments(
             push_narration(raw[pos : m.start()])
         tag_label = m.group(1)
         open_end = m.end()
-        close_pat = re.compile(
-            rf"</\s*{re.escape(tag_label)}\s*>",
-            re.IGNORECASE,
-        )
-        close_m = close_pat.search(raw, open_end)
+        close_m = speaker_close_re(tag_label).search(raw, open_end)
         if not close_m:
             diag["warnings"].append(f"unclosed_tag:{tag_label}")
             push_narration(raw[open_end - len(m.group(0)) :])
@@ -188,26 +194,33 @@ def compose_tagged_prose_output_contract(
     light: bool = False,
     player_name: str = "",
 ) -> str:
-    """Model-facing contract for tagged prose (eval harness / future mode)."""
+    """Model-facing contract for tagged prose (live narrator wire format)."""
     names = [n for n in _roster_tag_names(active_roster) if n != "Narrator"]
-    roster_hint = ", ".join(f"<{n}>…</{n}>" for n in names[:6])
-    if len(names) > 6:
-        roster_hint += ", …"
+    example_name = names[0] if names else "Kim Pine"
     player = str(player_name or "").strip()
     player_rule = (
-        f" Dialogue tags are for NPCs. {player} stays in the prose around them."
+        f" Spoken lines are for NPCs. {player} stays in the prose around them."
         if player
-        else " Dialogue tags are for NPCs in <active_entities>."
+        else " Spoken lines are for NPCs in <active_entities>."
     )
     scene_line = ""
     if allow_scene_update:
         scene_line = (
-            "When the turn moves to a new macro site, append on its own line: "
-            "<scene_update>Site name</scene_update>.\n"
+            "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
+            "append on its own line <scene_update>Site name</scene_update>. "
+            "That tag is how Python commits the place — do not rely on prose alone. "
+            "Prefer a named place (Cameron House, Ember Market). "
+            "A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. "
+            "Omit only when the macro site is unchanged.\n"
+            "When a set character is actually there, append one tag per person, roster name only: "
+            "<present>Scott Pilgrim</present>. Never a bartender, a bouncer, or some guy.\n"
+            "Party split (player stays, others leave): omit scene_update; emit <present> "
+            "only for who remains with the player. Python removes the rest.\n"
         )
     return f"""<output_contract>
-Write the scene in reading order as plain prose. Wrap NPC speech inside roster element tags.
-Use the exact roster display name (e.g. {roster_hint or "<Name>line</Name>"}).
+Write the scene in reading order as plain prose. Wrap NPC speech in roster element tags.
+Open with the exact roster display name and close with </> only. Do not repeat the name in the close.
+<{example_name}>You're late. Again.</>
 One tag holds one uninterrupted turn: every sentence that NPC says back-to-back
 stays inside the same open and close. After narration, or when someone else speaks, open a new tag.
 Write prose with those tags inline. Spoken words sit inside the tags.
@@ -226,7 +239,7 @@ def format_segments_as_tagged_text(segments: List[dict]) -> str:
             continue
         if str(seg.get("type") or "") == "dialogue":
             speaker = str(seg.get("speaker") or "Narrator").strip() or "Narrator"
-            parts.append(f"<{speaker}>{text}</{speaker}>")
+            parts.append(f"<{speaker}>{text}</>")
         else:
             parts.append(text)
     return "\n\n".join(parts).strip()

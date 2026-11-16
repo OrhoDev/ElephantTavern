@@ -6,7 +6,7 @@ Compare **tagged** vs **screenplay** (and optional marker JSON) on the same fixt
 
 | Arm | Prompt contract | Adopter |
 |-----|-----------------|--------|
-| `tagged` | `<Roster Name>line</Roster Name>` | `tagged_prose_repair` → `tagged_prose_to_segments` |
+| `tagged` | `<Roster Name>line</>` (bare close; named close still parses). Leftover `[[Name]]` lines rewrite to tags | `tagged_prose_repair` → `tagged_prose_to_segments`; stored beat is tagged prose with `</>` |
 | `screenplay` | `Name: "line"` (same-line quotes) | `legacy_prose.narration_to_panels` |
 | `structured_json` | marker JSON (harness / legacy only) | `try_parse_narration_json` |
 

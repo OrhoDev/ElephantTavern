@@ -100,7 +100,7 @@ def test_compile_system_prompt_includes_prose_markers():
     prompt = compile_system_prompt("tier2", "Player", context={})
     assert "<prose_markers>" in prompt
     assert "%%...%%" in prompt
-    assert "roster element tag" in prompt
+    assert "roster element tags" in prompt
 
 
 def test_compile_omits_default_markers_and_prompt_tags():

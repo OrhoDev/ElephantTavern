@@ -65,14 +65,13 @@ def _tagged_prose_few_shot() -> Dict[str, str]:
     """Format-only tagged prose (multiple tags per NPC allowed)."""
     return {
         "input": (
-            "FORMAT ONLY. Wrap spoken lines in roster tags; multiple tags per beat are fine. "
-            "Do not copy this scene."
+            "FORMAT ONLY. Open with the roster name and close with </>. Do not copy this scene."
         ),
         "output": (
             "Kim Pine drums two fingers on the amp and doesn't look up.\n"
-            "<Kim Pine>You're late. Again.</Kim Pine>\n"
+            "<Kim Pine>You're late. Again.</>\n"
             "She angles the mic stand away from the door.\n"
-            "<Kim Pine>If Scott shows, tell him the set list changed.</Kim Pine>"
+            "<Kim Pine>If Scott shows, tell him the set list changed.</>"
         ),
     }
 

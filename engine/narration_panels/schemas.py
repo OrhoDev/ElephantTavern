@@ -107,8 +107,17 @@ def build_narration_schema(
                 "type": "string",
                 "description": (
                     "New macro site (building, street, venue), or an empty string when "
-                    "the scene does not change. Do not repeat the current scene from context."
+                    "the scene does not change. Prefer a named place. A bare kind such as "
+                    "cafe or road names that kind, not a second cafe."
                 ),
+            }
+            properties["present"] = {
+                "type": "array",
+                "description": (
+                    "World-roster names actually in this beat. One name each. "
+                    "Never a role like bartender or some guy."
+                ),
+                "items": {"type": "string"},
             }
             required.append("scene_update")
     except Exception:
@@ -333,6 +342,15 @@ def validate_narration_document(
     scene_up = str(doc.get("scene_update") or doc.get("scene") or "").strip()
     if scene_up and scene_up.lower() != "none":
         out["scene_update"] = scene_up
+    present_raw = doc.get("present")
+    present_names: List[str] = []
+    if isinstance(present_raw, str):
+        present_names = [part.strip() for part in present_raw.split(",")]
+    elif isinstance(present_raw, list):
+        present_names = [str(part or "").strip() for part in present_raw]
+    present_names = [name for name in present_names if name and name.lower() != "none"]
+    if present_names:
+        out["present"] = present_names
     if dropped:
         out["dropped_dialogue"] = dropped
     return out, None

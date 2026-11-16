@@ -94,10 +94,58 @@ export function getMangaRawPanelsCached(turn, characters = []) {
     return value;
 }
 
+/** Live narrator wire tags: ``<Kim Pine>…</>`` (also ``&</>`` / named closes). */
+const TAGGED_SPEECH_RE = /<\s*([^<>/][^<>]{0,80}?)\s*>([\s\S]*?)&?\s*<\/\s*(?:\1)?\s*>/gi;
+
+function looksLikeTaggedSpeech(raw) {
+    TAGGED_SPEECH_RE.lastIndex = 0;
+    return TAGGED_SPEECH_RE.test(String(raw || ''));
+}
+
+/** Split ``<Name>speech</>`` into dialogue strips; leave surrounding prose as narration. */
+export function parseTaggedProseToPlayBlocks(raw, { characters = [], userCharacterName = '' } = {}) {
+    const src = String(raw || '');
+    if (!src.trim() || !looksLikeTaggedSpeech(src)) return null;
+    const blocks = [];
+    let cursor = 0;
+    TAGGED_SPEECH_RE.lastIndex = 0;
+    let match;
+    while ((match = TAGGED_SPEECH_RE.exec(src)) !== null) {
+        const before = src.slice(cursor, match.index).trim();
+        if (before) blocks.push({ kind: 'narration', text: before });
+        const label = String(match[1] || '').trim();
+        const speech = String(match[2] || '').replace(/\s+/g, ' ').trim();
+        const speaker = sanitizeSpeakerName(label, characters);
+        const user = String(userCharacterName || '').trim().toLowerCase();
+        if (speech && speaker && (!user || speaker.toLowerCase() !== user)) {
+            blocks.push({ kind: 'dialogue', speaker, text: speech, framed: true });
+        } else if (speech && !speaker) {
+            blocks.push({ kind: 'narration', text: speech });
+        }
+        cursor = match.index + match[0].length;
+    }
+    const after = src.slice(cursor).trim();
+    if (after) blocks.push({ kind: 'narration', text: after });
+    return blocks.length ? blocks : null;
+}
+
+/**
+ * Progressive stream display: format closed ``<Name>…</>`` spans only.
+ * Avoids full mixed-prose parsing (Name: "…") so half-open lines do not flicker.
+ */
+export function streamingNarrationToPlayBlocks(raw, { characters = [], userCharacterName = '' } = {}) {
+    const src = String(raw || '').trim();
+    if (!src) return [];
+    const tagged = parseTaggedProseToPlayBlocks(src, { characters, userCharacterName });
+    if (tagged) return tagged;
+    return [{ kind: 'narration', text: src }];
+}
+
 /** True when client-side mixed-prose parsing can change structure beyond plain narration. */
 export function narrationNeedsClientParse(raw) {
     const src = String(raw || '').trim();
     if (!src) return false;
+    if (looksLikeTaggedSpeech(src)) return true;
     if (/["\u201c\u00ab]/.test(src)) return true;
     if (/\*\*[^*]+\*\*|\*[^*\n]+\*/.test(src)) return true;
     if (/(?:^|\n)\s*[A-Za-z][A-Za-zÀ-ÿ\s'-]{1,40}:\s*["\u201c*']/m.test(src)) return true;
@@ -137,6 +185,8 @@ export function panelToPlayBlock(panel, characters = []) {
 export function parsedNarrationToPlayBlocks(raw, { characters = [], userCharacterName = '' } = {}) {
     const src = String(raw || '').trim();
     if (!src) return [];
+    const tagged = parseTaggedProseToPlayBlocks(src, { characters, userCharacterName });
+    if (tagged) return tagged;
     if (!narrationNeedsClientParse(src)) {
         return [{ kind: 'narration', text: src }];
     }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from html import unescape
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.narration_panels.normalize_document import _LEGACY_LINE_DIALOGUE_RE
@@ -10,6 +11,7 @@ from engine.narration_panels.schemas import resolve_roster_speaker
 from engine.narration_panels.tagged_prose import (
     _build_tag_open_re,
     _roster_tag_aliases,
+    speaker_close_re,
     strip_narration_wrapper,
 )
 
@@ -43,7 +45,6 @@ _CLOSED_TAG_RE = re.compile(
 _PRONOUN_TEXT_KEYS = (
     "appearance",
     "personality",
-    "psychology_and_rp",
     "speech_style",
     "description",
 )
@@ -69,7 +70,7 @@ def _screenplay_lines_to_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
             name = m.group(1).strip()
             quote = m.group(2).strip()
             canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
-            out_lines.append(f"<{canon}>{quote}</{canon}>")
+            out_lines.append(f"<{canon}>{quote}</>")
             converted += 1
             continue
         if _SCREENPLAY_INLINE_RE.search(stripped):
@@ -78,7 +79,7 @@ def _screenplay_lines_to_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
                 name = sm.group(1).strip()
                 quote = sm.group(2).strip()
                 canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
-                repl = f"<{canon}>{quote}</{canon}>"
+                repl = f"<{canon}>{quote}</>"
                 new_line = new_line.replace(sm.group(0), repl, 1)
                 converted += 1
             out_lines.append(new_line)
@@ -122,11 +123,7 @@ def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
             out.append(raw[pos : m.start()])
         tag_label = m.group(1)
         open_end = m.end()
-        close_pat = re.compile(
-            rf"</\s*{re.escape(tag_label)}\s*>",
-            re.IGNORECASE,
-        )
-        close_m = close_pat.search(raw, open_end)
+        close_m = speaker_close_re(tag_label).search(raw, open_end)
         if close_m:
             out.append(raw[m.start() : close_m.end()])
             pos = close_m.end()
@@ -138,10 +135,10 @@ def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
         if cut > 0:
             speech = inner[:cut].rstrip()
             rest = inner[cut:]
-            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+            out.append(f"<{tag_label}>{speech}</>")
             out.append(rest)
         else:
-            out.append(f"<{tag_label}>{inner.rstrip()}</{tag_label}>")
+            out.append(f"<{tag_label}>{inner.rstrip()}</>")
         closed += 1
         pos = end
     return "".join(out), closed
@@ -160,8 +157,9 @@ def _merge_adjacent_same_speaker_tags(text: str, roster: List[dict]) -> Tuple[st
         for name in names:
             canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
             esc = re.escape(name)
+            close = rf"(?:</\s*>|</\s*{esc}\s*>)"
             pat = re.compile(
-                rf"<\s*{esc}\s*>(.*?)<\s*/\s*{esc}\s*>\s*<\s*{esc}\s*>(.*?)<\s*/\s*{esc}\s*>",
+                rf"<\s*{esc}\s*>(.*?){close}\s*<\s*{esc}\s*>(.*?){close}",
                 re.IGNORECASE | re.DOTALL,
             )
             m = pat.search(raw)
@@ -172,7 +170,7 @@ def _merge_adjacent_same_speaker_tags(text: str, roster: List[dict]) -> Tuple[st
                 combined = f"{inner1} {inner2}"
             else:
                 combined = inner1 or inner2
-            repl = f"<{canon}>{combined}</{canon}>"
+            repl = f"<{canon}>{combined}</>"
             raw = raw[: m.start()] + repl + raw[m.end() :]
             merged += 1
             changed = True
@@ -233,11 +231,7 @@ def _normalize_roster_tag_inners(text: str, roster: List[dict]) -> Tuple[str, di
         out.append(raw[pos : m.start()])
         tag_label = m.group(1)
         open_end = m.end()
-        close_pat = re.compile(
-            rf"</\s*{re.escape(tag_label)}\s*>",
-            re.IGNORECASE,
-        )
-        close_m = close_pat.search(raw, open_end)
+        close_m = speaker_close_re(tag_label).search(raw, open_end)
         if not close_m:
             out.append(raw[m.start() :])
             break
@@ -256,10 +250,10 @@ def _normalize_roster_tag_inners(text: str, roster: List[dict]) -> Tuple[str, di
         speech, tail = _split_speech_from_staging_in_tag_inner(inner)
         if tail:
             diag["dialogue_bleed_splits"] += 1
-            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+            out.append(f"<{tag_label}>{speech}</>")
             out.append(f"\n\n{tail}")
         else:
-            out.append(f"<{tag_label}>{speech}</{tag_label}>")
+            out.append(f"<{tag_label}>{speech}</>")
         pos = close_m.end()
     return "".join(out), diag
 
@@ -309,18 +303,14 @@ def _strip_quotes_inside_tags(text: str, roster: List[dict]) -> str:
         out.append(raw[pos : m.start()])
         tag_label = m.group(1)
         open_end = m.end()
-        close_pat = re.compile(
-            rf"</\s*{re.escape(tag_label)}\s*>",
-            re.IGNORECASE,
-        )
-        close_m = close_pat.search(raw, open_end)
+        close_m = speaker_close_re(tag_label).search(raw, open_end)
         if not close_m:
             out.append(raw[m.start() :])
             break
         inner = raw[open_end : close_m.start()].strip()
         if len(inner) >= 2 and inner[0] in '"“«\'' and inner[-1] in '"”»\'':
             inner = inner[1:-1].strip()
-        out.append(f"<{tag_label}>{inner}</{tag_label}>")
+        out.append(f"<{tag_label}>{inner}</>")
         pos = close_m.end()
     return "".join(out)
 
@@ -494,7 +484,7 @@ def _lift_loose_quotes(text: str, roster: List[dict]) -> Tuple[str, int]:
             comma = re.search(r",\s*$", before)
             if comma and match.start() - comma.start() <= 6:
                 span_start = comma.start()
-        replacements.append((span_start, match.end(), f"\n\n<{speaker}>{inner}</{speaker}>\n\n"))
+        replacements.append((span_start, match.end(), f"\n\n<{speaker}>{inner}</>\n\n"))
     if not replacements:
         return text, 0
     out = masked
@@ -537,6 +527,17 @@ def restore_spaced_title_numbers(text: str, source: str) -> Tuple[str, int]:
     return out, restored
 
 
+def _unescape_markup(text: str) -> str:
+    """Models sometimes HTML-escape the closing roster tag. Decode it before parse."""
+    cur = str(text or "")
+    for _ in range(2):
+        nxt = unescape(cur)
+        if nxt == cur:
+            break
+        cur = nxt
+    return cur
+
+
 def repair_tagged_narrator_raw(
     raw: str,
     active_roster: Optional[List[dict]] = None,
@@ -546,9 +547,13 @@ def repair_tagged_narrator_raw(
     """Screenplay → tags, lift loose quotes, close orphans, strip wrapping quotes inside tags."""
     diag: Dict[str, Any] = {}
     roster = list(active_roster or [])
-    text = strip_narration_wrapper(str(raw or ""))
+    text = _unescape_markup(strip_narration_wrapper(str(raw or "")))
     if not text:
         return "", {**diag, "error": "empty"}
+    # Models sometimes write ``&</>`` instead of ``</>``.
+    text, n_amp_close = re.subn(r"&(?=\s*</)", "", text)
+    if n_amp_close:
+        diag["amp_before_close"] = n_amp_close
     text, n_titles = restore_spaced_title_numbers(text, source_text)
     if n_titles:
         diag["title_numbers_restored"] = n_titles
@@ -570,7 +575,24 @@ def repair_tagged_narrator_raw(
     text, n_merged = _merge_adjacent_same_speaker_tags(text, roster)
     if n_merged:
         diag["same_speaker_tags_merged"] = n_merged
+    text, n_bare = _bare_roster_closes(text, roster)
+    if n_bare:
+        diag["bare_closes"] = n_bare
     return text.strip(), diag
+
+
+def _bare_roster_closes(text: str, roster: List[dict]) -> Tuple[str, int]:
+    """Store ``</>`` so the next turn is not taught a name inside the close."""
+    names = sorted(_roster_tag_aliases(roster), key=len, reverse=True)
+    out = str(text or "")
+    replaced = 0
+    for name in names:
+        if not name or name.lower() == "narrator":
+            continue
+        pat = re.compile(rf"</\s*{re.escape(name)}\s*>", re.IGNORECASE)
+        out, count = pat.subn("</>", out)
+        replaced += count
+    return out, replaced
 
 
 def narration_text_has_leaked_roster_tag(
@@ -586,11 +608,7 @@ def narration_text_has_leaked_roster_tag(
     raw = str(text or "")
     for m in open_re.finditer(raw):
         tag_label = m.group(1)
-        close_pat = re.compile(
-            rf"</\s*{re.escape(tag_label)}\s*>",
-            re.IGNORECASE,
-        )
-        if not close_pat.search(raw, m.end()):
+        if not speaker_close_re(tag_label).search(raw, m.end()):
             return True
     return False
 

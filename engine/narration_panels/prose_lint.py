@@ -29,7 +29,11 @@ def lint_narrator_prose(text: str) -> Tuple[str, Dict[str, Any]]:
     em_count = len(_EM_DASH_RE.findall(out))
     if em_count:
         hits.append(f"em_dash:{em_count}")
-        # Prefer comma for mid-clause dashes; keep spacing tidy.
+        # Interrupted / trailing speech: "it's a—" before a close tag or EOL → ellipsis,
+        # not "it's a," which leaves a dangling comma in tagged prose.
+        out = re.sub(r"[\u2014\u2013](\s*)(?=</)", r"…\1", out)
+        out = re.sub(r"[\u2014\u2013](\s*)$", r"…\1", out, flags=re.MULTILINE)
+        # Prefer comma for remaining mid-clause dashes; keep spacing tidy.
         out = _EM_DASH_RE.sub(",", out)
         out = re.sub(r"\s+,", ",", out)
         out = re.sub(r",\s*,", ",", out)

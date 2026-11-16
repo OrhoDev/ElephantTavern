@@ -297,7 +297,7 @@ def test_system_contract_matches_tagged_mode():
     from engine.context.prompt_system import compile_system_prompt
 
     tagged = compile_system_prompt("tier3", "Jack Doyle", context={})
-    assert "roster element tag" in tagged
+    assert "roster element tags" in tagged
     assert "Reply with one JSON object only" not in tagged
     assert "hazelnut" not in tagged
 

@@ -11,6 +11,14 @@ def test_em_dash_rewritten():
     assert any(h.startswith("em_dash:") for h in diag["hits"])
 
 
+def test_em_dash_interruption_before_close_tag_becomes_ellipsis():
+    text, diag = lint_narrator_prose("<Kim Pine>it's a—</>")
+    assert "—" not in text
+    assert "it's a…" in text
+    assert ", </>" not in text
+    assert diag["changed"] is True
+
+
 def test_not_x_but_y_stripped():
     text, diag = lint_narrator_prose("It was not anger, but fear that moved her.")
     assert "not anger" not in text.lower()

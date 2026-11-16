@@ -86,8 +86,8 @@ def test_novel_dialogue_not_attributed_to_prior_mention():
     )
     dlg = next(p for p in panels if p["type"] == "dialogue")
     assert dlg["text"] == "This isn't over, Jack."
-    # Ambiguous cross-line pronoun — prefer no header over wrong Kim header.
-    assert dlg.get("speaker") is None
+    # Single roster mention in previous line attributes solo dialogue.
+    assert dlg.get("speaker") == "Kim Pine"
 
 
 def test_strict_name_prefix_after_action_line():

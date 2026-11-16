@@ -47,7 +47,8 @@ def test_content_ready_ndjson_shape_from_panels():
     assert payload["panels"]
 
 
-def test_build_turn_panels_continuation_empty():
+def test_build_turn_panels_continuation_builds_panels():
+    """Continue uses the same panel path — empty panels left wire tags on screen."""
     tc = SimpleNamespace(
         context={"_continuation_turn": True, "characters": ROSTER},
         narration_segments=[{"type": "narration", "text": "More."}],
@@ -55,4 +56,5 @@ def test_build_turn_panels_continuation_empty():
         final_output="More.",
     )
     panels = build_turn_panels_from_narration(tc)
-    assert panels == []
+    assert panels
+    assert any(p.get("type") == "narration" and "More." in str(p.get("text") or "") for p in panels)

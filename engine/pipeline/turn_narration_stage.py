@@ -133,8 +133,13 @@ class NarrationStages:
     def _adopt_tagged_prose(self, raw: str) -> None:
         from engine.context import user_character_label_for_prompt
         from engine.narration_panels.player_speech import enforce_player_speech
+        from engine.narration_panels.speaker_lines import (
+            speaker_lines_to_tagged_prose,
+            text_has_speaker_lines,
+        )
         from engine.narration_panels.tagged_prose import (
             drop_unknown_speaker_spans,
+            format_segments_as_tagged_text,
             tagged_prose_to_segments,
         )
         from engine.narration_panels.tagged_prose_repair import repair_tagged_narrator_raw
@@ -144,6 +149,9 @@ class NarrationStages:
         if not text:
             return
         active_roster = tc.context.get("characters") or []
+        # Older beats used [[Name]] lines; rewrite them to the live wire shape first.
+        if text_has_speaker_lines(text):
+            text = speaker_lines_to_tagged_prose(text, active_roster)
         text, repair_diag = repair_tagged_narrator_raw(
             text,
             active_roster,
@@ -195,6 +203,7 @@ class NarrationStages:
             roster=active_roster,
             player_name=player,
         )
+        doc = strip_defeated_from_narration_document(doc, tc.context)
         from engine.narration_panels.splice import splice_narration_and_dialogue
 
         tc.narration_document = None
@@ -202,7 +211,9 @@ class NarrationStages:
             doc.get("narration") or "",
             doc.get("dialogue") or [],
         )
-        tc.diagnostics["tagged_narration_canonical"] = text
+        tc.diagnostics["tagged_narration_canonical"] = format_segments_as_tagged_text(
+            tc.narration_segments
+        )
         diag = {
             "mode": "tagged_prose",
             "dialogue_count": len(doc.get("dialogue") or []),
@@ -749,4 +760,19 @@ class NarrationStages:
         ).strip()
         tc.final_output = sanitize_kinetic_narration(tc.final_output)
         self._apply_narration_safety_filters()
+
+        # Hand panels to the client as soon as narration is accepted — do not
+        # wait for post_sync bookkeeping (prose lint / social take / sync math).
+        # post_sync may re-emit content_ready if lint rewrites the text.
+        if self.stream_events is not None and str(tc.final_output or "").strip():
+            from engine.pipeline.turn_post_sync import build_turn_panels_from_narration
+
+            early_panels = build_turn_panels_from_narration(tc)
+            if early_panels:
+                tc.panels = list(early_panels)
+                await self._emit_stream_event(
+                    "content_ready",
+                    narration_text=str(tc.final_output or ""),
+                    panels=list(tc.panels),
+                )
 

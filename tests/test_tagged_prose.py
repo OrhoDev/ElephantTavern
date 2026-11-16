@@ -10,6 +10,27 @@ from engine.narration_panels.tagged_prose import (
 ROSTER = [{"name": "Julie Powers"}, {"name": "Kim Pine"}, {"name": "Jack Doyle", "is_player": True}]
 
 
+def test_panels_from_tagged_prose_hides_wire_tags():
+    from engine.narration_panels import panels_from_tagged_prose
+
+    raw = (
+        "Kim watched the sign go by.\n"
+        "<Kim Pine>Park around back.</>\n"
+        "She pulled her mitts off the vent.\n"
+        "<Kim Pine>And listen. If Scott asks, you're just some guy.&</>"
+    )
+    panels = panels_from_tagged_prose(raw, characters=ROSTER)
+    assert panels is not None
+    assert [p["type"] for p in panels] == ["narration", "dialogue", "narration", "dialogue"]
+    assert panels[1]["speaker"] == "Kim Pine"
+    assert panels[1]["text"] == "Park around back."
+    assert panels[3]["text"].startswith("And listen.")
+    blob = " ".join(p["text"] for p in panels)
+    assert "<Kim Pine>" not in blob
+    assert "</>" not in blob
+    assert "&</>" not in blob
+
+
 def test_basic_inline_tags():
     prose = (
         "Kim stays on the futon.\n"
@@ -83,8 +104,27 @@ def test_escaped_history_angle_brackets_stay_in_narration():
     assert segments[1]["type"] == "dialogue"
 
 
+def test_bare_close_uses_the_opening_name():
+    prose = "Kim stays on the futon.\n<Kim Pine>You smell like disinfectant.</>\nShe nods."
+    segments, diag = tagged_prose_to_segments(prose, active_roster=ROSTER)
+    assert not diag.get("warnings")
+    assert segments[1]["type"] == "dialogue"
+    assert segments[1]["speaker"] == "Kim Pine"
+    assert segments[1]["text"] == "You smell like disinfectant."
+
+
 def test_output_contract_lists_roster_tags():
     block = compose_tagged_prose_output_contract(ROSTER, player_name="Jack Doyle")
-    assert "<Kim Pine>" in block
+    assert "<Julie Powers>" in block
+    assert "</>" in block
     assert "Jack Doyle" in block
-    assert "plain prose" in block
+    assert "roster element tags" in block
+
+
+def test_output_contract_requires_scene_update_when_unlocked():
+    block = compose_tagged_prose_output_contract(
+        ROSTER, allow_scene_update=True, player_name="Jack Doyle"
+    )
+    assert "SITE MOVE" in block
+    assert "<scene_update>" in block
+    assert "prose alone" in block.lower() or "Python commits" in block

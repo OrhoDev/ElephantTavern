@@ -72,6 +72,58 @@
         {"role": "player", "content": "Jack Doyle: \"It's Wallace's couch.\""}
       ],
       "turn_frame": "Jack presses a practical question. Kim answers in character."
+    },
+    {
+      "id": "truck_ex_question",
+      "label": "Truck — Kim pressed about Scott's ex",
+      "scene": "Kim's truck, driveway",
+      "user_input": "\"He's got an ex?\"",
+      "history": [
+        {"role": "narrator", "content": "Rain ticks the windshield. Kim Pine keeps both hands on the wheel and doesn't look over."},
+        {"role": "player", "content": "Jack Doyle: \"Kim, what's the deal with Scott?\""},
+        {"role": "narrator", "content": "Kim Pine rolls her jaw once. <Kim Pine>You mean besides the bass and the terrible hair?</> She checks the mirror."},
+        {"role": "player", "content": "Jack Doyle: \"He's got an ex?\""}
+      ],
+      "turn_frame": "Kim is driving. Jack is passenger. Answer in character; keep speech in roster tags.",
+      "roster_override": [
+        {"name": "Kim Pine"},
+        {"name": "Jack Doyle", "is_player": true}
+      ]
+    },
+    {
+      "id": "three_way_door",
+      "label": "Julie and Kim both answer Jack",
+      "scene": "Scott and Wallace's Apartment",
+      "user_input": "\"Okay — who is actually in charge of practice tonight?\"",
+      "history": [
+        {"role": "narrator", "content": "Julie Powers stands in the doorway with a clipboard. Kim Pine is on the couch, sticks across her knees."}
+      ],
+      "turn_frame": "Both Julie and Kim are present and should speak. Jack is the player — do not tag his speech."
+    },
+    {
+      "id": "history_already_tagged",
+      "label": "Prior beat already used </> closes",
+      "scene": "The Rockit",
+      "user_input": "\"So are we packing up or what?\"",
+      "history": [
+        {"role": "narrator", "content": "Kim Pine kicks a cable loop under the monitor.\n<Kim Pine>If Scott shows, tell him the set list changed.</>\nShe doesn't wait for an answer."},
+        {"role": "player", "content": "Jack Doyle: *nods once*"}
+      ],
+      "turn_frame": "Continue the same tagged speech shape. Kim answers Jack.",
+      "roster_override": [
+        {"name": "Kim Pine"},
+        {"name": "Jack Doyle", "is_player": true}
+      ]
+    },
+    {
+      "id": "interrupt_overlap",
+      "label": "Kim cuts Julie off mid-beat",
+      "scene": "Scott and Wallace's Apartment",
+      "user_input": "I stay quiet and let them talk.",
+      "history": [
+        {"role": "player", "content": "Jack Doyle: *leans on the fridge and listens*"}
+      ],
+      "turn_frame": "Julie starts explaining the schedule. Kim interrupts her. Both speak. Jack stays silent in prose, not tagged."
     }
   ]
 }

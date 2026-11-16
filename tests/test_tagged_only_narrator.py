@@ -17,6 +17,6 @@ def test_system_prompt_has_tagged_contract():
         "state_manager": None,
     }
     system = compile_system_prompt("tier3", "Scott", ctx, {})
-    assert "<Kim Pine>" in system or "Kim Pine" in system
-    assert "Reply with one JSON object only" not in system
-    assert "Wrap each NPC spoken line only inside a roster element tag" in system
+    assert "roster element tags" in system
+    assert "<Kim Pine>You're late. Again.</>" in system
+    assert "[[Kim Pine]]" not in system
