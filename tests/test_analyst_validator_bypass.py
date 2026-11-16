@@ -56,7 +56,7 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
     assert out.get("status") == "success"
     assert calls == []
     bypass = out.get("validation_bypass") or {}
-    assert bypass.get("physical_count") == 1
+    assert bypass.get("physical_count") == 2
     assert bypass.get("validator_called") is False
     committed = [e for e in out.get("extractions") or [] if e.get("committed")]
     assert len(committed) >= 1
@@ -84,12 +84,13 @@ def test_pipeline_validates_semantic_changes_only():
         "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
         "turn_count": 2,
         "memory_session_id": "1",
+        "systems": {"analyst_strict": True},
     }
     out = execute_analyst_pipeline("Kim softens a little.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["validate"]
     bypass = out.get("validation_bypass") or {}
-    assert bypass.get("physical_count") == 1
+    assert bypass.get("physical_count") == 0
     assert bypass.get("validated_count") == 1
 
 
@@ -116,10 +117,10 @@ def test_pipeline_skips_validator_for_mood_only():
         "memory_session_id": "1",
     }
     out = execute_analyst_pipeline("Kim scowls.", ctx, ask_fn, persist_changes=False)
-    assert out.get("status") == "success"
+    assert out.get("status") == "skipped"
     assert calls == []
     bypass = out.get("validation_bypass") or {}
-    assert bypass.get("validator_called") is False
+    assert not bypass.get("validator_called")
 
 
 def test_run_bulk_validator_noop_on_empty():

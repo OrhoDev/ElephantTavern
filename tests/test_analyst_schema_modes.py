@@ -38,16 +38,32 @@ def test_social_and_combat_schemas_include_time_skip():
         assert "time_skip" in consts
 
 
-def test_time_skip_schema_includes_elapsed_enum():
-    from engine.analyst.schema import build_extraction_schema
+def test_time_skip_schema_includes_band_enum():
+    from engine.chrono.bands import CHRONO_BAND_IDS
 
     schema = build_extraction_schema("social")
     items = schema["properties"]["changes"]["items"]["anyOf"]
     skip = next(r for r in items if r["properties"]["type"]["const"] == "time_skip")
-    assert "elapsed" in skip["properties"]
-    assert "next_phase" in skip["properties"]["elapsed"]["enum"]
+    assert set(skip["properties"]["band"]["enum"]) == set(CHRONO_BAND_IDS)
 
 
 def test_extraction_types_for_mode():
     assert "vitals_delta" not in extraction_types_for_mode("social")
     assert "vitals_delta" in extraction_types_for_mode("combat")
+    for mode in ("social", "combat"):
+        types = extraction_types_for_mode(mode)
+        assert "combat_state" in types
+        assert "spawn_entity" not in types
+        assert "despawn_entity" not in types
+
+
+def test_schema_keeps_tiny_combat_state_and_omits_cast():
+    for mode in ("social", "combat"):
+        consts = _anyof_consts(build_extraction_schema(mode))
+        assert "combat_state" in consts
+        assert "spawn_entity" not in consts
+        assert "despawn_entity" not in consts
+    schema = build_extraction_schema("social")
+    items = schema["properties"]["changes"]["items"]["anyOf"]
+    combat = next(r for r in items if r["properties"]["type"]["const"] == "combat_state")
+    assert set(combat["properties"]) == {"type", "combat_active", "confidence"}

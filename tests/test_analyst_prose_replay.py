@@ -159,7 +159,7 @@ LEDGER = json.dumps(
 )
 
 
-def test_social_parse_keeps_npc_mood_drops_player_mood():
+def test_social_parse_drops_mood_and_keeps_relation():
     ctx = _roster_context()
     parsed = parse_analyst_extraction(
         REN_ANGER,
@@ -167,7 +167,7 @@ def test_social_parse_keeps_npc_mood_drops_player_mood():
         social_mode=True,
         context=ctx,
     )
-    assert any(row.get("attribute") == "status.mood" and row.get("entity") == "Ren Carver" for row in parsed)
+    assert not any(row.get("attribute") == "status.mood" for row in parsed)
     assert any(row.get("type") == "relation" for row in parsed)
     player = json.dumps(
         {
@@ -214,7 +214,7 @@ def test_ren_anger_pipeline_commits_relation_only(isolated_memory):
         persist_changes=False,
     )
     rows = out.get("extractions") or []
-    assert any(r.get("attribute") == "status.mood" and r.get("committed") for r in rows)
+    assert not any(r.get("attribute") == "status.mood" for r in rows)
     rel = [r for r in rows if r.get("type") == "relation"]
     assert rel and rel[0].get("committed") is True
 
@@ -367,12 +367,12 @@ def test_material_empty_extract_retries_once(isolated_memory):
     assert calls["n"] == 2
     debug = out.get("extract_debug") or {}
     assert debug.get("material_retry") is True
-    moods = [
+    rels = [
         r
         for r in (out.get("extractions") or [])
-        if r.get("attribute") == "status.mood" and r.get("committed")
+        if r.get("type") == "relation" and r.get("committed")
     ]
-    assert moods
+    assert rels
 
 
 def test_existing_relation_is_not_recommitted(isolated_memory):

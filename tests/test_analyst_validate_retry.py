@@ -52,7 +52,13 @@ def test_analyst_does_not_reextract_on_validate_retry_flag():
         text = str(prompt or "")
         if "Extract durable" in text or "TYPE FIELD" in text:
             calls.append("extractor")
-            return (_mood_change(0.7), 0, 0, "")
+            return (
+                '{"changes": [{"type": "attribute", "entity": "Maki", '
+                '"attribute": "location.current", "new_value": "Training hall", "confidence": 0.9}]}',
+                0,
+                0,
+                "",
+            )
         calls.append("other")
         return '{"validations": []}', 0, 0, ""
 

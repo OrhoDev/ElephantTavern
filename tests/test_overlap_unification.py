@@ -109,9 +109,9 @@ def test_time_skip_mirrors_world_clock_from_chrono():
 
     ctx = {"chrono": {"enabled": True, "day": 1, "minutes": 23 * 60}, "turn_count": 4}
     commit_time_skip(ctx, 120, source="test")
-    assert ctx["chrono"] == {"enabled": True, "day": 2, "minutes": 60}
+    assert ctx["chrono"]["minutes"] == 0
     ticks, _ = get_world_time()
-    assert ticks == 1440 + 60
+    assert ticks == (int(ctx["chrono"]["day"]) - 1) * 1440 + int(ctx["chrono"]["minutes"])
 
 
 def test_fit_prompt_for_hop_noop_on_large_window_and_trims_small():

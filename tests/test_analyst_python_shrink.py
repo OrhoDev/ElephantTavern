@@ -16,7 +16,8 @@ def test_dpr_unnamed_attack_does_not_set_combat_active_without_extract():
         diagnostics={},
     )
     dpr = _apply_dpr_to_context(tc)
-    assert dpr["mode"] == "social"
+    assert dpr["mode"] == "combat"
+    assert dpr["kinetic_input"] is True
     assert tc.context.get("combat_active") is not True
 
 
@@ -114,10 +115,10 @@ def test_run_extractor_prompt_omits_python_owned_types():
     )
     prompt = captured.get("prompt") or ""
     low = prompt.lower()
-    assert "\n- spawn_entity" not in low and "use spawn_entity" not in low
-    assert "combat_state" not in low
-    assert "occupancy" not in low
+    assert "spawn_entity" not in low
     assert "despawn_entity" not in low
+    assert "occupancy" not in low
+    assert "combat_state only when this beat clearly starts or ends a fight" in low
     assert "time_skip" in low
 
 
@@ -165,7 +166,7 @@ def test_mood_extract_does_not_require_spawn_entity():
         if "Extract durable" in prompt:
             return (
                 '{"changes": [{"type": "attribute", "entity": "Tollkeep Vane", '
-                '"attribute": "status.mood", "new_value": "wary", "confidence": 0.85}]}',
+                '"attribute": "status.condition", "new_value": "watchful", "confidence": 0.85}]}',
                 0,
                 0,
                 "",

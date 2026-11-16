@@ -271,7 +271,37 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
     assert "signpost" in prompt.lower()
 
 
-def test_analyst_one_extractor_plus_one_bulk_validator():
+def test_deferred_stable_social_still_extracts():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        material_change=False,
+        deferred=True,
+    )
+    assert skip is False
+    assert reason == "analyst_enabled"
+
+
+def test_deferred_strict_still_extracts_stable_turn():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True, "analyst_strict": True},
+        material_change=False,
+        deferred=True,
+    )
+    assert skip is False
+    assert reason == "analyst_strict"
+
+
+def test_deferred_material_turn_still_extracts():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        material_change=True,
+        deferred=True,
+    )
+    assert skip is False
+    assert reason == "analyst_enabled"
+
+
+def test_analyst_extractor_only_unless_strict():
     calls = []
 
     def ask_fn(prompt, system="", **kw):
@@ -293,7 +323,14 @@ def test_analyst_one_extractor_plus_one_bulk_validator():
         "characters": [{"name": "Mira"}, {"name": "Jack"}],
         "turn_count": 2,
         "memory_session_id": "1",
+        "systems": {},
     }
+    out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
+    assert out.get("status") == "success"
+    assert calls == ["extract"]
+
+    calls.clear()
+    ctx["systems"] = {"analyst_strict": True}
     out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["extract", "validate"]
@@ -328,12 +365,6 @@ def test_player_mood_is_dropped_npc_mood_commits():
         "memory_session_id": "1",
     }
     out = execute_analyst_pipeline("Jack stamps his feet in the cold.", ctx, ask_fn, persist_changes=False)
-    by_entity = {
-        str(row.get("entity") or ""): row
-        for row in (out.get("extractions") or [])
-        if isinstance(row, dict)
-    }
-    assert by_entity["Jack"]["committed"] is False
-    assert by_entity["Jack"]["flag"] == "player_mood_owned"
-    assert by_entity["Kim Pine"].get("flag") != "player_mood_owned"
+    assert out.get("status") == "skipped"
+    assert (out.get("extractions") or []) == []
     assert calls[0] == "extract"

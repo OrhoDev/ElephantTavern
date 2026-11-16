@@ -14,12 +14,13 @@ def test_rejects_micro_status_keys():
       "changes": [
         {"type": "attribute", "entity": "Maki", "attribute": "status.jaw_position", "new_value": "tense", "confidence": 1.0},
         {"type": "attribute", "entity": "Maki", "attribute": "status.eye_movement", "new_value": "tracking", "confidence": 1.0},
-        {"type": "attribute", "entity": "Maki", "attribute": "status.mood", "new_value": "hostile", "confidence": 0.9}
+        {"type": "attribute", "entity": "Maki", "attribute": "status.mood", "new_value": "hostile", "confidence": 0.9},
+        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "Hall", "confidence": 0.9}
       ]
     }"""
     parsed = parse_analyst_extraction(raw)
     assert len(parsed) == 1
-    assert parsed[0]["attribute"] == "status.mood"
+    assert parsed[0]["attribute"] == "location.current"
 
 
 def test_rejects_absurd_location():
@@ -98,9 +99,9 @@ def test_physical_bypass_for_location_and_inventory():
     assert _skip_validator_llm(inv, None) is True
 
 
-def test_mood_always_requires_validator_even_when_confident():
+def test_mood_uses_physical_bypass_under_thin_analyst():
     ext = {"type": "attribute", "attribute": "status.mood", "confidence": 0.95}
-    assert _skip_validator_llm(ext, None) is False
+    assert _skip_validator_llm(ext, None) is True
 
 
 def test_filter_attributes_for_prompt_drops_micro_status():
@@ -111,7 +112,7 @@ def test_filter_attributes_for_prompt_drops_micro_status():
         "technique.smoke-step.level": 2,
     }
     filtered = filter_attributes_for_prompt(attrs)
-    assert "status.mood" in filtered
+    assert "status.mood" not in filtered
     assert "vitals.hp" in filtered
     assert "technique.smoke-step.level" in filtered
     assert "status.jaw_position" not in filtered

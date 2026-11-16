@@ -21,7 +21,7 @@ def test_dynamic_schema_entity_and_attribute_enums():
     arm = _attribute_arm(schema)
     assert arm["properties"]["entity"].get("enum") == ["Kim Pine"]
     attr_enum = arm["properties"]["attribute"].get("enum") or []
-    assert "status.mood" in attr_enum
+    assert "status.mood" not in attr_enum
     assert "inventory.sword" in attr_enum
 
 

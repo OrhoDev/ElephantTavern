@@ -627,7 +627,7 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     live_ctx["turn_count"] = 6
     threads[0]()
     status = kim["state"]["status"]
-    assert status["mood"] == "angry"
+    assert status["mood"] == "calm"
     assert status["stance"] == "wary"
     assert kim["location"]["current"] == "Kitchen"
     assert live_ctx["scene"] == "Hall"
@@ -706,7 +706,7 @@ def test_forward_send_keeps_a_newer_scene(monkeypatch):
         turn_no=5,
     )
     threads[0]()
-    assert kim["state"]["status"]["mood"] == "angry"
+    assert kim["state"]["status"]["mood"] == "calm"
     assert kim["location"]["current"] == "Hall"
     assert live_ctx["scene"] == "Street"
 

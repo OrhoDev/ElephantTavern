@@ -30,7 +30,7 @@ sm = StateManager(world_name="standalone", enable_retriever=False)
 player = {
     "name": "Jordan Reed", "character_id": "jordan_reed", "is_player": True,
     "appearance": "Travel cloak, mud-caked boots.",
-    "psychology_and_rp": "Practical, dry humor under stress.",
+    "personality": "Practical, dry humor under stress.",
     "goals": ["survive the crossing"], "speech_style": "Short, concrete sentences.",
     "example_dialogue": [{"speaker": "Jordan Reed", "text": "Toll first. Questions later."}],
     "base_techniques": ["caldera-sprint"],
@@ -41,7 +41,7 @@ player = {
 mira = {
     "name": "Mira Ashford", "character_id": "mira_ashford",
     "appearance": "Scout leathers, ash-filter mask at her belt.",
-    "psychology_and_rp": "Careful scout; measures words; protective of ash-lung patients.",
+    "personality": "Careful scout; measures words; protective of ash-lung patients.",
     "goals": ["keep the Chapel quiet", "avoid Guild notice"], "enemies": [],
     "combat_behavior": "Opens distance; uses Caldera Sprint to break contact.",
     "speech_style": "Low voice, clipped; rarely jokes.",
@@ -57,7 +57,7 @@ mira = {
 ren = {
     "name": "Ren Carver", "character_id": "ren_carver",
     "appearance": "Market apron, brass scale.",
-    "psychology_and_rp": "Restless merchant; hears every rumor twice.",
+    "personality": "Restless merchant; hears every rumor twice.",
     "goals": ["keep the stall open"], "enemies": [],
     "combat_behavior": "Runs or bargains; does not fight.",
     "speech_style": "Fast talk; market cadence.",
