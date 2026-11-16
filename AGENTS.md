@@ -66,6 +66,7 @@ Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/ru
 | Narration parse / panels | `engine/narration_panels/` |
 | Narrator wire-format A/B | `scripts/narration_format_ab.py`, `docs/architecture/NARRATION_FORMAT_SCORECARD.md` |
 | Narration pacing / lint | `engine/narration_panels/pacing.py` (shim: `engine/narration_pacing.py`) |
+| History prefix / epoch compact | `engine/turn_history.py`, `docs/architecture/NARRATOR_HISTORY_PREFIX.md` |
 | Providers | `engine/providers/` (shim: `engine/engine_*.py`) |
 | Library CRUD | `engine/library/` (shim: `engine/library_*.py`) |
 | Import / cards / chats | `engine/importing/` (shim: `engine/chat_import.py`, etc.) |

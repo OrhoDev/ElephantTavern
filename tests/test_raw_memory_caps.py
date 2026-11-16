@@ -38,7 +38,9 @@ def test_apply_token_budget_uses_row_cap_history_turns_times_two(monkeypatch):
     ctx = {"history": _history_rows(20), "token_economy": {}}
     apply_token_budget(ctx)
     assert ctx["max_his_size"] == 24
-    assert len(ctx["history"]) == 24
+    # 40 rows over a 24-row cap: one epoch keeps about half, not a 1-row slide.
+    assert len(ctx["history"]) == 12
+    assert ctx["history"][0]["content"].startswith("beat 14 ")
     assert ctx["token_economy"]["max_history_turns"] == 12
     assert ctx["token_economy"]["episodic_snippet_max_chars"] == 900
 
@@ -107,14 +109,14 @@ def test_build_prompt_history_honors_twelve_turn_budget(monkeypatch):
         scene="Truck",
         mode="api",
     )
-    ctx["history"] = _history_rows(16)
-    ctx["turn_count"] = 16
+    ctx["history"] = _history_rows(12)
+    ctx["turn_count"] = 12
     prompt = build_prompt(ctx, "Where did we agree to stop next?")
     summary = summarize_prompt_memory(ctx, assembled_prompt=prompt)
     hist_block = extract_tag_block(prompt, _HISTORY_RE)
     assert summary["max_his_size_rows"] == 24
-    assert "beat 4" in hist_block
-    assert "beat 0" not in hist_block
+    assert "beat 0" in hist_block
+    assert "beat 11" in hist_block
     assert ctx.get("_last_prompt_memory_debug") is not None
 
 

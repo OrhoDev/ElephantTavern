@@ -65,6 +65,8 @@ In tables below, **SHIM** / **BARREL** / **AGGREGATOR** label those roles.
 | Prompt overrides | `engine/prompt_overrides.py` | SQLite prose over `library.yaml` |
 | Budget / hard cap | `engine/prompt_budget.py` | |
 | Markup helpers | `engine/prompt_markup.py` | |
+| Live history / epoch compact | `engine/turn_history.py` | Append-only until `compact_live_history` |
+| Why history stopped sliding | [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md) | Plain-language cache note |
 
 ---
 

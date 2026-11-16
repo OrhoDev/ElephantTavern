@@ -192,13 +192,11 @@ def _char_to_narrator_block(
         stance = _character_scene_stance_line(character, ctx)
         if stance:
             lines.append(f"**Scene stance:** {stance}")
-    psychology = _expand_profile_text(
-        character.get("psychology_and_rp") or character.get("personality") or ""
-    )
-    if psychology:
-        if not opening and len(psychology) > 420:
-            psychology = _truncate_at_word_boundary(psychology, 420)
-        lines.append(f"**Psychology:** {psychology}")
+    personality = _expand_profile_text(character.get("personality") or "")
+    if personality:
+        if not opening and len(personality) > 420:
+            personality = _truncate_at_word_boundary(personality, 420)
+        lines.append(f"**Personality:** {personality}")
     if not is_npc_profile and not omit_voice_examples:
         if use_full_example:
             example_full = character_example_dialogue_for_prompt(
@@ -254,7 +252,7 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
 
 
 def _visible_history_beat_count(context: dict) -> int:
-    """Story beats represented in the rolling ``history`` tail (player rows, capped)."""
+    """Story beats actually sitting in live ``history`` (player rows)."""
     history = context.get("history") or []
     if not history:
         return 0
@@ -266,19 +264,8 @@ def _visible_history_beat_count(context: dict) -> int:
         if history_entry_role(entry, index=i) == ROLE_PLAYER
     )
     if beats <= 0:
-        beats = max(1, (len(history) + 1) // 2)
-    te = context.get("token_economy") if isinstance(context.get("token_economy"), dict) else {}
-    pack = te.get("_context_pack") if isinstance(te.get("_context_pack"), dict) else {}
-    try:
-        cap = int(pack.get("history_turns") or 0)
-    except (TypeError, ValueError):
-        cap = 0
-    if cap <= 0:
-        try:
-            cap = max(1, int(context.get("max_his_size") or 5) // 2)
-        except (TypeError, ValueError):
-            cap = 1
-    return min(beats, cap)
+        return max(1, (len(history) + 1) // 2)
+    return beats
 
 
 def history_window_turn_numbers(context: dict) -> list[int]:
@@ -811,7 +798,7 @@ def build_now_read(
 ) -> str:
     """One now-read from live place, clock, weather, bags, and statuses.
 
-    Character cards keep voice and psychology. This block is the only bag and
+    Character cards keep voice and personality. This block is the only bag and
     status channel, including social and romance turns.
     """
     ctx = context or {}

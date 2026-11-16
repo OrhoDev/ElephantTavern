@@ -142,8 +142,10 @@ def add_to_history(context, message):
             hist.append(ingest_player_turn(text))
         else:
             hist.append(ingest_narrator_turn(text))
-    if len(hist) > context["max_his_size"]:
-        hist.pop(0)
+    if len(hist) % 2 == 0:
+        from engine.turn_history import compact_live_history
+
+        compact_live_history(context)
 
 
 def set_pending_turn(
@@ -271,6 +273,11 @@ def commit_episodic_for_pending_turn(context) -> bool:
 
     user = str(pending.get("user_input") or "").strip()
     narr = str(pending.get("narration") or "").strip()
+    from engine.continuation import is_continuation_turn
+
+    # Sentinel must not land in FTS / embeddings (pollutes later recall).
+    if is_continuation_turn(user):
+        user = ""
     if not _episodic_turn_content_complete(user, narr):
         return False
 

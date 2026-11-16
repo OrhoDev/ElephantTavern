@@ -77,6 +77,21 @@ def _split_inline_screenplay(text: str) -> str:
     ).strip()
 
 
+def history_narration_as_tagged_prose(text: str) -> str:
+    """Replay leftover ``[[Name]]`` beats as ``<Name>words</>`` for the live contract."""
+    raw = str(text or "").strip()
+    if not raw:
+        return raw
+    from engine.narration_panels.speaker_lines import (
+        speaker_lines_to_tagged_prose,
+        text_has_speaker_lines,
+    )
+
+    if text_has_speaker_lines(raw):
+        return speaker_lines_to_tagged_prose(raw)
+    return raw
+
+
 def history_narration_as_output_shape(text: str) -> str:
     """Show a stored screenplay turn as the marker JSON the narrator must emit next.
 
@@ -105,6 +120,59 @@ def history_narration_as_output_shape(text: str) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def history_epoch_keep_rows(cap: int, current: int) -> int:
+    """Newest rows to keep after an epoch compact. Even, about half the cap."""
+    try:
+        cap_i = int(cap)
+        cur = int(current)
+    except (TypeError, ValueError):
+        return 0
+    if cap_i < 2 or cur <= cap_i:
+        return cur
+    half = max(2, cap_i // 2)
+    keep = max(2, half - (half % 2))
+    if keep >= cur:
+        keep = max(2, cur - 2)
+        keep = keep - (keep % 2)
+        keep = max(2, keep)
+    return keep
+
+
+def compact_live_history(context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Drop a chunk of oldest live history when over ``max_his_size``.
+
+    Append-only between compacts so a byte-prefix cache can reuse the
+    transcript. Dropped rows are not summarized; episodic SQLite still
+    has them if they were committed. No-op when the list fits the cap.
+    """
+    if not isinstance(context, dict):
+        return {"compacted": False, "reason": "no_context"}
+    hist = context.get("history")
+    if not isinstance(hist, list):
+        return {"compacted": False, "reason": "no_history"}
+    try:
+        cap = int(context.get("max_his_size") or 0)
+    except (TypeError, ValueError):
+        cap = 0
+    rows = len(hist)
+    if cap < 2 or rows <= cap:
+        debug = {"compacted": False, "rows": rows, "cap": cap, "reason": "within_cap"}
+        context["_history_compact"] = debug
+        return debug
+    keep = history_epoch_keep_rows(cap, rows)
+    dropped = rows - keep
+    context["history"] = hist[-keep:]
+    debug = {
+        "compacted": True,
+        "dropped_rows": dropped,
+        "kept_rows": keep,
+        "cap": cap,
+        "reason": "epoch",
+    }
+    context["_history_compact"] = debug
+    return debug
 
 
 def format_role_tagged_history(
@@ -136,6 +204,8 @@ def format_role_tagged_history(
         if norm["role"] == ROLE_NARRATOR:
             if align_structured:
                 content = history_narration_as_output_shape(content)
+            else:
+                content = history_narration_as_tagged_prose(content)
             blocks.append(
                 f"<narrator_response>{neutralize_prompt_markup(content)}</narrator_response>"
             )

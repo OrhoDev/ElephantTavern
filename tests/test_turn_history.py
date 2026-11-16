@@ -9,6 +9,7 @@ from engine.turn_history import (
     check_narration_repetition,
     format_role_tagged_history,
     history_narration_as_output_shape,
+    history_narration_as_tagged_prose,
     ingest_narrator_turn,
     ingest_player_turn,
     select_pacing_directive,
@@ -38,6 +39,18 @@ def test_format_role_tagged_history_align_structured():
     out = format_role_tagged_history(hist, align_structured=True)
     assert '"narration"' in out
     assert "Kim Pine:" not in out.split("narration")[0]
+
+
+def test_format_role_tagged_history_rewrites_bracket_lines():
+    hist = [
+        ingest_narrator_turn("The truck slowed.\n[[Kim Pine]] Yeah. He's got an ex."),
+    ]
+    out = format_role_tagged_history(hist)
+    assert "[[Kim Pine]]" not in out
+    assert "&lt;Kim Pine&gt;Yeah. He's got an ex.&lt;/&gt;" in out
+    assert "<Kim Pine>Yeah. He's got an ex.</>" in history_narration_as_tagged_prose(
+        "[[Kim Pine]] Yeah. He's got an ex."
+    )
 
 
 def test_format_role_tagged_history_legacy_strings():
