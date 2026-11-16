@@ -170,41 +170,47 @@ given one in order to be charged.
 
 ### 2b. Occupancy encounters
 
-Python applies unambiguous *site* travel in **player input only** (`enter the burger joint`, `walk into`,
-`head to`, `get to the venue`, `park at`, `arrive at`, …) through `commit_scene_move` (`engine/location/travel.py`)
-to live `context["scene"]` and the **session player's** `location.current` *before* occupancy.
-Narrator prose is **not** scanned for travel regex scene commits (NPC/crowd verbs must not drag the HUD).
-Travel verbs only **detect** a move. Python commits a destination only when it is an
-authored catalog / session node, an allowlisted interior room, an allowlisted venue
-or dwelling (`diner`, `street`, `venue`, `club`, `apartment`, `house`, …), or a short
-proper-noun site name. First visit registers on `context["session_locations"]` (same
-idea as session items/techniques unlocking during play). Clauses and atmosphere NPs
-(`a long moment`, idioms like `head in rebellion`) do not become `scene`. `register_session_location`
-must succeed or `commit_scene_move` is a no-op. Player scene commits that should
-run occupancy (`/location`, API `body.scene`, god scene, tier-A, safety net, analyst
-player follow) use `commit_scene_with_side_effects` or `apply_scene_side_effects`
-after `commit_scene_move`.
-Bathrooms, doors, booths, and hallways of the
-current place are **not** transfers (`should_skip_location_transfer`). Habitable
-rooms (kitchen, bedroom, office, living room) **do** update `scene` / the HUD
-(displayed as `Site, Room` when nested); occupancy still treats sibling rooms as
-`same_site` under the parent. Signposts, **lane**, **path**, **alley** (generic), and "on the way" / "way back"
+Player-line travel verbs (`enter the burger joint`, `walk into`, `head to`, `get to the
+venue`, …) **cue** relocation only (`cue_player_site_relocation` /
+pre-narration tier-A). They do **not** commit live `context["scene"]` before the
+narrator runs — metaphors like “walking into Scott's mess together” must not mint
+HUD place. Catalog / venue-hint extracts become a named SITE MOVE target; other
+extracts (or vague travel language) cue vague SITE MOVE (“Exact site name”).
+Authoritative place writes are narrator `<scene_update>`, slash `/location`, and
+god location. Python commits via `commit_scene_move` when those fire; occupancy
+side effects run **after** that commit (`apply_scene_side_effects`).
+Narrator prose is **not** scanned for travel-regex scene commits (NPC/crowd verbs
+must not drag the HUD). Acceptable destinations are authored catalog / session
+nodes, allowlisted interiors, venue/dwelling hints (`diner`, `street`, `venue`,
+`club`, `apartment`, `house`, …) — not atmosphere / metaphor NPs (`a long moment`,
+`mess together`). `register_session_location` must succeed or `commit_scene_move`
+is a no-op. Bathrooms, doors, booths, and hallways of the current place are **not**
+transfers (`should_skip_location_transfer`). Habitable rooms (kitchen, bedroom,
+office, living room) **do** update `scene` / the HUD (displayed as `Site, Room`
+when nested); occupancy still treats sibling rooms as `same_site` under the parent.
+Signposts, **lane**, **path**, **alley** (generic), and "on the way" / "way back"
 fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (diners, sidewalks, named markets) are registered on `context["session_locations"]` —
-session-scoped nodes, not `worlds/*/locations.json`. Occupancy still
-only injects catalogued occupants. On a macro site change it drops inject locals
-of the departed site and `/spawn` arrivals there. People already with the player
-stay unless the extract places them elsewhere or the line names them as left
-behind (`sync_cast_on_player_site_change`). A missing location row is not a
-departure. Interior `same_site` moves do not clear the cast.
+session-scoped nodes, not `worlds/*/locations.json`. On a macro site change
+occupancy drops inject locals of the departed site and `/spawn` arrivals there.
+People already with the player stay unless the extract places them elsewhere or
+the line names them as left behind (`sync_cast_on_player_site_change`). A missing
+location row is not a departure. Interior `same_site` moves do not clear the cast.
 
-A player-line walk updates the scene before narration, including when the
-analyst will run. That preflight move is soft: occupancy runs, and the player's
-`location.current` stays for the analyst. If the extract commits a place, that
-place wins. If it does not, soft-travel finalize stamps the player on the scene
-the walk already set. Narrator `scene_update` still cannot invent a destination
-the player line did not establish. Outdoor and weather prose is not a location.
-`/location` and a locked scene stay command writers.
+Soft-travel finalize may stamp the player's `location.current` after analyst when
+the soft cue still matches the committed scene. Prose alone does not move the HUD.
+A bare kind (`cafe`, `road`) reuses the session's existing site of that kind on
+narrator `scene_update` (meal-site hints include cup/coffee so Second Cup counts as
+a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
+attaches world-roster characters only; unknown roles are dropped. When a place
+commits, roster names already in the player line are attached the same way even if
+the narrator omitted `<present>`. A macro `scene_update` that would leave the
+current site is refused when this turn did not cue a player relocation
+(`_narrator_site_move_cued`); soft metaphor cues must not veto a real narrator
+venue. On a non-move / refused-relocate beat, `<present>` is a **remain** set:
+Python keeps those roster names and despawns other scene NPCs (party split).
+Compound labels that prefix a catalog site (e.g. `Chaos Theatre - back alley`)
+canonicalize to that site. `/location` and a locked scene stay command writers.
 **Unified resolve** (`engine/location/resolve.py::resolve_turn_scene_move`) picks one scene
 commit per turn when nothing committed yet: narrator `scene_update`
 label, then analyst player `location.current`, then player-line travel only when
@@ -216,22 +222,25 @@ runs from ESE only when the scene was not already committed this turn. Redundant
 `location.current` on the same turn is dropped (`scene_already_committed`). Diagnostics
 record `location_resolve` with proposals and winner. Deferred analyst evaluates location/time on the
 full turn in the background worker.
-`engine/presence/occupancy.py::try_schedule_encounter` then runs after preflight and before any
-narrator prompt is built. Occupancy fires on a *site* change, not every room change:
-the site is the root of the `locations.json` parent tree (a leaf with no parent is
-its own site; sibling rooms share the parent). Belonging walks that tree, so a
-character in North Corner counts at Ember Market. Roster anchors use `location`,
-`work_location`, and `home_location` (any may match the destination site; restore
-prefers `location` → `work_location` → `home_location` on drop). Matching occupants
-are moved onto
-the active roster, then `context["pending_encounter"]` is set. Authored locals of
-the previous site are removed first. `build_prompt` renders
-that as an `<encounter>` block plus rule `0b` in the user turn frame (never the
-cached system prompt), telling the narrator to write an arrival that is already true
-and to introduce nobody else. The flag is cleared in `_stage_post_turn_sync`.
+`engine/presence/occupancy.py::try_schedule_encounter` runs after a place **commit**
+(and may also check same-site when preflight finds no cue). Occupancy fires on a
+*site* change, not every room change: the site is the root of the `locations.json`
+parent tree (a leaf with no parent is its own site; sibling rooms share the parent).
+**Arrival eligibility** is off-scene available world cast (chance / priority / cap /
+cooldown) — not “home/work matches this venue.” Authored `location` /
+`work_location` / `home_location` are worldbuilding tools for **restore-on-drop**
+and off-stage randomness (so characters are not frozen in a random bar after a
+party); restore prefers `location` → `work_location` → `home_location` on drop.
+Injected occupants are moved onto the active roster, then
+`context["pending_encounter"]` is set. Prior-site inject locals are removed first.
+`build_prompt` renders that as an `<encounter>` block plus rule `0b` in the user
+turn frame (never the cached system prompt), telling the narrator to write an
+arrival that is already true and to introduce nobody else. The flag is cleared in
+`_stage_post_turn_sync`.
 
-Code decides both who and whether: `combat_active` blocks arrivals, cooldown via
-`systems.encounter_cooldown_turns`, cap via `systems.encounter_max_arrivals`,
+Code decides both who and whether: `combat_active` blocks arrivals. The default
+`systems.encounter_cooldown_turns` is 0, so a site change can inject on the next
+turn. A saved non-zero cooldown still skips. Cap via `systems.encounter_max_arrivals`,
 optional per-character `encounter_chance` (deterministic roll; default 1), and
 `systems.encounters` can turn the whole
 mechanism off (default off for Character DM). Diagnostics may include `eligible`,
@@ -239,7 +248,7 @@ mechanism off (default off for Character DM). Diagnostics may include `eligible`
 occupancy-injected locals of the old site. Walking Kitchen → Living Room is
 `same_site` and does not spawn. There is no room-adjacency graph.
 `_encounter_last_location` is stamped when an arrival is applied, when the skip
-reason is `same_site`, or when there are `no_authored_occupants`. Combat and
+reason is `same_site`, or when the pool is empty (`empty_pool`). Combat and
 cooldown blocks do not mark the site seen, so the same site can still arrive after
 the fight ends.
 
@@ -284,7 +293,9 @@ also injected for the narrator (`hard_rules_narrator_block`) for prose that was 
 code-blocked. `code_referee` still runs earlier for cannot-act checks.
 
 Eligible **NPC intent** runs through `_stage_parallel_referee_intent` when combat DPR
-has two or more acting NPCs (`_should_skip_intent`). Social DPR skips intent.
+has sticky `combat_active` **or** a named technique **and** two or more acting NPCs
+(`_should_skip_intent`). Kinetic-only combat mode (false strike match, no sticky fight)
+skips intent. Social DPR skips intent.
 
 Legacy referee prompt fields (world_rules NCE slice for referee-only context) are
 not built on the turn path.
@@ -340,8 +351,9 @@ state, fans out retrieval lanes, and assembles tagged narrator input.
 The prompt includes:
 
 - Stable system kernel, protocols, style, and one narration reply shape.
-  Live narrator format is **tagged prose only** (`<Roster Name>spoken line</Roster Name>`
-  inline with staging; `tagged_prose_repair` normalizes screenplay, broken tags, and a
+  Live narrator format is **tagged prose only** (`<Roster Name>spoken line</>`
+  inline with staging; bare `</>` close, named close still parses; `tagged_prose_repair`
+  normalizes screenplay, broken tags, HTML-escaped closes, leftover `[[Name]]` lines, and a
   quoted line whose speaker is one person here, before segments/panels). Marker JSON is for intent/analyst/import, not the narrator reply.
   `<prose_markers>` describes how to read the player's `<user_action>`, not how to write
   the reply. Voice samples and dialogue-bank lines are rendered as `[Name] words`; history
@@ -462,9 +474,10 @@ The narrator receives a roster-aware JSON Schema built by
 6. Splices narration and dialogue into legacy display text (`narration_text` on each turn).
    The storybook **panel** layout and beat-panel stream events are **retired**; the play UI
    renders prose from `narration_text` (streaming uses `chunk` / `stream_clear` NDJSON only).
-   Optional `scene_update` in the JSON document (or a prose `<scene_update>` tag when structured
-   output is off) commits macro site changes at narration time; analyst `location.current`
-   gap-fills when travel regex and narrator both omit a player move (single resolve in post-sync).
+   Optional `scene_update` (JSON field or `<scene_update>` tag) commits a named or
+   reused site at narration time. `<present>` spawns roster names on that site.
+   Analyst `location.current` gap-fills when travel regex and narrator both omit a
+   player move (single resolve in post-sync).
 
 `structured_narration_enabled(context)` (`narration_panels/schemas.py`) is the
 single switch for the request schema, the system `<output_contract>` (marker +
@@ -525,27 +538,22 @@ They are proposals: replay, episodic search, and the narrator prompt do not
 read them. Keep re-validates one narrative row (attribute, relation, milestone,
 secret discovery, lore invalidation) and applies it through the ledger at the
 current turn. Combat, vitals, time skips, spawns, and itinerary stay in the
-archive with no Keep. Dismiss records a decision only. There is no bulk-validator
-LLM and no pre-extract durable gate.
+archive with no Keep. Dismiss records a decision only. The bulk-validator LLM runs only when
+`systems.analyst_strict` is on. There is no pre-extract durable gate.
 
 Before extract, `_should_skip_analyst` skips only a slash command that never
-narrated (`command_mode`), or an explicit Analyst-off freeze (`ledger_frozen`,
-which the play sheet names). Strict mode still extracts. Continuation,
-narration-quality, and the material-state regex are not gates. Speech-only
-social beats skip only when `systems.analyst_fast_path` is on
-(`social_take_speech`). The default is extract every narrated turn. That regex
-(`analyst_material` on the turn) is observability only. A same-turn regenerate
+narrated (`command_mode`), an explicit Analyst-off freeze (`ledger_frozen`,
+which the play sheet names), or speech-only social beats when opt-in
+`systems.analyst_fast_path` is on (`social_take_speech`). All other narrated
+turns — including deferred social banter — always run the analyst so regex
+misses never drop state changes. Continuation is not a gate. A same-turn regenerate
 clears `_analyst_last_turn` and extracts again. The stamp is written when the
 extract is launched, so a second send does not start another extract for the
-same in-flight turn. Material signals (combat, spawn,
-resolved DO/BEAT intent, impact events, travel/place-shift language) remain
-documented for diagnostics, not for skipping. Everyday nouns that are the current venue or a room inside it
-(booth, diner, bathroom, door mentioned while already at the burger joint) are **not**
-material; they used to force an analyst round-trip on every social beat.
-Eating collocations ("took a bite", "gave him a look") and "agreed" are also
-not material. Invitations ("next week?", "I should be free on Thursday") are
-not material and must not skip the clock. Diagnostics record
-`analyst_material` (`hit` / `reason`).
+same in-flight turn. `_turn_has_material_state_signal` is kept as diagnostic
+telemetry (`analyst_material` `hit` / `reason`), not as a skip gate. Everyday
+nouns that are the current venue or a room inside it (booth, diner, bathroom,
+door mentioned while already at the burger joint), eating collocations, and
+invitations are still marked non-material in diagnostics.
 Tone is not extracted. Banter should return `{"changes":[]}`. Elapsed story time is an
 analyst `time_skip` row with a canonical **band id** (`morning`, `evening`, … from
 `engine/chrono/bands.py`), optional `day_delta`, and optional `weekday` — never
@@ -645,8 +653,10 @@ Also wired into extract (via roster/schema blocks, not duplicated narrator promp
 
 It proposes typed changes such as vitals (residual injury only), attributes,
 relations, milestones, `secret_discover` (authored secret audiences), `lore_invalidate`
-(NCE mute by catalog id), agenda completion, and itinerary/time skips. Freeform
-`knowledge.*` attributes are not secret discovery.
+(NCE mute by catalog id), agenda completion when agendas exist, a one-bit
+`combat_state` (emit only when the beat clearly starts or ends a fight), and
+itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.
+Freeform `knowledge.*` attributes are not secret discovery.
 Python resolves entities, applies confidence/allowlist rules, validates changes,
 and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
 clock skips, sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
@@ -721,16 +731,25 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   under the parent. Python registers sites on
   `context["session_locations"]` and moves the live scene; it does not write
   `locations.json`. Occupancy still only injects catalogued occupants.
-- `spawn_entity` applies only an authored world-roster key that occupancy already
-  scheduled (`context["_turn_allowed_spawns"]`) or that the player summoned with
-  `/spawn`. Prose arrival alone is not enough. Unresolved names are dropped
-  (`entity_not_in_scene`); the play path does not mint entities.
+- `spawn_entity` is not an extractor type. Python injects it after a committed
+  `location.current` when the turn names that person (`engine/presence/arrival.py`),
+  and occupancy or `/spawn` may schedule `context["_turn_allowed_spawns"]`.
+  A narrator `<present>` tag is the same spawn path for roster names the beat
+  puts on site (`engine/presence/narrator_cast.py`). When a place commits,
+  roster names already in the player line are attached the same way. Prose
+  arrival alone without a place commit is not enough. Unresolved names are
+  dropped (`entity_not_in_scene`); the play path does not mint entities.
+  `despawn_entity` stays a command / site-travel path, not an extract proposal.
+  `combat_state` from the extractor is a boolean proposal; Python still owns
+  sticky apply.
 
 Narrator text is not a state channel for roster, inventory, location, or HP.
 `[SYS_COMMAND]` and rogue `/damage` / `/heal` lines in narration are stripped
 from display and never applied; combat HP uses Python `resolve_and_apply_combat_vitals`
-before analyst, and player `/damage` `/heal` only in command mode. `<scene_update>` is ignored unless the location index is empty or
-`resolve_location_node` matches.
+before analyst, and player `/damage` `/heal` only in command mode. `<scene_update>` commits a catalog name or an acceptable session site. A bare
+kind reuses the existing same-kind venue on player travel and narrator updates.
+`<present>` and player-named roster attach spawn only resolved roster names.
+Locked scenes, interiors, and waypoints are still refused.
 
 The extractor prompt uses a compact type list plus a minimal anonymous shape
 example; Python allowlists remain authoritative. Output shape stays
@@ -911,13 +930,28 @@ BM25-first fill. Retrieved episodic text remains untrusted prompt data. Each hit
 pasted **raw** up to `episodic_snippet_max_chars` from the Models token budget (default
 1200), not a paraphrase or rolling summary.
 
+`<memory_context>` may open with `[FACTS]` before `[EPISODIC]`. A spoken
+off-scene name adds a short packet from that person's Studio card:
+appearance, personality, background, and their own public relationship
+rows (at most six). People in the room also contribute their public note
+about that person. Other cards that merely mention them stay out. A live
+ledger line for the same pair replaces the card line. Secrets stay out.
+At most two named people are packed per turn. Fact lines are not fused
+into the turn RRF and do not become simulation truth. World lore still
+arrives only when its own key matches.
+
 **Short-term continuity (no session brief):** The narrator’s recent beats are the raw
-`<history>` block (player + narrator rows for the last `history_turns` from token budget,
-stored as `max_his_size = history_turns × 2` rows). Episodic RRF adds older turns as
-capped raw excerpts. Caps come from Models settings; `engine/model_context.py` only
-**clamps down** on small context windows (≤8192). There is no rolling session brief,
-summarizer lane in the narrator prompt, or Analyst turn-picker that scans the full
-campaign log—offline FTS/vector pointer lookup stays the discovery path for older beats.
+`<history>` block (player + narrator rows). `max_his_size = history_turns × 2` is a
+**compact trigger**, not a per-turn clip. Rows append until the list goes over that
+cap; then `compact_live_history` drops about half the oldest rows in one epoch and
+appends again. That keeps a byte-prefix cache (DeepSeek and other concat providers)
+from breaking every turn. Dropped beats are not LLM-summarized; episodic RRF still
+adds older turns as capped raw excerpts. Caps come from Models settings;
+`engine/model_context.py` only **clamps down** on small context windows (≤8192).
+There is no rolling session brief, summarizer lane in the narrator prompt, or Analyst
+turn-picker that scans the full campaign log—offline FTS/vector pointer lookup stays
+the discovery path for older beats. Plain-language note:
+[`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
 
 Do not replace FTS with vectors. Exact names, IDs, item terms, and chronology still
 benefit from lexical retrieval. A later comparison can add a bounded reranker on top
@@ -1019,9 +1053,11 @@ is the world head: canon, relations, secrets, cast, logic constraints, and pins.
 The **volatile tail** is `<history>`, `<now>`, per-turn retrieval (referenced
 entities, memory, recall, immediate lore, story objects, the turn-0 starting
 scenario, style steering), and `<turn_frame>` (regen nonce, avoid-draft lines,
-current user action). History stays append-only, so a byte-prefix cache can still
-reuse the earlier transcript; it sits outside the Anthropic and Gemini breakpoint
-because those caches are whole blocks and the transcript changes every turn.
+current user action). Live `<history>` is append-only until an epoch compact
+(`compact_live_history`); a byte-prefix cache can reuse the earlier transcript
+between those drops. Anthropic and Gemini still cache only the world head
+because those caches are whole blocks and the newest turn always changes the
+tail. See [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
 Combat status rendered inside `<active_entities>` still changes the head during
 a fight. The assembled string returned to callers is unchanged
 (`stable + volatile`). Parts are stored on `context["_narrator_prompt_parts"]` for

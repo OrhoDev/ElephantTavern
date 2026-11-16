@@ -362,9 +362,10 @@ RAG blob:
 
 Episodic memory, session recall, and intent witnessed memory all exclude the turns
 already quoted in `<history>` (`history_window_turn_numbers` counts **player beats**
-in the rolling tail, capped by context-pack `history_turns` — not raw `max_his_size`
-entry rows), so the model never receives the same beat twice. Mid-session turns
-outside that tail remain episodic-eligible (no “dead zone” between history and SQLite).
+actually sitting in the live list after epoch compact — not a second sliding
+`history_turns` clip), so the model never receives the same beat twice. Mid-session
+turns outside that list remain episodic-eligible (no “dead zone” between history
+and SQLite). See [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
 
 Each turn’s BM25/semantic query uses an enriched **`memory_query`** (scene display,
 last narrator line, current player text) and a broader **`recall_query`** (roster +
@@ -478,7 +479,7 @@ and commits only the kept take. Discarded swipes restore
 
 Pacing is code-side: no arrival while `combat_active`, cap via
 `systems.encounter_max_arrivals` (default 2), cooldown via
-`systems.encounter_cooldown_turns` (default 8). Combat and cooldown still drop
+`systems.encounter_cooldown_turns` (default 0). Combat and a non-zero cooldown still drop
 occupancy locals of the old site; they only block inject. Last-seen is stamped on
 applied arrivals, `no_authored_occupants`, `chance_miss`, or `same_site` — not when
 combat or cooldown blocked. The `systems.encounters` flag gates
