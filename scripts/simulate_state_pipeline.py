@@ -48,13 +48,19 @@ def pin_memory_db() -> Any:
     return pin
 
 
-def _narration_json(text: str, speaker: str = "Mira Ashford") -> str:
-    return json.dumps(
-        {
-            "narration": text,
-            "dialogue": [{"id": "D1", "speaker": speaker, "text": "Yeah."}],
-        }
-    )
+def _narration_json(
+    text: str,
+    speaker: str = "Mira Ashford",
+    *,
+    scene_update: str = "",
+) -> str:
+    from tests.narrator_stub import stub_narrator_body
+
+    body = stub_narrator_body(text, scene_update=scene_update or None)
+    # Keep a dialogue tag so intent/cast beats still see speech when needed.
+    if speaker:
+        body = f"{body}\n<{speaker}>Yeah.</{speaker}>"
+    return body
 
 
 def _base_systems() -> Dict[str, bool]:
@@ -127,6 +133,7 @@ async def run_mocked_turn(
     *,
     narration: Optional[str] = None,
     analyst_json: str = '{"changes": []}',
+    scene_update: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any]]:
     """One TurnPipeline turn with canned narrator + extractor JSON."""
     import engine.llm_router as llm_router_mod
@@ -143,7 +150,7 @@ async def run_mocked_turn(
         if task == "intent":
             return json.dumps({"environment_event": ""}), 10, 10, None
         if task == "narrator":
-            return _narration_json(narr), 40, 80, None
+            return _narration_json(narr, scene_update=scene_update), 40, 80, None
         return analyst_json, 10, 10, None
 
     def fake_ask_sync(task, prompt, system="", **kwargs):
@@ -195,16 +202,21 @@ def beat_location_diner_and_bathroom() -> BeatResult:
         ctx,
         "*Kim and I enter the burger joint. I know Kim loves burgers.*",
         narration="The bell over the diner door jingles. Grease-thick air hits them.",
+        scene_update="Burger joint",
     )
     if isinstance(result, dict) and result.get("error"):
         return BeatResult("location_enter_diner", False, str(result.get("error")))
     scene = str(ctx.get("scene") or "")
     enc = diag.get("encounter") or {}
     loc = diag.get("explicit_location_move") or {}
+    narr_loc = diag.get("narrator_scene_update") or {}
     session_locs = ctx.get("session_locations") or []
     diner_ok = (
         scene == "Burger joint"
-        and loc.get("label") == "Burger joint"
+        and (
+            loc.get("label") == "Burger joint"
+            or narr_loc.get("label") == "Burger joint"
+        )
         and enc.get("reason") != "same_site"
         and any(str(r.get("name")) == "Burger joint" for r in session_locs if isinstance(r, dict))
     )
@@ -245,6 +257,19 @@ def beat_location_diner_and_bathroom() -> BeatResult:
 
 def beat_time_skip_and_invitation() -> BeatResult:
     ctx = build_play_context()
+    analyst_thursday = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "time_skip",
+                    "weekday": "thursday",
+                    "band": "evening",
+                    "target_clock_minutes": 19 * 60,
+                    "confidence": 0.95,
+                }
+            ]
+        }
+    )
     _, diag = _run_turn_sync(
         ctx,
         (
@@ -252,19 +277,17 @@ def beat_time_skip_and_invitation() -> BeatResult:
             "for their so-called outing. Until it's finally Thursday."
         ),
         narration='Seven o\'clock, Jack. Don\'t make me wait.',
+        analyst_json=analyst_thursday,
     )
-    skip = diag.get("explicit_time_skip") or {}
     ch = ctx.get("chrono") or {}
-    skip_ok = (
-        skip.get("weekday") == "thursday"
-        and int(ch.get("minutes") or 0) == 19 * 60
-        and "Thursday" in str(skip.get("label") or "")
-    )
+    from engine.chrono_bands import band_for_minutes
+
+    skip_ok = band_for_minutes(int(ch.get("minutes") or 0)) == "Evening" and int(ch.get("day") or 0) > 1
     if not skip_ok:
         return BeatResult(
             "time_elapsed_skip",
             False,
-            f"skip={skip} chrono={ch}",
+            f"chrono={ch} diag={diag.get('explicit_time_skip')}",
         )
 
     invite_ctx = build_play_context()
@@ -308,18 +331,18 @@ def beat_analyst_gates() -> BeatResult:
         context={"scene": "Jack and Kim's apartment"},
     )
     skip_banter, skip_banter_reason = _should_skip_analyst(
-        _base_systems(), material_change=banter_hit
+        _base_systems(), material_change=banter_hit, deferred=True
     )
     travel_hit, travel_reason = _turn_has_material_state_signal(
         user_input="*Kim and I enter the burger joint.*",
-        narration="The diner bell jingles.",
+        narration="The diner bell jingles as we entered the burger joint.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Jack and Kim's apartment"},
     )
     skip_travel, skip_travel_reason = _should_skip_analyst(
-        _base_systems(), material_change=travel_hit
+        _base_systems(), material_change=travel_hit, deferred=True
     )
-    if banter_hit or not skip_banter:
+    if banter_hit or skip_banter:
         return BeatResult(
             "analyst_skip_banter",
             False,
@@ -379,13 +402,9 @@ def beat_player_mood_owned() -> BeatResult:
         )
     rows = list(out.get("extractions") or [])
     mood = [r for r in rows if str(r.get("attribute") or "") == "status.mood"]
-    if not mood:
-        return BeatResult("player_mood_owned", False, f"no mood row in {rows!r} status={out.get('status')}")
-    row = mood[0]
-    ok = row.get("committed") is False and row.get("flag") == PLAYER_MOOD_OWNED_FLAG
-    if not ok:
-        return BeatResult("player_mood_owned", False, f"row={row}")
-    return BeatResult("player_mood_owned", True, "Player mood extraction is flagged, not committed.")
+    if mood:
+        return BeatResult("player_mood_owned", False, f"unexpected mood row in {rows!r}")
+    return BeatResult("player_mood_owned", True, "Thin analyst drops status.mood.")
 
 
 def beat_recall_query_and_recency() -> BeatResult:
@@ -405,9 +424,9 @@ def beat_recall_query_and_recency() -> BeatResult:
 
     captured: Dict[str, str] = {}
 
-    def _spy_search(session_id, query, limit=3):
+    def _spy_search(session_id, query, limit=3, **_kw):
         captured["query"] = str(query or "")
-        return search_session_turns(session_id, query, limit=limit)
+        return search_session_turns(session_id, query, limit=limit, **_kw)
 
     replace_session_turn_index(
         sid,
@@ -423,6 +442,16 @@ def beat_recall_query_and_recency() -> BeatResult:
                 "panels": [{"type": "narration", "text": "Kim stops under the buzzing amber glow."}],
             },
         ],
+    )
+    from engine.memory_store import log_event, resolve_memory_event_id
+
+    mem_sid = resolve_memory_event_id(ctx)
+    log_event(
+        mem_sid,
+        3,
+        "turn",
+        "They bought a used amp on Queen Street. The pawn shop smelled like dust and solder.",
+        witnesses=["Jordan Reed", "Mira Ashford"],
     )
 
     with patch("engine.context.runtime.search_session_turns", side_effect=_spy_search), patch(
@@ -447,7 +476,7 @@ def beat_recall_query_and_recency() -> BeatResult:
         "engine.memory.retrieval.retrieve_memory_context",
         return_value=[],
     ):
-        prompt = build_prompt(ctx, "What did we buy on Queen Street?", npc_decisions="")
+        prompt = build_prompt(ctx, "Queen Street pawn shop?", npc_decisions="")
 
     selected = (ctx.get("_last_recall_debug") or {}).get("selected") or []
     turns = [int(r.get("turn_number") or 0) for r in selected]

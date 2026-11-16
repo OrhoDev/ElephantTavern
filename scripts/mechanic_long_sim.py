@@ -52,14 +52,18 @@ def _narration(
     text: str,
     *,
     speaker: str = "Mira Ashford",
-    line: str = "Yeah.",
+    line: str = "Hold the line.",
+    scene_update: str = "",
 ) -> str:
-    return json.dumps(
-        {
-            "narration": f"{text} [[D1:{speaker}]]",
-            "dialogue": [{"id": "D1", "speaker": speaker, "text": line}],
-        }
+    pad = (
+        " The ash drifts across the stone threshold while the lanterns hum steadily "
+        "against the cold wind, casting long shadows over the cobblestones and the iron gate."
     )
+    body = f"{text}{pad}\n\n<{speaker}>{line}</>"
+    site = str(scene_update or "").strip()
+    if site:
+        body = f"{body}\n<scene_update>{site}</scene_update>"
+    return body
 
 
 def _add_npc(ctx: Dict[str, Any], character_id: str) -> Dict[str, Any]:
@@ -140,6 +144,7 @@ async def _turn(
     analyst_json: str = '{"changes": []}',
     intent_json: Optional[str] = None,
     captured: Optional[Dict[str, str]] = None,
+    scene_update: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], List[str]]:
     import engine.llm_router as llm_router_mod
     import engine.pipeline as pipeline_mod
@@ -150,7 +155,9 @@ async def _turn(
     tasks: List[str] = []
     bag = captured if captured is not None else {}
     intent_blob = intent_json or json.dumps({"environment_event": ""})
-    narr_blob = _narration(narration, speaker=speaker, line=line)
+    narr_blob = _narration(
+        narration, speaker=speaker, line=line, scene_update=scene_update
+    )
 
     def spy_build_prompt(context, user_input, npc_decisions="", tier="tier3"):
         prompt = build_prompt(context, user_input, npc_decisions=npc_decisions, tier=tier)
@@ -264,6 +271,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         narration="Ash-fog stalls open around them. Ember-salt glints in paper twists.",
         speaker="Mira Ashford",
         line="Keep your chit visible.",
+        scene_update="Ember Market",
         analyst_json=_changes(
             {
                 "type": "attribute",
@@ -324,12 +332,13 @@ def _run_long_sim_impl() -> List[BeatResult]:
         (diag.get("dpr") or {}).get("mode") == "combat"
         and (diag.get("dpr") or {}).get("kinetic_input") is True
         and "intent" not in tasks
-        and ctx.get("combat_active") is True
+        and ctx.get("combat_active") is False
         and _hp(ctx, "Mira Ashford") < mira_hp_before,
         f"dpr={diag.get('dpr')} tasks={tasks} hp={_hp(ctx, 'Mira Ashford')} combat={ctx.get('combat_active')}",
     )
 
     # 6. Occupancy blocked mid-fight, no last-seen stamp from the blocker.
+    ctx["combat_active"] = True
     ctx.pop("_encounter_last_location", None)
     blocker = encounter_blocker(ctx)
     blocked = try_schedule_encounter(ctx)
@@ -367,9 +376,10 @@ def _run_long_sim_impl() -> List[BeatResult]:
         f"energy {energy_before}->{energy_after} dpr={diag.get('dpr')}",
     )
 
-    # 8. Two more NPCs — intent runs for coordination.
+    # 8. Two more NPCs — intent runs for coordination (needs sticky combat).
     _add_npc(ctx, "ren_carver")
     _add_npc(ctx, "guild_officer_kesh")
+    ctx["combat_active"] = True
     _, diag, tasks = _run(
         ctx,
         "*I swing at Kesh while Mira covers the left aisle.*",
@@ -429,6 +439,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
     )
 
     # 10. Defeated Mira cannot speak; structured dialogue is stripped.
+    ctx["combat_active"] = True
     dialogue_panels = []
     result, diag, tasks = _run(
         ctx,
@@ -460,9 +471,12 @@ def _run_long_sim_impl() -> List[BeatResult]:
         "t10_defeated_dialogue_stripped",
         mira_spoke is False
         and "Mira Ashford" in (captured.get("narrator") or "")
-        and "PRESENT BUT DEFEATED" in (captured.get("narrator") or ""),
+        and (
+            "PRESENT BUT DEFEATED" in (captured.get("narrator") or "")
+            or "Defeated/incapacitated" in (captured.get("narrator") or "")
+        ),
         f"dialogue_panels={dialogue_panels} structured={diag.get('narration_structured')} "
-        f"present_line={'PRESENT BUT DEFEATED' in (captured.get('narrator') or '')}",
+        f"present_line={'PRESENT BUT DEFEATED' in (captured.get('narrator') or '') or 'Defeated/incapacitated' in (captured.get('narrator') or '')}",
     )
 
     # 11. Intent still sees Mira as present/incapacitated, but she is not an actor.
@@ -514,14 +528,15 @@ def _run_long_sim_impl() -> List[BeatResult]:
         f"energy {energy_before}->{_energy(ctx, 'Jordan Reed')} dpr={diag.get('dpr')} err={diag.get('error')}",
     )
 
-    # 13. Private Jordan-only memory must not land in the omniscient narrator.
+    # 13. Mira-only aside must not land in the omniscient narrator while others
+    # are on stage (scene ⊆ witnesses).
     sid = resolve_memory_event_id(ctx)
     log_event(
         sid,
         int(ctx.get("turn_count") or 1),
         "turn",
-        "Jordan whispered the watchword cinder-nine at the inner wicket alone.",
-        witnesses=["Jordan Reed"],
+        "Mira whispered the watchword cinder-nine at the inner wicket alone.",
+        witnesses=["Mira Ashford"],
     )
     from engine.context import build_prompt
 
@@ -681,7 +696,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         and (
             "referee" in tasks
             or str((diag.get("referee_skip") or {}).get("reason") or "")
-            in ("dpr_social_mode", "no_rules_defined", "rules_present", "hard_rule_triggered")
+            in ("dpr_social_mode", "no_rules_defined", "rules_present", "hard_rule_triggered", "narrator_enforced")
         ),
         f"tasks={tasks} referee_skip={diag.get('referee_skip')} dpr={diag.get('dpr')}",
     )

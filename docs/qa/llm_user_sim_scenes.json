@@ -1,0 +1,34 @@
+{
+  "recorded_at_utc": "2026-11-02T12:36:52.548206+00:00",
+  "source": "scripts/llm_user_sim.py",
+  "model": "deepseek-flash",
+  "scenes": [
+    "gate",
+    "palace",
+    "streetcar"
+  ],
+  "usd_this_window": 0.01681359,
+  "reports": [
+    {
+      "scene_id": "gate",
+      "fixture": "Ashfall / Jordan Reed / Guild Officer Kesh / Crossing Gate / memory on",
+      "beats_completed": 10,
+      "usd_this_window": 0.00574263,
+      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261102_123250_gate.jsonl"
+    },
+    {
+      "scene_id": "palace",
+      "fixture": "Scott world / Jack Doyle / Kim Pine / Lee's Palace / memory on",
+      "beats_completed": 10,
+      "usd_this_window": 0.0054167,
+      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261102_123250_palace.jsonl"
+    },
+    {
+      "scene_id": "streetcar",
+      "fixture": "Scott world / Jack Doyle / Ramona Flowers / Toronto Streetcar / memory on",
+      "beats_completed": 10,
+      "usd_this_window": 0.00565426,
+      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261102_123250_streetcar.jsonl"
+    }
+  ]
+}
