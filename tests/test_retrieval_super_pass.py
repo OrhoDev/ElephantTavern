@@ -57,7 +57,7 @@ def test_retrieve_memory_bm25_thin_fuses_semantic():
             include_graph=False,
         )
     mock_sem.assert_called_once()
-    assert [r["id"] for r in out] == [1, 2, 3]
+    assert [r["id"] for r in out] == [1, 2]
     assert out[0]["source"] == "bm25"
     assert out[1]["source"] == "semantic"
     assert out[0]["fusion_score"] >= out[1]["fusion_score"]

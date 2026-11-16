@@ -119,17 +119,21 @@ def test_normalize_session_scope_drops_malformed_segments():
     assert normalize_session_scope(None) == []
 
 
-def test_recall_turns_drop_when_the_scene_did_not_witness_them():
+def test_recall_turns_require_full_scene_witnesses():
     ctx = _branch_context("solo", 3)
     eid = normalize_memory_event_id("solo", ctx)
     log_event(eid, 1, "turn", "Jordan and Mira argued openly", witnesses=["Jordan", "Mira"])
     log_event(eid, 2, "turn", "Jordan whispered to the smuggler", witnesses=["Jordan"])
+    log_event(eid, 3, "turn", "Scott alone elsewhere", witnesses=["Scott"])
 
+    # Full-scene chapel stays; Jordan-only aside drops while Mira is present.
     allowed = scene_public_turn_numbers(
-        [1, 2], session_id=eid, scene_names=["Jordan", "Mira"]
+        [1, 2, 3], session_id=eid, scene_names=["Jordan", "Mira"]
     )
-
     assert allowed == {1}
+
+    # Scott-only event when Scott is absent stays out.
+    assert 3 not in allowed
 
 
 def test_recall_turns_without_an_event_row_are_dropped():

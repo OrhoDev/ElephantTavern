@@ -39,6 +39,16 @@ from engine.location import (
     build_session_snapshot_text,
     collect_scene_character_locations,
 )
+from engine.continuation import is_continuation_turn
+from engine.memory.campaign_facts import (
+    build_subject_query,
+    clip_fact_text,
+    facts_for_prompt,
+    last_player_line as _last_player_line,
+    packet_subjects_for_turn,
+    resolve_fact_subjects,
+    roster_names,
+)
 from engine.memory_store import (
     get_entity_ids_by_names,
     get_location_parent_map,
@@ -74,6 +84,11 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     recall, and dialogue bank on the same turn.
     """
     user_text = str(user_input or "").strip()
+    from engine.continuation import is_continuation_turn
+
+    # Keep the sentinel out of episodic / recall / NCE query strings.
+    if is_continuation_turn(user_text):
+        user_text = ""
     npc_text = str(npc_decisions or "").strip()
     roster_names = " ".join(
         str(c.get("name") or "").strip() for c in (active_sorted or []) if isinstance(c, dict) and c.get("name")
@@ -151,6 +166,9 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         if _budget is not None
         else 24000,
     )
+    from engine.turn_history import compact_live_history
+
+    compact_live_history(context)
     if _budget is not None:
         _budget = budget_for_pack(_budget, _pack)
     _pb_t0 = time.monotonic()
@@ -255,6 +273,49 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     if user_char:
         allowed_for_user = user_char.get("base_techniques", []) + user_char.get("state", {}).get("unlocked_techniques", [])
 
+    _fact_scene_names = [
+        str(c.get("name") or "").strip()
+        for c in (context.get("characters") or [])
+        if isinstance(c, dict) and str(c.get("name") or "").strip()
+    ]
+    _fact_last_narr = _last_narrator_narration_string(context.get("history") or [])
+    _fact_pending = context.get("_pending_turn")
+    if isinstance(_fact_pending, dict):
+        _fact_pending_text = str(_fact_pending.get("narration") or "").strip()
+        if _fact_pending_text:
+            _fact_last_narr = _fact_pending_text
+    _resolved_subjects = resolve_fact_subjects(
+        user_input,
+        _fact_last_narr,
+        roster_names(getattr(state, "characters", None) or {}),
+        _fact_scene_names,
+        previous_player_line=_last_player_line(context.get("history") or []),
+    )
+    _cont = is_continuation_turn(user_input) or is_continuation_turn(context)
+    # Non-continue turns always refresh sticky subjects (including clear-to-empty).
+    # Continue keeps the last named beat via packet_subjects_for_turn remembered list.
+    if not _cont:
+        if _resolved_subjects:
+            context["_named_packet_subjects"] = list(_resolved_subjects)
+        else:
+            context.pop("_named_packet_subjects", None)
+    elif _resolved_subjects:
+        context["_named_packet_subjects"] = list(_resolved_subjects)
+    _fact_subjects = packet_subjects_for_turn(
+        _resolved_subjects,
+        context.get("_named_packet_subjects"),
+        continuation=_cont,
+    )
+    _subject_line = "" if _cont else user_input
+    _subject_query = build_subject_query(_subject_line, _fact_subjects)
+    _fact_rows = facts_for_prompt(context, _subject_query, _fact_subjects)
+    _fact_lines: list[str] = []
+    for _fact in _fact_rows:
+        _fact_text = clip_fact_text(str(_fact.get("text") or ""))
+        if not _fact_text:
+            continue
+        _fact_lines.append(f"- {neutralize_prompt_markup(_fact_text)}")
+
     _mem_session = (context.get("memory_session_id") or "").strip()
     _mem_k = te.get("memory_top_k")
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
@@ -301,8 +362,15 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         _mem_total = max(_mem_k_i, 5)
         _primary = str(retrieval_plan.get("primary_query") or "").strip()
         _recent_q = str(_mem_query or "").strip()
+        _bm25_current = _primary or _subject_query
 
-        def _search_window(query: str, debug_out: dict) -> list:
+        def _search_window(
+            query: str,
+            debug_out: dict,
+            *,
+            semantic_query: str | None = None,
+            allow_embed: bool = True,
+        ) -> list:
             if not query:
                 return []
             return retrieve_memory_context(
@@ -318,15 +386,21 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 scene_names=_scene_names,
                 session_scope=_mem_scope or None,
                 exclude_turn_nos=_hist_exclude,
-                allow_embed=True,
+                allow_embed=allow_embed,
+                semantic_query=semantic_query,
             )
 
         _current_dbg: dict = {}
         _recent_dbg: dict = {}
-        _current_hits = _search_window(_primary, _current_dbg)
+        _current_hits = _search_window(
+            _bm25_current or _subject_query or _primary,
+            _current_dbg,
+            semantic_query=_subject_query or _primary,
+            allow_embed=True,
+        )
         _recent_hits = []
-        if _recent_q and _recent_q != _primary:
-            _recent_hits = _search_window(_recent_q, _recent_dbg)
+        if _recent_q and _recent_q != (_subject_query or _primary):
+            _recent_hits = _search_window(_recent_q, _recent_dbg, allow_embed=False)
         def _injectable_rows(hits: list) -> list:
             by_turn = filter_episodic_hits_for_prompt(hits)
             rows = []
@@ -406,10 +480,24 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
                 continue
             shown = neutralize_prompt_markup(_truncate_at_word_boundary(cleaned, _snippet_cap))
             _epi_lines.append(f"- Turn {turn_no}: {shown}")
-        if _epi_lines:
-            memory_block = "<memory_context>\n[EPISODIC]\n" + "\n".join(_epi_lines) + "\n</memory_context>\n"
-        else:
-            memory_block = ""
+    else:
+        _epi_lines = []
+
+    _memory_parts: list[str] = []
+    if _fact_lines:
+        _memory_parts.append(
+            "[FACTS]\n"
+            "The name before the arrow is whose record the line is.\n"
+            "Those lines are that person's public record for this beat. "
+            "Do not invent extra named people, groups or factions, or relationship "
+            "claims about them unless they already appear in [FACTS], <history>, or "
+            "character cards already in this prompt.\n"
+            + "\n".join(_fact_lines)
+        )
+    if _epi_lines:
+        _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_lines))
+    if _memory_parts:
+        memory_block = "<memory_context>\n" + "\n".join(_memory_parts) + "\n</memory_context>\n"
     else:
         memory_block = ""
 
@@ -421,11 +509,18 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     mem_dbg = {
         "mode": _mem_lane_dbg.get("mode") or "rrf",
         "session_id": _mem_session,
-        "query_preview": str(
-            (_mem_broaden_dbg.get("query_preview_after") if _mem_broaden_dbg.get("broadened") else None)
-            or retrieval_plan.get("memory_query")
-            or ""
-        )[:160],
+        "query_preview": str(_subject_query or retrieval_plan.get("primary_query") or "")[:160],
+        "fact_count": len(_fact_lines),
+        "fact_subjects": list(_fact_subjects),
+        "facts": [
+            {
+                "kind": row.get("kind") or "",
+                "score": row.get("score"),
+                "snippet": str(row.get("text") or "").strip().replace("\n", " ")[:180],
+            }
+            for row in _fact_rows[:8]
+            if str(row.get("text") or "").strip()
+        ],
         "hit_count": len(_mem_hits),
         "bm25_candidates": int(_mem_lane_dbg.get("bm25_candidates") or 0),
         "semantic_candidates": int(_mem_lane_dbg.get("semantic_candidates") or 0),
@@ -920,7 +1015,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
 
     hist = format_role_tagged_history(
         context.get("history") or [],
-        max_entries=context["max_his_size"],
         player_label=user_cn,
         align_structured=False,
     )
@@ -930,9 +1024,11 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     brevity_hit = bool(last_narration) and check_narration_chunk_brevity(last_narration)
     if check_narration_repetition(context.get("history") or []) or brevity_hit:
         pacing_directive = select_pacing_directive(context)
+        context["_force_narration_few_shot"] = True
         if brevity_hit:
             context["_narration_brevity_reprime"] = True
     else:
+        context.pop("_force_narration_few_shot", None)
         context.pop("_narration_brevity_reprime", None)
     from engine.story_objects import render_story_objects_block
 
@@ -978,7 +1074,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     from engine.continuation import (
         continuation_directive_block,
         format_continuation_user_action,
-        is_continuation_turn,
         time_cut_directive_block,
     )
 
@@ -1045,6 +1140,72 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         else ""
         )
 
+    site_move_rule = ""
+    # Default: no relocation cue this turn (clears a sticky True from a prior beat).
+    if isinstance(context, dict):
+        context["_narrator_site_move_cued"] = False
+    try:
+        from engine.session_locks import is_location_locked
+
+        _loc_locked = is_location_locked(context)
+    except Exception:
+        _loc_locked = True
+    if not _loc_locked and not is_continuation_turn(context):
+        _soft_site = str(context.get("_soft_travel_label") or "").strip()
+        _pending_cue = str(context.get("_pending_site_cue") or "").strip()
+        _vague_cued = bool(context.get("_vague_site_move_cued"))
+        _established_site = ""
+        try:
+            from engine.location import turn_establishes_place
+
+            _established_site = str(turn_establishes_place(user_input, context) or "").strip()
+        except Exception:
+            _established_site = ""
+        _vague_travel = bool(
+            re.search(
+                r"(?ix)\b(?:"
+                r"roll(?:s|ed|ing)?\s+toward"
+                # Locomotion head-toward — not "tilt my head toward her".
+                # Stacked fixed-width lookbehinds (Python re forbids variable-width).
+                r"|(?<!my )(?<!his )(?<!her )(?<!your )(?<!their )(?<!our )(?<!the )"
+                r"head(?:s|ed|ing)?\s+(?:over|out|to|for|toward|towards)"
+                r"|on\s+(?:our|my)\s+way"
+                r"|toward(?:s)?\s+the\s+(?:venue|place|club|bar|house)"
+                r"|to\s+the\s+venue"
+                r"|let'?s\s+go\b"
+                r"|we(?:'re|\s+are)\s+going\b"
+                r"|drive\s+to|walk\s+to|arrive(?:s|d)?"
+                r"|pull(?:s|ed|ing)?\s+up"
+                r")\b",
+                str(user_input or ""),
+            )
+        )
+        _named_target = ""
+        try:
+            from engine.location.session import is_named_site_cue
+
+            for candidate in (_soft_site, _established_site, _pending_cue):
+                if candidate and is_named_site_cue(candidate, context):
+                    _named_target = candidate
+                    break
+        except Exception:
+            _named_target = _soft_site if _soft_site else ""
+        if _named_target:
+            context["_narrator_site_move_cued"] = True
+            site_move_rule = (
+                f"0s. SITE MOVE (required): This turn arrives at {_named_target}. "
+                f"After the prose, append exactly <scene_update>{_named_target}</scene_update> "
+                "on its own line. Python commits the place from that tag.\n"
+            )
+        elif _vague_travel or _vague_cued or _pending_cue or _established_site:
+            context["_narrator_site_move_cued"] = True
+            site_move_rule = (
+                "0s. SITE MOVE (required): This turn relocates. After the prose, append "
+                "<scene_update>Exact site name</scene_update> on its own line "
+                "(a named place from the beat — not 'the venue' or 'outside'). "
+                "Python commits the place from that tag; prose alone is not enough.\n"
+            )
+
     from engine.director import (
         build_social_stage,
         format_social_stage_block,
@@ -1105,6 +1266,16 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
     _pb_ms["total_ms"] = int((time.monotonic() - _pb_t0) * 1000)
     context["_prompt_build_ms"] = _pb_ms
 
+    tech_rejection = context.pop("_turn_technique_rejection", None)
+    tech_rejection_rule = ""
+    if isinstance(tech_rejection, dict) and tech_rejection.get("reason"):
+        _t_name = str(tech_rejection.get("tech") or "the technique").strip()
+        _t_reason = str(tech_rejection.get("reason") or "").strip()
+        tech_rejection_rule = (
+            f"0a. TECHNIQUE BLOCKED: {_t_reason} Narrate the attempt to use {_t_name} "
+            "failing or fizzling; do not land its effect.\n"
+        )
+
     from engine.secrets import narrator_secret_lines
 
     _regen_active = regen_nonce is not None and str(regen_nonce).strip()
@@ -1123,7 +1294,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
             f"{_forbidden_speak_line(user_cn)}"
         )
         turn_frame_rules = (
-            f"{player_directive_rule}{encounter_rule}{social_stage_rule_line}{opening_guidance_rule}{time_cut_directive}"
+            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{social_stage_rule_line}{opening_guidance_rule}{time_cut_directive}"
             f"1. Honor{(' <scene_social_map> and' if str(scene_social_map or '').strip() else '')} <user_action>.\n"
             f"2. {length_hint}\n"
             f"3. {compact_cast_line(context)}\n"
@@ -1140,7 +1312,8 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         )
         _style_rule_n = "3" if _has_rule_2 else "2"
         turn_frame_rules = (
-            f"{player_directive_rule}{encounter_rule}{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
+            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
             f"{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}"
             f"{npc_dialogue_rule}{prose_variety_rule}{decision_rule}"
             f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"

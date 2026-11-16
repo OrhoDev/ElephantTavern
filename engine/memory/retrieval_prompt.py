@@ -348,28 +348,32 @@ def _retrieve_memory_context_legacy_fill(
     session_scope: Sequence[Any] | None = None,
     exclude_turn_nos: Sequence[Any] | None = None,
     allow_embed: bool = True,
+    semantic_query: Optional[str] = None,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
+    semantic_text = str(semantic_query or "").strip() or str(query or "")
     results: list[dict] = []
     seen_ids: set = set()
     semantic: list[dict] = []
     bm25: list[dict] = []
 
     if _has_episodic_scope(session_id, session_scope):
+        # Over-fetch before scene-public filter so later arrivals do not empty the pool.
+        _pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
         bm25 = _filter_scene_public_rows(
             prepare_episodic_lane(
                 search_events_bm25(
                     query,
                     session_id,
-                    limit=limit_per_source,
+                    limit=_pool,
                     current_turn=current_turn,
                     decay_rate=decay_rate,
                     session_scope=session_scope,
                 )
             ),
             scene_names,
-        )
+        )[:limit_per_source]
         for r in bm25:
             key = _episodic_fuse_id(r)
             if key is None or key in seen_ids:
@@ -385,9 +389,9 @@ def _retrieve_memory_context_legacy_fill(
                 prepare_episodic_lane(
                     _filter_semantic(
                         _search_semantic_safe(
-                            query,
+                            semantic_text,
                             session_id,
-                            limit=limit_per_source,
+                            limit=_pool,
                             config=config,
                             session_scope=session_scope,
                             current_turn=current_turn,
@@ -397,7 +401,7 @@ def _retrieve_memory_context_legacy_fill(
                     )
                 ),
                 scene_names,
-            )
+            )[:limit_per_source]
             for r in semantic:
                 key = _episodic_fuse_id(r)
                 if key is None or key in seen_ids:
@@ -446,9 +450,14 @@ def retrieve_memory_context(
     session_scope: Sequence[Any] | None = None,
     exclude_turn_nos: Sequence[Any] | None = None,
     allow_embed: bool = True,
+    semantic_query: Optional[str] = None,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
+
+    ``semantic_query`` is the string embedded for the vector eye. It defaults
+    to ``query``. Callers pass the short subject line here and keep scene
+    prose on ``query`` for keyword search only.
 
     Reciprocal rank fusion orders canonical play beats ``(session_id, turn_number)``
     so a BM25 milestone pointer and a sqlite-vec turn hit collapse to one quote.
@@ -484,8 +493,10 @@ def retrieve_memory_context(
             session_scope=session_scope,
             exclude_turn_nos=exclude_turn_nos,
             allow_embed=allow_embed,
+            semantic_query=semantic_query,
         )
 
+    semantic_text = str(semantic_query or "").strip() or str(query or "")
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
     if _has_episodic_scope(session_id, session_scope):
         bm25 = _filter_scene_public_rows(
@@ -505,7 +516,7 @@ def retrieve_memory_context(
             prepare_episodic_lane(
                 _filter_semantic(
                     _search_semantic_safe(
-                        query, session_id, limit=pool, config=config, session_scope=session_scope,
+                        semantic_text, session_id, limit=pool, config=config, session_scope=session_scope,
                         current_turn=current_turn,
                         allow_embed=allow_embed,
                     ),

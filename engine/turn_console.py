@@ -195,6 +195,7 @@ def _format_memory(mem: Any) -> List[str]:
     lines = [
         "  memory: "
         f"hits={mem.get('hit_count', 0)} "
+        f"facts={mem.get('fact_count', 0)} "
         f"mode={mem.get('mode') or '?'} "
         f"bm25={mem.get('bm25_candidates', 0)} "
         f"sem={mem.get('semantic_candidates', 0)} "
@@ -203,6 +204,17 @@ def _format_memory(mem: Any) -> List[str]:
     q = str(mem.get("query_preview") or "").strip()
     if q:
         lines.append(f"    query: {_clip(q, 160)}")
+    subjects = [str(name).strip() for name in (mem.get("fact_subjects") or []) if str(name).strip()]
+    if subjects:
+        lines.append(f"    subjects: {_clip(', '.join(subjects), 160)}")
+    for fact in (mem.get("facts") or [])[:8]:
+        if not isinstance(fact, dict):
+            continue
+        snip = _clip(fact.get("snippet") or "", 140)
+        if not snip:
+            continue
+        kind = str(fact.get("kind") or "fact").strip() or "fact"
+        lines.append(f"    · fact={kind} {snip}")
     for hit in (mem.get("hits") or [])[:6]:
         if not isinstance(hit, dict):
             continue

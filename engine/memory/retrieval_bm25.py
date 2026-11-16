@@ -93,12 +93,33 @@ def exclude_turn_numbers(
     return kept
 
 
+_FTS_STOPWORDS = frozenset({
+    "and", "or", "not", "near",
+    "the", "that", "this", "these", "those", "with", "for", "from",
+    "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+    "was", "were", "are", "been", "being", "have", "had", "has", "did", "does",
+    "can", "could", "would", "should", "will", "you", "your", "yours",
+    "she", "her", "hers", "his", "him", "they", "them", "their", "our", "ours",
+    "about", "into", "onto", "back", "there", "here", "just", "then", "than",
+})
+
+
 def _sanitize_fts_query(raw: str) -> str:
     import re as _re
     cleaned = _re.sub(r'[^\w\s]', ' ', raw.lower())
     reserved = {'and', 'or', 'not', 'near'}
     tokens = [t for t in cleaned.split() if t not in reserved and len(t) > 2]
     return ' '.join(tokens)
+
+
+def _fts_match_expr(sanitized: str) -> str:
+    """Drop English stopwords and use OR for multi-word queries so partial matches rank."""
+    tokens = [t for t in sanitized.split() if t not in _FTS_STOPWORDS]
+    if not tokens:
+        tokens = sanitized.split()
+    if len(tokens) >= 4:
+        return " OR ".join(tokens)
+    return " ".join(tokens)
 
 
 def normalize_session_scope(session_scope: Sequence[Any] | None) -> List[Tuple[int, int, int]]:
@@ -219,7 +240,7 @@ def search_events_bm25(
             ORDER BY {order_expr}
             LIMIT ?
             """,
-            (sanitized, *scope_params, *cap_params, limit),
+            (_fts_match_expr(sanitized), *scope_params, *cap_params, limit),
         ).fetchall()
         return [dict(r) for r in rows]
     except Exception as e:
@@ -281,7 +302,7 @@ def search_events_bm25_witnessed(
             ORDER BY {order_expr}
             LIMIT ?
             """,
-            (sanitized, *scope_params, *cap_params, witness, limit),
+            (_fts_match_expr(sanitized), *scope_params, *cap_params, witness, limit),
         ).fetchall()
         return [dict(r) for r in rows]
     except Exception as e:

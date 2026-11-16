@@ -77,8 +77,10 @@ flowchart TD
   capped (a few attribute changes, a couple of relations). Python rejects
   keys that are not allowed. The narrator does not write the ledger.
 - **History** is the previous beat, committed before the next
-  `TurnPipeline.run`. It is the raw tail, `history_turns` beats
-  (`max_his_size = history_turns × 2` rows). Not the whole campaign.
+  `TurnPipeline.run`. It is the raw live list, append-only until
+  `max_his_size` (`history_turns × 2` rows) forces one epoch compact.
+  Not the whole campaign. See
+  [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
 
 Milestones (`events.type='milestone'`) are short ranking documents for
 keyword search. Injection joins back to the **turn** quote. Milestone prose
@@ -97,21 +99,36 @@ For an old beat, the model can be fed it in only these ways:
    (`search_session_turns`). The query is the current player line. Hits
    already inside `<history>` are dropped. Empty is preferred to echoing
    what is already on screen.
+5. A spoken off-scene name adds a short packet under `[FACTS]`
+   (`engine/memory/campaign_facts.py`): appearance, personality, background,
+   and that person's own public relationship rows. People in the room also
+   contribute their public note about them. A ledger edge for the same pair
+   replaces the card line. Secret edges stay out. The lines are rebuilt
+   each turn and are not a second ledger. World lore stays on its own key
+   match.
 
 Graph relation chains exist (`retrieval_graph.py`) and can fill leftover
 slots when `include_graph=True`. The live narrator path keeps that **off**,
 because relations are already injected as their own block.
 
-Episodic hits that repeat a turn already in `<history>` are dropped. If
-nothing remains, `<memory_context>` is omitted. Witness / scene-public
-filters still apply. The token budget can drop the block even after a hit
+Episodic hits that repeat a turn already in `<history>` are dropped. Fact
+lines are not history, so a card or lore hit still fills `<memory_context>`
+when every quote was already on screen. If neither lane has a line, the
+block is omitted. Witness / scene-public filters still apply to quotes.
+The token budget can drop the block even after a hit
 (`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
 
-**Narrator recall embeds the query.** Both windows call retrieval with
-`allow_embed=True`. The lookup uses the local CPU embedder (bundled Nomic
-ONNX when that file is present). Keyword search still runs. If the embedder
-is missing or returns nothing, the vector list is empty and recall stays
-keywords only. Stored turns are embedded when `memory_embeddings_enabled`
+**Narrator recall embeds the subject, not the previous scene.** The
+subject query is the player line plus who it is about: a name written in
+the line, or, when the line only says he / she / they, the off-scene
+roster names the previous beat already used. The current window embeds
+that short string (`semantic_query`) and may still keyword-search the
+clipped previous narration for an exact token. The recent window stays
+keyword-only. The lookup uses the local CPU embedder (bundled Nomic ONNX
+when that file is present). Keyword search still runs. If the embedder is
+missing or returns nothing, the vector list is empty and recall stays
+keywords only. Fact vectors warm in the background; a name match does not
+wait on them. Stored turns are embedded when `memory_embeddings_enabled`
 is true, so a paraphrase can hit a beat whose words do not match.
 
 NPC intent uses a witnessed variant (`retrieve_witnessed_episodic`): only

@@ -173,8 +173,12 @@ def event_is_witnessed_by(witnesses_json: Any, witness_name: str) -> bool:
 def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> bool:
     """True when an episodic row may appear in omniscient narrator Lane B.
 
-    NULL witnesses are legacy public. ``[]`` is nobody. Otherwise every current
-    scene member must be listed, so a Jordan-only whisper drops while Mira is on stage.
+    NULL witnesses are legacy public. ``[]`` is nobody (private). Otherwise every
+    current scene member must be listed (``scene ⊆ witnesses``): a Kim-only aside
+    stays private while Scott is on stage, and a private “it’s gold” does not
+    replace a public “it’s silver.” Later arrivals who were not witnesses also
+    keep that row off the shared narrator; those witnesses still recall it via
+    ``retrieve_witnessed_episodic``.
     """
     parsed = coerce_witnesses_field(witnesses_json)
     if parsed is None:

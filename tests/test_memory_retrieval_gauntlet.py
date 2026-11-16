@@ -255,7 +255,7 @@ def _seed_live_haystack(session_id: int) -> tuple[int, set[int], list[tuple[int,
 
     for i in range(1, 6):
         # FTS-only: do not append to ``pairs`` (no embed).
-        log_event(session_id, 100 + i, "turn", _bm25_index_trap(100 + i))
+        log_event(session_id, 80 + i, "turn", _bm25_index_trap(80 + i))
 
     needle_id = int(log_event(session_id, NEEDLE_TURN, "turn", NEEDLE_TEXT))
     pairs.append((needle_id, NEEDLE_TEXT))
