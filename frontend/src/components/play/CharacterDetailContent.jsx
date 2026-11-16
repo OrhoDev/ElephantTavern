@@ -17,7 +17,6 @@ import { API_BASE } from '../../utils/apiBase';
 const TEXT_FIELDS = [
     ['Appearance', 'appearance'],
     ['Personality', 'personality'],
-    ['Psychology & RP', 'psychology_and_rp'],
 ];
 
 const MODAL_EXTRA_FIELDS = [
@@ -56,21 +55,269 @@ function GodRelationForm({ subject, godEdit }) {
                 aria-label="Strength"
             />
             <CustomSelect value={valence} options={GOD_VALENCE_OPTIONS} onChange={setValence} aria-label="Valence" />
+            <div className="et-god-row et-god-row--wrap">
+                <GhostButton
+                    type="button"
+                    className="et-btn--sm"
+                    disabled={!target.trim()}
+                    onClick={() => godEdit([{
+                        op: 'relation',
+                        subject,
+                        object: target.trim(),
+                        predicate: predicate.trim() || 'related',
+                        strength: Number(strength) || 0.5,
+                        valence,
+                    }])}
+                >
+                    Set edge
+                </GhostButton>
+                <GhostButton
+                    type="button"
+                    className="et-btn--sm"
+                    disabled={!target.trim()}
+                    onClick={() => godEdit([{
+                        op: 'relation_clear',
+                        subject,
+                        object: target.trim(),
+                        predicate: predicate.trim() || 'related',
+                    }])}
+                >
+                    Clear edge
+                </GhostButton>
+            </div>
+        </div>
+    );
+}
+
+function GodInventoryForm({ subject, godEdit }) {
+    const [itemId, setItemId] = useState('');
+    const [qty, setQty] = useState('1');
+    if (!godEdit) return null;
+    const token = itemId.trim().toLowerCase().replace(/\s+/g, '_');
+    return (
+        <div className="et-god-row et-god-row--wrap">
+            <input
+                className="et-studio-input"
+                value={itemId}
+                onChange={(e) => setItemId(e.target.value)}
+                placeholder="Item id or name"
+                aria-label="Item id"
+            />
+            <input
+                className="et-studio-input et-studio-input--narrow"
+                value={qty}
+                onChange={(e) => setQty(e.target.value)}
+                placeholder="Qty"
+                aria-label="Quantity"
+            />
             <GhostButton
                 type="button"
                 className="et-btn--sm"
-                disabled={!target.trim()}
-                onClick={() => godEdit([{
-                    op: 'relation',
-                    subject,
-                    object: target.trim(),
-                    predicate: predicate.trim() || 'related',
-                    strength: Number(strength) || 0.5,
-                    valence,
-                }])}
+                disabled={!token}
+                onClick={() => {
+                    godEdit([{
+                        op: 'attribute',
+                        entity: subject,
+                        key: `inventory.${token}`,
+                        value: Math.max(1, Number(qty) || 1),
+                    }]);
+                    setItemId('');
+                }}
             >
-                Set edge
+                Add
             </GhostButton>
+        </div>
+    );
+}
+
+function GodStatusForm({ subject, godEdit }) {
+    const [condition, setCondition] = useState('');
+    if (!godEdit) return null;
+    return (
+        <div className="et-god-row et-god-row--wrap">
+            <input
+                className="et-studio-input"
+                value={condition}
+                onChange={(e) => setCondition(e.target.value)}
+                placeholder="Condition name"
+                aria-label="Condition"
+            />
+            <GhostButton
+                type="button"
+                className="et-btn--sm"
+                disabled={!condition.trim()}
+                onClick={() => {
+                    godEdit([{
+                        op: 'attribute',
+                        entity: subject,
+                        key: 'status.condition',
+                        value: condition.trim(),
+                    }]);
+                    setCondition('');
+                }}
+            >
+                Add
+            </GhostButton>
+        </div>
+    );
+}
+
+function GodCooldownForm({ subject, godEdit }) {
+    const [tech, setTech] = useState('');
+    const [turns, setTurns] = useState('1');
+    if (!godEdit) return null;
+    return (
+        <div className="et-god-row et-god-row--wrap">
+            <input
+                className="et-studio-input"
+                value={tech}
+                onChange={(e) => setTech(e.target.value)}
+                placeholder="Technique id"
+                aria-label="Cooldown technique"
+            />
+            <input
+                className="et-studio-input et-studio-input--narrow"
+                value={turns}
+                onChange={(e) => setTurns(e.target.value)}
+                placeholder="Turns"
+                aria-label="Cooldown turns"
+            />
+            <GhostButton
+                type="button"
+                className="et-btn--sm"
+                disabled={!tech.trim()}
+                onClick={() => {
+                    godEdit([{
+                        op: 'cooldown',
+                        entity: subject,
+                        technique: tech.trim(),
+                        turns: Math.max(0, Number(turns) || 0),
+                    }]);
+                    setTech('');
+                }}
+            >
+                Set
+            </GhostButton>
+        </div>
+    );
+}
+
+function GodTechniqueForm({ subject, godEdit }) {
+    const [tech, setTech] = useState('');
+    if (!godEdit) return null;
+    return (
+        <div className="et-god-row et-god-row--wrap">
+            <input
+                className="et-studio-input"
+                value={tech}
+                onChange={(e) => setTech(e.target.value)}
+                placeholder="Technique id"
+                aria-label="Unlock technique"
+            />
+            <GhostButton
+                type="button"
+                className="et-btn--sm"
+                disabled={!tech.trim()}
+                onClick={() => {
+                    godEdit([{
+                        op: 'attribute',
+                        entity: subject,
+                        key: `technique.${tech.trim()}.unlock`,
+                        value: true,
+                    }]);
+                    setTech('');
+                }}
+            >
+                Unlock
+            </GhostButton>
+        </div>
+    );
+}
+
+function GodSecretForm({ subject, godEdit }) {
+    const [secretId, setSecretId] = useState('');
+    if (!godEdit) return null;
+    return (
+        <div className="et-god-row et-god-row--wrap">
+            <input
+                className="et-studio-input"
+                value={secretId}
+                onChange={(e) => setSecretId(e.target.value)}
+                placeholder="Secret id"
+                aria-label="Secret id"
+            />
+            <GhostButton
+                type="button"
+                className="et-btn--sm"
+                disabled={!secretId.trim()}
+                onClick={() => {
+                    godEdit([{
+                        op: 'secret',
+                        action: 'discover',
+                        secret_id: secretId.trim(),
+                        audience: subject,
+                    }]);
+                    setSecretId('');
+                }}
+            >
+                Discover
+            </GhostButton>
+        </div>
+    );
+}
+
+function GodKnowledgeForm({ subject, godEdit, knowledge = [] }) {
+    const [topic, setTopic] = useState('');
+    const [value, setValue] = useState('');
+    if (!godEdit) return null;
+    return (
+        <div className="et-god-stack">
+            {knowledge.length > 0 ? (
+                <ul className="wing-char-detail__list">
+                    {knowledge.map((row) => (
+                        <li key={row.key}>
+                            <span>{row.topic}</span>
+                            <span className="wing-char-detail__meta">{row.value}</span>
+                        </li>
+                    ))}
+                </ul>
+            ) : (
+                <p className="wing-char-detail__muted">No knowledge attrs</p>
+            )}
+            <div className="et-god-row et-god-row--wrap">
+                <input
+                    className="et-studio-input"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="Topic"
+                    aria-label="Knowledge topic"
+                />
+                <input
+                    className="et-studio-input"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    placeholder="What they know"
+                    aria-label="Knowledge value"
+                />
+                <GhostButton
+                    type="button"
+                    className="et-btn--sm"
+                    disabled={!topic.trim()}
+                    onClick={() => {
+                        const t = topic.trim().toLowerCase().replace(/\s+/g, '_');
+                        godEdit([{
+                            op: 'attribute',
+                            entity: subject,
+                            key: `knowledge.${t}`,
+                            value: value.trim() || true,
+                        }]);
+                        setTopic('');
+                        setValue('');
+                    }}
+                >
+                    Set
+                </GhostButton>
+            </div>
         </div>
     );
 }
@@ -115,6 +362,7 @@ export default function CharacterDetailContent({
 }) {
     const { stats, cooldowns, statusList, invList } = useCharacterSheet(character, systemMath);
     const [sandboxGoal, setSandboxGoal] = useState('');
+    const [knowledgeRows, setKnowledgeRows] = useState([]);
     const sandboxOn = !!directStatEdit;
     const godMode = sandboxOn && !!(patchCharacter || godEdit);
     const characterName = character?.name || '';
@@ -122,6 +370,7 @@ export default function CharacterDetailContent({
     useEffect(() => {
         if (!sandboxOn || !characterName) {
             setSandboxGoal('');
+            setKnowledgeRows([]);
             return undefined;
         }
         let cancelled = false;
@@ -131,7 +380,22 @@ export default function CharacterDetailContent({
                 if (!res.ok) return;
                 const data = await res.json();
                 const agendas = data.god?.agendas || data.agendas || [];
-                if (!cancelled) setSandboxGoal(topUnresolvedGoal(agendas, characterName));
+                const roster = data.god?.characters || [];
+                const row = roster.find(
+                    (c) => String(c?.name || '').toLowerCase() === characterName.toLowerCase(),
+                );
+                const attrs = row?.attributes && typeof row.attributes === 'object' ? row.attributes : {};
+                const knowledge = Object.entries(attrs)
+                    .filter(([k]) => String(k).startsWith('knowledge.'))
+                    .map(([k, v]) => ({
+                        key: k,
+                        topic: String(k).slice('knowledge.'.length),
+                        value: typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''),
+                    }));
+                if (!cancelled) {
+                    setSandboxGoal(topUnresolvedGoal(agendas, characterName));
+                    setKnowledgeRows(knowledge);
+                }
             } catch {
                 /* ignore */
             }
@@ -149,7 +413,29 @@ export default function CharacterDetailContent({
         const payload = { name: character.name };
         if (key === 'hp') payload.hp = value;
         if (key === 'energy') payload.energy = value;
+        if (key === 'max_hp') payload.max_hp = value;
+        if (key === 'max_energy') payload.max_energy = value;
         patchCharacter(payload);
+    };
+
+    const runGodEdit = async (ops) => {
+        if (!godEdit) return null;
+        const data = await godEdit(ops);
+        const roster = data?.god?.characters || [];
+        const row = roster.find(
+            (c) => String(c?.name || '').toLowerCase() === characterName.toLowerCase(),
+        );
+        const attrs = row?.attributes && typeof row.attributes === 'object' ? row.attributes : {};
+        setKnowledgeRows(
+            Object.entries(attrs)
+                .filter(([k]) => String(k).startsWith('knowledge.'))
+                .map(([k, v]) => ({
+                    key: k,
+                    topic: String(k).slice('knowledge.'.length),
+                    value: typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''),
+                })),
+        );
+        return data;
     };
 
     const textFields = variant === 'modal'
@@ -202,17 +488,32 @@ export default function CharacterDetailContent({
                             const max = stats[res.max_key];
                             if (current === undefined || max === undefined) return null;
                             return (
-                                <SegmentedMeter
-                                    key={res.key}
-                                    label={res.display}
-                                    current={current}
-                                    max={max}
-                                    color={res.color}
-                                    statKey={res.key}
-                                    onCommit={handleStat}
-                                    godMode={godMode}
-                                    dense
-                                />
+                                <div key={res.key} className="wing-char-detail__vital-block">
+                                    <SegmentedMeter
+                                        label={res.display}
+                                        current={current}
+                                        max={max}
+                                        color={res.color}
+                                        statKey={res.key}
+                                        onCommit={handleStat}
+                                        godMode={godMode}
+                                        dense
+                                    />
+                                    {godMode && res.max_key ? (
+                                        <div className="et-god-row et-god-row--wrap">
+                                            <span className="wing-char-detail__meta">Max</span>
+                                            <input
+                                                className="et-studio-input et-studio-input--narrow"
+                                                defaultValue={String(max)}
+                                                aria-label={`${res.display} max`}
+                                                onBlur={(e) => {
+                                                    const n = parseInt(e.target.value, 10);
+                                                    if (!Number.isNaN(n)) handleStat(res.max_key, n);
+                                                }}
+                                            />
+                                        </div>
+                                    ) : null}
+                                </div>
                             );
                         })}
                     </div>
@@ -221,20 +522,57 @@ export default function CharacterDetailContent({
 
             <DetailSection title="Inventory">
                 <div className={analystPendingSurfaceClass(statePending)}>
-                    <InventoryGrid items={invList} maxVisible={variant === 'modal' ? 24 : 12} />
+                    <InventoryGrid
+                        items={invList}
+                        maxVisible={variant === 'modal' ? 24 : 12}
+                        onRemove={godMode && godEdit ? (it) => {
+                            const id = String(it?.id || it?.name || '').trim();
+                            if (!id) return;
+                            runGodEdit([{
+                                op: 'attribute',
+                                entity: character.name,
+                                key: `inventory.${id}`,
+                                value: 0,
+                            }]);
+                        } : null}
+                    />
                 </div>
+                {godMode && godEdit ? (
+                    <GodInventoryForm subject={character.name} godEdit={runGodEdit} />
+                ) : null}
             </DetailSection>
 
-            {showCooldowns && cdEntries.length > 0 ? (
+            {(showCooldowns && (cdEntries.length > 0 || (godMode && godEdit))) ? (
                 <DetailSection title="Cooldowns">
-                    <ul className="wing-char-detail__list">
-                        {cdEntries.map(([tech, turns]) => (
-                            <li key={tech}>
-                                <span>{tech}</span>
-                                <span className="wing-char-detail__meta">{turns} turns</span>
-                            </li>
-                        ))}
-                    </ul>
+                    {cdEntries.length > 0 ? (
+                        <ul className="wing-char-detail__list">
+                            {cdEntries.map(([tech, turns]) => (
+                                <li key={tech}>
+                                    <span>{tech}</span>
+                                    <span className="wing-char-detail__meta">{turns} turns</span>
+                                    {godMode && godEdit ? (
+                                        <GhostButton
+                                            type="button"
+                                            className="et-btn--sm"
+                                            onClick={() => runGodEdit([{
+                                                op: 'cooldown',
+                                                entity: character.name,
+                                                technique: tech,
+                                                clear: true,
+                                            }])}
+                                        >
+                                            Clear
+                                        </GhostButton>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="wing-char-detail__muted">None</p>
+                    )}
+                    {godMode && godEdit ? (
+                        <GodCooldownForm subject={character.name} godEdit={runGodEdit} />
+                    ) : null}
                 </DetailSection>
             ) : null}
 
@@ -242,11 +580,38 @@ export default function CharacterDetailContent({
                 <DetailSection title="Status">
                     <div className={analystPendingSurfaceClass(statePending)}>
                     {statusList.length > 0 ? (
-                        <StatusEffectsGrid items={statusList} maxVisible={24} emptyLabel="" />
+                        <StatusEffectsGrid
+                            items={statusList}
+                            maxVisible={24}
+                            emptyLabel=""
+                            onRemove={godMode && godEdit ? (it) => {
+                                const name = String(it?.id || it?.name || it?.label || '').trim();
+                                if (!name) return;
+                                runGodEdit([{
+                                    op: 'attribute',
+                                    entity: character.name,
+                                    key: 'status.condition',
+                                    value: `clear:${name}`,
+                                }]);
+                            } : null}
+                        />
                     ) : (
                         <p className="wing-char-detail__muted">None</p>
                     )}
                     </div>
+                    {godMode && godEdit ? (
+                        <GodStatusForm subject={character.name} godEdit={runGodEdit} />
+                    ) : null}
+                </DetailSection>
+            ) : null}
+
+            {godMode && godEdit ? (
+                <DetailSection title="Knowledge">
+                    <GodKnowledgeForm
+                        subject={character.name}
+                        godEdit={runGodEdit}
+                        knowledge={knowledgeRows}
+                    />
                 </DetailSection>
             ) : null}
 
@@ -260,13 +625,36 @@ export default function CharacterDetailContent({
                 );
             })}
 
-            {variant === 'modal' && techniques.length > 0 ? (
+            {(techniques.length > 0 || (godMode && godEdit)) ? (
                 <DetailSection title="Techniques">
-                    <ul className="wing-char-detail__tags">
-                        {techniques.map((t) => (
-                            <li key={t}>{t}</li>
-                        ))}
-                    </ul>
+                    {techniques.length > 0 ? (
+                        <ul className="wing-char-detail__tags">
+                            {techniques.map((t) => (
+                                <li key={t}>
+                                    {t}
+                                    {godMode && godEdit ? (
+                                        <GhostButton
+                                            type="button"
+                                            className="et-btn--sm"
+                                            onClick={() => runGodEdit([{
+                                                op: 'attribute',
+                                                entity: character.name,
+                                                key: `technique.${String(t).trim()}.unlock`,
+                                                value: false,
+                                            }])}
+                                        >
+                                            Revoke
+                                        </GhostButton>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="wing-char-detail__muted">None</p>
+                    )}
+                    {godMode && godEdit ? (
+                        <GodTechniqueForm subject={character.name} godEdit={runGodEdit} />
+                    ) : null}
                 </DetailSection>
             ) : null}
 
@@ -280,19 +668,41 @@ export default function CharacterDetailContent({
                     />
                 </div>
                 {godMode && godEdit ? (
-                    <GodRelationForm subject={character.name} godEdit={godEdit} />
+                    <GodRelationForm subject={character.name} godEdit={runGodEdit} />
                 ) : null}
             </DetailSection>
 
-            {Array.isArray(character.visible_secrets) && character.visible_secrets.length > 0 ? (
+            {(Array.isArray(character.visible_secrets) && character.visible_secrets.length > 0)
+                || (godMode && godEdit) ? (
                 <DetailSection title="Known secrets">
-                    <ul className="wing-char-detail__list">
-                        {character.visible_secrets.map((secret) => (
-                            <li key={secret.id || secret.body}>
-                                <span className="wing-char-detail__body">{secret.body}</span>
-                            </li>
-                        ))}
-                    </ul>
+                    {Array.isArray(character.visible_secrets) && character.visible_secrets.length > 0 ? (
+                        <ul className="wing-char-detail__list">
+                            {character.visible_secrets.map((secret) => (
+                                <li key={secret.id || secret.body}>
+                                    <span className="wing-char-detail__body">{secret.body}</span>
+                                    {godMode && godEdit && secret.id ? (
+                                        <GhostButton
+                                            type="button"
+                                            className="et-btn--sm"
+                                            onClick={() => runGodEdit([{
+                                                op: 'secret',
+                                                action: 'revoke',
+                                                secret_id: secret.id,
+                                                audience: character.name,
+                                            }])}
+                                        >
+                                            Revoke
+                                        </GhostButton>
+                                    ) : null}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="wing-char-detail__muted">None</p>
+                    )}
+                    {godMode && godEdit ? (
+                        <GodSecretForm subject={character.name} godEdit={runGodEdit} />
+                    ) : null}
                 </DetailSection>
             ) : null}
         </div>

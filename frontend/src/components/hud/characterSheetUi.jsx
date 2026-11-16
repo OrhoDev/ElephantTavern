@@ -70,9 +70,11 @@ export function SegmentedMeter({
         setDraft(String(displayValue));
     }, [displayValue, editing]);
 
+    const canEdit = Boolean(godMode && onCommit && statKey);
+
     const submitDraft = () => {
         const n = parseInt(draft, 10);
-        if (Number.isNaN(n) || !onCommit || !statKey) {
+        if (Number.isNaN(n) || !canEdit) {
             setEditing(false);
             return;
         }
@@ -80,11 +82,25 @@ export function SegmentedMeter({
         setEditing(false);
     };
 
+    const commitFromSegment = (idx) => {
+        if (!canEdit) return;
+        const next = Math.round(((idx + 1) / nSeg) * safeMax);
+        onCommit(statKey, Math.max(0, Math.min(safeMax, next)));
+    };
+
     return (
-        <div className={`seg-wrap ${dense ? 'seg-wrap--dense' : ''}${dimmed ? ' seg-wrap--dim' : ''}`}>
+        <div
+            className={[
+                'seg-wrap',
+                dense ? 'seg-wrap--dense' : '',
+                dimmed ? 'seg-wrap--dim' : '',
+                canEdit ? 'seg-wrap--editable' : '',
+            ].filter(Boolean).join(' ')}
+            title={canEdit ? `Click to edit ${label}` : undefined}
+        >
             <div className="seg-head">
                 <span className="seg-label">{label}</span>
-                {editing && godMode ? (
+                {editing && canEdit ? (
                     <input
                         className="seg-input"
                         value={draft}
@@ -97,11 +113,11 @@ export function SegmentedMeter({
                         autoFocus
                         aria-label={`Edit ${label}`}
                     />
-                ) : godMode && onCommit && statKey ? (
+                ) : canEdit ? (
                     <InteractiveItem
                         className="seg-val seg-val--editable"
                         onClick={() => setEditing(true)}
-                        title="Click to edit"
+                        title={`Click to edit ${label}`}
                     >
                         {displayValue}/{safeMax}
                     </InteractiveItem>
@@ -111,16 +127,37 @@ export function SegmentedMeter({
                     </span>
                 )}
             </div>
-            <div className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}${dimmed ? ' seg-track--dim' : ''}`}>
+            <div
+                className={`seg-track ${dense ? `seg-track--${nSeg}` : ''}${dimmed ? ' seg-track--dim' : ''}${canEdit ? ' seg-track--editable' : ''}`}
+                role={canEdit ? 'slider' : undefined}
+                aria-valuemin={canEdit ? 0 : undefined}
+                aria-valuemax={canEdit ? safeMax : undefined}
+                aria-valuenow={canEdit ? displayValue : undefined}
+                aria-label={canEdit ? `${label} ${displayValue} of ${safeMax}` : undefined}
+            >
                 {Array.from({ length: nSeg }).map((_, idx) => {
                     const threshold = ((idx + 1) / nSeg) * safeMax;
                     const filled = displayValue >= threshold;
                     const phantom = !filled && phantomValue >= threshold;
+                    const cellClass = `seg-cell ${filled ? 'is-on' : ''} ${phantom ? 'is-phantom' : ''}${canEdit ? ' seg-cell--editable' : ''}`;
+                    const cellStyle = filled ? { backgroundColor: color } : undefined;
+                    if (canEdit) {
+                        return (
+                            <button
+                                key={`${label}-${idx}`}
+                                type="button"
+                                className={cellClass}
+                                style={cellStyle}
+                                aria-label={`Set ${label} to about ${Math.round(threshold)}`}
+                                onClick={() => commitFromSegment(idx)}
+                            />
+                        );
+                    }
                     return (
                         <span
                             key={`${label}-${idx}`}
-                            className={`seg-cell ${filled ? 'is-on' : ''} ${phantom ? 'is-phantom' : ''}`}
-                            style={filled ? { backgroundColor: color } : undefined}
+                            className={cellClass}
+                            style={cellStyle}
                         />
                     );
                 })}
@@ -129,7 +166,7 @@ export function SegmentedMeter({
     );
 }
 
-export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items' }) {
+export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items', onRemove = null }) {
     const list = Array.isArray(items) ? items : [];
     if (!list.length) {
         if (!emptyLabel) return null;
@@ -177,6 +214,20 @@ export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items' 
                                     {q}
                                 </span>
                             ) : null}
+                            {onRemove ? (
+                                <button
+                                    type="button"
+                                    className="cc-inv-slot-remove"
+                                    aria-label={`Remove ${tip}`}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onRemove(it);
+                                    }}
+                                >
+                                    ×
+                                </button>
+                            ) : null}
                         </div>
                     </ItemHoverTip>
                 );
@@ -194,7 +245,7 @@ export function InventoryGrid({ items, maxVisible = 12, emptyLabel = 'No items' 
     );
 }
 
-export function StatusEffectsGrid({ items, maxVisible = 12, emptyLabel = 'None' }) {
+export function StatusEffectsGrid({ items, maxVisible = 12, emptyLabel = 'None', onRemove = null }) {
     const list = Array.isArray(items) ? items : [];
     if (!list.length) {
         if (!emptyLabel) return null;
@@ -241,6 +292,20 @@ export function StatusEffectsGrid({ items, maxVisible = 12, emptyLabel = 'None' 
                                 <span className="cc-inv-slot-badge" aria-hidden>
                                     {turns}
                                 </span>
+                            ) : null}
+                            {onRemove ? (
+                                <button
+                                    type="button"
+                                    className="cc-inv-slot-remove"
+                                    aria-label={`Clear ${tip}`}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        onRemove(it);
+                                    }}
+                                >
+                                    ×
+                                </button>
                             ) : null}
                         </div>
                     </ItemHoverTip>

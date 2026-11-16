@@ -88,14 +88,10 @@ export function useChatState({
     const [generating, setGenerating] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
     const [worldState, setWorldState] = useState('');
-    const [ledger, setLedger] = useState(null);
-    const [liveSystems, setLiveSystems] = useState(null);
     const [pinnedMessages, setPinnedMessages] = useState([]);
 
     const applyPlayProjections = useCallback((data) => {
         if (!data || typeof data !== 'object') return;
-        if (data.ledger && typeof data.ledger === 'object') setLedger(data.ledger);
-        if (data.systems_live && typeof data.systems_live === 'object') setLiveSystems(data.systems_live);
         if (Array.isArray(data.important)) setPinnedMessages(data.important);
     }, []);
 
@@ -461,8 +457,10 @@ export function useChatState({
         });
         if (normalized.diagnostics) setLastDiagnostics(normalized.diagnostics);
         applyPlayProjections(normalized);
-        const deferred = isDeferredAnalystDiagnostics(normalized.diagnostics);
-        if (normalized.characters && !deferred) setCharacters(normalized.characters);
+        // Sync vitals/energy/cooldowns/inventory are already on the payload (Python
+        // math + draft slot). Apply them even while the analyst is deferred — otherwise
+        // regen keeps the previous draft's HP while combat diagnostics flip immediately.
+        if (normalized.characters) setCharacters(normalized.characters);
         if (normalized.scene) applySceneFromPayload(normalized, setScene, setSceneDisplay);
         if (normalized.turn_count !== undefined) setTurnCount(normalized.turn_count);
         if (normalized.session_id) setSessionId(normalized.session_id);
@@ -470,7 +468,7 @@ export function useChatState({
         if (typeof normalized.world_state === 'string') setWorldState(normalized.world_state);
         if (normalized.chrono) setChronoState(normalized.chrono);
         if (normalized.session_prefs) setSessionPrefs(normalized.session_prefs);
-        if (Array.isArray(normalized.global_inventory) && !deferred) {
+        if (Array.isArray(normalized.global_inventory)) {
             setGlobalInventory(normalized.global_inventory);
         }
     }, []);
@@ -633,8 +631,7 @@ export function useChatState({
             });
             if (data.chrono) setChronoState(data.chrono);
             if (data.session_prefs) setSessionPrefs(data.session_prefs);
-            const analystDeferredEarly = isDeferredAnalystDiagnostics(data.diagnostics);
-            if (Array.isArray(data.global_inventory) && !analystDeferredEarly) {
+            if (Array.isArray(data.global_inventory)) {
                 setGlobalInventory(data.global_inventory);
             }
             const isCommand = !turnIsContinuation && isMechanicalSlashCommand(cur);
@@ -681,7 +678,7 @@ export function useChatState({
             }
             const analystDeferred = isDeferredAnalystDiagnostics(data.diagnostics);
             setAnalystPending(analystDeferred);
-            if (Array.isArray(data.characters) && !analystDeferred) {
+            if (Array.isArray(data.characters)) {
                 setCharacters(data.characters);
             }
             if (data.metadata?.target_character_id) {
@@ -993,8 +990,6 @@ export function useChatState({
         clearAnalystPoll();
         setAnalystPending(false);
         setLastDiagnostics(null);
-        setLiveSystems(null);
-        setLedger(null);
         setPinnedMessages([]);
         setPlayTurnProof(emptyTurnProof());
         try {
@@ -1355,8 +1350,6 @@ export function useChatState({
         setPlayTurnProof(emptyTurnProof());
         setPlayRailHints({ diagnostics: false, cast: false });
         setLastDiagnostics(null);
-        setLiveSystems(null);
-        setLedger(null);
         setPinnedMessages([]);
         setAnalystPending(false);
         clearAnalystPoll();
@@ -1844,6 +1837,45 @@ export function useChatState({
         return submitTurn(null, { user_input: line });
     }, [loading, submitTurn]);
 
+    const mirrorLiveOntoActiveDraft = useCallback((patch) => {
+        if (!patch || typeof patch !== 'object') return;
+        setTurns((prev) => {
+            if (!prev.length) return prev;
+            const out = [...prev];
+            const lastIdx = out.length - 1;
+            const turn = out[lastIdx];
+            if (!turn || !Array.isArray(turn.drafts) || turn.drafts.length === 0) return prev;
+            const dIdx = Math.max(
+                0,
+                Math.min(turn.drafts.length - 1, Number(turn.active_draft_index ?? 0) || 0),
+            );
+            const drafts = turn.drafts.map((d, i) => {
+                if (i !== dIdx) return d;
+                const next = { ...(d || {}) };
+                if (typeof patch.scene === 'string') next.scene = patch.scene;
+                if (patch.chrono) next.chrono = patch.chrono;
+                if (Array.isArray(patch.characters)) next.characters = patch.characters;
+                if (typeof patch.world_state === 'string') next.world_state = patch.world_state;
+                if (Array.isArray(patch.global_inventory)) next.global_inventory = patch.global_inventory;
+                return next;
+            });
+            return [
+                ...out.slice(0, lastIdx),
+                withActiveDraftApplied({ ...turn, drafts, active_draft_index: dIdx }, dIdx),
+            ];
+        });
+    }, []);
+
+    const setSceneAndMirrorDraft = useCallback((next) => {
+        setScene(next);
+        if (typeof next === 'string') mirrorLiveOntoActiveDraft({ scene: next });
+    }, [mirrorLiveOntoActiveDraft]);
+
+    const setChronoAndMirrorDraft = useCallback((next) => {
+        setChronoState(next);
+        if (next && typeof next === 'object') mirrorLiveOntoActiveDraft({ chrono: next });
+    }, [mirrorLiveOntoActiveDraft]);
+
     const patchCharacter = useCallback(async (payload) => {
         try {
             const res = await fetch(`${API_BASE}/api/context/patch_character`, {
@@ -1855,8 +1887,12 @@ export function useChatState({
             const d = await res.json();
             if (d.characters) setCharacters(d.characters);
             if (typeof d.world_state === 'string') setWorldState(d.world_state);
+            mirrorLiveOntoActiveDraft({
+                characters: d.characters,
+                world_state: d.world_state,
+            });
         } catch { /* ignore */ }
-    }, []);
+    }, [mirrorLiveOntoActiveDraft]);
 
     const godEdit = useCallback(async (ops) => {
         const res = await fetch(`${API_BASE}/api/god/edit`, {
@@ -1877,8 +1913,14 @@ export function useChatState({
         if (d.chrono) setChronoState(d.chrono);
         if (d.session_prefs) setSessionPrefs(d.session_prefs);
         if (typeof d.world_state === 'string') setWorldState(d.world_state);
+        mirrorLiveOntoActiveDraft({
+            scene: d.scene,
+            chrono: d.chrono,
+            characters: d.characters,
+            world_state: d.world_state,
+        });
         return d;
-    }, [onNotify]);
+    }, [mirrorLiveOntoActiveDraft, onNotify]);
 
 
     const {
@@ -1935,8 +1977,6 @@ export function useChatState({
         analystPending,
         turnCount,
         worldState,
-        ledger,
-        liveSystems,
         pinnedMessages,
         toggleMessagePin,
         turnLog,
@@ -1961,6 +2001,7 @@ export function useChatState({
         setCharacters,
         setScene,
         setSceneDisplay,
+        setSceneAndMirrorDraft,
         setInput,
         setLoading,
         setTurnCount,
@@ -1969,6 +2010,7 @@ export function useChatState({
         setEventLog,
         setLastDiagnostics,
         setChronoState,
+        setChronoAndMirrorDraft,
         setSessionPrefs,
         setGlobalInventory,
         setSessionId,

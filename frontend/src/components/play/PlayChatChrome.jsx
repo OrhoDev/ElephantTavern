@@ -19,8 +19,6 @@ import { useSpring, animated, to } from '@react-spring/web';
 import { useCallback, useEffect, useMemo, useState, memo } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
-import WhatsTrue from './WhatsTrue';
-import LiveSystems from './LiveSystems';
 import AnalystLogs from './AnalystLogs';
 import GodModePanel from './GodModePanel';
 import TimelineModal from './TimelineModal';
@@ -43,7 +41,14 @@ import { isCharacterDmSession } from '../../utils/streamNarration';
 import { loadStreamNarrationPref, saveStreamNarrationPref } from '../../utils/playStreaming';
 import { PROSE_SIZES } from '../../utils/playPreferences';
 import { persistDirectStatPref } from './AdvancedPanel';
-import { CHRONO_DOW_FULL, chronoBandFromMinutes, chronoWeekdayIndex } from '../../utils/chronoBand';
+import {
+    CHRONO_BANDS,
+    CHRONO_DOW_FULL,
+    chronoBandFromMinutes,
+    chronoWeekdayIndex,
+    minutesForChronoBand,
+    startWeekdayAnchor,
+} from '../../utils/chronoBand';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 import { useBottomSheetSwipe } from '../../hooks/useBottomSheetSwipe';
@@ -207,8 +212,11 @@ function ChronoLiveBlock({
     locationPending = false,
     timePending = false,
     pinsDisabled = false,
+    editsOn = false,
     onSessionPrefsChange,
     onChronoChange,
+    onSceneChange,
+    onSceneDisplayChange,
 }) {
     const ch = chronoState || {};
     const timeOn = Boolean(chronoState) && ch.enabled !== false;
@@ -223,6 +231,32 @@ function ChronoLiveBlock({
     const lockTime = Boolean(sessionPrefs?.lock_time);
     const lockLocation = Boolean(sessionPrefs?.lock_location);
     const [pinBusy, setPinBusy] = useState(false);
+    const [editingField, setEditingField] = useState(null);
+    const [draft, setDraft] = useState('');
+    const canInlineEdit = Boolean(editsOn && typeof onSessionPrefsChange === 'function');
+    const editBusy = pinBusy || pinsDisabled;
+
+    const applyPrefsResponse = useCallback(
+        (d) => {
+            if (d.chrono && typeof onChronoChange === 'function') {
+                onChronoChange(d.chrono);
+            }
+            if (d.session_prefs) {
+                onSessionPrefsChange?.(d.session_prefs);
+            } else if (d.prefs) {
+                onSessionPrefsChange?.({ ...(sessionPrefs || {}), ...d.prefs });
+            }
+            if (typeof d.scene === 'string' && typeof onSceneChange === 'function') {
+                onSceneChange(d.scene);
+            }
+            if (typeof d.scene_display === 'string' && typeof onSceneDisplayChange === 'function') {
+                onSceneDisplayChange(d.scene_display);
+            } else if (typeof d.scene === 'string' && typeof onSceneDisplayChange === 'function') {
+                onSceneDisplayChange(d.scene);
+            }
+        },
+        [onChronoChange, onSceneChange, onSceneDisplayChange, onSessionPrefsChange, sessionPrefs],
+    );
 
     const postPlayPrefs = useCallback(
         (patch) => {
@@ -235,19 +269,13 @@ function ChronoLiveBlock({
             })
                 .then((r) => r.json())
                 .then((d) => {
-                    if (d.chrono && typeof onChronoChange === 'function') {
-                        onChronoChange(d.chrono);
-                    }
-                    if (d.session_prefs) {
-                        onSessionPrefsChange(d.session_prefs);
-                    } else if (d.prefs) {
-                        onSessionPrefsChange({ ...(sessionPrefs || {}), ...d.prefs });
-                    }
+                    applyPrefsResponse(d);
+                    setEditingField(null);
                 })
                 .catch(() => {})
                 .finally(() => setPinBusy(false));
         },
-        [onChronoChange, onSessionPrefsChange, pinBusy, pinsDisabled, sessionPrefs],
+        [applyPrefsResponse, onSessionPrefsChange, pinBusy, pinsDisabled],
     );
 
     const togglePin = useCallback(
@@ -260,6 +288,59 @@ function ChronoLiveBlock({
     const advancePhase = useCallback(() => {
         postPlayPrefs({ advance_chrono_phase: true });
     }, [postPlayPrefs]);
+
+    const beginEdit = useCallback((field, initial) => {
+        if (!canInlineEdit || editBusy) return;
+        setEditingField(field);
+        setDraft(initial);
+    }, [canInlineEdit, editBusy]);
+
+    const cancelEdit = useCallback(() => {
+        setEditingField(null);
+        setDraft('');
+    }, []);
+
+    const commitLocation = useCallback(() => {
+        const next = String(draft || '').trim();
+        if (!next || next === String(sceneDisplay || scene || '').trim()) {
+            cancelEdit();
+            return;
+        }
+        postPlayPrefs({ scene: next });
+    }, [cancelEdit, draft, postPlayPrefs, scene, sceneDisplay]);
+
+    const commitWeather = useCallback(() => {
+        const next = String(draft || '').trim();
+        if (next === weather) {
+            cancelEdit();
+            return;
+        }
+        postPlayPrefs({ weather: next });
+    }, [cancelEdit, draft, postPlayPrefs, weather]);
+
+    const commitDay = useCallback(() => {
+        const next = Math.max(1, parseInt(String(draft), 10) || 1);
+        if (next === day) {
+            cancelEdit();
+            return;
+        }
+        postPlayPrefs({ day: next });
+    }, [cancelEdit, day, draft, postPlayPrefs]);
+
+    const setWeekday = useCallback((idx) => {
+        if (!canInlineEdit || editBusy || idx === weekdayIdx) return;
+        postPlayPrefs({ start_weekday: startWeekdayAnchor(idx, day) });
+    }, [canInlineEdit, day, editBusy, postPlayPrefs, weekdayIdx]);
+
+    const setBand = useCallback((label) => {
+        if (!canInlineEdit || editBusy) return;
+        const mins = minutesForChronoBand(label);
+        if (mins == null || mins === minutes) {
+            setEditingField(null);
+            return;
+        }
+        postPlayPrefs({ minutes: mins });
+    }, [canInlineEdit, editBusy, minutes, postPlayPrefs]);
 
     const renderPin = (locked, patchKey, lockedVal) => {
         if (typeof onSessionPrefsChange !== 'function') return null;
@@ -313,19 +394,53 @@ function ChronoLiveBlock({
     const turnInChapter = ((Number(turnCount) || 0) % chapterSpan) + 1;
     const chapterPct = Math.min(100, (turnInChapter / chapterSpan) * 100);
     const chapterName = getChapterName(chapterNames, chapterNum);
+    const locationText = (sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—';
+
+    const editableValClass = (field) => (
+        `wing-chrono-val${canInlineEdit ? ' wing-chrono-val--editable' : ''}${editingField === field ? ' is-editing' : ''}`
+    );
+
     return (
-        <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}`}>
+        <div className={`wing-chrono-block ${placement === 'footer' ? 'wing-chrono-block--footer' : ''}${canInlineEdit ? ' wing-chrono-block--editable' : ''}`}>
             <div className="wing-chrono-facts">
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">
                         Location
                         {locationPinBtn}
                     </span>
-                    <span className="wing-chrono-val">
-                        <AnalystPendingMark pending={locationPending} hideValueWhenPending>
-                            {(sceneDisplay || scene)?.trim() ? (sceneDisplay || scene) : '—'}
-                        </AnalystPendingMark>
-                    </span>
+                    {editingField === 'location' ? (
+                        <input
+                            className="wing-chrono-edit-input"
+                            value={draft}
+                            onChange={(e) => setDraft(e.target.value)}
+                            onBlur={commitLocation}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitLocation();
+                                if (e.key === 'Escape') cancelEdit();
+                            }}
+                            autoFocus
+                            disabled={editBusy}
+                            aria-label="Edit location"
+                        />
+                    ) : (
+                        <span
+                            className={editableValClass('location')}
+                            role={canInlineEdit ? 'button' : undefined}
+                            tabIndex={canInlineEdit && !editBusy ? 0 : undefined}
+                            title={canInlineEdit ? 'Click to edit location' : undefined}
+                            onClick={canInlineEdit ? () => beginEdit('location', String(sceneDisplay || scene || '').trim()) : undefined}
+                            onKeyDown={canInlineEdit ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    beginEdit('location', String(sceneDisplay || scene || '').trim());
+                                }
+                            } : undefined}
+                        >
+                            <AnalystPendingMark pending={locationPending} hideValueWhenPending>
+                                {locationText}
+                            </AnalystPendingMark>
+                        </span>
+                    )}
                 </div>
                 {timeOn ? (
                     <div className="wing-chrono-cell">
@@ -335,41 +450,138 @@ function ChronoLiveBlock({
                             {timePinBtn}
                         </span>
                         <div
-                            className="wing-chrono-dow"
-                            role="list"
+                            className={`wing-chrono-dow${canInlineEdit ? ' wing-chrono-dow--editable' : ''}`}
+                            role={canInlineEdit ? 'group' : 'list'}
                             aria-label={`Weekday ${weekday}`}
                         >
                             {CHRONO_DOW_FULL.map((name, i) => (
-                                <span
-                                    key={name}
-                                    role="listitem"
-                                    className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
-                                >
-                                    {name.slice(0, 3)}
-                                </span>
+                                canInlineEdit ? (
+                                    <button
+                                        key={name}
+                                        type="button"
+                                        className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
+                                        disabled={editBusy}
+                                        title={`Set weekday to ${name}`}
+                                        aria-pressed={i === weekdayIdx}
+                                        onClick={() => setWeekday(i)}
+                                    >
+                                        {name.slice(0, 3)}
+                                    </button>
+                                ) : (
+                                    <span
+                                        key={name}
+                                        role="listitem"
+                                        className={`wing-chrono-dow-item ${i === weekdayIdx ? 'is-active' : 'is-dim'}`}
+                                    >
+                                        {name.slice(0, 3)}
+                                    </span>
+                                )
                             ))}
                         </div>
-                        <span
-                            className="wing-chrono-val"
-                            role="status"
-                            aria-busy={timePending || undefined}
-                            aria-label={
-                                timePending
-                                    ? 'Updating in-world time'
-                                    : `In-world time ${weekday}, ${band}`
-                            }
-                        >
-                            <AnalystPendingMark pending={timePending} hideValueWhenPending>
-                                {band}
-                            </AnalystPendingMark>
-                        </span>
+                        {editingField === 'day' ? (
+                            <input
+                                className="wing-chrono-edit-input wing-chrono-edit-input--day"
+                                type="number"
+                                min={1}
+                                value={draft}
+                                onChange={(e) => setDraft(e.target.value)}
+                                onBlur={commitDay}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') commitDay();
+                                    if (e.key === 'Escape') cancelEdit();
+                                }}
+                                autoFocus
+                                disabled={editBusy}
+                                aria-label="Edit story day"
+                            />
+                        ) : canInlineEdit ? (
+                            <button
+                                type="button"
+                                className="wing-chrono-day-edit"
+                                disabled={editBusy}
+                                title="Click to edit story day"
+                                onClick={() => beginEdit('day', String(day))}
+                            >
+                                Day {day}
+                            </button>
+                        ) : null}
+                        {editingField === 'band' ? (
+                            <div className="wing-chrono-band-picker" role="listbox" aria-label="Time of day">
+                                {CHRONO_BANDS.map((row) => (
+                                    <button
+                                        key={row.label}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={row.label === band}
+                                        className={`wing-chrono-band-chip${row.label === band ? ' is-active' : ''}`}
+                                        disabled={editBusy}
+                                        onClick={() => setBand(row.label)}
+                                    >
+                                        {row.label}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : (
+                            <span
+                                className={editableValClass('band')}
+                                role={canInlineEdit ? 'button' : 'status'}
+                                tabIndex={canInlineEdit && !editBusy ? 0 : undefined}
+                                aria-busy={timePending || undefined}
+                                aria-label={
+                                    timePending
+                                        ? 'Updating in-world time'
+                                        : `In-world time ${weekday}, ${band}`
+                                }
+                                title={canInlineEdit ? 'Click to change time of day' : undefined}
+                                onClick={canInlineEdit ? () => setEditingField('band') : undefined}
+                                onKeyDown={canInlineEdit ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setEditingField('band');
+                                    }
+                                } : undefined}
+                            >
+                                <AnalystPendingMark pending={timePending} hideValueWhenPending>
+                                    {band}
+                                </AnalystPendingMark>
+                            </span>
+                        )}
                     </div>
                 ) : null}
                 <div className="wing-chrono-cell">
                     <span className="wing-chrono-lbl">Weather</span>
-                    <span className={`wing-chrono-val${!weather ? ' wing-chrono-placeholder' : ''}`}>
-                        {weather || '—'}
-                    </span>
+                    {editingField === 'weather' ? (
+                        <input
+                            className="wing-chrono-edit-input"
+                            value={draft}
+                            onChange={(e) => setDraft(e.target.value)}
+                            onBlur={commitWeather}
+                            onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitWeather();
+                                if (e.key === 'Escape') cancelEdit();
+                            }}
+                            autoFocus
+                            disabled={editBusy}
+                            placeholder="e.g. overcast"
+                            aria-label="Edit weather"
+                        />
+                    ) : (
+                        <span
+                            className={`${editableValClass('weather')}${!weather ? ' wing-chrono-placeholder' : ''}`}
+                            role={canInlineEdit ? 'button' : undefined}
+                            tabIndex={canInlineEdit && !editBusy ? 0 : undefined}
+                            title={canInlineEdit ? 'Click to edit weather' : undefined}
+                            onClick={canInlineEdit ? () => beginEdit('weather', weather) : undefined}
+                            onKeyDown={canInlineEdit ? (e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    beginEdit('weather', weather);
+                                }
+                            } : undefined}
+                        >
+                            {weather || (canInlineEdit ? 'Set weather…' : '—')}
+                        </span>
+                    )}
                 </div>
                 {temp ? (
                     <div className="wing-chrono-cell">
@@ -417,6 +629,7 @@ function ChronoLiveBlock({
     );
 }
 
+
 function PlayChatChrome({
     narrative,
     worldName,
@@ -453,8 +666,6 @@ function PlayChatChrome({
     turnLog,
     eventLog,
     worldState,
-    ledger = null,
-    liveSystems = null,
     turns,
     sessionId,
     sessionLabel = '',
@@ -1843,8 +2054,6 @@ function PlayChatChrome({
                                             />
                                         </div>
                                     )}
-                                    <WhatsTrue ledger={ledger} pending={analystPending} />
-                                    <LiveSystems systems={liveSystems} diagnostics={diagnostics} />
                                     <ChronoLiveBlock
                                         chronoState={chronoState}
                                         scene={scene}
@@ -1858,8 +2067,11 @@ function PlayChatChrome({
                                         locationPending={locationPending}
                                         timePending={timePending}
                                         pinsDisabled={pinsDisabled}
+                                        editsOn={!!directStatEdit}
                                         onSessionPrefsChange={onSessionPrefsChange}
                                         onChronoChange={onChronoChange}
+                                        onSceneChange={onSceneChange}
+                                        onSceneDisplayChange={onSceneDisplayChange}
                                     />
                                     </div>
                                 </>
@@ -1872,7 +2084,6 @@ function PlayChatChrome({
                                     worldName={worldName}
                                     onOpenStudioCharacter={onOpenStudioCharacter}
                                     pending={analystPending}
-                                    systems={liveSystems}
                                 />
                             )}
                             {showRightDrawer && rightWingTab === 'settings' && (
