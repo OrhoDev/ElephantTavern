@@ -33,7 +33,7 @@ def _context(npc_count: int, *, duplicate_names: bool = False, defeated: bool = 
                 "name": name,
                 "character_id": f"guard_{index + 1}",
                 "goals": ["hold the gate"],
-                "psychology_and_rp": "Disciplined and alert.",
+                "personality": "Disciplined and alert.",
                 "secrets": [
                     {
                         "id": f"guard-{index + 1}-secret",
@@ -71,7 +71,10 @@ def test_intent_v2_contract_across_roster_sizes(npc_count):
         row["actor_id"] for row in actors
     ]
     assert "<acting_npcs>" in prompt
-    assert "private code word" in prompt
+    if npc_count <= 1:
+        assert "private code word" in prompt
+    else:
+        assert "private code word" not in prompt
     assert "Witnessed memory" not in prompt
 
     raw = {

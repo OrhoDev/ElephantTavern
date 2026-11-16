@@ -158,7 +158,7 @@ def get_world_lore(world: str = ""):
                 
                 display = (full_data.get("name") or str(key) or "?").strip()
                 bits = []
-                for field in ("bio", "description", "appearance", "personality", "psychology_and_rp", "speech_style", "combat_behavior"):
+                for field in ("bio", "description", "appearance", "personality", "speech_style", "combat_behavior"):
                     val = full_data.get(field)
                     if isinstance(val, str) and val.strip():
                         label = str(field).replace("_", " ").title()

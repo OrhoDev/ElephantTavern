@@ -279,8 +279,7 @@ Characters are the highest-leverage authored objects for dialogue quality.
 | `appearance` | High | Body, face, and **worn clothes** only. Do not write kinetic prop poses (`holds…`, `carrying…`, `always nearby`). Carried or fight gear goes in `inventory`; narrator must not invent gear outside appearance + inventory. |
 | `speech_style` | **Critical** | Rhythm, diction, taboos, formality. One dense paragraph beats adjectives alone. |
 | `mes_example` / `example_dialogue` | **Critical** | Short `{{char}}` / `{{user}}` exchange showing voice. Strongest lever for dialogue quality. |
-| `personality` | High | Traits as they show in play |
-| `psychology_and_rp` | High | How they think, what they protect, how they break — deeper than personality labels |
+| `personality` | High | How they think, what they protect, and how they break |
 | `background` | Medium | Compressed history; not a wiki article |
 | `combat_behavior` | High if mechanics | How they fight, disengage, prioritize targets |
 | `first_message` | Medium | Opening line for chats / intros; use `{{user}}` when useful |
@@ -356,7 +355,7 @@ Prefer triples when you have context:
 Enough for a good scene:
 
 1. `name`, `appearance`, `speech_style`, `mes_example`
-2. `personality` or `psychology_and_rp`
+2. `personality`
 3. `combat_behavior` if mechanics on
 4. At least one agenda
 5. Linked techniques / inventory if they should use them

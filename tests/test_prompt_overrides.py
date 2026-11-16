@@ -46,7 +46,7 @@ def _decision_context():
         player,
         {
             "name": "Test NPC",
-            "psychology_and_rp": "Wary.",
+            "personality": "Wary.",
             "goals": ["leave"],
             "enemies": [],
             "state": {"stats": {"hp": 40, "max_hp": 40, "energy": 10, "max_energy": 10}, "relationships": {}},

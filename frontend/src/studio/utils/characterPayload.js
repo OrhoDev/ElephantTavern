@@ -55,9 +55,6 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
         type: p.type || prev.type || 'character',
         name: p.name != null ? String(p.name) : (prev.name || ''),
         personality: p.personality != null ? String(p.personality) : (prev.personality || ''),
-        psychology_and_rp: p.psychology_and_rp != null
-            ? String(p.psychology_and_rp)
-            : (prev.psychology_and_rp || ''),
         speech_style: p.speech_style != null ? String(p.speech_style) : (prev.speech_style || ''),
         appearance: p.appearance != null ? String(p.appearance) : (prev.appearance || ''),
         background: p.background != null
@@ -132,8 +129,9 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
     const baseState = base.state && typeof base.state === 'object' ? { ...base.state } : {};
     const charState = c.state && typeof c.state === 'object' ? { ...c.state } : {};
     const appearance = String(c.appearance || '').trim();
-    const personality = String(c.personality || '').trim();
-    const psychology = String(c.psychology_and_rp || c.personality || '').trim();
+    const personality = [String(c.personality || '').trim(), String(c.psychology_and_rp || '').trim()]
+        .filter((part, index, parts) => part && parts.findIndex((item) => item.toLowerCase() === part.toLowerCase()) === index)
+        .join(' ');
     const serializedAgendas = serializeAgendas(c.agendas);
     const derivedGoals = deriveGoalsFromAgendas(c.agendas);
 
@@ -143,7 +141,6 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         name: String(c.name || '').trim(),
         appearance: appearance || undefined,
         personality: personality || undefined,
-        psychology_and_rp: psychology || undefined,
         speech_style: String(c.speech_style || '').trim() || undefined,
         combat_behavior: String(c.combat_behavior || base.combat_behavior || '').trim() || undefined,
         portrait: c.portrait || base.portrait,

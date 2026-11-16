@@ -105,7 +105,6 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
         "appearance": appearance,
         "background": (background_extra or description or "").strip(),
         "personality": personality,
-        "psychology_and_rp": personality,
         "speech_style": "",
         "combat_behavior": "",
         "scenario": scenario,

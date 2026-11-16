@@ -25,7 +25,7 @@ def test_social_map_marks_yuta_hostile_to_sukuna_pc():
             "name": "Yuta Okkotsu",
             "character_id": "yuta",
             "enemies": ["Ryomen Sukuna"],
-            "psychology_and_rp": "Treats Sukuna as existential threat.",
+            "personality": "Treats Sukuna as existential threat.",
             "state": {"relationships": {"Ryomen Sukuna": "Existential threat (Enemy)"}},
         },
     ]

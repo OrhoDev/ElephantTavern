@@ -14,6 +14,26 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 
+def fold_personality(char: Dict[str, Any]) -> Dict[str, Any]:
+    """One description field. Older cards stored a second copy on ``psychology_and_rp``."""
+    if not isinstance(char, dict):
+        return char
+    if set(char.keys()) <= PATCH_SKIP_KEYS or (
+        "_link" in char and not char.get("name") and not char.get("personality")
+    ):
+        char.pop("psychology_and_rp", None)
+        return char
+    extra = str(char.pop("psychology_and_rp", "") or "").strip()
+    if not extra:
+        return char
+    personality = str(char.get("personality") or "").strip()
+    if not personality:
+        char["personality"] = extra
+    elif extra.lower() not in personality.lower():
+        char["personality"] = f"{personality} {extra}".strip()
+    return char
+
+
 def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
     """
     Keep ``relationship_triples`` and ``state.relationships`` aligned.
@@ -346,10 +366,10 @@ def load_library_character(char_id: str) -> Optional[Dict[str, Any]]:
         return None
     per_file = _read_json(library_characters_dir() / _safe_char_filename(cid))
     if isinstance(per_file, dict) and per_file:
-        return sync_character_relationship_fields(per_file)
+        return sync_character_relationship_fields(fold_personality(per_file))
     legacy = _load_legacy_library_map().get(cid)
     if isinstance(legacy, dict):
-        return sync_character_relationship_fields(legacy)
+        return sync_character_relationship_fields(fold_personality(legacy))
     return None
 
 
@@ -363,7 +383,7 @@ def save_library_character(char_id: str, character: Dict[str, Any]) -> None:
     ns = character.get("state") if isinstance(character.get("state"), dict) else {}
     if ps or ns:
         merged["state"] = {**ps, **ns}
-    merged = sync_character_relationship_fields(merged)
+    merged = fold_personality(sync_character_relationship_fields(merged))
     _write_json(library_characters_dir() / _safe_char_filename(cid), merged)
 
 
@@ -374,10 +394,10 @@ def load_world_entry(world_id: str, char_id: str) -> Optional[Dict[str, Any]]:
         return None
     per_file = _read_json(world_characters_dir(wid) / _safe_char_filename(cid))
     if isinstance(per_file, dict):
-        return sync_character_relationship_fields(per_file)
+        return sync_character_relationship_fields(fold_personality(per_file))
     legacy = _load_legacy_world_map(wid).get(cid)
     if isinstance(legacy, dict):
-        return sync_character_relationship_fields(legacy)
+        return sync_character_relationship_fields(fold_personality(legacy))
     return None
 
 
@@ -391,7 +411,7 @@ def save_world_override(world_id: str, char_id: str, character: Dict[str, Any]) 
     ns = character.get("state") if isinstance(character.get("state"), dict) else {}
     if ps or ns:
         merged["state"] = {**ps, **ns}
-    merged = sync_character_relationship_fields(merged)
+    merged = fold_personality(sync_character_relationship_fields(merged))
     _write_json(world_characters_dir(wid) / _safe_char_filename(cid), merged)
 
 

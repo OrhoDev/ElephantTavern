@@ -253,8 +253,9 @@ def char(
         "type": "character",
         "portrait": "",
         "appearance": appearance,
-        "personality": personality,
-        "psychology_and_rp": psychology,
+        "personality": " ".join(
+            part for part in (str(personality or "").strip(), str(psychology or "").strip()) if part
+        ),
         "speech_style": speech,
         "combat_behavior": combat,
         "first_message": first,

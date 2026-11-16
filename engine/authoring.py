@@ -561,7 +561,6 @@ def build_character_record(form: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         "inventory": [],
         "appearance": (form.get("appearance") or "Not specified.").strip(),
         "personality": (form.get("personality") or "Not specified.").strip(),
-        "psychology_and_rp": (form.get("psychology_and_rp") or form.get("personality") or "Not specified.").strip(),
         "speech_style": (form.get("speech_style") or "Natural speech.").strip(),
         "combat_behavior": (form.get("combat_behavior") or form.get("activity_style") or "Reacts to context.").strip(),
         "goals": goals or ["Survive the scene"],

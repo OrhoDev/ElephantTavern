@@ -57,7 +57,7 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
     )
     npc = {
         "name": "Test NPC",
-        "psychology_and_rp": "Wary, speaks in short sentences.",
+        "personality": "Wary, speaks in short sentences.",
         "goals": ["escape"],
         "enemies": ["Maki"],
         "combat_behavior": "Keeps distance until cornered.",
@@ -88,7 +88,7 @@ def test_build_decision_prompt_includes_bounded_history():
     )
     npc = {
         "name": "Kim",
-        "psychology_and_rp": "Dry wit.",
+        "personality": "Dry wit.",
         "goals": [],
         "enemies": [],
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
@@ -114,7 +114,7 @@ def test_build_prompt_omits_voice_sample_lines():
         "name": "Kim Pine",
         "example_dialogue": kim_line,
         "speech_style": "Deadpan, sarcastic.",
-        "psychology_and_rp": "Dry.",
+        "personality": "Dry.",
         "goals": [],
         "enemies": [],
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},

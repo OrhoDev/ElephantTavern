@@ -43,7 +43,6 @@ class AuthoringCharacterBody(BaseModel):
     fav_food: Optional[str] = None
     appearance: Optional[str] = None
     personality: Optional[str] = None
-    psychology_and_rp: Optional[str] = None
     speech_style: Optional[str] = None
     combat_behavior: Optional[str] = None
     activity_style: Optional[str] = None

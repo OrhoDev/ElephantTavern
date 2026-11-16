@@ -609,7 +609,7 @@ def bootstrap_world_to_db(world_name: str, world_data: Dict[str, Any], character
                 'source': 'architect'
             })
 
-        for fld in ['appearance', 'personality', 'psychology_and_rp', 'speech_style', 'combat_behavior']:
+        for fld in ['appearance', 'personality', 'speech_style', 'combat_behavior']:
             val = cdata.get(fld)
             if val:
                 all_char_attrs.append({

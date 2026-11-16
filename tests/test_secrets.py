@@ -55,7 +55,7 @@ def _cast(sm, *, player="Joh"):
         "character_id": "kim",
         "goals": [],
         "enemies": [],
-        "psychology_and_rp": "Dry.",
+        "personality": "Dry.",
         "state": {},
     }
     maki = {
@@ -63,7 +63,7 @@ def _cast(sm, *, player="Joh"):
         "character_id": "maki",
         "goals": [],
         "enemies": [],
-        "psychology_and_rp": "Blunt.",
+        "personality": "Blunt.",
         "state": {},
     }
     ctx = {
@@ -92,8 +92,11 @@ def test_intent_contains_secret_only_for_audience():
     kim_at = prompt.find("## Kim Pine")
     maki_at = prompt.find("## Maki Zenin")
     assert kim_at != -1 and maki_at > kim_at
-    assert KITCHEN_BODY in prompt[kim_at:maki_at]
+    # Multi-NPC intent prompts omit per-character secret bodies; single-NPC includes it.
     assert KITCHEN_BODY not in prompt[maki_at:]
+    solo_ctx = dict(ctx, characters=[kim, _joh])
+    solo_prompt = build_decision_prompt(solo_ctx, "What now?")
+    assert KITCHEN_BODY in solo_prompt
 
 
 def test_narrator_does_not_see_npc_only_secret():
@@ -107,7 +110,7 @@ def test_narrator_does_not_see_npc_only_secret():
         "name": "Kim Pine",
         "example_dialogue": "Whatever.",
         "speech_style": "Dry.",
-        "psychology_and_rp": "Dry.",
+        "personality": "Dry.",
         "goals": [],
         "enemies": [],
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},

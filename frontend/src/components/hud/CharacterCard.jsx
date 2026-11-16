@@ -16,7 +16,7 @@ import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark, { analystPendingSurfaceClass } from '../play/AnalystPendingMark';
 
 function compactPreviewLine(character) {
-    const raw = [character?.appearance, character?.personality, character?.psychology_and_rp]
+    const raw = [character?.appearance, character?.personality]
         .map((s) => String(s || '').trim())
         .find(Boolean);
     if (!raw) return null;

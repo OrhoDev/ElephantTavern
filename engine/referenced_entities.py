@@ -45,7 +45,7 @@ def _character_blurb(data: dict) -> str:
     appearance = (data.get("appearance") or "").strip()
     if appearance:
         return _trim(appearance, 120)
-    psych = (data.get("psychology") or data.get("personality") or "").strip()
+    psych = (data.get("personality") or "").strip()
     return _trim(psych, 120)
 
 

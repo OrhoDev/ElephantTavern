@@ -342,7 +342,7 @@ def test_npc_decision_gets_voice_cues_not_verbatim_examples():
     rival = {
         "name": "Rival",
         "goals": ["Win"],
-        "psychology_and_rp": "Proud",
+        "personality": "Proud",
         "combat_behavior": "Aggressive",
         "speech_style": "Clipped, mocking.",
         "mes_example": '{{char}}: "You call that a punch?"',

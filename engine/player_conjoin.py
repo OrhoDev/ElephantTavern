@@ -8,7 +8,6 @@ from typing import Any, Dict, Optional
 # Voice / identity — from persona when present.
 _MIND_TEXT_FIELDS = (
     "personality",
-    "psychology_and_rp",
     "speech_style",
     "background",
     "appearance",

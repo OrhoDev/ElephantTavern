@@ -19,7 +19,7 @@ def test_two_cast_psychology_stays_inside_the_named_card():
         "name": "Joh",
         "character_id": "joh",
         "is_player": True,
-        "psychology_and_rp": "Earnest and loud.",
+        "personality": "Earnest and loud.",
         "state": {
             "stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10},
             "relationships": {},
@@ -28,7 +28,7 @@ def test_two_cast_psychology_stays_inside_the_named_card():
     kim = {
         "name": "Kim Pine",
         "character_id": "kim",
-        "psychology_and_rp": "KIM_ONLY_DRY_PSYCH",
+        "personality": "KIM_ONLY_DRY_PSYCH",
         "speech_style": "Dry.",
         "goals": ["keep the band booked"],
         "state": {
@@ -39,7 +39,7 @@ def test_two_cast_psychology_stays_inside_the_named_card():
     maki = {
         "name": "Maki Zenin",
         "character_id": "maki",
-        "psychology_and_rp": "MAKI_ONLY_BLUNT_PSYCH",
+        "personality": "MAKI_ONLY_BLUNT_PSYCH",
         "speech_style": "Flat.",
         "goals": ["get to practice on time"],
         "state": {

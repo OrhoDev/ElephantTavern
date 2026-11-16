@@ -418,7 +418,6 @@ def import_from_plaintext_struct(
         "name": name,
         "appearance": (bg.split("\n\n")[0] if bg else "")[:2000] or "Not specified.",
         "personality": personality or "Not specified.",
-        "psychology_and_rp": personality or "Not specified.",
         "speech_style": speaking,
         "background": bg or "Imported from plaintext.",
         "first_message": first_mes,

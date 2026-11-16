@@ -244,10 +244,11 @@ def build_decision_prompt(context, user_input):
     from engine.embedding import scoped_embedding_cache
 
     witnessed_by_npc: dict[str, str] = {}
-    with scoped_embedding_cache():
-        for npc in acting:
-            nm = str(npc.get("name") or "")
-            witnessed_by_npc[nm] = _witnessed_memory_lines_for_npc(context, nm, user_input)
+    if len(scene_npcs) <= 1:
+        with scoped_embedding_cache():
+            for npc in acting:
+                nm = str(npc.get("name") or "")
+                witnessed_by_npc[nm] = _witnessed_memory_lines_for_npc(context, nm, user_input)
     for npc in scene_npcs:
         npc_name = str(npc.get("name") or "")
         if is_defeated(npc):
@@ -270,14 +271,14 @@ def build_decision_prompt(context, user_input):
         from engine.authoring import expand_dialogue_placeholders as _expand_dp
 
         world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
-        psychology = _expand_dp(
-            (npc.get("psychology_and_rp") or npc.get("personality") or "").strip(),
+        personality = _expand_dp(
+            (npc.get("personality") or "").strip(),
             user=user_cn,
             character_name=npc_name,
             world=world_nm,
         )
-        if psychology:
-            lines.append(f"**Psychology:** {_clamp_plain_text(psychology, limits['psych'])}")
+        if personality:
+            lines.append(f"**Personality:** {_clamp_plain_text(personality, limits['psych'])}")
         combat_b = _expand_dp(
             (npc.get("combat_behavior") or "").strip(),
             user=user_cn,

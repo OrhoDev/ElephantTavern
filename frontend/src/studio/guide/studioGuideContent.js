@@ -31,7 +31,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         title: 'Characters and personas',
         paragraphs: [
             'Characters are cast members (NPCs or playable world characters). Personas are player identity shells you pick at Deploy as “you”. Personas stay in the library; they are not linked into a world’s cast list.',
-            'Name is required. Appearance describes how they look and what they wear; the narrator is told not to invent gear outside appearance and inventory. Personality and psychology shape how they think and react. Speech style and example dialogue are the strongest levers for voice quality.',
+            'Name is required. Appearance describes how they look and what they wear; the narrator is told not to invent gear outside appearance and inventory. Personality shapes how they think and react. Speech style and example dialogue are the strongest levers for voice quality.',
             'First message is the opening line when they start a chat. Starting scenarios are optional openings: picking one in Deploy uses that text as the starting message instead of the default intro. A scenario can also set location and who is in the scene.',
             'Goals (agendas) are what they are trying to achieve in play; priority and optional blocking conditions travel into live session agendas. Relationships are named ties to other people. Secrets are private facts injected for NPC intent, not shown as open narration. Hard rules on a character are constraints the referee must not break for that person.',
             'Techniques and inventory use library ids. When you save a character with grants, Studio can add missing ids to the world’s allow-list. World fields appear when the world defines a character schema.',

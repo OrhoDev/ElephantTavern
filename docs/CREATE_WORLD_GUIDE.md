@@ -352,8 +352,7 @@ On a character:
   "name": "Ren Kade",
   "type": "character",
   "appearance": "Ash-stained coat, brass gate badge, short blade at hip.",
-  "personality": "Cynical, observant, loyal to contracts.",
-  "psychology_and_rp": "Trusts ledgers over speeches.",
+  "personality": "Cynical, observant, loyal to contracts. Trusts ledgers over speeches.",
   "speech_style": "Dry, clipped.",
   "combat_behavior": "Fights defensively until ally threatened; then closes with blade.",
   "goals": ["Collect overdue Guild tolls"],
@@ -381,8 +380,6 @@ On a character:
 | `state.relationships` | Stance toward other names in scene |
 | `first_message` | Session opener only |
 | `mes_example` | Ongoing voice reference every turn |
-
-Studio may label psychology in forms; on disk this is often `psychology_and_rp` - same purpose.
 
 **Portraits:** upload in Studio → `library/portraits/<id>.png`. Leave `portrait` empty in JSON when using Studio upload. Do not use external placeholder URLs; they fail offline and are stripped at runtime.
 

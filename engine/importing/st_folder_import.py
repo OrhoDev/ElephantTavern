@@ -580,7 +580,6 @@ def _import_one_persona(
             "type": "persona",
             "description": desc or "Imported from SillyTavern.",
             "personality": desc or "Not specified.",
-            "psychology_and_rp": desc or "Not specified.",
             "import_source": "Imported from SillyTavern persona",
             "meta_import_source": "Imported from SillyTavern persona",
         }
@@ -621,7 +620,6 @@ def _import_one_persona(
         "type": "persona",
         "description": desc or "Imported from SillyTavern.",
         "personality": desc or "Not specified.",
-        "psychology_and_rp": desc or "Not specified.",
         "import_source": "Imported from SillyTavern persona",
         "meta_import_source": "Imported from SillyTavern persona",
     }

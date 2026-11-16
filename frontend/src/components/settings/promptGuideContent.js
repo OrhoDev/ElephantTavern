@@ -7,7 +7,7 @@ export const PROMPT_GUIDE_SECTIONS = [
         paragraphs: [
             'Play sends several instruction layers with every turn. They do different jobs, and editing one does not replace the others.',
             'Settings → Prompts is the engine layer. It is the standing prose for the narrator, the NPC planner, the analyst that writes durable changes, and the Studio writer. It applies to every chat on this computer, starting with the next message you send. It does not rewrite turns that are already in the log.',
-            'A world’s narrator orders (Studio, the world directive) come after the engine style block so they set voice for that world. Character psychology, speech, and goals travel inside the turn, because the cast changes from scene to scene. Writing style, above this panel, only sets the signs you use for action, speech, and thought.',
+            'A world’s narrator orders (Studio, the world directive) come after the engine style block so they set voice for that world. Character personality, speech, and goals travel inside the turn, because the cast changes from scene to scene. Writing style, above this panel, only sets the signs you use for action, speech, and thought.',
             'Talk uses the character sandbox’s own directive. It does not read these prompts.',
         ],
     },

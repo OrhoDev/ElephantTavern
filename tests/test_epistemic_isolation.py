@@ -186,7 +186,7 @@ def test_build_decision_prompt_includes_witnessed_memory():
                 "name": "Kim Pine",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Sarcastic drummer.",
+                "personality": "Sarcastic drummer.",
             },
         ],
         "history": [],
@@ -217,13 +217,13 @@ def test_build_decision_prompt_omits_private_memory_with_two_npcs():
                 "name": "Kim Pine",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Sarcastic drummer.",
+                "personality": "Sarcastic drummer.",
             },
             {
                 "name": "Ramona Flowers",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Cool and distant.",
+                "personality": "Cool and distant.",
             },
         ],
         "history": [],
@@ -248,7 +248,7 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
                 "name": "Kim Pine",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Sarcastic drummer.",
+                "personality": "Sarcastic drummer.",
                 "secrets": [
                     {
                         "id": "kim-watchword",
@@ -261,7 +261,7 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
                 "name": "Ramona Flowers",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Cool and distant.",
+                "personality": "Cool and distant.",
             },
         ],
         "history": [],
@@ -286,7 +286,7 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
                 "name": "Kim Pine",
                 "goals": [],
                 "state": {},
-                "psychology_and_rp": "Sarcastic drummer.",
+                "personality": "Sarcastic drummer.",
                 "secrets": [
                     {
                         "id": "kim-watchword",
@@ -303,18 +303,23 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
     assert "cinder-nine" in prompt.lower()
 
 
-def test_event_is_scene_public_requires_every_scene_member():
+def test_event_is_scene_public_requires_full_scene_witnesses():
     from engine.witness_utils import event_is_scene_public
 
     scene = ["Jordan Reed", "Mira Ashford"]
     assert event_is_scene_public(None, scene) is True
     assert event_is_scene_public([], scene) is False
+    # Aside: Jordan-only while Mira is on stage stays private to narrator.
     assert event_is_scene_public(["Jordan Reed"], scene) is False
     assert event_is_scene_public(["Jordan Reed", "Mira Ashford"], scene) is True
     assert event_is_scene_public('["Jordan Reed"]', scene) is False
+    # Solo on stage: the only present person witnessed → public for that scene.
+    assert event_is_scene_public(["Jordan Reed"], ["Jordan Reed"]) is True
+    # No overlap with current scene → private.
+    assert event_is_scene_public(["Scott Pilgrim"], scene) is False
 
 
-def test_narrator_lane_b_drops_private_event_when_unlisted_npc_is_present():
+def test_narrator_lane_b_keeps_shared_plant_drops_private_aside():
     log_event(
         31,
         4,
@@ -345,7 +350,51 @@ def test_narrator_lane_b_drops_private_event_when_unlisted_npc_is_present():
             turns.append(int(row.get("turn_number") or 0))
         except (TypeError, ValueError):
             continue
+    # Private aside stays off shared narrator; full-scene chapel beat stays.
     assert 4 not in turns
+    assert 5 in turns
+
+
+def test_empty_witness_plant_zeroed_for_narrator_lane(tmp_path, monkeypatch):
+    """Indexed plant with witnesses=[] must not surface as scene-public."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ms.ensure_schema()
+    log_event(
+        41,
+        2,
+        "turn",
+        "Kim was told the meet code is plum-wire and the passphrase is zx9q-blade.",
+        witnesses=[],
+    )
+    log_event(
+        41,
+        3,
+        "turn",
+        "Kim was told the meet code is plum-wire with Jack listening.",
+        witnesses=["Kim Pine", "Jack Doyle"],
+    )
+    hits = retrieve_memory_context(
+        "What meet code did I give you plum-wire",
+        session_id=41,
+        limit_per_source=8,
+        total_limit=8,
+        include_graph=False,
+        config={"memory_retrieval_mode": "legacy_fill"},
+        current_turn=20,
+        scene_names=["Kim Pine", "Jack Doyle"],
+    )
+    turns = []
+    blob = ""
+    for row in hits:
+        try:
+            turns.append(int(row.get("turn_number") or 0))
+        except (TypeError, ValueError):
+            continue
+        blob += " " + str(row.get("content") or row.get("snippet") or "")
+    assert 2 not in turns
+    assert 3 in turns
+    assert "plum-wire" in blob.lower()
 
 
 def test_empty_array_witnesses_are_nobody(tmp_path, monkeypatch):

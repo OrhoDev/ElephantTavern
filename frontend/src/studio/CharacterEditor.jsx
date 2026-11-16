@@ -59,7 +59,6 @@ function emptyCharacter() {
         type: 'character',
         name: '',
         personality: '',
-        psychology_and_rp: '',
         speech_style: '',
         appearance: '',
         background: '',
@@ -1190,7 +1189,12 @@ export default function CharacterEditor({
                             </div>
                         </section>
                         <label className="et-studio-field">
-                            <span className="et-studio-field__l">Combat behavior</span>
+                            <span className="et-studio-field__head">
+                                <span className="et-studio-field__l">Combat behavior</span>
+                                <span className="et-studio-field__meta">
+                                    Recommended: {(char.combat_behavior || '').length}/240 chars
+                                </span>
+                            </span>
                             <textarea
                                 className="et-studio-textarea"
                                 rows={2}
@@ -1397,6 +1401,12 @@ export default function CharacterEditor({
                 <div hidden={mobilePanelHidden('story')}>
                 <StudioPanelGroup title="Appearance" defaultOpen={false}>
                         <label className="et-studio-field">
+                            <span className="et-studio-field__head">
+                                <span className="et-studio-field__l">Appearance</span>
+                                <span className="et-studio-field__meta">
+                                    Recommended: {(char.appearance || '').length}/280 chars
+                                </span>
+                            </span>
                             <textarea
                                 className="et-studio-textarea"
                                 rows={4}
@@ -1409,7 +1419,12 @@ export default function CharacterEditor({
 
                 <StudioPanelGroup title="Voice & dialogue" defaultOpen={false}>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Personality</span>
+                    <span className="et-studio-field__head">
+                        <span className="et-studio-field__l">Personality</span>
+                        <span className="et-studio-field__meta">
+                            Recommended: {(char.personality || '').length}/400 chars
+                        </span>
+                    </span>
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
@@ -1418,7 +1433,12 @@ export default function CharacterEditor({
                     />
                 </label>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Speaking style</span>
+                    <span className="et-studio-field__head">
+                        <span className="et-studio-field__l">Speaking style</span>
+                        <span className="et-studio-field__meta">
+                            Recommended: {(char.speech_style || '').length}/200 chars
+                        </span>
+                    </span>
                     <textarea
                         className="et-studio-textarea"
                         rows={2}
@@ -1436,7 +1456,12 @@ export default function CharacterEditor({
                     />
                 </label>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Example dialogue</span>
+                    <span className="et-studio-field__head">
+                        <span className="et-studio-field__l">Example dialogue</span>
+                        <span className="et-studio-field__meta">
+                            Recommended: {(char.mes_example || '').length}/400 chars
+                        </span>
+                    </span>
                     <textarea
                         className="et-studio-textarea"
                         rows={6}
@@ -1449,6 +1474,12 @@ export default function CharacterEditor({
 
                 <StudioPanelGroup title="Background" defaultOpen={false}>
                 <label className="et-studio-field">
+                    <span className="et-studio-field__head">
+                        <span className="et-studio-field__l">Background</span>
+                        <span className="et-studio-field__meta">
+                            Recommended: {(char.background || '').length}/400 chars
+                        </span>
+                    </span>
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
