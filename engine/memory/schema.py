@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import threading
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, Optional, Tuple
 
 from engine.paths import data_root
 
@@ -29,10 +30,50 @@ def _store():
     return store
 
 
+_PATH_UNBOUND = object()
+_path_local = threading.local()
+
+
+def resolve_db_path():
+    """Process DB path, unless this thread was bound to the path at spawn time."""
+    bound = getattr(_path_local, "path", _PATH_UNBOUND)
+    if bound is not _PATH_UNBOUND:
+        return bound
+    return _store().DB_PATH
+
+
+@contextmanager
+def use_db_path(path: Any) -> Iterator[None]:
+    """Keep this thread on ``path`` even if the process path changes later."""
+    prev = getattr(_path_local, "path", _PATH_UNBOUND)
+    _path_local.path = path
+    try:
+        yield
+    finally:
+        if prev is _PATH_UNBOUND:
+            if hasattr(_path_local, "path"):
+                delattr(_path_local, "path")
+        else:
+            _path_local.path = prev
+
+
+def spawn_db_thread(target: Callable[[], None], *, name: str = "db-worker") -> threading.Thread:
+    """Run ``target`` on the DB path that is current on this thread right now."""
+    bound = resolve_db_path()
+
+    def _run() -> None:
+        with use_db_path(bound):
+            target()
+
+    thread = threading.Thread(target=_run, name=name, daemon=True)
+    thread.start()
+    return thread
+
+
 def _connect() -> sqlite3.Connection:
     from engine.sqlite_connect import connect_sqlite
 
-    conn = connect_sqlite(_store().DB_PATH)
+    conn = connect_sqlite(resolve_db_path())
     if _SQLITE_VEC_AVAILABLE and _sqlite_vec is not None:
         try:
             conn.enable_load_extension(True)

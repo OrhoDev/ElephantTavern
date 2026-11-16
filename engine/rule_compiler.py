@@ -20,7 +20,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import threading
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
 logger = logging.getLogger(__name__)
@@ -183,7 +182,9 @@ def compile_rule_in_background(rule_id: int, rule_text: str) -> None:
         except Exception as ex:
             logger.warning("background rule compile failed for rule %s: %s", rule_id, ex)
 
-    threading.Thread(target=_worker, daemon=True).start()
+    from engine.memory.schema import spawn_db_thread
+
+    spawn_db_thread(_worker, name="rule-compile")
 
 
 def rule_trigger_terms(rule: Dict[str, Any]) -> Optional[List[str]]:
@@ -264,4 +265,6 @@ def backfill_uncompiled(rules: Sequence[Dict[str, Any]]) -> None:
             except Exception as ex:
                 logger.warning("rule backfill failed for %s: %s", rule.get("id"), ex)
 
-    threading.Thread(target=_worker, daemon=True).start()
+    from engine.memory.schema import spawn_db_thread
+
+    spawn_db_thread(_worker, name="rule-backfill")

@@ -252,14 +252,13 @@ def persist_applied_ese_ops(
     with memory_transaction() as txn:
         _write(txn)
     if pending_embeds:
-        import threading
         from engine.memory.retrieval import _embed_and_store_event
+        from engine.memory.schema import spawn_db_thread
 
         sm_cfg = getattr(context.get("state_manager"), "config", None)
         for event_id, content in pending_embeds:
-            threading.Thread(
-                target=_embed_and_store_event,
-                args=(event_id, content, sm_cfg),
-                daemon=True,
-            ).start()
+            spawn_db_thread(
+                lambda eid=event_id, text=content, cfg=sm_cfg: _embed_and_store_event(eid, text, cfg),
+                name="event-embed",
+            )
 

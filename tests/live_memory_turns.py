@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 import engine.memory_store as ms
+import engine.session_store as sessions
 import httpx
 
 from engine.keys import load_keys
@@ -35,6 +36,8 @@ def _isolate_db() -> Path:
     db_file = db_dir / "live_eval.db"
     ms.DB_PATH = db_file
     ms._schema_ready = False
+    sessions.DB_PATH = db_file
+    sessions._schema_ready = False
     ms.ensure_schema()
     return db_file
 
