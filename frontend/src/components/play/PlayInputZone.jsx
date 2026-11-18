@@ -3,8 +3,10 @@ import { CaretDown, CaretUp, MagicWand, MagnifyingGlass, PaperPlaneTilt, Square,
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
+import TurnStateReceipt from './TurnStateReceipt';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
+import { applyAutoPairKeyDown } from '../../utils/autoPairMarkers';
 import { proseInputPlaceholder } from '../../utils/proseMarkers';
 import { parseUserInputSegments } from '../../utils/userInputSegments';
 
@@ -33,6 +35,7 @@ export default function PlayInputZone({
     generating = false,
     suggesting = false,
     playTurnProof,
+    latestTurn = null,
     slash,
     onSubmit,
     onStop,
@@ -40,6 +43,7 @@ export default function PlayInputZone({
     onStopSuggest,
     analystStrict = false,
     analystPending = false,
+    onStateReverted = null,
     godPaused = false,
     backendReady = true,
     onNeedBackend,
@@ -156,8 +160,26 @@ export default function PlayInputZone({
         return undefined;
     }, [narrow]);
 
+    const showSheetReceipt = Boolean(
+        latestTurn
+        && !latestTurn.isError
+        && !String(latestTurn.providerError || '').trim()
+        && !latestTurn?._pending
+        && !latestTurn?.diagnostics?.command_mode,
+    );
+
     return (
         <div className="input-zone" data-et-tour="play-input">
+            {showSheetReceipt ? (
+                <TurnStateReceipt
+                    turn={latestTurn}
+                    isLatestTurn
+                    compact
+                    busy={!!loading || !!generating}
+                    analystPending={analystPending}
+                    onStateReverted={onStateReverted}
+                />
+            ) : null}
             <PlayTurnStatus proof={playTurnProof} pending={analystPending && !loading} />
             {godPaused ? (
                 <p className="play-turn-status" role="status">Paused</p>
@@ -358,7 +380,17 @@ export default function PlayInputZone({
                         handleInputChange(e);
                         requestAnimationFrame(syncTextareaHeight);
                     }}
-                    onKeyDown={(e) => handleInputKeyDown(e, { loading, multilineEnter: narrow })}
+                    onKeyDown={(e) => {
+                        const paired = applyAutoPairKeyDown(e, {
+                            markers: proseMarkers,
+                            setValue: (next) => handleInputChange({ target: { value: next } }),
+                        });
+                        if (paired) {
+                            requestAnimationFrame(syncTextareaHeight);
+                            return;
+                        }
+                        handleInputKeyDown(e, { loading, multilineEnter: narrow });
+                    }}
                     placeholder={
                         !backendReady
                             ? 'Add a key or start Ollama…'

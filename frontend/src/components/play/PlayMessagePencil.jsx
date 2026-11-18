@@ -2,9 +2,12 @@ import './playMessagePencil.css';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 import PinMessageButton from './PinMessageButton';
+import StyleFeedbackButtons from './StyleFeedbackButtons';
 import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
+import { applyAutoPairKeyDown } from '../../utils/autoPairMarkers';
 import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../../utils/turnEditing';
+import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 
 export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonicalUser) {
     useEffect(() => {
@@ -33,7 +36,10 @@ export default function PlayMessagePencil({
     turnNumber = null,
     pinnedMessages = [],
     onTogglePin = null,
+    styleFeedbackByTurn = {},
+    onRateNarration = null,
 }) {
+    const { proseMarkers } = usePlayPreferences();
     const [open, setOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const [userDraft, setUserDraft] = useState('');
@@ -73,11 +79,16 @@ export default function PlayMessagePencil({
     }, [aiDraft, onPatchAiPanels, close, busy]);
 
     const onEditKeyDown = useCallback((e) => {
+        const paired = applyAutoPairKeyDown(e, {
+            markers: proseMarkers,
+            setValue: role === 'user' ? setUserDraft : setAiDraft,
+        });
+        if (paired) return;
         if (e.key !== 'Enter' || e.shiftKey) return;
         e.preventDefault();
         if (role === 'user') void handleUserRegen();
         else void handleAiSave();
-    }, [role, handleUserRegen, handleAiSave]);
+    }, [role, handleUserRegen, handleAiSave, proseMarkers]);
 
     const copyText = role === 'user' ? canonUserInput : aiPlain;
 
@@ -109,6 +120,19 @@ export default function PlayMessagePencil({
                         busy={disabled}
                         onToggle={onTogglePin}
                     />
+                    {role === 'ai' ? (
+                        <StyleFeedbackButtons
+                            turn={turnNumber ?? turn?.turn ?? turn?.turn_count}
+                            hasNarration={Boolean(String(copyText ?? '').trim())}
+                            busy={disabled}
+                            sentiment={
+                                styleFeedbackByTurn?.[
+                                    Number(turnNumber ?? turn?.turn ?? turn?.turn_count)
+                                ] || null
+                            }
+                            onRate={onRateNarration}
+                        />
+                    ) : null}
                     <GhostButton
                         type="button"
                         className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"

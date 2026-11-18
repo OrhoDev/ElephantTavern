@@ -16,6 +16,7 @@ export default function PlayInputDock({
     onStopSuggest,
     analystStrict,
     analystPending,
+    onStateReverted = null,
     godPaused,
     backendReady,
     onNeedBackend,
@@ -69,6 +70,7 @@ export default function PlayInputDock({
             generating={generating}
             suggesting={suggesting}
             playTurnProof={playTurnProof}
+            latestTurn={latestPlayTurn}
             slash={slash}
             onSubmit={onSubmit}
             onStop={onStop}
@@ -76,6 +78,7 @@ export default function PlayInputDock({
             onStopSuggest={onStopSuggest}
             analystStrict={analystStrict}
             analystPending={analystPending}
+            onStateReverted={onStateReverted}
             godPaused={godPaused}
             backendReady={backendReady}
             onNeedBackend={onNeedBackend}

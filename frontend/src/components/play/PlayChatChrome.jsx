@@ -56,6 +56,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import PlayMobileAroundIndex from './PlayMobileAroundIndex';
 import { playAroundTitle } from './playAroundSections';
 import { isHostBrowser } from '../../utils/pairToken';
+import { usePlaySession } from '../../context/PlayProvider';
 
 import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark from './AnalystPendingMark';
@@ -634,17 +635,9 @@ function PlayChatChrome({
     narrative,
     worldName,
     worldConfig,
-    characters,
-    scene,
-    sceneDisplay = '',
     userChar,
     userCharLabel = '',
     personaId = '',
-    chatMode = '',
-    targetCharacterId = '',
-    turnCount,
-    patchCharacter,
-    godEdit,
     onRewindTurn,
     onBranchTurn,
     directStatEdit,
@@ -663,26 +656,13 @@ function PlayChatChrome({
     musicPlaybackActive,
     setMusicPlaybackActive,
     isDemoMode,
-    turnLog,
-    eventLog,
-    worldState,
-    turns,
-    sessionId,
     sessionLabel = '',
     onMemoryHoverEngineTurn,
     savedSessions,
     loadSession,
     deleteSession,
-    chronoState,
-    sessionPrefs,
-    onSceneChange,
-    onSceneDisplayChange,
-    onChronoChange,
-    onSessionPrefsChange,
     playMode: _playMode,
     setPlayTopTab: _setPlayTopTab,
-    diagnostics = null,
-    playRailHints = null,
     leftWingOpen,
     leftWingTab,
     setLeftWingOpen,
@@ -695,12 +675,36 @@ function PlayChatChrome({
     onOpenStudioCharacter,
     playBackgroundDataUrl = '',
     setPlayBackgroundDataUrl,
-    analystPending = false,
-    loading = false,
-    generating = false,
     onHelp = null,
     onFindOpen = null,
 }) {
+    const {
+        turns,
+        turnLog,
+        turnCount,
+        sessionId,
+        characters,
+        scene,
+        sceneDisplay = '',
+        chronoState,
+        sessionPrefs,
+        setSessionPrefs,
+        worldState,
+        eventLog,
+        lastDiagnostics: diagnostics,
+        playRailHints,
+        analystPending,
+        loading,
+        generating,
+        patchCharacter,
+        godEdit,
+        chatMode = '',
+        targetCharacterId = '',
+        setSceneAndMirrorDraft: onSceneChange,
+        setSceneDisplay: onSceneDisplayChange,
+        setChronoAndMirrorDraft: onChronoChange,
+        setSessionPrefs: onSessionPrefsChange,
+    } = usePlaySession();
     const lockTime = Boolean(sessionPrefs?.lock_time);
     const lockLocation = Boolean(sessionPrefs?.lock_location);
     const locationPending = locationAnalystPending({
@@ -987,7 +991,9 @@ function PlayChatChrome({
         [activeSpeakerKey, characters, userChar, personaId],
     );
 
-    const vitalsForceBright = shouldShowCombatVitals(diagnostics) || !!directStatEdit;
+    // Brighten only in combat. God-mode edit still dims full bars out of combat
+    // (hover/focus lifts opacity so editing stays usable).
+    const vitalsForceBright = shouldShowCombatVitals(diagnostics);
 
     const [loreEntries, setLoreEntries] = useState([]);
     const [lorePeopleQuery, setLorePeopleQuery] = useState('');
