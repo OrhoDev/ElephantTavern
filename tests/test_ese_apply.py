@@ -132,7 +132,7 @@ class TestApplyEseOps(unittest.TestCase):
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
     def test_player_location_move_drags_the_scene(self, mock_bulk, mock_log, mock_move):
-        def _do_move(ctx, label):
+        def _do_move(ctx, label, **_kwargs):
             ctx["scene"] = label
             for char in ctx.get("characters") or []:
                 if isinstance(char, dict):
@@ -155,6 +155,8 @@ class TestApplyEseOps(unittest.TestCase):
         self.assertEqual(self.context["scene"], "Rooftop")
         kim = next(c for c in self.context["characters"] if c.get("name") == "Kim Pine")
         self.assertEqual((kim.get("location") or {}).get("current"), "Rooftop")
+        mock_move.assert_called_once()
+        self.assertEqual(mock_move.call_args.kwargs.get("source"), "analyst")
 
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")

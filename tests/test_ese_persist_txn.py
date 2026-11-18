@@ -19,6 +19,8 @@ def _isolate_db(tmp_path, monkeypatch):
 
 def _patch_deferred_analyst_pipeline(monkeypatch, fn_or_outcome):
     """Patch deferred worker analyst extract (pipeline + inline executor)."""
+    from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+
     if callable(fn_or_outcome):
 
         def _outcome(*args, **kwargs):
@@ -33,25 +35,7 @@ def _patch_deferred_analyst_pipeline(monkeypatch, fn_or_outcome):
     import engine.analyst as analyst_pkg
 
     analyst_pkg._CACHE.pop("execute_analyst_pipeline", None)
-
-    class _ImmediateFuture:
-        def __init__(self, value):
-            self._value = value
-
-        def result(self, timeout=None):
-            return self._value
-
-    class _ImmediatePool:
-        def __init__(self, *args, **kwargs):
-            pass
-
-        def submit(self, fn, *args, **kwargs):
-            return _ImmediateFuture(_outcome(*args, **kwargs))
-
-        def shutdown(self, *args, **kwargs):
-            pass
-
-    monkeypatch.setattr("concurrent.futures.ThreadPoolExecutor", _ImmediatePool)
+    _patch_deferred_llm_stubs(monkeypatch)
 
 
 def _counts(session_id: int) -> dict:
@@ -317,8 +301,7 @@ def test_deferred_identity_fail_after_ese_persist_purges_and_skips_merge(tmp_pat
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: merged.append("checkpoint"))
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
     monkeypatch.setattr(
-        pr,
-        "merge_character_roster_from_snapshot",
+        "engine.roster_merge.merge_character_roster_from_snapshot",
         lambda *a, **k: merged.append("merge") or False,
     )
     _patch_deferred_analyst_pipeline(

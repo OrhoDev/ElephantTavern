@@ -6,6 +6,8 @@ Each test fails on the pre-fix code and describes the invariant, not the impleme
 
 import pytest
 
+from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+
 from engine.hard_rules import UNVERIFIED_VERDICT, parse_referee_verdict
 from engine.llm_router.capabilities import (
     StructuredOutputTier,
@@ -342,8 +344,9 @@ def test_canon_slash_invalidates_inflight_analyst(stub_play_session, monkeypatch
 
 def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
     import api.play_runtime as pr
-    from api.state import GAME_SESSION
+    from api.state import GAME_SESSION, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     live_ctx = {"turn_count": 5, "memory_session_id": "sess-cp", "characters": []}
@@ -354,13 +357,17 @@ def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
     checkpointed = []
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
-    monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: False)
+    monkeypatch.setattr(
+        "engine.roster_merge.merge_character_roster_from_snapshot",
+        lambda *a, **k: False,
+    )
     monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda c: 1)
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline", lambda *a, **k: {"extractions": []}
     )
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
 
@@ -381,8 +388,9 @@ def test_deferred_analyst_checkpoints_after_it_commits(monkeypatch):
 def test_deferred_analyst_does_not_checkpoint_into_a_swapped_session(monkeypatch):
     """A session load or rewind mid-analyst must not have this turn's checkpoint applied."""
     import api.play_runtime as pr
-    from api.state import GAME_SESSION
+    from api.state import GAME_SESSION, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     GAME_SESSION["context"] = {"turn_count": 5, "memory_session_id": "sess-cp", "characters": []}
@@ -399,6 +407,7 @@ def test_deferred_analyst_does_not_checkpoint_into_a_swapped_session(monkeypatch
         return {"extractions": []}
 
     monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _swap_session)
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
 
@@ -417,8 +426,9 @@ def test_deferred_analyst_does_not_checkpoint_into_a_swapped_session(monkeypatch
 
 def test_deferred_analyst_aborts_before_pipeline_if_session_already_swapped(monkeypatch):
     import api.play_runtime as pr
-    from api.state import GAME_SESSION
+    from api.state import GAME_SESSION, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     GAME_SESSION["context"] = {"turn_count": 5, "memory_session_id": "sess-other", "characters": []}
@@ -431,6 +441,7 @@ def test_deferred_analyst_aborts_before_pipeline_if_session_already_swapped(monk
         lambda *a, **k: called.append("pipeline") or {"extractions": []},
     )
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: called.append("checkpoint"))
+    _patch_deferred_llm_stubs(monkeypatch)
 
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -450,8 +461,9 @@ def test_deferred_analyst_aborts_before_pipeline_if_session_already_swapped(monk
 
 def test_deferred_analyst_does_not_commit_after_rewind_in_place(monkeypatch):
     import api.play_runtime as pr
-    from api.state import GAME_SESSION
+    from api.state import GAME_SESSION, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     live_ctx = {
@@ -469,14 +481,14 @@ def test_deferred_analyst_does_not_commit_after_rewind_in_place(monkeypatch):
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-1")
     monkeypatch.setattr(
-        pr,
-        "merge_character_roster_from_snapshot",
+        "engine.roster_merge.merge_character_roster_from_snapshot",
         lambda *a, **k: merged.append(True) or True,
     )
     monkeypatch.setattr(
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: {"extractions": [], "ese_ledger": {"applied_ops": []}},
     )
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     snap = dict(live_ctx)
@@ -499,8 +511,9 @@ def test_deferred_analyst_does_not_commit_after_rewind_in_place(monkeypatch):
 
 def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch):
     import api.play_runtime as pr
-    from api.state import GAME_SESSION, bump_analyst_generation
+    from api.state import GAME_SESSION, bump_analyst_generation, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     live_ctx = {
@@ -530,6 +543,7 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: {"extractions": [], "status": "success"},
     )
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     pr.launch_deferred_analyst(
@@ -558,8 +572,9 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
 
 def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
     import api.play_runtime as pr
-    from api.state import GAME_SESSION
+    from api.state import GAME_SESSION, mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     live_ctx = {"turn_count": 5, "memory_session_id": "sess-cp", "characters": []}
@@ -575,6 +590,7 @@ def test_deferred_analyst_skips_when_a_later_turn_already_landed(monkeypatch):
         "engine.analyst.execute_analyst_pipeline",
         lambda *a, **k: extracted.append("ran") or {"extractions": []},
     )
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     pr.launch_deferred_analyst(

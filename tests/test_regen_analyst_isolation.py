@@ -179,7 +179,10 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
 
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-regen")
-    monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: True)
+    monkeypatch.setattr(
+        "engine.roster_merge.merge_character_roster_from_snapshot",
+        lambda *a, **k: True,
+    )
     threads = []
     _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -334,7 +337,10 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
 
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-slot")
-    monkeypatch.setattr(pr, "merge_character_roster_from_snapshot", lambda *a, **k: True)
+    monkeypatch.setattr(
+        "engine.roster_merge.merge_character_roster_from_snapshot",
+        lambda *a, **k: True,
+    )
     threads = []
     _patch_deferred_llm_stubs(monkeypatch)
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
@@ -601,11 +607,6 @@ def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
-    monkeypatch.setattr(
-        "engine.location.try_narrator_scene_safety_net",
-        lambda *a, **k: None,
-    )
-
     def _poison_scene(_msg, ctx, *_a, **_k):
         ctx["scene"] = "Bar"
         return {
@@ -660,6 +661,170 @@ def test_hud_context_prefers_active_draft_runtime_scene():
     ]
     hud = hud_context_for_session_live(ctx, turn_log)
     assert hud["scene"] == "Practice room"
+
+
+def test_finalize_regenerate_keeps_pipeline_scene_with_place_receipt(monkeypatch):
+    """Regen must not wipe a narrator sublocation while leaving ``scene_move`` on the draft."""
+    from api.routers.play import _finalize_regenerate
+    from api.state import GAME_SESSION
+
+    pre = {
+        "turn_count": 4,
+        "scene": "Apartment",
+        "_rehydrate_world": "test",
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine"}],
+        "combat_active": False,
+        "chrono": {"day": 1, "minutes": 600},
+        "global_inventory": [],
+        "world_state": "",
+        "user_character": "Jack Doyle",
+    }
+    moved = copy.deepcopy(pre)
+    moved["scene"] = "Kitchen"
+    moved["_regen_nonce"] = "seed-kitchen"
+
+    runtime = {
+        "turn": 4,
+        "user_input": "I walk into the kitchen.",
+        "pre_context": copy.deepcopy(pre),
+        "draft_contexts": [copy.deepcopy(pre)],
+    }
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = copy.deepcopy(pre)
+    GAME_SESSION["session_id"] = "save-regen-scene"
+    GAME_SESSION["analyst_generation"] = 0
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 4,
+            "user_input": "I walk into the kitchen.",
+            "active_draft_index": 0,
+            "drafts": [{"panels": [], "diagnostics": {}, "scene": "Apartment"}],
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-regen-scene")
+    monkeypatch.setattr("api.routers.play.launch_deferred_analyst", lambda **_k: None)
+    monkeypatch.setattr(
+        "api.play_runtime.sanitize_characters_for_client",
+        lambda chars, *_a, **_k: copy.deepcopy(chars),
+    )
+    monkeypatch.setattr("engine.ledger_view.project_play_ledger", lambda *_a, **_k: None)
+    monkeypatch.setattr("engine.systems_view.project_play_systems", lambda *_a, **_k: {})
+
+    turn_data = {
+        "panels": [],
+        "narration_text": "You step into the kitchen.",
+        "characters": copy.deepcopy(moved["characters"]),
+        "scene": "Kitchen",
+        "world_state": "",
+        "chrono": moved["chrono"],
+        "global_inventory": [],
+        "diagnostics": {
+            "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
+            "scene_move": {"label": "Kitchen", "previous": "Apartment", "source": "narrator"},
+            "_deferred_analyst_payload": {"message": "x", "memory_session_id": "n/a"},
+        },
+    }
+
+    payload = _finalize_regenerate(
+        turn_data,
+        base_ctx=moved,
+        runtime=runtime,
+        latest_entry=GAME_SESSION["turn_log"][0],
+        regen_attempt=1,
+    )
+
+    assert payload.get("scene") == "Kitchen"
+    assert GAME_SESSION["context"].get("scene") == "Kitchen"
+    slots = (GAME_SESSION["turn_log"][0].get("_runtime") or {}).get("draft_contexts") or []
+    assert slots[-1]["scene"] == "Kitchen"
+    draft = GAME_SESSION["turn_log"][0]["drafts"][-1]
+    assert draft.get("scene") == "Kitchen"
+    assert (draft.get("diagnostics") or {}).get("scene_move", {}).get("label") == "Kitchen"
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+
+
+def test_finalize_regenerate_drops_mismatched_place_receipt(monkeypatch):
+    from api.routers.play import _finalize_regenerate
+    from api.state import GAME_SESSION
+
+    pre = {
+        "turn_count": 5,
+        "scene": "Apartment",
+        "_rehydrate_world": "test",
+        "characters": [{"name": "Kim Pine", "character_id": "kim_pine"}],
+        "combat_active": False,
+        "chrono": {"day": 1, "minutes": 600},
+        "global_inventory": [],
+        "world_state": "",
+        "user_character": "Jack Doyle",
+    }
+    runtime = {
+        "turn": 5,
+        "user_input": "I stay put.",
+        "pre_context": copy.deepcopy(pre),
+        "draft_contexts": [copy.deepcopy(pre)],
+    }
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = copy.deepcopy(pre)
+    GAME_SESSION["session_id"] = "save-regen-stale-place"
+    GAME_SESSION["analyst_generation"] = 0
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "user_input": "I stay put.",
+            "active_draft_index": 0,
+            "drafts": [{"panels": [], "diagnostics": {}, "scene": "Apartment"}],
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-regen-stale-place")
+    monkeypatch.setattr("api.routers.play.launch_deferred_analyst", lambda **_k: None)
+    monkeypatch.setattr(
+        "api.play_runtime.sanitize_characters_for_client",
+        lambda chars, *_a, **_k: copy.deepcopy(chars),
+    )
+    monkeypatch.setattr("engine.ledger_view.project_play_ledger", lambda *_a, **_k: None)
+    monkeypatch.setattr("engine.systems_view.project_play_systems", lambda *_a, **_k: {})
+
+    stuck = copy.deepcopy(pre)
+    stuck["_regen_nonce"] = "seed-stale"
+    turn_data = {
+        "panels": [],
+        "narration_text": "Nothing moves.",
+        "characters": copy.deepcopy(pre["characters"]),
+        "scene": "Apartment",
+        "world_state": "",
+        "chrono": pre["chrono"],
+        "global_inventory": [],
+        "diagnostics": {
+            "analyst_pipeline": {"deferred": True, "reason": "queued_background"},
+            "scene_move": {"label": "Kitchen", "previous": "Apartment", "source": "narrator"},
+            "_deferred_analyst_payload": {"message": "x", "memory_session_id": "n/a"},
+        },
+    }
+
+    _finalize_regenerate(
+        turn_data,
+        base_ctx=stuck,
+        runtime=runtime,
+        latest_entry=GAME_SESSION["turn_log"][0],
+        regen_attempt=1,
+    )
+    draft = GAME_SESSION["turn_log"][0]["drafts"][-1]
+    assert draft.get("scene") == "Apartment"
+    assert "scene_move" not in (draft.get("diagnostics") or {})
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
 
 
 def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):

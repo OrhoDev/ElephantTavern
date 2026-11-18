@@ -64,6 +64,56 @@ def test_store_live_on_active_draft_updates_only_that_slot():
         mark_analyst_idle()
 
 
+def test_slash_command_mode_flushes_scene_onto_active_draft(monkeypatch):
+    """``/location`` must not leave /session/live on the previous draft scene."""
+    from api import play_runtime as pr
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    try:
+        entry = _runtime_entry(turn=3, scenes=["Crossing Gate"], active=0)
+        live = {
+            "characters": [{"name": "Hero", "state": {"stats": {"hp": 10, "max_hp": 20}}}],
+            "scene": "Ember Market",
+            "chrono": {"enabled": True, "day": 1, "minutes": 500},
+            "session_prefs": {},
+        }
+        GAME_SESSION["context"] = live
+        GAME_SESSION["turn_log"] = [entry]
+        GAME_SESSION["latest_turn_runtime"] = entry["_runtime"]
+
+        monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "sid-slash")
+        monkeypatch.setattr(pr, "write_mechanical_command_checkpoint", lambda _ctx: True)
+        monkeypatch.setattr(pr, "enrich_turn_payload", lambda payload, _sid: payload)
+
+        out = pr.persist_turn_from_data(
+            "/location Ember Market",
+            {
+                "scene": "Ember Market",
+                "characters": live["characters"],
+                "panels": [{"type": "system", "text": "Scene location set to Ember Market."}],
+                "diagnostics": {"command_mode": True},
+            },
+            {},
+        )
+        assert out.get("command_mode") is True
+        assert out.get("scene") == "Ember Market"
+        assert GAME_SESSION["turn_log"][-1]["drafts"][0]["scene"] == "Ember Market"
+        assert GAME_SESSION["turn_log"][-1]["_runtime"]["draft_contexts"][0]["scene"] == (
+            "Ember Market"
+        )
+        from api.play_runtime import hud_context_for_session_live
+
+        hud = hud_context_for_session_live(GAME_SESSION["context"], GAME_SESSION["turn_log"])
+        assert hud.get("scene") == "Ember Market"
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
 def test_draft_select_keeps_unlock_location_on_outgoing_take(monkeypatch):
     from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
     from api.state import GAME_SESSION, mark_analyst_idle
