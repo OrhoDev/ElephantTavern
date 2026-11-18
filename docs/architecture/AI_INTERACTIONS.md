@@ -29,9 +29,10 @@ normalize to the same systems). Enabled systems still skip LLM work when the tur
 does not need them: social DPR skips referee/intent, occupancy only runs on a
 qualifying world site change and is blocked during combat or kinetic DPR, and
 Character DM keeps occupancy off (one-character roster) while sandbox Lane R
-stays on. Optional starting scenarios are
-init-only: they become the visible session opening (replacing `intro_message`) and
-turn-0 narrator guidance, and are never auto-applied on Talk/Play.
+stays on. Optional starting scenarios split **first_message** (player-visible opening,
+replacing `intro_message` when set) from **context** (sticky narrator oil in the
+volatile prompt tail until the first live-history epoch compact). Legacy single
+`scenario` blobs fill both. They are never auto-applied on Talk/Play.
 
 ## Architect seed ingest
 
@@ -179,6 +180,14 @@ extracts (or vague travel language) cue vague SITE MOVE (“Exact site name”).
 Authoritative place writes are narrator `<scene_update>`, slash `/location`, and
 god location. Python commits via `commit_scene_move` when those fire; occupancy
 side effects run **after** that commit (`apply_scene_side_effects`).
+Player-line travel extract (including `follow <person> to <site>`) is a **last-line
+defense** and the cue for the narrator ``SITE MOVE (required)`` hammer — when extract
+misses, the model often narrates arrival without `<scene_update>`. A **presence-framed
+named-site cue** also hammers SITE MOVE when the player line names a catalog/session
+site under arrival framing (`we're under/at/inside …`, `we are here`, `marquee`)
+without a travel verb — talk-about (“Scott said Chaos Theatre tonight”) does not cue.
+Dialogue tags for an off-scene roster character still require `<present>`; speech alone
+does not spawn.
 Narrator prose is **not** scanned for travel-regex scene commits (NPC/crowd verbs
 must not drag the HUD). Acceptable destinations are authored catalog / session
 nodes, allowlisted interiors, venue/dwelling hints (`diner`, `street`, `venue`,
@@ -198,30 +207,36 @@ the line names them as left behind (`sync_cast_on_player_site_change`). A missin
 location row is not a departure. Interior `same_site` moves do not clear the cast.
 
 Soft-travel finalize may stamp the player's `location.current` after analyst when
-the soft cue still matches the committed scene. Prose alone does not move the HUD.
+the soft cue still matches the committed scene; that stamp publishes
+`diagnostics.scene_move` (source `soft_travel_finalize`). Prose alone does not
+move the HUD — the retired safety-net infer path is gone.
 A bare kind (`cafe`, `road`) reuses the session's existing site of that kind on
 narrator `scene_update` (meal-site hints include cup/coffee so Second Cup counts as
 a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
 attaches world-roster characters only; unknown roles are dropped. When a place
 commits, roster names already in the player line are attached the same way even if
-the narrator omitted `<present>`. A macro `scene_update` that would leave the
-current site is refused when this turn did not cue a player relocation
-(`_narrator_site_move_cued`); soft metaphor cues must not veto a real narrator
-venue. On a non-move / refused-relocate beat, `<present>` is a **remain** set:
-Python keeps those roster names and despawns other scene NPCs (party split).
-Compound labels that prefix a catalog site (e.g. `Chaos Theatre - back alley`)
-canonicalize to that site. `/location` and a locked scene stay command writers.
+the narrator omitted `<present>`. Narrator `<scene_update>` may commit an acceptable macro site when the model
+infers a place change — travel extract / ``SITE MOVE`` cues are a prompt hammer
+and last-defense, not a commit gate. Waypoints, fixtures, and unacceptable
+labels still refuse; habitable interiors stay cue-gated. On a non-move beat,
+`<present>` is a **remain** set: Python keeps those roster names and despawns
+other scene NPCs (party split). Compound labels that prefix a catalog site
+(e.g. `Chaos Theatre - back alley`) canonicalize to that site. `/location` and
+a locked scene stay command writers.
 **Unified resolve** (`engine/location/resolve.py::resolve_turn_scene_move`) picks one scene
 commit per turn when nothing committed yet: narrator `scene_update`
 label, then analyst player `location.current`, then player-line travel only when
 `allow_travel_regex` is set. Narrator `scene_update`
 still applies immediately at end of narration when present; post-sync and deferred analyst
 call the resolver only when `scene_committed_this_turn` is false. Analyst player
-`location.current` gap-fills when travel and narrator omitted a move; `apply_player_location_follow`
-runs from ESE only when the scene was not already committed this turn. Redundant same-label
-`location.current` on the same turn is dropped (`scene_already_committed`). Diagnostics
-record `location_resolve` with proposals and winner. Deferred analyst evaluates location/time on the
-full turn in the background worker.
+`location.current` is a **proposal**, not a HUD write by itself: ESE may
+`apply_player_location_follow`, and when that did not already commit the scene,
+`ensure_scene_commit_after_analyst` must resolve + `commit_scene_with_side_effects`
+(occupancy finalize on the same rail). Stamping `_explicit_location_move_turn`
+alone is forbidden. Redundant same-label `location.current` on the same turn is
+dropped (`scene_already_committed`). Diagnostics record `location_resolve` with
+proposals and winner. Deferred analyst evaluates location/time on the full turn
+in the background worker.
 `engine/presence/occupancy.py::try_schedule_encounter` runs after a place **commit**
 (and may also check same-site when preflight finds no cue). Occupancy fires on a
 *site* change, not every room change: the site is the root of the `locations.json`
@@ -241,7 +256,8 @@ arrival that is already true and to introduce nobody else. The flag is cleared i
 Code decides both who and whether: `combat_active` blocks arrivals. The default
 `systems.encounter_cooldown_turns` is 0, so a site change can inject on the next
 turn. A saved non-zero cooldown still skips. Cap via `systems.encounter_max_arrivals`,
-optional per-character `encounter_chance` (deterministic roll; default 1), and
+optional per-character `encounter_chance` (deterministic per-draft roll; default
+1 on-site / 0 barge-in), and
 `systems.encounters` can turn the whole
 mechanism off (default off for Character DM). Diagnostics may include `eligible`,
 `rolled_in`, `rolled_out`, and reason `chance_miss`. Combat and cooldown still drop
@@ -377,8 +393,11 @@ The prompt includes:
 - Recent role-tagged history.
 - Player action and OOC directive.
 - Resolved NPC intent.
-- Each NPC's `speech_style` on the character card. Example dialogue lines are
-  not injected. Dialogue-bank ensemble examples are not injected either.
+- Each NPC's `speech_style` on the character card. Card `mes_example` /
+  `example_dialogue` inject via `<voice_reference>`: **always** for Character DM
+  (one-character chat); **gated** in world Play (addressed, intent plan, recent
+  speakers, or unheard first appearance; idle NPCs already in narrator history
+  drop out). Dialogue-bank ensemble examples are not injected.
 - Turn-frame act/speak directive: in social mode with no resolved intent, the
   roster is labeled as a non-checklist scene cast so the narrator focuses on
   1–2 speakers. Voice and format laws live on kernel / world orders /
@@ -479,10 +498,10 @@ The narrator receives a roster-aware JSON Schema built by
    Analyst `location.current` gap-fills when travel regex and narrator both omit a
    player move (single resolve in post-sync).
 
-`structured_narration_enabled(context)` (`narration_panels/schemas.py`) is the
-single switch for the request schema, the system `<output_contract>` (marker +
-dialogue-row JSON contract with a one-line example) and the turn-frame final
-line; the quote/prose contract applies only when it is off.
+Live play does not send a narration JSON schema. `compile_system_prompt` always
+closes the system text with the tagged-prose `<output_contract>` (`<Name>speech</>`).
+The turn stamps `_narration_output_mode` as `tagged_prose`. Marker JSON remains
+for import, analyst, and tests.
 
 When the document does not validate, `salvage_narration_document` recovers the
 complete fields of broken/truncated JSON through the same validation; otherwise
@@ -973,10 +992,13 @@ to stuffing already-in-context details.
 **Single-source narrator context (assembly):**
 
 - **Voice:** World `<world_narrator_orders>` owns tone and density. Each NPC keeps
-  one `speech_style` line on the profile. Card example lines are not injected.
+  one `speech_style` line on the profile. Card `mes_example` / `example_dialogue`
+  inject via `<voice_reference>` (not inside per-NPC profile blocks): always on
+  for Character DM; gated in world Play for addressed, planned, recent, or
+  unheard NPCs.
 - **Few-shot:** Live play sets `skip_narration_few_shot` by default. The tagged
-  output contract is format-only (no sample scene). World `examples.json` tier
-  keys are **retired** — see
+  output contract teaches marker shape with a mundane multi-sentence demo (not a
+  punchline). World `examples.json` tier keys are **retired** — see
   [`docs/whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md`](../whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md).
 - **Entity state:** On social DPR (non-combat), block `[2]` drops `status.*` and per-entity
   Voice verbosity lines already covered by profiles / voice reference; combat and dramatic
@@ -1051,9 +1073,9 @@ After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
 `<history>` (or at `<turn_frame>` when that block is absent). The **stable prefix**
 is the world head: canon, relations, secrets, cast, logic constraints, and pins.
 The **volatile tail** is `<history>`, `<now>`, per-turn retrieval (referenced
-entities, memory, recall, immediate lore, story objects, the turn-0 starting
-scenario, style steering), and `<turn_frame>` (regen nonce, avoid-draft lines,
-current user action). Live `<history>` is append-only until an epoch compact
+entities, memory, recall, immediate lore, story objects, the starting-scenario
+oil while still active, style steering), and `<turn_frame>` (regen nonce,
+avoid-draft lines, current user action). Live `<history>` is append-only until an epoch compact
 (`compact_live_history`); a byte-prefix cache can reuse the earlier transcript
 between those drops. Anthropic and Gemini still cache only the world head
 because those caches are whole blocks and the newest turn always changes the
@@ -1177,8 +1199,10 @@ Do not make every social turn expensive merely to compensate for an imprecise ga
 Instead, run cheap deterministic relevance checks on hard-rule triggers.
 
 **Chrono commits.** Band advance and explicit skip commits go through
-`engine/chrono/commit.py::apply_chrono_plan` (wraps `commit_chrono_advance`, including
-pressure reset and SQLite clock sync). Per-turn `advance_chrono` ticks remain separate.
+`commit_chrono_advance` (`engine/chrono/commit.py`), including pressure reset and
+SQLite clock sync. Analyst skips enter via `commit_time_skip_from_analyst`;
+estimated skips enter via `commit_time_skip_via_plan`. Per-turn `advance_chrono`
+ticks remain separate.
 
 ## Analyst and state quality
 

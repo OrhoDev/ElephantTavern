@@ -34,7 +34,7 @@
 7. **Import:** The **+** in the top bar is Import (character card, chat export, SillyTavern folder, or Obsidian vault — the last two only on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup offers the same after models. A whole world file is imported from Studio, not from this menu.
 8. Type your action in the input box and press **Enter**.
 
-Full-engine play is one adaptive session: memory, lore, inventory, and techniques stay available and only incur work when the turn needs them. World Deploy shows **Systems** on the last step. Character Deploy keeps testing overrides under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
+Full-engine play is one adaptive session: memory, analyst, and Lane R always run; lore and mechanics incur work when the turn needs them. World Deploy shows **Systems** (supplementals) on the last step; the same extras can be flipped mid-session under Look → Systems. Character Deploy keeps those extras under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
 **Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. HTTP on this computer (`127.0.0.1:8000`) is the PC browser only. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8000 and 8443) — do not turn Windows Firewall off.
 
@@ -43,7 +43,7 @@ Full-engine play is one adaptive session: memory, lore, inventory, and technique
 ## 2. Modes of Play
 
 ### Adaptive (default)
-One full-engine profile. Referee, NPC intent, occupancy, and referenced-entity blurbs skip when they are not relevant. Semantic Lane R stays off unless you enable it under world Deploy → Systems, or character Deploy → Advanced.
+One full-engine profile. Memory, analyst, and Lane R (including semantic refs when embeddings are available) always run. Deploy → Advanced / Systems (and Look → Systems mid-session) toggles **supplementals** only, with plain-language labels: inventory, off-catalog items, techniques, NPC planner, rules check, site encounters, story choices, scene plan, social promises, wait for save, and skip quiet Analyst.
 
 ### World Play
 Shared-world sessions: combat math, technique gating, authored world rules, optional Studio hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
@@ -82,7 +82,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
 | **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
 | **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat/DPR state (not narrator text). |
-| **Turn status strip** | Lightweight line above input: memories recalled, NCE lore loaded, world state updated |
+| **Turn status strip** | Above the input: what the sheet recorded this beat (place, inventory, mood, relations) plus memories recalled. On the latest beat, **Undo** clears a fact the engine can reverse; it does not restore the previous value. |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
 | **Analyst log** | What the Analyst wrote to the database this turn |
 | **Event log** | Raw event timeline (technique uses, combat impacts, scene shifts) |
@@ -90,7 +90,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, check whether **semantic referenced entities** is on (world Deploy → Systems, or character Deploy → Advanced); it can trigger hundreds of embedding API calls on cold cache.
+**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, Semantic Lane R is always eligible when embeddings are configured — cold cache can trigger many embedding API calls; check Diagnostics → prompt build.
 
 ---
 
@@ -296,7 +296,7 @@ If a check fails, the scene is still written. Nothing is charged. A system note 
 
 Items are tracked per character in their `state.inventory` list. The narrator respects the **Gear Lock rule**: it may only use props listed in the character's **Inventory** and **Appearance** in the prompt.
 
-**Studio first:** Analyst possession changes apply only when the item exists in the world's Studio item catalog, unless **Emergent items** is enabled in Deploy → Systems (on by default when Inventory is on). Then a clear buy/give/pick-up beat can mint a **session-only** prop (saved in the session, not written to `items.json`). Turn off Emergent items for strict catalog-only runs.
+**Studio first:** Analyst possession changes apply only when the item exists in the world's Studio item catalog, unless **Off-catalog items** is enabled in Deploy → Systems (on by default when Inventory is on). Then a clear buy/give/pick-up beat can mint a **session-only** prop (saved in the session, not written to `items.json`). Turn off Off-catalog items for strict catalog-only runs.
 
 Add items with `/give "<Character>" "<Item>"` or by authoring the character's starting inventory in the Studio. Remove items with `/take "<Character>" "<Item>"`, or let the Analyst emit the same `inventory.<slug>` with false/0 when prose shows a drop or give-away (resolved catalog or session props only).
 

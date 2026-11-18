@@ -87,9 +87,9 @@ Gemini’s SDK threshold is fixed least-restrictive (`engine/gemini_safety.py`,
 Full-engine sessions use one **adaptive** profile (`engine/play_profile.py`). Depth
 is on by default; social referee/intent, occupancy, and Lane R still skip when they
 are not relevant. Legacy `casual` / `simulation` values load as the same systems.
-**Deploy** is content setup (persona or world character, cast, location, optional scenario, systems). Character Deploy still folds testing overrides under Advanced; world Deploy shows Systems on the last step. Character DM is a sandbox topology: same adaptive engine as world Play (inventory, techniques, rules, analyst, memory, sandbox Lane R). Occupancy stays off so extra cast cannot walk in from a source pack.
+**Deploy** is content setup (persona or world character, cast, location, optional scenario, supplemental systems). Memory, analyst, and Lane R (lexical + semantic) are always-on cores (`apply_core_systems` in `engine/play_profile.py`); Deploy/Look Systems only toggle extras (inventory, techniques, rules, NPC intent, encounters, story choices, scene plan, social stage, analyst strict/fast). Mid-session patches use the same allowlist via `PATCH`-style `systems` on `/api/session/play_prefs`. Character DM is a sandbox topology: same cores, occupancy/`encounters` forced off so extra cast cannot walk in from a source pack.
 
-**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit `starting_scenario`. World cards open Deploy. Only an explicit scenario pick in Deploy sends `starting_scenario`, which becomes the visible session opening (replacing `intro_message`) and turn-0 narrator guidance.
+**Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit scenario presets. World cards open Deploy. An explicit scenario pick sends `starting_opening` (player panel) and `starting_scenario` (narrator oil until the first history epoch compact). World presets may also fill location and cast; character presets share first message, context, and location.
 
 **Phone / LAN:** Desktop HTTP binds `127.0.0.1:8000` (PC browser only). HTTPS binds `0.0.0.0:8443` (machine-local CA in the data-root `tls/` directory). Settings → Phone mints an 8-minute claim code and a QR that is always `https://<lan-ip>:8443` when that CA exists — including from Vite Settings, so the claim never rides cleartext Wi-Fi. Unpaired LAN clients get 403 on protected `/api/*` (`api/pairing_gate.py`); loopback is exempt. When the CA exists, LAN HTTP is refused except ping/health/status/CA (`HTTPS required`); claim and play must be TLS. After claim, the engine sets HttpOnly cookie `et_pair` (Secure on HTTPS, 14-day device TTL). The phone may also send `Authorization: Bearer` from localStorage; the SPA does not write a JS-readable cookie. Pairing never grants key, model, budget, or embedding writes — those stay localhost-only (`api/localhost_guard.py`). Vite-proxied phones are not localhost: the guard honors `X-Forwarded-For` / `X-Real-IP`, and Vite still refuses `/api/keys` and `/api/admin` from non-loopback peers. Packaged Windows Setup adds inbound allow **ElephantTavern Phone Access** for `ElephantTavern.exe` TCP 8000 and 8443 on the **Private** profile; never disable Windows Firewall. `/api/lan` `listening` is a same-machine TCP probe and cannot see firewall or phone routing. `npm start` keeps uvicorn on loopback and uses Vite's LAN listener (`frontend/vite.config.js` `server.host`); a Node inbound Block drops the phone even when `listening` is true. `--host 127.0.0.1` on the desktop launcher disables phone reachability. Packaged desktop (`ELEPHANTTAVERN_DESKTOP=1`) disables `/docs`, `/redoc`, and `/openapi.json`. Public CAs cannot sign RFC1918 IPs, so the phone may warn once about this computer's certificate; Settings → Phone can download an iOS profile or `.crt` so later visits trust it. Do not trust `X-Forwarded-Proto` from a LAN peer.
 
@@ -461,9 +461,12 @@ World roster fields: optional `location` (primary/habitual anchor), `work_locati
 (where they work), `home_location` (where they live). Occupancy belonging matches
 when **any** of those structured names belongs at the current site (priority order
 `location` → `work_location` → `home_location` only for restore on drop). Optional
-`encounter_chance` in `[0,1]` (default `1`), optional `encounter_priority` (higher
-wins when capped). Live `location.current` from analyst/memory overrides authored
-fields for eligibility when off the scene roster.
+`encounter_chance` in `[0,1]`: missing means **1** when they belong at this site
+(authored/live whereabouts), else **0** for true barge-in (opt-in wanderers by
+setting the field — no location ban list). Optional `encounter_priority` (higher
+wins when capped). Live `location.current` from analyst/memory marks belonging
+for chance/priority when off the scene roster. Rolls are keyed per regenerate
+draft take (`_regen_nonce` / draft index), not only per turn.
 
 On a site change, **occupancy-injected** locals of the *departed* site and characters added there by `/spawn` are removed unless the line or the extract brings them. People already traveling with the player stay. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Someone brought along is then treated as traveling with the player, and Python stamps their `location.current` to the new site. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
@@ -523,6 +526,11 @@ Known secrets. Authored `tick_secret_reveals` unlocks without an LLM call. Analy
 `authored_secret_catalog` is token-only (`s1`, not the authored id or body). Play payloads and
 durable turn logs drop assembled `decision_prompt` / `narration_prompt`;
 Logs keep `prompt_blocks`, which do not include those secret tags.
+Older client turns strip full `diagnostics` and keep a slim `state_proof`
+(committed extractions plus explicit time skip and `scene_move`) for the turn
+receipt UI. Place changes publish only through `commit_scene_move` →
+`diagnostics.scene_move` (with a slim `explicit_location_move` alias); cues and
+`location_resolve` stay audit-only.
 `engine/systems_view.py` projects stage/take/firewall/occupancy for the You
 and Logs wings. That projection never includes secret bodies.
 A later write that omits visibility keeps the stored audience. Setting
