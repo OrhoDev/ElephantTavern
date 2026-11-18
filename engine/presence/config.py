@@ -41,17 +41,26 @@ def encounter_cooldown_turns(context: Dict[str, Any]) -> int:
     return max(0, n)
 
 
-def encounter_chance_from_record(record: Dict[str, Any]) -> float:
-    """World character card ``encounter_chance`` in [0, 1]; default 1.0."""
+def encounter_chance_from_record(
+    record: Dict[str, Any],
+    *,
+    live_here: bool = False,
+) -> float:
+    """World character card ``encounter_chance`` in [0, 1].
+
+    Missing chance means: **1.0** when they already belong at this site
+    (authored/live whereabouts), else **0.0** for true barge-in. Authors opt
+    wanderers in by setting ``encounter_chance`` — no per-location ban list.
+    """
     if not isinstance(record, dict):
-        return 1.0
+        return 1.0 if live_here else 0.0
     raw = record.get("encounter_chance")
     if raw is None:
-        return 1.0
+        return 1.0 if live_here else 0.0
     try:
         p = float(raw)
     except (TypeError, ValueError):
-        return 1.0
+        return 1.0 if live_here else 0.0
     if p <= 0.0:
         return 0.0
     if p >= 1.0:

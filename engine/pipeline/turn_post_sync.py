@@ -355,19 +355,6 @@ class PostSyncStages:
         )
         tc.diagnostics["combat_sync"] = {"post_narration": post_narration_combat}
 
-        def _apply_turn_scene_resolve(
-            *,
-            analyst_player_label: str = "",
-            allow_travel_regex: bool = False,
-        ) -> None:
-            from engine.location import sync_turn_scene_from_resolve
-
-            sync_turn_scene_from_resolve(
-                tc,
-                analyst_player_label=analyst_player_label,
-                allow_travel_regex=allow_travel_regex,
-            )
-
         analyst_runnable = (
             execute_analyst_pipeline
             and memory_enabled
@@ -461,14 +448,11 @@ class PostSyncStages:
                 merge_analyst_cache_into_diagnostics(tc.diagnostics, analyst_out)
                 if is_character_dm:
                     try:
-                        from engine.dm_sandbox import maybe_mint_sandbox_location, maybe_promote_sandbox_lore
+                        from engine.analyst.finalize import apply_dm_sandbox_analyst_tail
 
-                        tc.diagnostics["sandbox_lore"] = maybe_promote_sandbox_lore(
+                        tc.diagnostics["sandbox_lore"] = apply_dm_sandbox_analyst_tail(
                             tc.context, list(analyst_out.get("extractions") or [])
                         )
-                        scene_label = str(tc.context.get("scene") or "").strip()
-                        if scene_label:
-                            maybe_mint_sandbox_location(tc.context, scene_label)
                     except Exception as ex:
                         tc.diagnostics["sandbox_lore"] = {"error": str(ex)}
             except Exception as e:
@@ -476,53 +460,27 @@ class PostSyncStages:
 
             apply_analyst_usage_to_turn_totals(tc, _analyst_usage)
 
-            vitals_map: Dict[str, set] = {}
-            for ent, kinds in (tc.context.get("_turn_vitals_committed") or {}).items():
-                vitals_map[str(ent).strip().lower()] = set(kinds)
-            for ent, kinds in (analyst_out.get("vitals_applied") or {}).items():
-                vitals_map.setdefault(str(ent).strip().lower(), set()).update(kinds)
-            tc.diagnostics["vitals_applied"] = {k: sorted(v) for k, v in vitals_map.items()}
-            sync_combat_active_after_analyst(
+            from engine.analyst.finalize import finalize_analyst_effects
+            from engine.presence.preflight import apply_location_move_to_turn
+
+            # Clock sync is sync I/O; keep it off the event loop via to_thread after
+            # the shared finalize (which skips clock when sync_clock=False).
+            scene_tail = finalize_analyst_effects(
                 tc.context,
-                [e for e in (analyst_out.get("extractions") or []) if e.get("committed")],
-                user_input=tc.user_input,
-                narration=tc.final_output,
+                analyst_out,
+                user_input=str(tc.user_input or ""),
+                narration=str(tc.final_output or ""),
                 is_combat_move=bool(tc.is_combat),
+                diagnostics=tc.diagnostics,
+                sync_clock=False,
             )
-            from engine.location import (
-                extractions_committed_location,
-                finalize_soft_travel_as_durable,
-                player_location_label_from_extractions,
-                scene_committed_this_turn,
-            )
-
-            from engine.analyst.pipeline import analyst_commit_failed
-
-            travel_fallback = analyst_commit_failed(analyst_out)
-            if extractions_committed_location(analyst_out.get("extractions")):
-                tc.context.pop("_soft_travel_label", None)
-                if not scene_committed_this_turn(tc.context):
-                    try:
-                        tc.context["_explicit_location_move_turn"] = int(
-                            tc.context.get("turn_count") or 0
-                        )
-                    except (TypeError, ValueError):
-                        pass
-            elif travel_fallback:
-                soft_fin = finalize_soft_travel_as_durable(tc.context)
-                if soft_fin:
-                    tc.diagnostics["soft_travel_finalize"] = soft_fin
-            else:
-                soft_fin = finalize_soft_travel_as_durable(tc.context)
-                if soft_fin:
-                    tc.diagnostics["soft_travel_finalize"] = soft_fin
-                elif not scene_committed_this_turn(tc.context):
-                    analyst_loc = player_location_label_from_extractions(
-                        tc.context,
-                        analyst_out.get("extractions"),
-                        committed_only=True,
-                    )
-                    _apply_turn_scene_resolve(analyst_player_label=analyst_loc)
+            move = scene_tail.get("scene_move")
+            if isinstance(move, dict) and not move.get("skipped"):
+                apply_location_move_to_turn(
+                    tc,
+                    move,
+                    system_location_event=True,
+                )
             try:
                 from engine.memory_store import sync_world_clock_from_chrono
 
@@ -542,20 +500,34 @@ class PostSyncStages:
                 is_combat_move=bool(tc.is_combat),
             )
             from engine.location import (
-                finalize_soft_travel_as_durable,
+                resolve_scene_after_analyst,
                 scene_committed_this_turn,
             )
             from engine.presence.preflight import (
+                apply_location_move_to_turn,
                 apply_travel_result_to_turn,
                 run_travel_occupancy_cycle,
             )
 
-            soft_move = tc.diagnostics.get("explicit_location_move")
-            if isinstance(soft_move, dict) and soft_move.get("durable") is False:
-                soft_fin = finalize_soft_travel_as_durable(tc.context)
-                if soft_fin:
-                    tc.diagnostics["soft_travel_finalize"] = soft_fin
-            elif not soft_move:
+            # Same soft-then-ensure tree as inline/deferred analyst; occupancy
+            # remains the skip-only fallback when neither soft nor ensure moved.
+            scene_tail = resolve_scene_after_analyst(
+                tc.context,
+                user_input=str(tc.user_input or ""),
+                narration=str(tc.final_output or ""),
+                extractions=[],
+                diagnostics=tc.diagnostics,
+            )
+            move = scene_tail.get("scene_move")
+            if isinstance(move, dict) and not move.get("skipped"):
+                apply_location_move_to_turn(
+                    tc,
+                    move,
+                    system_location_event=True,
+                )
+            elif not scene_tail.get("soft_travel_finalize") and not scene_committed_this_turn(
+                tc.context
+            ):
                 result = run_travel_occupancy_cycle(
                     tc.context,
                     user_input=tc.user_input,
@@ -563,15 +535,6 @@ class PostSyncStages:
                     run_tier_a=False,
                     encounter_if_no_move=False,
                     durable_tier_a=False,
-                )
-                apply_travel_result_to_turn(tc, result)
-            else:
-                result = run_travel_occupancy_cycle(
-                    tc.context,
-                    user_input=tc.user_input,
-                    early_drop_locals=False,
-                    run_tier_a=False,
-                    encounter_if_no_move=False,
                 )
                 apply_travel_result_to_turn(tc, result)
 

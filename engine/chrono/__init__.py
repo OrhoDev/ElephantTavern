@@ -15,7 +15,6 @@ from engine.chrono.bands import (  # noqa: F401
 from engine.chrono.commit import (  # noqa: F401
     TIME_PRESSURE_HEURISTIC_MIN,
     TIME_PRESSURE_MAX,
-    apply_chrono_plan,
     apply_time_pressure_deltas,
     commit_chrono_advance,
     commit_time_skip_from_analyst,
@@ -48,7 +47,6 @@ __all__ = [
     "TIME_PRESSURE_MAX",
     "advance_chrono",
     "advance_phase",
-    "apply_chrono_plan",
     "apply_time_pressure_deltas",
     "band_boundaries_for_tests",
     "band_for_minutes",

@@ -18,11 +18,17 @@ from engine.presence.roster import is_entity_in_active_scene, resolve_world_enti
 
 
 def _mention_is_negated(token: str, blob: str) -> bool:
-    """True for ``not talking about Scott``, ``without Kim``, ``no Wallace``."""
+    """True for leave-behind / without / no / not-about framing of a name."""
     esc = re.escape(token)
     return bool(
         re.search(
-            rf"(?i)\b(?:not(?:\s+\w+){{0,3}}\s+{esc}|without\s+{esc}|no\s+{esc})\b",
+            rf"(?ix)\b(?:"
+            rf"not(?:\s+\w+){{0,3}}\s+{esc}"
+            rf"|without\s+{esc}"
+            rf"|no\s+{esc}"
+            rf"|(?:leave|leaving|left)(?:\s+behind)?\s+{esc}"
+            rf"|{esc}\s+stays?"
+            rf")\b",
             blob,
         )
     )

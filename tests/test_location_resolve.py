@@ -111,7 +111,7 @@ def test_apply_resolve_no_double_commit_same_turn():
 
 
 def test_soft_tier_a_leaves_player_location_for_analyst():
-    from engine.presence.preflight import apply_tier_a_location_move
+    from engine.location.travel import cue_player_site_relocation
 
     ctx = {
         "scene": "Crossing Gate",
@@ -128,12 +128,10 @@ def test_soft_tier_a_leaves_player_location_for_analyst():
             }
         ],
     }
-    with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
-        info = apply_tier_a_location_move(
-            ctx,
-            user_input="I start walking toward Ember Market.",
-            durable=False,
-        )
+    info = cue_player_site_relocation(
+        ctx,
+        user_input="I start walking toward Ember Market.",
+    )
     assert info and "Ember Market" in info["label"]
     assert info.get("cued") is True
     assert info.get("commit") is False
@@ -169,6 +167,126 @@ def test_finalize_soft_travel_stamps_player_when_analyst_misses():
     assert ctx.get("_explicit_location_move_turn") == 4
     assert "_soft_travel_label" not in ctx
     stamp.assert_called_once()
+
+
+def test_resolve_scene_after_analyst_soft_finalize_when_no_location_extract():
+    """Analyst ok without location.current must soft-finalize, not drop the label.
+
+    The deferred worker used to pop ``_soft_travel_label`` on this else-branch and
+    skip finalize; sync finalized first. Both paths now share this tree.
+    """
+    from engine.location import resolve_scene_after_analyst
+
+    ctx = {
+        "scene": "Ember Market",
+        "turn_count": 5,
+        "_soft_travel_label": "Ember Market",
+        "user_character": "jordan_reed",
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "character_id": "jordan_reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {"attributes": {}},
+            }
+        ],
+    }
+    diag: dict = {}
+    with patch("engine.presence.travel.stamp_player_on_scene_commit") as stamp:
+        with patch(
+            "engine.location.resolve.ensure_scene_commit_after_analyst"
+        ) as ensure:
+            tail = resolve_scene_after_analyst(
+                ctx,
+                user_input="I look around the stalls.",
+                narration="Salt rings gleam under the awnings.",
+                extractions=[],
+                diagnostics=diag,
+                analyst_failed=False,
+            )
+    assert tail["path"] == "soft_travel_finalize"
+    assert tail.get("soft_travel_finalize", {}).get("label") == "Ember Market"
+    assert diag.get("soft_travel_finalize", {}).get("source") == "soft_travel_finalize"
+    assert ctx.get("_explicit_location_move_turn") == 5
+    assert "_soft_travel_label" not in ctx
+    stamp.assert_called_once()
+    ensure.assert_not_called()
+
+
+def test_analyst_skipped_soft_travel_uses_shared_resolver():
+    """Skipped-analyst soft label must soft-finalize via resolve_scene_after_analyst."""
+    from engine.location import resolve_scene_after_analyst
+
+    ctx = {
+        "scene": "Ember Market",
+        "turn_count": 6,
+        "_soft_travel_label": "Ember Market",
+        "user_character": "jordan_reed",
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "character_id": "jordan_reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {"attributes": {}},
+            }
+        ],
+    }
+    diag: dict = {}
+    with patch("engine.presence.travel.stamp_player_on_scene_commit"):
+        with patch(
+            "engine.location.resolve.ensure_scene_commit_after_analyst"
+        ) as ensure:
+            with patch(
+                "engine.presence.preflight.run_travel_occupancy_cycle"
+            ) as occ:
+                tail = resolve_scene_after_analyst(
+                    ctx,
+                    user_input="I wait at the stall.",
+                    narration="The awning flaps.",
+                    extractions=[],
+                    diagnostics=diag,
+                )
+    assert tail["path"] == "soft_travel_finalize"
+    assert diag.get("soft_travel_finalize", {}).get("label") == "Ember Market"
+    ensure.assert_not_called()
+    occ.assert_not_called()
+
+
+def test_analyst_skipped_no_soft_falls_through_to_ensure_then_occupancy_gate():
+    """With no soft label, resolver tries ensure; occupancy is the caller's fallback."""
+    from engine.location import resolve_scene_after_analyst, scene_committed_this_turn
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "turn_count": 7,
+        "user_character": "jordan_reed",
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {},
+            }
+        ],
+    }
+    diag: dict = {}
+    with patch(
+        "engine.location.resolve.ensure_scene_commit_after_analyst",
+        return_value={"skipped": True, "reason": "no_move"},
+    ) as ensure:
+        tail = resolve_scene_after_analyst(
+            ctx,
+            user_input="I look around.",
+            narration="Dust motes hang in the gate light.",
+            extractions=[],
+            diagnostics=diag,
+        )
+    assert tail["path"] == "ensure_scene"
+    ensure.assert_called_once()
+    assert not scene_committed_this_turn(ctx)
+    assert not tail.get("soft_travel_finalize")
 
 
 def test_resolve_skips_regex_after_scene_already_committed():
@@ -221,3 +339,196 @@ def test_parse_analyst_extraction_drops_micro_location():
     )
     assert rows  # parse keeps; pipeline validates interior — quick sanity only here
     assert rows[0]["new_value"] == "Bathroom"
+
+
+def test_ensure_scene_commit_after_analyst_commits_when_follow_missed():
+    """Analyst location.current without prior follow → resolve+apply, not stamp-only."""
+    from engine.location import ensure_scene_commit_after_analyst
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "turn_count": 8,
+        "session_locations": {"Ember Market": {"name": "Ember Market"}},
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "character_id": "jordan_reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {"attributes": {}},
+            }
+        ],
+        "user_character": "Jordan Reed",
+        "systems": {"encounters": True},
+    }
+    extractions = [
+        {
+            "type": "attribute",
+            "entity": "Jordan Reed",
+            "attribute": "location.current",
+            "new_value": "Ember Market",
+            "committed": True,
+        }
+    ]
+    diag = {}
+    with patch(
+        "engine.presence.boundary.apply_scene_side_effects", return_value={"ok": True}
+    ) as side:
+        move = ensure_scene_commit_after_analyst(
+            ctx,
+            user_input="*I walk into Ember Market.* \"Stalls first.\"",
+            narration="Jordan steps between the salt rings.",
+            extractions=extractions,
+            diagnostics=diag,
+        )
+    assert move and not move.get("skipped")
+    assert ctx["scene"] == "Ember Market"
+    assert scene_committed_this_turn(ctx)
+    assert side.called
+    assert (diag.get("location_resolve") or {}).get("winner", {}).get("source") == (
+        "analyst_location"
+    )
+
+
+def test_ensure_scene_commit_after_analyst_noop_when_already_committed():
+    from engine.location import ensure_scene_commit_after_analyst
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "turn_count": 9,
+        "session_locations": {
+            "Crossing Gate": {"name": "Crossing Gate"},
+            "Ember Market": {"name": "Ember Market"},
+        },
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {},
+            }
+        ],
+        "user_character": "Jordan Reed",
+    }
+    with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
+        commit_scene_move(ctx, "Ember Market")
+    assert scene_committed_this_turn(ctx)
+    assert ctx["scene"] == "Ember Market"
+    with patch(
+        "engine.presence.boundary.commit_scene_with_side_effects"
+    ) as commit:
+        move = ensure_scene_commit_after_analyst(
+            ctx,
+            user_input="*I walk into Ember Market.*",
+            extractions=[
+                {
+                    "type": "attribute",
+                    "entity": "Jordan Reed",
+                    "attribute": "location.current",
+                    "new_value": "Ember Market",
+                    "committed": True,
+                }
+            ],
+        )
+    assert move and move.get("skipped")
+    commit.assert_not_called()
+
+
+def test_ensure_scene_commit_runs_occupancy_for_authored_local():
+    """Real site change after ensure must run occupancy (not blank reason)."""
+    from engine.location import ensure_scene_commit_after_analyst
+
+    class _SM:
+        locations = [
+            {"id": "crossing-gate", "name": "Crossing Gate", "parent": None},
+            {"id": "ember-market", "name": "Ember Market", "parent": None},
+        ]
+        characters = {
+            "mira": {
+                "character_id": "mira",
+                "name": "Mira Ashford",
+                "location": "Ember Market",
+                "work_location": "Ember Market",
+                "state": {"stats": {"hp": 40, "max_hp": 40}},
+            }
+        }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Crossing Gate",
+        "turn_count": 10,
+        "memory_session_id": "ensure-occ",
+        "session_locations": {
+            "Crossing Gate": {"name": "Crossing Gate"},
+            "Ember Market": {"name": "Ember Market"},
+        },
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "is_player": True,
+                "location": {"current": "Crossing Gate"},
+                "state": {},
+            }
+        ],
+        "user_character": "Jordan Reed",
+        "systems": {"encounters": True},
+        "state_manager": _SM(),
+    }
+    extractions = [
+        {
+            "type": "attribute",
+            "entity": "Jordan Reed",
+            "attribute": "location.current",
+            "new_value": "Ember Market",
+            "committed": True,
+        }
+    ]
+    move = ensure_scene_commit_after_analyst(
+        ctx,
+        user_input="*I walk into Ember Market.* \"Find Mira.\"",
+        narration="The salt stalls open past the gate.",
+        extractions=extractions,
+    )
+    assert move and not move.get("skipped")
+    assert ctx["scene"] == "Ember Market"
+    fin = move.get("finalize") if isinstance(move, dict) else None
+    enc = (fin or {}).get("encounter") if isinstance(fin, dict) else None
+    assert isinstance(enc, dict)
+    assert enc.get("reason") in {"occupancy", "chance_miss", "empty_pool"}
+    if enc.get("applied"):
+        assert "Mira Ashford" in (enc.get("names") or [])
+
+
+def test_roster_merge_keeps_occupancy_inject_from_snapshot():
+    from engine.roster_merge import merge_character_roster_from_snapshot
+
+    live = {
+        "turn_count": 11,
+        "scene": "Crossing Gate",
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed", "is_player": True},
+        ],
+        "user_character": "Jordan Reed",
+    }
+    snap = {
+        "turn_count": 11,
+        "scene": "Ember Market",
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed", "is_player": True},
+            {
+                "name": "Mira Ashford",
+                "character_id": "mira",
+                "state": {"stats": {"hp": 40, "max_hp": 40}},
+            },
+        ],
+        "user_character": "Jordan Reed",
+    }
+    assert merge_character_roster_from_snapshot(live, snap, turn_no=11) is True
+    names = {str(c.get("name")) for c in live["characters"]}
+    assert "Mira Ashford" in names

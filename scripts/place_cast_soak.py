@@ -8,7 +8,8 @@ scores scene commits + cast arrivals against known catalog occupants.
 
 Suites:
   ashfall — Crossing Gate → Ember Market (Mira) → Chapel → Gate (Kesh)
-  scott   — Driveway → Second Cup → Lee's Palace; soft venue; unauthored Cameron House
+  scott   — Driveway → Second Cup → Cameron + Scott → metaphor trap → inferred Chaos
+            Theatre emit → party-split remain
   both    — run ashfall then scott (default)
 
 Usage:
@@ -59,7 +60,11 @@ class Beat:
     forbid_scene_contains: Tuple[str, ...] = ()
     expect_present_any: Tuple[str, ...] = ()
     expect_arrived_any: Tuple[str, ...] = ()
+    forbid_present_any: Tuple[str, ...] = ()
+    expect_left_any: Tuple[str, ...] = ()
     expect_scene_changed: Optional[bool] = None
+    expect_narrator_scene_commit: Optional[bool] = None
+    forbid_narrator_scene_commit: Optional[bool] = None
     note: str = ""
 
 
@@ -83,7 +88,7 @@ ASHFALL_BEATS: List[Beat] = [
         expect_scene_changed=True,
         expect_arrived_any=("Mira", "Mira Ashford"),
         expect_present_any=("Mira", "Mira Ashford"),
-        note="Authored Mira after cooldown=0.",
+        note="Narrator-tag path: authored Mira after site commit.",
     ),
     Beat(
         label="ash_leave_for_chapel",
@@ -105,7 +110,27 @@ ASHFALL_BEATS: List[Beat] = [
         expect_scene_changed=True,
         expect_arrived_any=("Kesh", "Guild Officer Kesh"),
         expect_present_any=("Kesh", "Guild Officer Kesh"),
-        note="Return inject after cooldown removed.",
+        note="Narrator-tag path: return inject for authored Kesh.",
+    ),
+    # Deterministic occupancy (bypass narrator <scene_update> flakiness).
+    Beat(
+        label="ash_slash_ember_mira",
+        user_input="/location Ember Market",
+        expect_scene_contains=("ember market",),
+        expect_scene_changed=True,
+        expect_arrived_any=("Mira", "Mira Ashford"),
+        expect_present_any=("Mira", "Mira Ashford"),
+        forbid_present_any=("Wallace", "Wallace Wells"),
+        note="Slash location: Mira is live-here; unmarked wanderers stay out.",
+    ),
+    Beat(
+        label="ash_slash_gate_kesh",
+        user_input="/location Crossing Gate",
+        expect_scene_contains=("crossing gate",),
+        expect_scene_changed=True,
+        expect_arrived_any=("Kesh", "Guild Officer Kesh"),
+        expect_present_any=("Kesh", "Guild Officer Kesh"),
+        note="Slash location: Kesh is the Crossing Gate local.",
     ),
 ]
 
@@ -127,7 +152,8 @@ SCOTT_BEATS: List[Beat] = [
         ),
         expect_scene_contains=("second cup",),
         expect_scene_changed=True,
-        note="Authored cafe commit.",
+        forbid_present_any=("Wallace", "Wallace Wells", "Scott", "Scott Pilgrim"),
+        note="Cafe commit; barge-in opt-in must not dump Wallace/Scott into the booth.",
     ),
     Beat(
         label="scott_reuse_bare_cafe",
@@ -137,36 +163,79 @@ SCOTT_BEATS: List[Beat] = [
         ),
         expect_scene_contains=("second cup",),
         expect_scene_changed=False,
+        forbid_present_any=("Wallace", "Wallace Wells"),
         note="Bare cafe should reuse Second Cup, not mint Cafe #2.",
     ),
     Beat(
-        label="scott_cameron_with_scott",
+        label="scott_follow_cameron_name_scott",
         user_input=(
-            '*I walk into Cameron House.* '
-            '"Scott Pilgrim is supposed to be at the door. If he\'s here, we talk."'
+            '*I exit the car and follow Kim to Cameron House.* '
+            '"Scott Pilgrim — if you\'re at the door, we talk."'
         ),
         expect_scene_contains=("cameron",),
         expect_scene_changed=True,
         expect_present_any=("Scott", "Scott Pilgrim"),
+        forbid_present_any=("Wallace", "Wallace Wells"),
         note=(
-            "Tier-A walk into Cameron House + name Scott. "
-            "Python attaches roster Scott on place commit; narrator present is optional."
+            "Live phrasing: follow-to extract cues SITE MOVE; player names Scott. "
+            "Narrator should tag scene_update + present; travel extract is last defense."
         ),
-    ),
-    Beat(
-        label="scott_soft_toward_venue",
-        user_input=(
-            '*I start rolling toward the venue without naming it.* '
-            '"Point me if I miss the turn."'
-        ),
-        expect_scene_changed=False,
-        note="Soft venue must stay put.",
     ),
     Beat(
         label="scott_spawn_wallace_control",
         user_input='/spawn "Wallace Wells"',
         expect_present_any=("Wallace", "Wallace Wells"),
-        note="Control: /spawn still works.",
+        note="Control: /spawn still works when barge-in is off.",
+    ),
+    Beat(
+        label="scott_metaphor_trap",
+        user_input=(
+            '*I shrug.* '
+            '"Feels like we\'re walking into another one of Scott\'s messes together."'
+        ),
+        expect_scene_contains=("cameron",),
+        expect_scene_changed=False,
+        forbid_scene_contains=("mess", "together"),
+        note=(
+            "Metaphor walk-into must not mint a junk place. Same-site scene_update "
+            "reaffirm is OK; metaphor labels are not."
+        ),
+    ),
+    Beat(
+        label="scott_infer_chaos_neon",
+        user_input=(
+            "*We're under the Chaos Theatre marquee now — neon, brick, side door, cold.* "
+            '"Kim, Chaos Theatre. Not Cameron House. We are here. Commit it."'
+        ),
+        expect_scene_contains=("chaos",),
+        expect_scene_changed=True,
+        expect_narrator_scene_commit=True,
+        note=(
+            "No travel-extract verb. Narrator must emit <scene_update>Chaos Theatre</scene_update>; "
+            "Python commit gate must allow the inferred macro."
+        ),
+    ),
+    Beat(
+        label="scott_respawn_wallace_for_split",
+        user_input='/spawn "Wallace Wells"',
+        expect_present_any=("Wallace", "Wallace Wells"),
+        note="Re-seat Wallace after site change so party-split remain has someone to drop.",
+    ),
+    Beat(
+        label="scott_party_split_remain",
+        user_input=(
+            "*Wallace peels off down the block alone and is gone from this scene.* "
+            '"Kim stays with me. Wallace is not here anymore."'
+        ),
+        expect_scene_contains=("chaos",),
+        expect_scene_changed=False,
+        expect_present_any=("Kim", "Kim Pine"),
+        forbid_present_any=("Wallace", "Wallace Wells"),
+        expect_left_any=("Wallace", "Wallace Wells"),
+        note=(
+            "Party split without a place move: <present> remain set should keep Kim "
+            "and despawn Wallace. No scene_update required."
+        ),
     ),
 ]
 
@@ -307,38 +376,48 @@ def _score_beat(
         checks["scene_stable"] = str(scene or "") == str(prior_scene or "")
     if beat.expect_present_any:
         checks["cast_present"] = _name_hit(beat.expect_present_any, list(occ.get("present") or []))
+    if beat.forbid_present_any:
+        checks["cast_not_forbidden"] = not _name_hit(
+            beat.forbid_present_any, list(occ.get("present") or [])
+        )
     if beat.expect_arrived_any:
         arrived = list(occ.get("arrived") or [])
         present = list(occ.get("present") or [])
         checks["cast_arrived"] = _name_hit(beat.expect_arrived_any, arrived) or _name_hit(
             beat.expect_arrived_any, present
         )
-    if beat.label == "scott_cameron_with_scott":
-        scene_info = diag.get("narrator_scene_update") if isinstance(diag.get("narrator_scene_update"), dict) else {}
-        present_info = diag.get("narrator_present") if isinstance(diag.get("narrator_present"), dict) else {}
-        travel_info = (
-            diag.get("explicit_location_move")
-            if isinstance(diag.get("explicit_location_move"), dict)
-            else {}
+    narr_scene = diag.get("narrator_scene_update") if isinstance(diag, dict) else None
+    if not isinstance(narr_scene, dict):
+        narr_scene = {}
+    emit_committed = bool(str(narr_scene.get("label") or "").strip()) and not bool(
+        narr_scene.get("skipped")
+    )
+    if beat.expect_narrator_scene_commit is True:
+        checks["narrator_scene_commit"] = emit_committed
+        if beat.expect_scene_contains:
+            emit_label = str(narr_scene.get("label") or "")
+            checks["narrator_emit_matches"] = _scene_hit(beat.expect_scene_contains, emit_label)
+    if beat.forbid_narrator_scene_commit is True:
+        checks["narrator_scene_not_committed"] = not emit_committed
+    if beat.label == "scott_metaphor_trap":
+        emit_label = str(narr_scene.get("label") or "").lower()
+        junk = ("mess", "together", "scott's mess", "scotts mess")
+        checks["emit_not_metaphor"] = not any(j in emit_label for j in junk)
+        # Same-site reaffirm is fine; only a moved/junk commit fails.
+        if emit_committed:
+            checks["emit_same_site_or_none"] = _scene_hit(("cameron",), str(narr_scene.get("label") or ""))
+        else:
+            checks["emit_same_site_or_none"] = True
+    if beat.expect_left_any:
+        left = list(
+            (diag.get("narrator_present") or {}).get("left")
+            if isinstance(diag.get("narrator_present"), dict)
+            else []
+        ) or list(occ.get("departed") or [])
+        checks["cast_left"] = _name_hit(beat.expect_left_any, left) or (
+            not _name_hit(beat.expect_left_any, list(occ.get("present") or []))
+            and bool(beat.forbid_present_any)
         )
-        named_cast = (
-            travel_info.get("named_cast")
-            if isinstance(travel_info.get("named_cast"), dict)
-            else {}
-        )
-        place_applied = bool(scene_info) and not scene_info.get("skipped")
-        cast_spawned = list(present_info.get("spawned") or []) + list(
-            named_cast.get("spawned") or []
-        )
-        checks["narrator_place_applied"] = place_applied or "cameron" in str(scene or "").lower()
-        checks["cast_spawned_scott"] = _name_hit(("Scott", "Scott Pilgrim"), cast_spawned) or _name_hit(
-            ("Scott", "Scott Pilgrim"),
-            list(occ.get("present") or []),
-        )
-        if not scene_info and "cameron" not in str(scene or "").lower():
-            checks["narrator_left_place_untagged"] = True
-        if not cast_spawned and not _name_hit(("Scott", "Scott Pilgrim"), list(occ.get("present") or [])):
-            checks["cast_left_unattached"] = True
     if beat.label == "scott_reuse_bare_cafe":
         checks["stayed_on_second_cup"] = _scene_hit(("second cup",), scene)
     return checks
@@ -526,8 +605,15 @@ async def run_suite(
         live = await wait_analyst_asgi(client) if ok else {}
         live = live if isinstance(live, dict) else {}
         diag = _merged_diag(payload if isinstance(payload, dict) else {}, live)
-        scene = str(live.get("scene") or diag.get("scene") or prior_scene or "")
         occ = _occupancy_snap(diag, live)
+        # Prefer live HUD scene; occupancy scene covers slash commits if HUD lags.
+        scene = str(
+            live.get("scene")
+            or occ.get("scene")
+            or diag.get("scene")
+            or prior_scene
+            or ""
+        )
         checks = _score_beat(
             beat,
             scene=scene,

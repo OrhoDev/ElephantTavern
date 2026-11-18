@@ -79,7 +79,6 @@ def _refuse_narrator_place(label: str, context: dict) -> str:
         _label_is_acceptable_destination,
         location_is_fixture_or_threshold,
     )
-    from engine.location.tree import build_location_index, same_site
 
     if location_is_fixture_or_threshold(label) or _is_transit_landmark(label):
         return "waypoint_or_fixture"
@@ -95,24 +94,10 @@ def _refuse_narrator_place(label: str, context: dict) -> str:
     if not _label_is_acceptable_destination(label, context):
         return "unacceptable_place"
 
-    # Unsolicited macro jump: narrator may scope destinations in prose, but
-    # Python only commits a player site change when this turn cued a relocation
-    # (soft/established site or SITE MOVE). Explicit False refuses; unset allows
-    # (unit tests / non-prompt paths). No agree/refuse word-matching.
-    current = str(context.get("scene") or "").strip()
-    sm = context.get("state_manager")
-    index = build_location_index(getattr(sm, "locations", None) or [])
-    if current and context.get("_narrator_site_move_cued") is False:
-        if not same_site(current, label, index):
-            return "player_did_not_relocate"
-    # Soft / pending cues must not veto a real narrator venue. Metaphor soft
-    # labels are especially poisonous; when SITE MOVE is cued, narrator picks.
-    if context.get("_narrator_site_move_cued") is True:
-        return ""
-    soft = str(context.get("_soft_travel_label") or "").strip()
-    if soft and _label_is_acceptable_destination(soft, context):
-        if not same_site(soft, label, index) and not same_site(current, label, index):
-            return "player_did_not_relocate"
+    # Narrator may infer a macro move from the beat and emit <scene_update>.
+    # Travel extract / SITE MOVE cues are a last-defense prompt hammer, not a
+    # commit gate. Still refuse waypoints, fixtures, and unacceptable labels
+    # above. Habitable interiors stay cue-gated (see earlier).
     return ""
 
 
@@ -159,7 +144,7 @@ def apply_narrator_scene_update(
             pass
 
     from engine.location import build_location_index, resolve_location_node
-    from engine.location.travel import commit_scene_move, reuse_generic_site
+    from engine.location.travel import commit_scene_move, publish_scene_move, reuse_generic_site
     from engine.presence.boundary import apply_scene_side_effects
 
     sm = context.get("state_manager")
@@ -171,7 +156,12 @@ def apply_narrator_scene_update(
         if node:
             target = str(node.get("name") or node.get("id") or new_scene).strip()
 
-    info = commit_scene_move(context, target)
+    info = commit_scene_move(
+        context,
+        target,
+        source="narrator",
+        diagnostics=diagnostics,
+    )
     if not info:
         current = str(context.get("scene") or "").strip()
         if current and current.lower() == str(target).strip().lower():
@@ -184,11 +174,17 @@ def apply_narrator_scene_update(
                 "source": "narrator",
             }
             if isinstance(diagnostics, dict):
-                diagnostics["narrator_scene_update"] = info
+                # Skip is audit-only; place receipt is scene_move only.
+                diagnostics["narrator_scene_update"] = {
+                    "skipped": True,
+                    "reason": info["reason"],
+                    "label": new_scene,
+                    "source": "narrator",
+                }
             return info
     else:
         fin = apply_scene_side_effects(
-            context, source="narrator_scene_update", move_info=info
+            context, source="narrator", move_info=info
         )
         if isinstance(fin, dict):
             info = dict(info)
@@ -221,7 +217,20 @@ def apply_narrator_scene_update(
         out["reused"] = True
         out["proposed"] = new_scene
     if isinstance(diagnostics, dict):
-        diagnostics["narrator_scene_update"] = out
+        if not out.get("skipped"):
+            # Re-publish so finalize / reused land on the single place receipt.
+            publish_scene_move(context, out, diagnostics=diagnostics)
+            diagnostics["narrator_scene_update"] = {
+                "label": canonical,
+                "source": "narrator",
+            }
+        else:
+            diagnostics["narrator_scene_update"] = {
+                "skipped": True,
+                "reason": str(out.get("reason") or ""),
+                "label": new_scene,
+                "source": "narrator",
+            }
     return out
 
 
@@ -255,18 +264,13 @@ def resolve_and_apply_narrator_scene(
         and not scene_out.get("skipped")
         and bool(scene_out.get("label"))
     )
-    place_refused_relocate = (
-        isinstance(scene_out, dict)
-        and scene_out.get("skipped")
-        and str(scene_out.get("reason") or "") == "player_did_not_relocate"
-    )
     cast_out: Dict[str, Any] = {
         "spawned": [],
         "dropped": [],
         "already": [],
         "left": [],
     }
-    if isinstance(context, dict) and (place_ok or place_refused_relocate):
+    if isinstance(context, dict) and place_ok:
         from engine.presence.narrator_cast import (
             apply_narrator_present,
             apply_narrator_remain,
@@ -281,7 +285,7 @@ def resolve_and_apply_narrator_scene(
                 if named not in names:
                     names.append(named)
         if names:
-            # Place commit: additive join. Non-move / refused relocate with present:
+            # Place commit: additive join. Non-move beat with <present>:
             # remain set (party split — who stays with the player).
             if place_committed:
                 cast_out = apply_narrator_present(context, names)

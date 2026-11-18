@@ -158,7 +158,138 @@ def test_place_commit_attaches_roster_name_from_player_line():
     )
     assert ctx["scene"] == "Cameron House"
     assert "Scott Pilgrim" in [c["name"] for c in ctx["characters"]]
-    assert "Scott Pilgrim" in (diag.get("narrator_present", {}).get("spawned") or [])
+    present = diag.get("narrator_present") or {}
+    # after_scene_commit may attach first; narrator_present then reports already.
+    assert "Scott Pilgrim" in (
+        (present.get("spawned") or []) + (present.get("already") or [])
+    )
+
+
+def test_follow_kim_to_cameron_establishes_place():
+    """Live phrasing: follow <person> to <site> must parse as travel."""
+    from engine.location.travel import turn_establishes_place
+
+    ctx = {
+        "scene": "Driveway",
+        "session_locations": {"Cameron House": {"name": "Cameron House"}},
+    }
+    user = (
+        "\"We're close.\"\n"
+        "*I respond as I exit the car and follow Kim to Cameron House.*"
+    )
+    assert turn_establishes_place(user, ctx) == "Cameron House"
+
+
+def test_narrator_prose_scott_without_present_does_not_spawn():
+    """Narrator inventing Scott in prose is not a cast write without <present>."""
+    class _CastSM(_SM):
+        def __init__(self):
+            super().__init__()
+            self.characters = {
+                "scott_pilgrim": {
+                    "character_id": "scott_pilgrim",
+                    "name": "Scott Pilgrim",
+                },
+                "kim_pine": {"character_id": "kim_pine", "name": "Kim Pine"},
+            }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Driveway",
+        "_turn_user_input": (
+            "\"We're close.\" "
+            "*I respond as I exit the car and follow Kim to Cameron House.*"
+        ),
+        "state_manager": _CastSM(),
+        "characters": [
+            {"name": "Jack Doyle", "state": {}},
+            {"name": "Kim Pine", "state": {}},
+        ],
+        "user_character": "Jack Doyle",
+    }
+    raw = (
+        "Kim kicks the door open.\n"
+        "<Kim Pine>Rock bottom with a liquor licence.</>\n"
+        "Scott spills out with a bass on his back.\n"
+        "<Scott Pilgrim>Kim! You came!</>\n"
+        "<scene_update>Cameron House</scene_update>\n"
+    )
+    diag = {}
+    resolve_and_apply_narrator_scene(ctx, raw_response=raw, diagnostics=diag)
+    assert ctx["scene"] == "Cameron House"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Kim Pine" in names
+    assert "Scott Pilgrim" not in names
+
+
+def test_ensure_commit_attaches_scott_when_player_names_him():
+    """Ensure/analyst place commit must attach player-named roster (not stamp-only)."""
+    from engine.location import ensure_scene_commit_after_analyst
+
+    class _CastSM(_SM):
+        def __init__(self):
+            super().__init__()
+            self.locations = [
+                {"id": "driveway", "name": "Driveway", "parent": None},
+                {"id": "cameron", "name": "Cameron House", "parent": None},
+            ]
+            self.characters = {
+                "scott_pilgrim": {
+                    "character_id": "scott_pilgrim",
+                    "name": "Scott Pilgrim",
+                },
+            }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Driveway",
+        "turn_count": 12,
+        "_turn_user_input": (
+            "*I follow Kim into Cameron House.* "
+            '"Scott Pilgrim — if you\'re at the door, we talk."'
+        ),
+        "session_locations": {
+            "Driveway": {"name": "Driveway"},
+            "Cameron House": {"name": "Cameron House"},
+        },
+        "state_manager": _CastSM(),
+        "characters": [{"name": "Jack Doyle", "is_player": True, "state": {}}],
+        "user_character": "Jack Doyle",
+        "systems": {"encounters": True},
+        "memory_session_id": "follow-scott",
+    }
+    extractions = [
+        {
+            "type": "attribute",
+            "entity": "Jack Doyle",
+            "attribute": "location.current",
+            "new_value": "Cameron House",
+            "committed": True,
+        }
+    ]
+    move = ensure_scene_commit_after_analyst(
+        ctx,
+        user_input=ctx["_turn_user_input"],
+        narration="Kim shoulders through the door.",
+        extractions=extractions,
+    )
+    assert move and not move.get("skipped")
+    assert ctx["scene"] == "Cameron House"
+    assert "Scott Pilgrim" in [c["name"] for c in ctx["characters"]]
+    named = (move.get("finalize") or {}).get("named_cast") or {}
+    assert "Scott Pilgrim" in (named.get("spawned") or [])
 
 
 def test_present_spawns_roster_name_and_drops_a_role():
@@ -210,21 +341,31 @@ def test_apply_respects_location_lock():
     assert diag.get("narrator_scene_update", {}).get("reason") == "location_locked"
 
 
-def test_uncued_macro_jump_is_refused():
+def test_uncued_macro_jump_commits_when_acceptable():
+    """Narrator may infer a place move without a travel-extract SITE MOVE cue."""
+    class _LocSM(_SM):
+        def __init__(self):
+            super().__init__()
+            self.locations = [
+                {"id": "chaos-theatre", "name": "Chaos Theatre", "parent": ""},
+                {"id": "cameron", "name": "Cameron House", "parent": ""},
+            ]
+
     ctx = {
         "scene": "Cameron House",
         "_narrator_site_move_cued": False,
-        "state_manager": _SM(),
+        "state_manager": _LocSM(),
         "characters": [{"name": "Jack Doyle", "state": {}}],
         "user_character": "Jack Doyle",
+        "session_locations": {},
     }
     diag = {}
-    out = apply_narrator_scene_update(
-        ctx, label="Chaos Theatre - back alley load-in", diagnostics=diag
-    )
-    assert out and out.get("skipped") is True
-    assert diag.get("narrator_scene_update", {}).get("reason") == "player_did_not_relocate"
-    assert ctx["scene"] == "Cameron House"
+    with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
+        out = apply_narrator_scene_update(
+            ctx, label="Chaos Theatre", diagnostics=diag
+        )
+    assert out and not out.get("skipped")
+    assert ctx["scene"] == "Chaos Theatre"
 
 
 def test_compound_catalog_label_canonicalizes_when_cued():
@@ -280,11 +421,11 @@ def test_party_split_remain_despawns_leavers():
         "user_character": "Jack Doyle",
     }
     diag = {}
+    # Party split: omit scene_update; present = who remains with the player.
     resolve_and_apply_narrator_scene(
         ctx,
         raw_response=(
             "Stephen heads to Chaos Theatre without you.\n"
-            "<scene_update>Chaos Theatre</scene_update>\n"
             "<present>Kim Pine</present>\n"
         ),
         diagnostics=diag,

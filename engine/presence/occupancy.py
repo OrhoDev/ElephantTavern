@@ -152,12 +152,14 @@ def _occupancy_priority(record: Dict[str, Any]) -> int:
 
 
 def _occupancy_arrival_chance(record: Dict[str, Any]) -> float:
-    """Per-card ``encounter_chance`` (default 1.0). Live-at-site is priority-only.
+    """Per-card chance: locals default on; off-site barge-in is opt-in.
 
-    Authored home/work no longer gate eligibility; a zero chance on the card is
-    the only way to keep someone out of barge-in rolls.
+    Authored home/work do not gate *eligibility*, but unmarked cards only
+    auto-arrive when ``_occupancy_live_here``. Set ``encounter_chance`` to mint
+    a wanderer who can show up elsewhere.
     """
-    return encounter_chance_from_record(record)
+    live_here = bool(record.get("_occupancy_live_here"))
+    return encounter_chance_from_record(record, live_here=live_here)
 
 
 def find_occupants(

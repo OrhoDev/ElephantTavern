@@ -19,6 +19,7 @@ from engine.memory.retrieval import retrieve_memory_context
 from engine.memory_store import log_event
 from engine.secrets import narrator_secret_lines
 
+from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
 from tests.gauntlets.conftest import (
     ashfall_mini_context,
     char_by,
@@ -103,7 +104,9 @@ def test_authored_secret_body_never_enters_retrieval_prompt_or_client(fresh_db):
 def test_deferred_analyst_rewind_composes_identity_tokens_and_skips_ese(monkeypatch):
     """Rewind changes turn_count, generation, nonce, and draft; worker must not merge."""
     import api.play_runtime as pr
+    from api.state import mark_analyst_idle
 
+    mark_analyst_idle()
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     live_ctx = {
@@ -125,8 +128,7 @@ def test_deferred_analyst_rewind_composes_identity_tokens_and_skips_ese(monkeypa
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: checkpointed.append(ctx))
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-gauntlet-rewind")
     monkeypatch.setattr(
-        pr,
-        "merge_character_roster_from_snapshot",
+        "engine.roster_merge.merge_character_roster_from_snapshot",
         lambda *a, **k: merged.append(True) or True,
     )
     monkeypatch.setattr(
@@ -150,6 +152,7 @@ def test_deferred_analyst_rewind_composes_identity_tokens_and_skips_ese(monkeypa
             "vitals_applied": {"a": ["hp"]},
         },
     )
+    _patch_deferred_llm_stubs(monkeypatch)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     snap = dict(live_ctx)

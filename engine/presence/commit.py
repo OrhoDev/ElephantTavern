@@ -45,4 +45,21 @@ def after_scene_commit(
     except Exception as exc:
         outcome = {"applied": False, "reason": "error", "detail": str(exc)}
     out["encounter"] = outcome
+    # Any place commit (narrator / slash / ensure / travel) attaches roster
+    # people the player already named — same contract as narrator scene_update.
+    try:
+        from engine.presence.narrator_cast import attach_roster_named_in_turn
+
+        user_line = str(
+            context.get("_turn_user_input") or context.get("user_input") or ""
+        )
+        attached = attach_roster_named_in_turn(
+            context,
+            user_line,
+            evidence="player_named_on_place",
+        )
+        if attached.get("spawned") or attached.get("dropped") or attached.get("already"):
+            out["named_cast"] = attached
+    except Exception:
+        pass
     return out

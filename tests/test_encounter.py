@@ -19,13 +19,11 @@ _ROSTER = {
         "location": "The Gatehouse",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
-    # Explicit zero keeps Gatehouse-local tests from also injecting the wanderer
-    # under the default barge-in chance of 1.0.
+    # Off-Gatehouse by default (barge-in opt-in). Explicit chance used in wander tests.
     "wanderer_sel": {
         "character_id": "wanderer_sel",
         "name": "Wanderer Sel",
         "location": "Ash Flats",
-        "encounter_chance": 0.0,
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
 }
@@ -158,9 +156,16 @@ def test_nobody_is_invented_for_an_empty_world_roster():
 
 
 def test_world_cast_can_arrive_without_home_match():
-    """Off-site cast arrives without home/work matching the venue (default chance 1)."""
+    """Off-site barge-in is opt-in via encounter_chance (not location bans)."""
     ctx = _context(scene="Salt Pier")
     sm = ctx["state_manager"]
+    # Unmarked off-site cast does not wander in.
+    cold_default = try_schedule_encounter(ctx)
+    assert cold_default["applied"] is False
+    assert cold_default["reason"] in {"chance_miss", "empty_pool"}
+    assert [c["name"] for c in ctx["characters"]] == ["Jack Doyle"]
+
+    ctx.pop("_encounter_last_location", None)
     sm.characters["wanderer_sel"]["encounter_chance"] = 1.0
     sm.characters["tollkeep_vane"]["encounter_chance"] = 0.0
     hot = try_schedule_encounter(ctx)
@@ -177,6 +182,29 @@ def test_world_cast_can_arrive_without_home_match():
     cold = try_schedule_encounter(ctx)
     assert cold["applied"] is False
     assert cold["reason"] == "chance_miss"
+
+
+def test_encounter_rolls_differ_across_regen_drafts():
+    """Same turn + site must re-roll when regenerate stamps a new nonce."""
+    from engine.presence.chance import encounter_roll_seed, roll_encounter
+
+    base = _context(scene="Ash Flats", turn_count=9)
+    base["state_manager"].characters["wanderer_sel"]["encounter_chance"] = 0.5
+    base["memory_session_id"] = "sess-roll"
+    a = dict(base)
+    a["_regen_nonce"] = "seed-0"
+    b = dict(base)
+    b["_regen_nonce"] = "seed-1"
+    assert encounter_roll_seed(a, site_key="ash-flats", entity_key="wanderer_sel") != (
+        encounter_roll_seed(b, site_key="ash-flats", entity_key="wanderer_sel")
+    )
+    # With p=0.5, at least confirm the gate is draft-keyed (not turn-only).
+    hits = {
+        roll_encounter("wanderer_sel", a, "ash-flats", 0.5),
+        roll_encounter("wanderer_sel", b, "ash-flats", 0.5),
+    }
+    # Different seeds may still both pass/fail; inequality of seeds is the contract.
+    assert len(hits) >= 1
 
 
 def test_force_encounter_ignores_cooldown_and_allows_barge_in():

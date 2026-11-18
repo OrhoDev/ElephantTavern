@@ -11,6 +11,27 @@ def _stable_fraction(seed: str) -> float:
     return int(digest[:12], 16) / float(16**12)
 
 
+def _encounter_draft_token(context: Dict[str, Any]) -> str:
+    """Per-take entropy so regenerate drafts re-roll occupancy independently.
+
+    Prefer ``_regen_nonce`` (set before each regenerate process_turn). Fall back
+    to ``active_draft_index`` when present so takes stay distinct without a nonce.
+    """
+    nonce = str(context.get("_regen_nonce") or "").strip()
+    if nonce:
+        return f"n:{nonce}"
+    try:
+        draft = int(context.get("active_draft_index"))
+    except (TypeError, ValueError):
+        draft = None
+    if draft is None:
+        try:
+            draft = int(context.get("_encounter_draft_index"))
+        except (TypeError, ValueError):
+            draft = 0
+    return f"d:{max(0, draft)}"
+
+
 def encounter_roll_seed(
     context: Dict[str, Any],
     *,
@@ -23,7 +44,8 @@ def encounter_roll_seed(
         or "default"
     )
     turn = int(context.get("turn_count") or 0)
-    return f"{sid}|{turn}|{site_key}|{entity_key}"
+    draft = _encounter_draft_token(context)
+    return f"{sid}|{turn}|{draft}|{site_key}|{entity_key}"
 
 
 def roll_encounter(
@@ -32,7 +54,7 @@ def roll_encounter(
     site_key: str,
     probability: float,
 ) -> bool:
-    """Return True when the entity passes the chance gate (deterministic per turn/site)."""
+    """Return True when the entity passes the chance gate (per draft take + site)."""
     p = float(probability)
     if p >= 1.0:
         return True

@@ -10,7 +10,6 @@ from engine.location.session import (
     _THRESHOLD_KEYS,
     _destination_from_transit_label,
     _is_interior_room,
-    _is_new_site_label,
     _is_transit_landmark,
     _label_is_acceptable_destination,
     _normalize_travel_label,
@@ -66,6 +65,8 @@ _LOCATION_MOVE_RE = re.compile(
     r"|park(?:s|ed|ing)?\s+(?:at|in|outside|near|by)"
     r"|show(?:s|ed|ing)?\s+up\s+(?:at|to|in)"
     r"|direct(?:s|ed|ing)?\s+(?:myself|yourself|ourselves)?\s+to"
+    # "follow Kim to Cameron House" / "following her into the club"
+    r"|follow(?:s|ed|ing)?\s+(?:[\w']+\s+){1,4}(?:in(?:to)?|to|toward|towards)"
     r")\s+"
     r"(?:the\s+|a\s+|an\s+)?"
     r"([^\n,.!?]{2,80})"
@@ -188,9 +189,104 @@ _ARRIVAL_CUE_RE = re.compile(
     r"arrive(?:s|d)?\s+(?:at|in)|pull(?:s|ed|ing)?\s+up|park(?:s|ed|ing)?\s+(?:at|in|outside|near)|"
     r"reach(?:es|ed|ing)?\s+(?:the\s+)?|show(?:s|ed|ing)?\s+up|"
     r"drive(?:s|ing)?\s+to|drove\s+to|head(?:s|ed|ing)?\s+to|walk(?:s|ed|ing)?\s+to|"
-    r"finally\s+(?:get|made|reach|arrive)"
-    r")\b"
+    r"finally\s+(?:get|made|reach|arrive)|"
+    # Presence-framed arrival (uncued named site — no travel verb required).
+    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|outside|here)\b|"
+    r"standing\s+(?:under|inside|at|in|outside)\b|"
+    r"we\s+are\s+here\b|"
+    r"this\s+is\s+the\s+stop\b|"
+    r"marquee\b"
+    r")"
 )
+
+# Player-line presence/arrival frame for naming a catalog site without a travel verb.
+_PRESENCE_ARRIVAL_FRAME_RE = re.compile(
+    r"(?ix)\b(?:"
+    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|outside|here)\b|"
+    r"standing\s+(?:under|inside|at|in|outside)\b|"
+    r"under\s+the\b|"
+    r"inside\s+the\b|"
+    r"we\s+are\s+here\b|"
+    r"this\s+is\s+the\s+stop\b|"
+    r"door'?s?\s+right\s+there\b|"
+    r"marquee\b"
+    r")"
+)
+
+
+def _longest_catalog_site_in_text(
+    text: str,
+    context: Optional[dict] = None,
+) -> Optional[str]:
+    """Longest authored/session site name that appears as a phrase in ``text``."""
+    index = location_index_from_context(context)
+    if not index:
+        return None
+    hay = str(text or "")
+    if not hay.strip():
+        return None
+    best: Optional[str] = None
+    best_len = 0
+    seen: set[str] = set()
+    for node in index.values():
+        if not isinstance(node, dict):
+            continue
+        name = str(node.get("name") or "").strip()
+        if not name:
+            continue
+        key = loose_location_key(name)
+        if not key or key in seen or len(key) < 4:
+            continue
+        seen.add(key)
+        # Soft boundaries: avoid matching inside longer alphanumerics.
+        pat = re.compile(
+            r"(?i)(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])"
+        )
+        if not pat.search(hay):
+            if name.lower().startswith("the "):
+                short = name[4:].strip()
+                if short:
+                    pat = re.compile(
+                        r"(?i)(?<![a-z0-9])" + re.escape(short) + r"(?![a-z0-9])"
+                    )
+                    if not pat.search(hay):
+                        continue
+            else:
+                continue
+        if len(key) > best_len:
+            best = name
+            best_len = len(key)
+    return best
+
+
+def extract_presence_framed_site_label(
+    text: str,
+    context: Optional[dict] = None,
+) -> Optional[str]:
+    """Catalog/session site named under presence/arrival framing (no travel verb).
+
+    Talk-about ("Scott said Chaos Theatre tonight") does not match. Does not
+    commit ``scene`` — callers cue SITE MOVE only.
+    """
+    blob = str(text or "").strip()
+    if not blob or not _PRESENCE_ARRIVAL_FRAME_RE.search(blob):
+        return None
+    site = _longest_catalog_site_in_text(blob, context)
+    if not site:
+        return None
+    if isinstance(context, dict) and same_location_label(site, context.get("scene")):
+        return None
+    if location_is_fixture_or_threshold(site) or _is_transit_landmark(site):
+        return None
+    if should_skip_location_transfer(site, context):
+        return None
+    if not _label_is_acceptable_destination(site, context):
+        return None
+    from engine.location.session import is_named_site_cue
+
+    if not is_named_site_cue(site, context):
+        return None
+    return site
 
 
 def _label_mentioned_in_turn_text(label: str, turn_text: str) -> bool:
@@ -235,11 +331,9 @@ def turn_supports_analyst_location(
     blob = str(turn_text or "").strip()
     if not blob or not _ARRIVAL_CUE_RE.search(blob):
         return False
-    if _label_mentioned_in_turn_text(new, blob):
-        return True
-    if _is_new_site_label(new):
-        return True
-    return _is_short_proper_noun_site(new)
+    # Arrival language alone is not enough — the proposed label must appear in
+    # this turn (avoids "Ledger" winning over "Ember Market" travel).
+    return _label_mentioned_in_turn_text(new, blob)
 
 
 def player_location_extract_is_actionable(
@@ -445,12 +539,69 @@ def turn_establishes_place(
     return None
 
 
+def publish_scene_move(
+    context: Optional[dict],
+    info: Dict[str, Any],
+    *,
+    diagnostics: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """Canonical place-change receipt for this turn.
+
+    Written only for real commits (and stamp-only soft finalize). Never for cues.
+    Stores on ``context['_scene_move']`` and mirrors into ``diagnostics['scene_move']``
+    when a diagnostics dict is provided. Also mirrors a slim
+    ``explicit_location_move`` alias for older clients.
+    """
+    payload = {
+        "label": str(info.get("label") or "").strip(),
+        "previous": str(info.get("previous") or "").strip(),
+        "source": str(info.get("source") or "").strip(),
+    }
+    if info.get("stamp_only"):
+        payload["stamp_only"] = True
+    if info.get("reused"):
+        payload["reused"] = True
+    if info.get("proposed"):
+        payload["proposed"] = info.get("proposed")
+    fin = info.get("finalize")
+    if isinstance(fin, dict):
+        payload["finalize"] = fin
+    if isinstance(context, dict) and payload["label"]:
+        context["_scene_move"] = payload
+    if isinstance(diagnostics, dict) and payload["label"]:
+        diagnostics["scene_move"] = payload
+        # Compat alias: same committed place, no cue-only noise.
+        diagnostics["explicit_location_move"] = {
+            "label": payload["label"],
+            "previous": payload["previous"],
+            "source": payload["source"],
+        }
+        if payload.get("stamp_only"):
+            diagnostics["explicit_location_move"]["stamp_only"] = True
+    return payload
+
+
+def attach_scene_move_diagnostics(
+    context: Optional[dict],
+    diagnostics: Optional[dict],
+) -> Optional[Dict[str, Any]]:
+    """Copy ``context['_scene_move']`` onto turn diagnostics if present."""
+    if not isinstance(context, dict) or not isinstance(diagnostics, dict):
+        return None
+    move = context.get("_scene_move")
+    if not isinstance(move, dict) or not str(move.get("label") or "").strip():
+        return None
+    return publish_scene_move(context, move, diagnostics=diagnostics)
+
+
 def commit_scene_move(
     context: Optional[dict],
     label: str,
     *,
     stamp_player: bool = True,
     mark_explicit_turn: bool = True,
+    source: str = "",
+    diagnostics: Optional[dict] = None,
 ) -> Optional[Dict[str, Any]]:
     """Single scene writer for travel language and ``/location``.
 
@@ -461,6 +612,8 @@ def commit_scene_move(
     when the scene already matches. Does not interpret travel verbs.
     Occupancy (drop/inject) is always ``after_scene_commit`` from callers —
     not from this function.
+
+    On a real commit, publishes ``scene_move`` (see ``publish_scene_move``).
     """
     if not isinstance(context, dict):
         return None
@@ -493,7 +646,12 @@ def commit_scene_move(
             context["_explicit_location_move_turn"] = int(context.get("turn_count") or 0)
         except (TypeError, ValueError):
             pass
-    return {"label": label, "previous": previous}
+    info: Dict[str, Any] = {"label": label, "previous": previous}
+    src = str(source or "").strip()
+    if src:
+        info["source"] = src
+    publish_scene_move(context, info, diagnostics=diagnostics)
+    return info
 
 
 def cue_player_site_relocation(
@@ -515,7 +673,12 @@ def cue_player_site_relocation(
     if is_location_locked(context):
         return None
     context.pop("_vague_site_move_cued", None)
-    proposed = extract_explicit_location_label(str(user_input or ""), context)
+    user_line = str(user_input or "")
+    proposed = extract_explicit_location_label(user_line, context)
+    presence_framed = False
+    if not proposed:
+        proposed = extract_presence_framed_site_label(user_line, context)
+        presence_framed = bool(proposed)
     if not proposed:
         return None
     reused = reuse_generic_site(proposed, context)
@@ -543,6 +706,8 @@ def cue_player_site_relocation(
         "commit": False,
         "named_cue": bool(named),
     }
+    if presence_framed:
+        info["presence_framed"] = True
     if reused:
         info["reused"] = True
         info["proposed"] = proposed
@@ -608,7 +773,11 @@ def apply_explicit_location_move(
     return info
 
 
-def finalize_soft_travel_as_durable(context: Optional[dict]) -> Optional[Dict[str, Any]]:
+def finalize_soft_travel_as_durable(
+    context: Optional[dict],
+    *,
+    diagnostics: Optional[dict] = None,
+) -> Optional[Dict[str, Any]]:
     """Stamp player location after a soft HUD travel when the analyst did not."""
     if not isinstance(context, dict):
         return None
@@ -636,18 +805,14 @@ def finalize_soft_travel_as_durable(context: Optional[dict]) -> Optional[Dict[st
     except (TypeError, ValueError):
         pass
     context.pop("_soft_travel_label", None)
-    return {"label": label, "previous": scene or "", "source": "soft_travel_finalize"}
-
-
-def infer_scene_label_from_story_prose(
-    *,
-    user_input: str = "",
-    narration: str = "",
-    context: Optional[dict] = None,
-) -> Optional[str]:
-    """Retired. Weather and street nouns are not a location."""
-    del user_input, narration, context
-    return None
+    info = {
+        "label": label,
+        "previous": scene or "",
+        "source": "soft_travel_finalize",
+        "stamp_only": True,
+    }
+    publish_scene_move(context, info, diagnostics=diagnostics)
+    return info
 
 
 def extractions_committed_location(extractions: Any) -> bool:
@@ -661,40 +826,3 @@ def extractions_committed_location(extractions: Any) -> bool:
         if str(ext.get("attribute") or "").strip() == "location.current":
             return True
     return False
-
-
-def try_narrator_scene_safety_net(
-    context: Optional[dict],
-    *,
-    user_input: str = "",
-    narration: str = "",
-    analyst_committed_location: bool = False,
-) -> Optional[Dict[str, Any]]:
-    """Commit scene from prose inference when analyst did not (locks respected)."""
-    if analyst_committed_location or not isinstance(context, dict):
-        return None
-    from engine.session_locks import is_location_locked
-
-    if is_location_locked(context):
-        return {"skipped": True, "reason": "location_locked", "source": "safety_net"}
-    previous = str(context.get("scene") or "").strip()
-    label = infer_scene_label_from_story_prose(
-        user_input=user_input,
-        narration=narration,
-        context=context,
-    )
-    if not label:
-        return None
-    info = commit_scene_move(context, label)
-    if not info:
-        return None
-    from engine.presence.boundary import apply_scene_side_effects
-
-    fin = apply_scene_side_effects(context, source="safety_net", move_info=info)
-    return {
-        "source": "safety_net",
-        "previous": previous,
-        "label": info.get("label") or label,
-        "finalize": fin,
-        **info,
-    }

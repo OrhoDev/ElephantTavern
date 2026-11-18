@@ -20,7 +20,9 @@ from engine.location.session import (
 )
 from engine.location.resolve import (
     apply_resolved_turn_scene_move,
+    ensure_scene_commit_after_analyst,
     player_location_label_from_extractions,
+    resolve_scene_after_analyst,
     resolve_turn_scene_move,
     scene_committed_this_turn,
     sync_turn_scene_from_resolve,
@@ -33,11 +35,9 @@ from engine.location.travel import (
     extractions_committed_location,
     extract_explicit_location_label,
     finalize_soft_travel_as_durable,
-    infer_scene_label_from_story_prose,
     player_location_extract_is_actionable,
     same_location_label,
     should_skip_location_transfer,
-    try_narrator_scene_safety_net,
     turn_establishes_place,
     turn_supports_analyst_location,
 )
@@ -63,10 +63,11 @@ __all__ = [
     "commit_scene_move",
     "cue_player_site_relocation",
     "extractions_committed_location",
+    "ensure_scene_commit_after_analyst",
     "extract_explicit_location_label",
     "finalize_soft_travel_as_durable",
+    "resolve_scene_after_analyst",
     "format_location_display",
-    "infer_scene_label_from_story_prose",
     "is_named_site_cue",
     "location_from_attrs",
     "location_index_from_context",
@@ -87,7 +88,6 @@ __all__ = [
     "scene_display_from_context",
     "should_skip_location_transfer",
     "site_key",
-    "try_narrator_scene_safety_net",
     "turn_establishes_place",
     "turn_supports_analyst_location",
 ]

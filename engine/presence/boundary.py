@@ -60,7 +60,9 @@ def apply_player_location_follow(
         return None
     if same_location_label(context.get("scene"), new_location):
         return None
-    info = commit_scene_move(context, new_location)
+    from engine.location.travel import publish_scene_move
+
+    info = commit_scene_move(context, new_location, source="analyst")
     if not info:
         return None
     if int(context.get("_ese_apply_depth") or 0) > 0:
@@ -68,7 +70,13 @@ def apply_player_location_follow(
             "previous": str(info.get("previous") or ""),
             "new": str(info.get("label") or new_location or "").strip(),
         }
-    return apply_scene_side_effects(context, source="analyst", move_info=info)
+    fin = apply_scene_side_effects(context, source="analyst", move_info=info)
+    out = dict(info)
+    if fin is not None:
+        out["finalize"] = fin
+    # Keep context receipt current even when caller has no diagnostics.
+    publish_scene_move(context, out)
+    return fin
 
 
 def commit_scene_with_side_effects(
@@ -76,15 +84,23 @@ def commit_scene_with_side_effects(
     label: str,
     *,
     source: str,
+    diagnostics: Optional[dict] = None,
 ) -> Optional[Dict[str, Any]]:
     """``commit_scene_move`` plus occupancy finalize; returns move_info with ``finalize``."""
     from engine.location import commit_scene_move
+    from engine.location.travel import publish_scene_move
 
-    info = commit_scene_move(context, label)
+    info = commit_scene_move(
+        context,
+        label,
+        source=source,
+        diagnostics=diagnostics,
+    )
     if not info or not isinstance(context, dict):
         return info
     fin = apply_scene_side_effects(context, source=source, move_info=info)
     out = dict(info)
     if fin is not None:
         out["finalize"] = fin
+        publish_scene_move(context, out, diagnostics=diagnostics)
     return out

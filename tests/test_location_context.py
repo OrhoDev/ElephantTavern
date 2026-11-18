@@ -590,7 +590,6 @@ def test_tilt_head_toward_her_is_not_a_place():
 
 def test_metaphor_scotts_mess_is_not_a_place():
     from engine.location.travel import cue_player_site_relocation
-    from engine.presence.preflight import apply_tier_a_location_move
 
     ui = (
         '*I flick the high beams on.* "Tonight\'s different — we\'re walking into '
@@ -605,11 +604,64 @@ def test_metaphor_scotts_mess_is_not_a_place():
     }
     cue = cue_player_site_relocation(ctx, user_input=ui)
     assert cue is None or cue.get("named_cue") is False
-    move = apply_tier_a_location_move(ctx, user_input=ui)
     assert ctx["scene"] == "Driveway"
-    if move:
-        assert move.get("commit") is False
+    if cue:
+        assert cue.get("commit") is False
         assert ctx["scene"] == "Driveway"
+
+
+def test_presence_framed_chaos_theatre_cues_named_site_move():
+    """Uncued named arrival: catalog site + presence frame → SITE MOVE cue, no commit."""
+    from engine.location.travel import (
+        cue_player_site_relocation,
+        extract_presence_framed_site_label,
+    )
+
+    locations = [
+        {"id": "driveway", "name": "Driveway", "parent": ""},
+        {"id": "chaos-theatre", "name": "Chaos Theatre", "parent": ""},
+        {"id": "cameron-house", "name": "Cameron House", "parent": ""},
+    ]
+    ctx = {
+        "scene": "Driveway",
+        "state_manager": SimpleNamespace(locations=locations, characters={}),
+        "session_locations": [],
+    }
+    ui = (
+        "*We're under the Chaos Theatre marquee now — neon, brick, side door, cold.* "
+        '"Kim, Chaos Theatre. Not the driveway. We are here. Commit it."'
+    )
+    assert extract_explicit_location_label(ui, ctx) is None
+    assert extract_presence_framed_site_label(ui, ctx) == "Chaos Theatre"
+    cue = cue_player_site_relocation(ctx, user_input=ui)
+    assert cue is not None
+    assert cue.get("named_cue") is True
+    assert cue.get("presence_framed") is True
+    assert cue.get("commit") is False
+    assert cue.get("label") == "Chaos Theatre"
+    assert ctx.get("_soft_travel_label") == "Chaos Theatre"
+    assert ctx.get("_pending_site_cue") == "Chaos Theatre"
+    assert ctx["scene"] == "Driveway"
+
+
+def test_talk_about_named_site_does_not_presence_cue():
+    from engine.location.travel import (
+        cue_player_site_relocation,
+        extract_presence_framed_site_label,
+    )
+
+    locations = [
+        {"id": "driveway", "name": "Driveway", "parent": ""},
+        {"id": "chaos-theatre", "name": "Chaos Theatre", "parent": ""},
+    ]
+    ctx = {
+        "scene": "Driveway",
+        "state_manager": SimpleNamespace(locations=locations, characters={}),
+    }
+    ui = 'Kim, what\'s the deal with Scott? He said Chaos Theatre tonight.'
+    assert extract_presence_framed_site_label(ui, ctx) is None
+    assert cue_player_site_relocation(ctx, user_input=ui) is None
+    assert ctx["scene"] == "Driveway"
 
 
 def test_metaphor_and_purpose_clause_are_not_locations():
@@ -728,7 +780,7 @@ def test_player_cafe_travel_reuses_second_cup_instead_of_minting():
 
 def test_player_travel_attaches_named_roster_character():
     from engine.location.narrator_scene import resolve_and_apply_narrator_scene
-    from engine.presence.preflight import apply_tier_a_location_move
+    from engine.location.travel import cue_player_site_relocation
 
     class _CastSM:
         def __init__(self):
@@ -761,7 +813,7 @@ def test_player_travel_attaches_named_roster_character():
         "systems": {"encounters": True},
         "_narrator_site_move_cued": True,
     }
-    cue = apply_tier_a_location_move(ctx, user_input=ui)
+    cue = cue_player_site_relocation(ctx, user_input=ui)
     assert cue is not None
     assert cue.get("cued") is True
     assert cue.get("commit") is False

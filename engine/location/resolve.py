@@ -157,6 +157,8 @@ def resolve_turn_scene_move(
 def apply_resolved_turn_scene_move(
     context: Optional[dict],
     resolved: Optional[Dict[str, Any]],
+    *,
+    diagnostics: Optional[dict] = None,
 ) -> Optional[Dict[str, Any]]:
     """Commit the resolve winner once and run occupancy side effects."""
     if not isinstance(context, dict):
@@ -172,7 +174,12 @@ def apply_resolved_turn_scene_move(
     src = str(winner.get("source") or "location_resolve").strip() or "location_resolve"
     from engine.presence.boundary import commit_scene_with_side_effects
 
-    info = commit_scene_with_side_effects(context, label, source=src)
+    info = commit_scene_with_side_effects(
+        context,
+        label,
+        source=src,
+        diagnostics=diagnostics,
+    )
     if not info:
         return None
     return {**info, "source": src, "previous": info.get("previous"), "label": info.get("label") or label}
@@ -209,6 +216,135 @@ def player_location_label_from_extractions(
     return ""
 
 
+def ensure_scene_commit_after_analyst(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    extractions: Any = None,
+    diagnostics: Optional[dict] = None,
+    allow_travel_regex: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Gap-fill scene commit after analyst when ESE follow did not already move.
+
+    Never stamps ``_explicit_location_move_turn`` alone — only real
+    ``commit_scene_with_side_effects`` (via resolve apply) marks the turn.
+    """
+    if not isinstance(context, dict):
+        return None
+    if scene_committed_this_turn(context):
+        out = {"skipped": True, "reason": "scene_already_committed"}
+        if isinstance(diagnostics, dict):
+            diagnostics["location_resolve"] = {
+                "proposals": [],
+                "winner": None,
+                "skipped_commit": {"reason": "scene_already_committed"},
+                "applied": out,
+            }
+        return out
+    analyst_loc = player_location_label_from_extractions(
+        context,
+        extractions,
+        committed_only=True,
+    )
+    resolved = resolve_turn_scene_move(
+        context,
+        user_input=str(user_input or ""),
+        narration=str(narration or ""),
+        analyst_player_label=analyst_loc,
+        allow_travel_regex=allow_travel_regex,
+    )
+    move = apply_resolved_turn_scene_move(
+        context,
+        resolved,
+        diagnostics=diagnostics,
+    )
+    if isinstance(diagnostics, dict):
+        # Audit only — place receipt lives on scene_move via commit.
+        diagnostics["location_resolve"] = (
+            {**resolved, "applied": move} if move else resolved
+        )
+    return move
+
+
+def resolve_scene_after_analyst(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    extractions: Any = None,
+    diagnostics: Optional[dict] = None,
+    analyst_failed: bool = False,
+    allow_travel_regex: bool = False,
+) -> Dict[str, Any]:
+    """Single post-analyst scene/travel tail for sync and deferred workers.
+
+    Decision tree (identical for both call sites):
+
+    1. Committed ``location.current`` extraction → drop soft label, ensure scene.
+    2. Otherwise try ``finalize_soft_travel_as_durable`` (pending soft HUD travel).
+    3. If soft finalize did nothing and the scene is still uncommitted → ensure scene.
+
+    ``analyst_failed`` is retained for callers/diagnostics; soft-then-ensure is the
+    same whether the analyst errored or merely omitted a location extract.
+    """
+    del analyst_failed  # same soft-then-ensure path either way; kept for API clarity
+    from engine.location.travel import (
+        attach_scene_move_diagnostics,
+        extractions_committed_location,
+        finalize_soft_travel_as_durable,
+    )
+
+    out: Dict[str, Any] = {
+        "scene_move": None,
+        "soft_travel_finalize": None,
+        "path": "noop",
+    }
+    if not isinstance(context, dict):
+        return out
+    diag = diagnostics if isinstance(diagnostics, dict) else None
+
+    def _ensure() -> Optional[Dict[str, Any]]:
+        move = ensure_scene_commit_after_analyst(
+            context,
+            user_input=str(user_input or ""),
+            narration=str(narration or ""),
+            extractions=extractions,
+            diagnostics=diag,
+            allow_travel_regex=allow_travel_regex,
+        )
+        # ESE follow may have committed without diagnostics; mirror receipt.
+        attach_scene_move_diagnostics(context, diag)
+        return move
+
+    if extractions_committed_location(extractions):
+        # ESE may already have followed; if not, resolve+apply — never stamp-only.
+        context.pop("_soft_travel_label", None)
+        move = _ensure()
+        out["scene_move"] = move
+        out["path"] = "committed_location"
+        return out
+
+    soft_fin = finalize_soft_travel_as_durable(context, diagnostics=diag)
+    if soft_fin:
+        soft_meta = {
+            "label": soft_fin.get("label"),
+            "source": "soft_travel_finalize",
+            "stamp_only": True,
+        }
+        if diag is not None:
+            diag["soft_travel_finalize"] = soft_meta
+        out["soft_travel_finalize"] = soft_meta
+        out["path"] = "soft_travel_finalize"
+        return out
+
+    if not scene_committed_this_turn(context):
+        move = _ensure()
+        out["scene_move"] = move
+        out["path"] = "ensure_scene"
+    return out
+
+
 def sync_turn_scene_from_resolve(
     tc: Any,
     *,
@@ -217,7 +353,11 @@ def sync_turn_scene_from_resolve(
     allow_travel_regex: bool = False,
     system_location_event: bool = True,
 ) -> Optional[Dict[str, Any]]:
-    """Resolve + apply on a turn controller; writes ``location_resolve`` diagnostics."""
+    """Test/tooling wrapper around ``ensure_scene_commit_after_analyst``.
+
+    ``include_safety_net`` is ignored (safety net is retired).
+    """
+    del include_safety_net
     ctx = getattr(tc, "context", None)
     if not isinstance(ctx, dict):
         return None
@@ -226,46 +366,40 @@ def sync_turn_scene_from_resolve(
     diag = getattr(tc, "diagnostics", None)
     if not isinstance(diag, dict):
         diag = {}
+        try:
+            tc.diagnostics = diag
+        except Exception:
+            pass
 
-    narrator_label = ""
-    doc = getattr(tc, "narration_document", None)
-    if isinstance(doc, dict):
-        from engine.location.narrator_scene import scene_label_from_narration_document
-
-        narrator_label = scene_label_from_narration_document(doc)
-    if not narrator_label:
-        from engine.location.narrator_scene import scene_label_from_raw_response
-
-        narrator_label = scene_label_from_raw_response(
-            str(diag.get("raw_response") or "")
-        )
-
-    resolved = resolve_turn_scene_move(
+    extractions = None
+    if analyst_player_label:
+        # Reconstruct a minimal committed extraction so ensure_scene can resolve.
+        extractions = [
+            {
+                "type": "attribute",
+                "attribute": "location.current",
+                "new_value": analyst_player_label,
+                "committed": True,
+                "entity": str(
+                    (ctx.get("user_character") or ctx.get("persona_id") or "")
+                ).strip()
+                or "player",
+            }
+        ]
+    move = ensure_scene_commit_after_analyst(
         ctx,
         user_input=user_input,
         narration=narration,
-        narrator_label=narrator_label,
-        analyst_player_label=analyst_player_label,
-        include_safety_net=include_safety_net,
+        extractions=extractions,
+        diagnostics=diag,
         allow_travel_regex=allow_travel_regex,
     )
-    diag["location_resolve"] = resolved
-    move = apply_resolved_turn_scene_move(ctx, resolved)
-    if not move or move.get("skipped"):
-        if move and isinstance(diag, dict):
-            diag.setdefault("location_resolve", resolved)["applied"] = move
-        return move
-    from engine.presence.preflight import apply_location_move_to_turn
+    if move and not move.get("skipped") and system_location_event:
+        from engine.presence.preflight import apply_location_move_to_turn
 
-    apply_location_move_to_turn(
-        tc,
-        move,
-        diagnostics_key="explicit_location_move",
-        system_location_event=system_location_event,
-    )
-    if isinstance(diag, dict):
-        diag["location_resolve"] = {**resolved, "applied": move}
-    src = str(move.get("source") or "")
-    if src == "safety_net":
-        diag["narrator_scene_sync"] = move
+        apply_location_move_to_turn(
+            tc,
+            move,
+            system_location_event=True,
+        )
     return move

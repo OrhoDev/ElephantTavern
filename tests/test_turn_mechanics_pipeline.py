@@ -132,11 +132,10 @@ def _char(ctx, name):
 
 def _departed_npc_names(diag: dict) -> list:
     diag = diag if isinstance(diag, dict) else {}
-    explicit = diag.get("explicit_location_move")
-    narr = diag.get("narrator_scene_update")
-    finalize = explicit.get("finalize") if isinstance(explicit, dict) else {}
-    if not isinstance(finalize, dict):
-        finalize = narr.get("finalize") if isinstance(narr, dict) else {}
+    move = diag.get("scene_move")
+    if not isinstance(move, dict):
+        move = diag.get("explicit_location_move")
+    finalize = move.get("finalize") if isinstance(move, dict) else {}
     if not isinstance(finalize, dict):
         finalize = {}
     raw = (
@@ -171,7 +170,7 @@ def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home()
     assert "Tollkeep Vane" not in names
     diag = result.get("diagnostics") or {}
     assert "Cafe Clerk" in _departed_npc_names(diag)
-    move = diag.get("explicit_location_move")
+    move = diag.get("scene_move") or diag.get("explicit_location_move")
     assert isinstance(move, dict) and move.get("label") == "Apartment"
     loc = (_char(ctx, "Kim Pine") or {}).get("location")
     if isinstance(loc, dict):

@@ -68,6 +68,22 @@ def _play_defer_analyst(ctx: dict) -> bool:
     return defer_analyst_for_systems(ctx.get("systems") if isinstance(ctx, dict) else None)
 
 
+def _drop_stale_place_receipt(diagnostics: Any, scene: str) -> None:
+    """Drop ``scene_move`` when it no longer matches the draft's live scene."""
+    if not isinstance(diagnostics, dict):
+        return
+    scene_key = str(scene or "").strip().lower()
+    if not scene_key:
+        return
+    for key in ("scene_move", "explicit_location_move"):
+        move = diagnostics.get(key)
+        if not isinstance(move, dict):
+            continue
+        label = str(move.get("label") or "").strip().lower()
+        if label and label != scene_key:
+            diagnostics.pop(key, None)
+
+
 _ANALYST_WAIT_TIMEOUT_DETAIL = (
     "Deferred analyst is still running; retry after it finishes."
 )
@@ -698,6 +714,14 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     inf_out["failure_temperature"] = fail_temp
     inf_out["top_p"] = top_p_adj
     base_ctx["_regen_nonce"] = f"{regen_seed}-{regen_attempt}"
+    # Occupancy rolls key off this so each regenerate take re-rolls barge-ins.
+    try:
+        existing_drafts = latest_entry.get("drafts")
+        next_draft_idx = len(existing_drafts) if isinstance(existing_drafts, list) else 0
+    except Exception:
+        next_draft_idx = 0
+    base_ctx["_encounter_draft_index"] = max(0, int(next_draft_idx))
+    base_ctx["active_draft_index"] = base_ctx["_encounter_draft_index"]
     base_ctx.pop("_analyst_last_turn", None)
     base_ctx.pop("_social_stage", None)
     base_ctx.pop("_social_take_raw", None)
@@ -733,6 +757,13 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
 
     turn_log = GAME_SESSION.get("turn_log") or []
     new_draft = _draft_payload_from_turn_data(turn_data)
+    # This take starts from pre_context; keep whatever scene the pipeline left on
+    # base_ctx (including narrator sublocation commits). Do not wipe back to the
+    # seed — that desynced the HUD from diagnostics.scene_move ("Now at …").
+    scene_now = str(base_ctx.get("scene") or turn_data.get("scene") or "").strip()
+    if scene_now:
+        new_draft["scene"] = scene_now
+    _drop_stale_place_receipt(new_draft.get("diagnostics"), scene_now)
     latest_entry.setdefault("drafts", []).append(new_draft)
     latest_entry["active_draft_index"] = len(latest_entry["drafts"]) - 1
     latest_entry["timestamp"] = datetime.now().isoformat()
@@ -742,10 +773,6 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     GAME_SESSION["turn_log"] = turn_log
 
     draft_contexts = runtime.setdefault("draft_contexts", [])
-    pre_seed = runtime.get("pre_context") if isinstance(runtime.get("pre_context"), dict) else {}
-    pre_scene = str(pre_seed.get("scene") or turn_data.get("scene") or "").strip()
-    if pre_scene:
-        base_ctx["scene"] = pre_scene
     draft_contexts.append(_context_for_runtime_snapshot(base_ctx))
     runtime["degraded"] = False
     runtime["regen_attempt"] = regen_attempt

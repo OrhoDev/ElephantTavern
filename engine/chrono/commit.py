@@ -177,22 +177,6 @@ def commit_chrono_advance(
     return dict(marker)
 
 
-def apply_chrono_plan(
-    context: Dict[str, Any],
-    plan: Dict[str, Any],
-    *,
-    source: str = "python_heuristic",
-    diagnostic_minutes: Optional[int] = None,
-) -> Optional[Dict[str, Any]]:
-    """Apply a resolved chrono plan (band advance + pressure reset + clock sync)."""
-    return commit_chrono_advance(
-        context,
-        plan,
-        source=source,
-        diagnostic_minutes=diagnostic_minutes,
-    )
-
-
 def commit_time_skip_from_analyst(
     context: Dict[str, Any],
     change: Dict[str, Any],
@@ -204,7 +188,7 @@ def commit_time_skip_from_analyst(
     if not plan:
         return None
     source = str(change.get("source") or plan.get("source") or "analyst_extract")
-    return apply_chrono_plan(context, plan, source=source, diagnostic_minutes=0)
+    return commit_chrono_advance(context, plan, source=source, diagnostic_minutes=0)
 
 
 def commit_time_skip_via_plan(
@@ -231,7 +215,7 @@ def commit_time_skip_via_plan(
     )
     if not plan:
         return None
-    return apply_chrono_plan(
+    return commit_chrono_advance(
         context,
         plan,
         source=source,
