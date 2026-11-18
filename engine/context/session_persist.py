@@ -337,6 +337,26 @@ def record_narration_feedback(
     )
 
 
+def clear_narration_feedback_for_turn(
+    world: str,
+    *,
+    session_id: Optional[str] = None,
+    turn_no: Optional[int] = None,
+    sentiment: Optional[str] = None,
+    world_defaults: bool = False,
+) -> int:
+    """Remove /good|/bad rows for a turn (undo)."""
+    from engine.session_store import delete_narration_feedback_for_turn
+
+    return delete_narration_feedback_for_turn(
+        world,
+        session_id=session_id,
+        turn_no=turn_no,
+        sentiment=sentiment,
+        world_defaults=world_defaults,
+    )
+
+
 def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     """
     Write turn-0 ``location.current`` for every roster character into this session only.

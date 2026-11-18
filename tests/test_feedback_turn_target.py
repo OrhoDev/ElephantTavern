@@ -68,9 +68,13 @@ def test_record_style_feedback_by_turn(tmp_path, monkeypatch):
     events = []
     _record_style_feedback("/good", "5 crisp", context, _State(), events)
     rows = ss.list_narration_feedback("test_world", session_id="s1", sentiment="good", limit=5)
-    assert rows, events
+    assert rows, "expected a liked row"
     assert "Rated prose" in (rows[0].get("narration_excerpt") or "")
-    assert any("turn 5" in (e.get("text") or "") for e in events)
+    assert events == [], "style feedback success is silent"
+
+    _record_style_feedback("/good", "5 undo", context, _State(), events)
+    assert ss.list_narration_feedback("test_world", session_id="s1", sentiment="good", limit=5) == []
+    assert events == []
 
 
 def test_ensure_feedback_snapshot_from_db(tmp_path, monkeypatch):

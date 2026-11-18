@@ -1133,6 +1133,49 @@ def add_narration_feedback(
         conn.close()
 
 
+def delete_narration_feedback_for_turn(
+    world: str,
+    *,
+    session_id: Optional[str] = None,
+    turn_no: Optional[int] = None,
+    sentiment: Optional[str] = None,
+    world_defaults: bool = False,
+) -> int:
+    """Remove feedback rows for a turn. Returns deleted row count.
+
+    ``session_id`` scopes to a save. ``world_defaults=True`` targets world-default
+    rows (NULL/empty session_id). Pass ``sentiment`` to clear only good or bad.
+    """
+    wid = world or ""
+    try:
+        tno = int(turn_no) if turn_no is not None else None
+    except (TypeError, ValueError):
+        tno = None
+    if tno is None:
+        return 0
+    sent = str(sentiment or "").strip().lower() or None
+    sid = str(session_id or "").strip()
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        if world_defaults:
+            clause = "world = ? AND turn_no = ? AND (session_id IS NULL OR session_id = '')"
+            params: List[Any] = [wid, tno]
+        else:
+            if not sid:
+                return 0
+            clause = "world = ? AND turn_no = ? AND session_id = ?"
+            params = [wid, tno, sid]
+        if sent:
+            clause += " AND sentiment = ?"
+            params.append(sent)
+        cur = conn.execute(f"DELETE FROM narration_feedback WHERE {clause}", params)
+        conn.commit()
+        return int(cur.rowcount or 0)
+    finally:
+        conn.close()
+
+
 def list_narration_feedback(
     world: str,
     *,

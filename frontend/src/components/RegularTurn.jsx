@@ -39,6 +39,7 @@ import FindText from './play/FindText';
 import { SpeakerHigh, Square } from '@phosphor-icons/react';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import PinMessageButton from './play/PinMessageButton';
+import StyleFeedbackButtons from './play/StyleFeedbackButtons';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import {
     aiCardPortraitRole,
@@ -448,6 +449,8 @@ export default function RegularTurn({
     onDeleteTurn = null,
     pinnedMessages = [],
     onTogglePin = null,
+    styleFeedbackByTurn = {},
+    onRateNarration = null,
     personaId = '',
     timelineDisabled = false,
     sessionId = '',
@@ -457,6 +460,7 @@ export default function RegularTurn({
     sessionPrefs = null,
     findQuery = '',
     findActive = null,
+    isLatestTurn = false,
 }) {
     const [portraitRev, setPortraitRev] = useState(0);
     const globalShowPortraits = showChatPortraits && loadShowChatPortraits();
@@ -1193,7 +1197,7 @@ export default function RegularTurn({
                                     <p>{String(turn.scene_plan).trim()}</p>
                                 </details>
                             ) : null}
-                            {messageEdit?.draftControls || messageEdit?.canEditAi ? (
+                            {messageEdit?.draftControls || messageEdit?.canEditAi || (!displayError && (onTogglePin || onRateNarration) && (blocks.length > 0 || String(aiPinText || '').trim())) ? (
                                 <div className="et-msg-pencil et-msg-pencil--ai">
                                     {messageEdit?.draftControls && (
                                         <div className="et-draft-bar et-draft-bar--inline" aria-label="Draft controls">
@@ -1257,7 +1261,7 @@ export default function RegularTurn({
                                             ) : null}
                                         </div>
                                     )}
-                                    {(onCopyMessage && blocks.length > 0) || (messageEdit?.canEditAi && !aiBubbleEditOpen) || blocks.length > 0 || onTogglePin ? (
+                                    {(onCopyMessage && blocks.length > 0) || (messageEdit?.canEditAi && !aiBubbleEditOpen) || blocks.length > 0 || onTogglePin || onRateNarration ? (
                                     <div className="et-msg-pencil__actions">
                                         <PinMessageButton
                                             turn={turnNo}
@@ -1266,6 +1270,13 @@ export default function RegularTurn({
                                             pins={pinnedMessages}
                                             busy={!!messageEdit?.busy}
                                             onToggle={onTogglePin}
+                                        />
+                                        <StyleFeedbackButtons
+                                            turn={turnNo}
+                                            hasNarration={Boolean(String(aiPinText || '').trim())}
+                                            busy={!!loading || !!messageEdit?.busy}
+                                            sentiment={styleFeedbackByTurn?.[turnNo] || null}
+                                            onRate={onRateNarration}
                                         />
                                         {onCopyMessage && blocks.length > 0 ? (
                                             <GhostButton
