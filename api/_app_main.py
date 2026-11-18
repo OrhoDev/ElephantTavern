@@ -6,6 +6,15 @@ import sys
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(_PROJECT_ROOT / "engine"))
 
+# Windows consoles default to cp1252 write + OEM read; force UTF-8 before any
+# turn_console / pipeline prints (─ → · — …).
+try:
+    from engine.stdio_utf8 import force_utf8_stdio
+
+    force_utf8_stdio()
+except Exception:
+    pass
+
 from engine.paths import ensure_data_layout
 from engine.keys import load_keys
 

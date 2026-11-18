@@ -8,13 +8,18 @@ import sys
 
 def _force_utf8_stdio() -> None:
     """Avoid Windows cp1252 on pipes when prompts contain Unicode (e.g. →)."""
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        try:
-            reconfigure = getattr(stream, "reconfigure", None)
-            if callable(reconfigure):
-                reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    try:
+        from engine.stdio_utf8 import force_utf8_stdio
+
+        force_utf8_stdio(include_stdin=True)
+    except Exception:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            try:
+                reconfigure = getattr(stream, "reconfigure", None)
+                if callable(reconfigure):
+                    reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
 def _respond(payload: dict) -> None:

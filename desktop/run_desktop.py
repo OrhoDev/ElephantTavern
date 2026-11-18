@@ -109,6 +109,14 @@ def _setup_desktop_logging(data: Path) -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _prepare_sys_path()
+    try:
+        from engine.stdio_utf8 import force_utf8_stdio
+
+        force_utf8_stdio()
+    except Exception:
+        pass
+
     parser = argparse.ArgumentParser(description="ElephantTavern desktop launcher")
     parser.add_argument(
         "--host",
@@ -135,8 +143,6 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["ELEPHANTTAVERN_DATA_DIR"] = str(
             Path(args.data_dir).expanduser().resolve()
         )
-
-    _prepare_sys_path()
 
     # Create AppData / Application Support before engine imports that mkdir saves/.
     from engine.paths import ensure_data_layout, frontend_dist_dir
