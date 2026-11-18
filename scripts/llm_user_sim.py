@@ -527,11 +527,40 @@ def _run_scene(
             time.sleep(50)
             t0 = time.monotonic()
             result = process_play_turn(line, ctx)
+        # One soft retry on incomplete/provider miss — same line, fresh call.
+        if result.get("error") and "rate limited" not in str(result.get("error") or "").lower():
+            _log(
+                f"  beat {start_n + i + 1}: NARRATOR_FAIL {result.get('error')} — retrying once"
+            )
+            time.sleep(1.0)
+            t0 = time.monotonic()
+            result = process_play_turn(line, ctx)
         narr_ms = int((time.monotonic() - t0) * 1000)
         if result.get("error"):
-            _log(f"  beat {start_n + i + 1}: NARRATOR_FAIL {result.get('error')}")
-            beats.append({"n": start_n + i + 1, "error": str(result.get("error"))[:240], "player": line})
-            break
+            err = str(result.get("error") or "unknown")[:240]
+            _log(f"  beat {start_n + i + 1}: NARRATOR_FAIL {err} — skipping beat, continuing")
+            beats.append(
+                {
+                    "n": start_n + i + 1,
+                    "error": err,
+                    "player_line": line,
+                    "player_seeded": bool(player.get("seeded")),
+                    "player_ms": int(player.get("ms") or 0),
+                    "player": _meter_row(
+                        "player",
+                        int(player.get("prompt_tokens") or 0),
+                        int(player.get("completion_tokens") or 0),
+                        int(player.get("cache_hit_tokens") or 0),
+                        int(player.get("cache_miss_tokens") or 0),
+                        now,
+                    ),
+                    "skipped": True,
+                }
+            )
+            with jsonl_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(beats[-1], ensure_ascii=False) + "\n")
+            avoided = [b["player_line"] for b in beats if b.get("player_line")][-3:]
+            continue
 
         diag = result.get("diagnostics") or {}
         narr_tok = diag.get("token_totals_narrator")
@@ -611,7 +640,16 @@ def _run_scene(
             fh.write(json.dumps(beat, ensure_ascii=False) + "\n")
 
     def _sum(kind: str, field: str) -> int:
-        return sum(int((b.get(kind) or {}).get(field) or 0) for b in beats if kind in b)
+        total = 0
+        for b in beats:
+            row = b.get(kind)
+            if not isinstance(row, dict):
+                continue
+            try:
+                total += int(row.get(field) or 0)
+            except (TypeError, ValueError):
+                continue
+        return total
 
     p_hit, p_miss, p_out = _sum("player", "cache_hit_tokens"), _sum("player", "cache_miss_tokens"), _sum("player", "completion_tokens")
     n_hit, n_miss, n_out = _sum("narrator", "cache_hit_tokens"), _sum("narrator", "cache_miss_tokens"), _sum("narrator", "completion_tokens")

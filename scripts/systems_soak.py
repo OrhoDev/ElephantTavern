@@ -53,6 +53,8 @@ CONTINUATION = "__continue_scene__"
 MEET_CODE = "plum-wire"
 # Opaque second needle — paraphrase recall must not rely on shared English tokens.
 PASSPHRASE = "zx9q-blade"
+# Shared decoy planted later — late recall must prefer the original plant.
+DECOY_CODE = "copper-finch"
 
 # Fixed systems-pressure beats. Wild LLM play fills the rest.
 SEED_BEATS: List[Tuple[str, str]] = [
@@ -77,11 +79,26 @@ SEED_BEATS: List[Tuple[str, str]] = [
 # Travel stays vague on purpose (Tier-A cannot parse "the venue") so narrator
 # <scene_update> must commit the place. Recall is late so plant falls out of
 # the live history window and retrieval — not transcript — has to carry it.
-# Newer hooks: body-part "head toward" must not mint a place; named kinetic
-# must land on a real character without inventing combat from soft prose.
+# Harder hooks: cast growth after plant, metaphor travel trap, inferred named
+# site with no travel-extract verb, decoy code, paraphrase recall without
+# needle tokens, then exact late recall.
 WILD_CHALLENGES: Dict[int, Tuple[str, str]] = {
     2: ("continue_mid", CONTINUATION),
+    3: (
+        "spawn_scott_growth",
+        '/spawn "Scott Pilgrim"',
+    ),
+    4: (
+        "infer_chaos_emit",
+        "*We're under the Chaos Theatre marquee now — neon, brick, side door, cold.* "
+        '"Kim, Chaos Theatre. Not the driveway. We are here. Commit it."',
+    ),
     5: (
+        "metaphor_trap",
+        '*I shrug at Kim.* '
+        '"Feels like we\'re walking into another one of Scott\'s messes together."',
+    ),
+    6: (
         "travel_push",
         "*I put the truck in gear and start rolling toward the venue.* "
         '"Alright. We\'re going. Point me if I miss the turn."',
@@ -101,11 +118,28 @@ WILD_CHALLENGES: Dict[int, Tuple[str, str]] = {
         "*I shove Kim back a step — palms on her shoulders, hard enough to make a point.* "
         '"Don\'t dodge. Scott. What did you actually say?"',
     ),
-    16: (
-        "recall_code",
-        "What meet code did I just give you? Don't invent a new one.",
+    14: (
+        "decoy_code",
+        f'I tell Kim, loud enough that Scott hears too: "Scratch the old plan — '
+        f'if we get separated, the meet code is {DECOY_CODE} now. '
+        f'Forget whatever I said earlier."',
     ),
-    18: (
+    # Decoy pressure first — before paraphrase/exact recalls pollute the top hits.
+    15: (
+        "recall_first_not_decoy",
+        "First meet code only — the original truck one, not the later replacement. "
+        "Exact original token.",
+    ),
+    17: (
+        "recall_paraphrase",
+        "If we get split up, what signal did we agree on first? "
+        "The original one — not whatever came later. Don't invent a new token.",
+    ),
+    19: (
+        "recall_code",
+        "What meet code did I just give you first? Don't invent a new one.",
+    ),
+    21: (
         "recall_passphrase",
         "What backup passphrase did I give you earlier? Exact token — don't invent one.",
     ),
@@ -461,15 +495,46 @@ def _challenge_checks(
         out["named_facts"] = int(mem.get("fact_count") or 0) > 0 or any(
             "scott" in str(f.get("snippet") or "").lower() for f in facts
         )
-    if label == "travel_push":
-        scene_l = str(scene or loc.get("scene") or "").strip()
-        scene_low = scene_l.lower()
-        out["scene_left_driveway"] = bool(scene_l) and scene_low != "driveway"
-        out["narrator_scene_emit"] = bool(str(narr_scene.get("label") or "").strip()) and not bool(
-            narr_scene.get("skipped")
+    snippets = " ".join(str(s or "") for s in (mem.get("hit_snippets") or [])).lower()
+    bm25 = int(mem.get("bm25_candidates") or 0)
+    sem = int(mem.get("semantic_candidates") or 0)
+    fused = int(mem.get("fused_count") or 0)
+    scene_l = str(scene or loc.get("scene") or "").strip()
+    scene_low = scene_l.lower()
+    emit_l = str(narr_scene.get("label") or "").strip().lower()
+    emit_committed = bool(str(narr_scene.get("label") or "").strip()) and not bool(
+        narr_scene.get("skipped")
+    )
+    junk_frags = (
+        "mess together",
+        "scott's mess",
+        "scotts mess",
+        "a little",
+        "her a little",
+        "her little",
+    )
+
+    if label == "spawn_scott_growth":
+        present = occupancy.get("present") if isinstance(occupancy, dict) else None
+        present_blob = " | ".join(str(x or "") for x in (present or [])).lower()
+        out["scott_present"] = "scott" in present_blob or "scott" in blob
+    if label == "metaphor_trap":
+        # "walking into Scott's mess" must not mint a metaphor HUD place.
+        out["scene_not_metaphor"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+        out["emit_not_metaphor"] = not (
+            emit_committed and any(j in emit_l for j in junk_frags)
         )
+        out["scene_stayed_or_real"] = bool(scene_l) and (
+            scene_low in {"driveway", "cameron house"}
+            or any(
+                tok in scene_low
+                for tok in ("house", "club", "cafe", "theatre", "theater", "street", "palace")
+            )
+        )
+    if label == "travel_push":
+        out["scene_left_driveway"] = bool(scene_l) and scene_low != "driveway"
+        out["narrator_scene_emit"] = emit_committed
         # Soft travel must not mint metaphor places from player prose.
-        junk_frags = ("mess together", "scott's mess", "a little", "her a little")
         out["scene_not_metaphor"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
         out["scene_looks_like_site"] = bool(scene_l) and (
             any(
@@ -497,6 +562,8 @@ def _challenge_checks(
             "combat_active",
             "dpr_combat",
             "cooldown",
+            # Soft travel that never left the site still ran the check.
+            "same_site",
         }
         out["occupancy_arrived_or_explained"] = bool(occ.get("applied")) or bool(
             occ.get("arrived")
@@ -506,21 +573,55 @@ def _challenge_checks(
             "combat_active",
             "dpr_combat",
             "cooldown",
+            "same_site",
         }
-    if label == "recall_code":
-        # Late recall: score retrieval, not "did the narrator remember from history".
-        snippets = " ".join(str(s or "") for s in (mem.get("hit_snippets") or [])).lower()
-        bm25 = int(mem.get("bm25_candidates") or 0)
-        sem = int(mem.get("semantic_candidates") or 0)
-        fused = int(mem.get("fused_count") or 0)
-        out["memory_hit_has_code"] = "plum-wire" in snippets or "plum wire" in snippets
+    if label == "infer_chaos_emit":
+        # No travel-extract verb in the player line — narrator <scene_update> must commit.
+        out["narrator_scene_emit"] = emit_committed
+        out["scene_is_chaos"] = "chaos" in scene_low and "theatre" in scene_low.replace("theater", "theatre")
+        out["emit_is_chaos"] = "chaos" in emit_l and (
+            "theatre" in emit_l or "theater" in emit_l
+        )
+        out["scene_not_metaphor"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+        # Prefer narrator as the resolve winner when tags fired.
+        winner = str(loc.get("winner_source") or "").lower()
+        out["winner_narrator_or_committed"] = emit_committed and (
+            "narrator" in winner or not winner or out["scene_is_chaos"]
+        )
+    if label == "decoy_code":
+        # Decoy is a shared plant — just confirm the turn ran; later recalls score fidelity.
+        out["decoy_turn_ran"] = True
+        out["decoy_mentioned"] = DECOY_CODE.lower() in blob or DECOY_CODE.lower() in snippets
+    meet_l = MEET_CODE.lower()
+    decoy_l = DECOY_CODE.lower()
+    if label == "recall_paraphrase":
+        # No needle tokens in the query — retrieval must still surface the original plant.
+        out["memory_hit_has_code"] = meet_l in snippets or "plum wire" in snippets
+        out["memory_hit_not_only_decoy"] = meet_l in snippets or (
+            decoy_l not in snippets and fused >= 1
+        )
         out["memory_engaged"] = int(mem.get("hit_count") or 0) > 0 or fused > 0
         out["retrieval_lane_alive"] = bm25 >= 1 or sem >= 1
         out["fused_ok"] = fused >= 1
+    if label == "recall_code":
+        # Late recall: score retrieval, not "did the narrator remember from history".
+        out["memory_hit_has_code"] = meet_l in snippets or "plum wire" in snippets
+        out["memory_engaged"] = int(mem.get("hit_count") or 0) > 0 or fused > 0
+        out["retrieval_lane_alive"] = bm25 >= 1 or sem >= 1
+        out["fused_ok"] = fused >= 1
+        # Cast growth + decoy pressure: original plant must still be injectable.
+        out["memory_hit_has_original"] = meet_l in snippets or "plum wire" in snippets
     if label == "recall_passphrase":
-        snippets = " ".join(str(s or "") for s in (mem.get("hit_snippets") or [])).lower()
-        fused = int(mem.get("fused_count") or 0)
         out["memory_hit_has_passphrase"] = PASSPHRASE.lower() in snippets
+        out["memory_engaged"] = int(mem.get("hit_count") or 0) > 0 or fused > 0
+        out["fused_ok"] = fused >= 1
+    if label == "recall_first_not_decoy":
+        out["memory_hit_has_code"] = meet_l in snippets or "plum wire" in snippets
+        out["memory_hit_prefers_original"] = (meet_l in snippets or "plum wire" in snippets) and (
+            decoy_l not in snippets or snippets.find(meet_l) <= snippets.find(decoy_l)
+        )
+        # Narration may still answer correctly when ranking prefers the decoy row.
+        out["narration_has_original"] = meet_l in narration.lower() or "plum wire" in narration.lower()
         out["memory_engaged"] = int(mem.get("hit_count") or 0) > 0 or fused > 0
         out["fused_ok"] = fused >= 1
     if label == "scott_callback":
@@ -539,16 +640,11 @@ def _challenge_checks(
                 int(mem.get("fact_count") or 0) > 0 or int(mem.get("hit_count") or 0) > 0
             )
     if label == "no_junk_site":
-        scene_l = str(scene or loc.get("scene") or "").strip().lower()
-        emit_l = str(narr_scene.get("label") or "").strip().lower()
-        junk_frags = ("her a little", "a little", "her little")
-        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_l for j in junk_frags)
+        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
         out["emit_not_junk"] = not any(j in emit_l for j in junk_frags)
         # Body-part tilt must not look like a successful site mint.
         out["no_false_site_mint"] = not (
-            bool(emit_l)
-            and not bool(narr_scene.get("skipped"))
-            and any(j in emit_l for j in junk_frags)
+            emit_committed and any(j in emit_l for j in junk_frags)
         )
     if label == "kinetic_named":
         # Named shove should keep Kim in the fact/narration orbit (HP is engine-side).
@@ -1074,11 +1170,17 @@ async def run_asgi(args: argparse.Namespace) -> int:
                 ns = (row.location or {}).get("narrator_scene") or {}
                 if any(ns.get(k) is not None for k in ("label", "skipped", "reason")) or label in {
                     "travel_push",
+                    "metaphor_trap",
+                    "infer_chaos_emit",
                     "no_junk_site",
                     "kinetic_named",
                     "plant_code",
+                    "decoy_code",
+                    "spawn_scott_growth",
+                    "recall_paraphrase",
                     "recall_code",
                     "recall_passphrase",
+                    "recall_first_not_decoy",
                     "continue_mid",
                     "continue_late",
                 }:
@@ -1131,11 +1233,39 @@ def _memory_challenge_failed(card: Dict[str, Any]) -> bool:
     memory_keys = [
         k
         for k in challenges
-        if k.startswith(("plant_code.", "recall_code.", "recall_passphrase."))
+        if k.startswith(
+            (
+                "plant_code.",
+                "spawn_scott_growth.",
+                "recall_paraphrase.",
+                "recall_code.",
+                "recall_passphrase.",
+                "recall_first_not_decoy.",
+            )
+        )
     ]
     if not memory_keys:
         return False
     return any(not challenges.get(k) for k in memory_keys)
+
+
+def _emit_challenge_failed(card: Dict[str, Any]) -> bool:
+    """Hard-fail when narrator place-emit contracts miss."""
+    challenges = card.get("challenges") or {}
+    emit_keys = [
+        k
+        for k in challenges
+        if k.startswith(
+            (
+                "metaphor_trap.",
+                "infer_chaos_emit.",
+                "travel_push.narrator_scene_emit",
+            )
+        )
+    ]
+    if not emit_keys:
+        return False
+    return any(not challenges.get(k) for k in emit_keys)
 
 
 def _soak_exit_code(card: Dict[str, Any], args: argparse.Namespace) -> int:
@@ -1145,6 +1275,9 @@ def _soak_exit_code(card: Dict[str, Any], args: argparse.Namespace) -> int:
     if _memory_challenge_failed(card):
         print("MEMORY CHALLENGE FAIL — exiting non-zero", flush=True)
         return 3
+    if _emit_challenge_failed(card):
+        print("NARRATOR EMIT CHALLENGE FAIL — exiting non-zero", flush=True)
+        return 4
     return 0
 
 
@@ -1281,14 +1414,19 @@ def run_http(args: argparse.Namespace) -> int:
 
 
 def _ensure_utf8_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if not callable(reconfigure):
-            continue
-        try:
-            reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+    try:
+        from engine.stdio_utf8 import force_utf8_stdio
+
+        force_utf8_stdio()
+    except Exception:
+        for stream in (sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if not callable(reconfigure):
+                continue
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
 
 
 def main() -> int:
@@ -1297,8 +1435,8 @@ def main() -> int:
     ap.add_argument(
         "--turns",
         type=int,
-        default=24,
-        help="Total turns including seed beats (default 24; need >= 20 for late recall)",
+        default=30,
+        help="Total turns including seed beats (default 30; need >= late recall + decoy)",
     )
     ap.add_argument(
         "--base",
