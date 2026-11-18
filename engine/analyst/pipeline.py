@@ -10,7 +10,6 @@ from engine.analyst.attributes import (
 )
 from engine.analyst.extract import (
     _entity_named_in_text,
-    get_confidence_tier,
     material_empty_retry_feedback,
     resolve_entity,
     run_extractor,
@@ -38,6 +37,12 @@ from engine.analyst.validate import (
     milestone_is_trivial_scene_beat,
     run_bulk_validator_detailed,
 )
+from engine.analyst.op_dispatch import (
+    DEFAULT_OP_TYPE,
+    NON_LLM_VALIDATED_OP_TYPES,
+    OP_COMBAT_STATE,
+)
+from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
 from engine.ese_apply import apply_ese_ops
 from engine.memory_store import (
     get_non_character_entities,
@@ -308,11 +313,11 @@ def execute_analyst_pipeline(
     extractions = maybe_inject_scene_arrival(message, extractions, context)
     context["_last_analyst_extractions"] = list(extractions or [])
     # Keep at most one combat_state; prefer highest confidence.
-    combat_states = [e for e in extractions if e.get("type") == "combat_state"]
+    combat_states = [e for e in extractions if e.get("type") == OP_COMBAT_STATE]
     if len(combat_states) > 1:
         combat_states.sort(key=lambda x: float(x.get("confidence") or 0), reverse=True)
         keep = combat_states[0]
-        extractions = [e for e in extractions if e.get("type") != "combat_state"]
+        extractions = [e for e in extractions if e.get("type") != OP_COMBAT_STATE]
         extractions.insert(0, keep)
 
     classification = {
@@ -351,12 +356,6 @@ def execute_analyst_pipeline(
             "extract_debug": extract_debug,
         }
 
-    from engine.context import get_active_character
-    from engine.presence import (
-        is_entity_in_active_scene,
-        resolve_world_entity_key,
-    )
-
     results = []
     vitals_applied: Dict[str, set] = {}
 
@@ -366,16 +365,8 @@ def execute_analyst_pipeline(
         bypassed: set[int] = set()
         targets: List[tuple[int, Dict[str, Any]]] = []
         for idx, ext in enumerate(rows):
-            ext_type = ext.get("type", "attribute")
-            if ext_type in {
-                "milestone",
-                "complete_agenda",
-                "secret_discover",
-                "lore_invalidate",
-                "combat_state",
-                "spawn_entity",
-                "despawn_entity",
-            }:
+            ext_type = ext.get("type", DEFAULT_OP_TYPE)
+            if ext_type in NON_LLM_VALIDATED_OP_TYPES:
                 continue
             if _is_player_owned_mood(ext, context):
                 rows[idx]["flag"] = PLAYER_MOOD_OWNED_FLAG
@@ -415,9 +406,6 @@ def execute_analyst_pipeline(
         return validation_map.get(idx, default_validation)
 
     def validate_extraction(ext, idx: int):
-        ext_type = ext.get("type", "attribute")
-        confidence = ext.get("confidence", 1.0)
-
         if ext.get("flag") == "witness_blocked":
             ext["committed"] = False
             results.append(ext)
@@ -429,608 +417,31 @@ def execute_analyst_pipeline(
             results.append(ext)
             return None
 
-        if ext_type == "combat_state":
-            if confidence < 0.60:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
+        ext_type = ext.get("type", DEFAULT_OP_TYPE)
+        dispatch_validate(
+            ValidateCtx(
+                ext=ext,
+                idx=idx,
+                results=results,
+                context=context,
+                persist_changes=persist_changes,
+                dm_firewall=dm_firewall,
+                world_id=world_id,
+                agenda_allowlist=agenda_allowlist,
+                char_entities=char_entities,
+                session_id=session_id,
+                turn_number=turn_number,
+                turn_witnesses=turn_witnesses,
+                validation_status_for=validation_status_for,
+                message=message,
+                target_entities=target_entities,
+                db_state=db_state,
+                place_names=place_names,
+                resolve_offcast_arrival_location=_resolve_offcast_arrival_location,
+            ),
+            ext_type,
+        )
 
-        if ext_type == "spawn_entity":
-            entity_ref = str(ext.get("entity_id") or "").strip()
-            if not entity_ref:
-                return None
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            world_key = resolve_world_entity_key(entity_ref, context)
-            if not world_key:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_in_world"
-                results.append(ext)
-                return None
-            sm_char = context.get("state_manager")
-            display = entity_ref
-            if sm_char is not None:
-                data = sm_char.get_character(world_key)
-                if isinstance(data, dict):
-                    display = str(data.get("name") or world_key)
-            if dm_firewall is not None and _firewall_blocks(display, dm_firewall):
-                ext["committed"] = False
-                ext["flag"] = "firewalled"
-                results.append(ext)
-                return None
-            if is_entity_in_active_scene(world_key, context):
-                ext["committed"] = False
-                ext["flag"] = "already_in_scene"
-                results.append(ext)
-                return None
-            if not _spawn_is_scheduled(world_key, display, context):
-                ext["committed"] = False
-                ext["flag"] = "spawn_not_scheduled"
-                results.append(ext)
-                return None
-            ext["entity_id"] = world_key
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "despawn_entity":
-            entity_ref = str(ext.get("entity_id") or "").strip()
-            if not entity_ref:
-                return None
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            world_key = resolve_world_entity_key(entity_ref, context)
-            target_char = None
-            if world_key:
-                sm_char = context.get("state_manager")
-                if sm_char is not None:
-                    data = sm_char.get_character(world_key)
-                    if isinstance(data, dict):
-                        target_char = get_active_character(
-                            context, str(data.get("name") or world_key)
-                        )
-            if target_char is None:
-                target_char = get_active_character(context, entity_ref)
-            if target_char is None:
-                ext["committed"] = False
-                ext["flag"] = "not_in_scene"
-                results.append(ext)
-                return None
-            from engine.context import is_session_player
-
-            if is_session_player(target_char, context):
-                ext["committed"] = False
-                ext["flag"] = "protected_player"
-                results.append(ext)
-                return None
-            display = str(target_char.get("name") or entity_ref)
-            if dm_firewall is not None and _firewall_blocks(display, dm_firewall):
-                ext["committed"] = False
-                ext["flag"] = "firewalled"
-                results.append(ext)
-                return None
-            ext["entity_id"] = world_key or entity_ref
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "milestone":
-            content = ext.get("content")
-            if not content:
-                return None
-            if milestone_is_trivial_scene_beat(str(content)):
-                ext["committed"] = False
-                ext["flag"] = "milestone_scene_chatter"
-                results.append(ext)
-                return None
-            if confidence < 0.72:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "itinerary":
-            from engine.session_itinerary import validate_itinerary_change
-
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            err = validate_itinerary_change(ext)
-            if err:
-                ext["committed"] = False
-                ext["flag"] = err
-                results.append(ext)
-                return None
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "complete_agenda":
-            entity_name = str(ext.get("entity") or "").strip()
-            agenda_key = str(ext.get("agenda_key") or "").strip().lower()
-            if not entity_name or not agenda_key:
-                return None
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            if (entity_name.lower(), agenda_key) not in agenda_allowlist:
-                ext["committed"] = False
-                ext["flag"] = "unknown_agenda_key"
-                results.append(ext)
-                return None
-            eid = get_entity_id_by_name(entity_name, world_id=world_id)
-            if not eid:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_found"
-                results.append(ext)
-                return None
-            ext["_entity_id"] = eid
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "secret_discover":
-            from engine.analyst.epistemic_context import authored_secret_id_map
-            from engine.secrets import record_discovery
-
-            entity_name = str(ext.get("entity") or "").strip()
-            raw_sid = str(ext.get("secret_id") or "").strip()
-            id_map = authored_secret_id_map(context)
-            canon_sid = id_map.get(raw_sid.lower()) if raw_sid else None
-            if not entity_name or not canon_sid:
-                ext["committed"] = False
-                ext["flag"] = "unknown_secret_id"
-                results.append(ext)
-                return None
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            eid = resolve_entity(entity_name, char_entities)
-            if not eid:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_found"
-                results.append(ext)
-                return None
-            ext["secret_id"] = canon_sid
-            ext["_entity_id"] = eid
-            record_discovery(context, canon_sid, entity_name)
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "lore_invalidate":
-            from engine.analyst.epistemic_context import nce_enabled_entry_id_set
-            from engine.nce.session_overrides import apply_lore_mutes, resolve_lore_mentions
-
-            enabled_ids = nce_enabled_entry_id_set(context)
-            if not enabled_ids:
-                ext["committed"] = False
-                ext["flag"] = "no_nce_catalog"
-                results.append(ext)
-                return None
-            if confidence < 0.65:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            mentions = ext.get("mentions") or []
-            entry_ids = [str(x).strip() for x in (ext.get("entry_ids") or []) if str(x).strip()]
-            sm = context.get("state_manager")
-            nce = getattr(sm, "nce", None) if sm is not None else None
-            if entry_ids:
-                unknown = [eid for eid in entry_ids if eid not in enabled_ids]
-                if unknown:
-                    ext["committed"] = False
-                    ext["flag"] = "unknown_lore_id"
-                    ext["unknown_entry_ids"] = unknown
-                    results.append(ext)
-                    return None
-            elif nce is not None:
-                entry_ids = resolve_lore_mentions(
-                    nce,
-                    mentions,
-                    strict=True,
-                    max_per_mention=2,
-                )
-                entry_ids = [eid for eid in entry_ids if eid in enabled_ids]
-            reason = str(ext.get("reason") or ext.get("content") or "").strip()
-            if not reason and mentions:
-                reason = "; ".join(str(m) for m in mentions if str(m).strip())
-            if entry_ids and persist_changes:
-                applied = apply_lore_mutes(
-                    context,
-                    entry_ids,
-                    int(turn_number or 0),
-                    reason=reason or "lore_invalidate",
-                    source="analyst",
-                )
-                ext["muted_entry_ids"] = applied
-                ext["committed"] = True
-                if session_id:
-                    log_event(
-                        session_id=session_id,
-                        turn_number=turn_number,
-                        event_type="lore_invalidate",
-                        content=reason or f"Muted NCE entries: {', '.join(applied)}",
-                        is_milestone=True,
-                        witnesses=turn_witnesses,
-                    )
-            elif entry_ids:
-                ext["muted_entry_ids"] = entry_ids
-                ext["committed"] = False
-                ext["flag"] = "sandbox_only"
-            else:
-                ext["committed"] = False
-                ext["flag"] = "no_matching_lore"
-            results.append(ext)
-            return None
-
-        if ext_type == "relation":
-            subject_name = ext.get("subject")
-            predicate = ext.get("predicate")
-            object_name = ext.get("object")
-            
-            if not subject_name or not predicate or not object_name:
-                return None
-
-            from engine.director.stage import ILLEGAL_MARKS
-
-            pred_key = str(predicate or "").strip().lower()
-            _LONG_TERM = frozenset({
-                "dating", "date", "dates", "boyfriend", "girlfriend", "lover",
-                "spouse", "married", "marriage", "partner", "together",
-                "friend", "friends", "friendship",
-                "enemy", "enemies", "rival",
-            })
-            if pred_key in _LONG_TERM or pred_key in {m.lower() for m in ILLEGAL_MARKS}:
-                ext["committed"] = False
-                ext["flag"] = "social_stage_veto"
-                results.append(ext)
-                return None
-                
-            # Scene roster only (no global name lookup; prevents cross-entity mutation).
-            subj_id = resolve_entity(subject_name, char_entities)
-            obj_id = resolve_entity(object_name, char_entities)
-
-            if dm_firewall is not None and (
-                _firewall_blocks_extra_character(subject_name, dm_firewall, place_names=place_names)
-                or _firewall_blocks_extra_character(object_name, dm_firewall, place_names=place_names)
-            ):
-                ext["committed"] = False
-                ext["flag"] = "firewalled"
-                results.append(ext)
-                return None
-
-            if not subj_id or not obj_id:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_in_scene"
-                results.append(ext)
-                return None
-
-            validation_status = validation_status_for(idx, ext)
-            ext["validation_status"] = validation_status
-
-            if validation_status != "clean":
-                ext["committed"] = False
-                ext["flag"] = validation_status or "ambiguous"
-                results.append(ext)
-                return None
-
-            if confidence < 0.60:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-
-            if _relation_is_restated(ext, context, session_id, pending=results):
-                ext["committed"] = False
-                ext["flag"] = "relation_restated"
-                results.append(ext)
-                return None
-
-            ext["_subject_id"] = subj_id
-            ext["_object_id"] = obj_id
-            ext["committed"] = True
-            
-            tier = get_confidence_tier(confidence)
-            if tier == 'flag':
-                ext["flag"] = "commit_with_warning"
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            
-            results.append(ext)
-            return None
-
-        if ext_type == "vitals_delta":
-            entity_name = ext.get("entity")
-            if not entity_name:
-                return None
-
-            if dm_firewall is not None and _firewall_blocks_extra_character(
-                entity_name, dm_firewall, place_names=place_names
-            ):
-                ext["committed"] = False
-                ext["flag"] = "firewalled"
-                results.append(ext)
-                return None
-
-            if confidence < 0.60:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-
-            target_char = get_active_character(context, entity_name)
-            if not target_char:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_in_scene"
-                results.append(ext)
-                return None
-
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "time_skip":
-            from engine.chrono.bands import lookup_chrono_band
-            from engine.chrono.plan import resolve_analyst_time_skip_plan
-
-            band = lookup_chrono_band(str(ext.get("band") or ""))
-            if band is None or resolve_analyst_time_skip_plan(ext, context) is None:
-                ext["committed"] = False
-                ext["flag"] = "invalid_time_skip"
-                results.append(ext)
-                return None
-            if _explicit_time_skip_already_applied(context) and time_skip_op_matches_applied(
-                context, ext
-            ):
-                ext["committed"] = False
-                ext["flag"] = "already_applied_inline"
-                results.append(ext)
-                return None
-            from engine.session_locks import is_time_locked
-
-            if is_time_locked(context):
-                ext["committed"] = False
-                ext["flag"] = "time_locked"
-                results.append(ext)
-                return None
-            if confidence < 0.60:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-            ext["band"] = band.id
-            ext["committed"] = True
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-            results.append(ext)
-            return None
-
-        if ext_type == "attribute":
-            entity_name = ext.get("entity")
-            attribute = ext.get("attribute")
-            new_val = ext.get("new_value")
-            
-            if not entity_name or not attribute:
-                return None
-
-            from engine.story_objects import (
-                bare_mint_token,
-                is_story_object_attribute,
-                resolve_story_object_target,
-                retarget_knowledge_to_card,
-            )
-
-            routed = retarget_knowledge_to_card(str(attribute), new_val, context)
-            if routed:
-                ext["attribute"] = routed["attribute"]
-                ext["new_value"] = routed["new_value"]
-                ext["entity"] = routed["entity"]
-                ext["_entity_id"] = routed["entity_id"]
-                ext["routed_from"] = attribute
-                attribute = routed["attribute"]
-                entity_name = routed["entity"]
-                new_val = routed["new_value"]
-
-            if is_story_object_attribute(str(attribute)):
-                card_id, card_flag = resolve_story_object_target(str(entity_name), context)
-                if not card_id and ext.get("_entity_id") and card_flag != "other_session":
-                    card_id = int(ext["_entity_id"])
-                    card_flag = ""
-                if not card_id and card_flag != "other_session" and not bare_mint_token(str(entity_name)):
-                    ext["_ensure_card_label"] = str(entity_name).strip()
-                    if confidence < 0.60:
-                        ext["committed"] = False
-                        ext["flag"] = "uncertain"
-                        results.append(ext)
-                        return None
-                    ext["committed"] = True
-                    if not persist_changes:
-                        ext["flag"] = "sandbox_only"
-                    results.append(ext)
-                    return None
-                if not card_id:
-                    ext["committed"] = False
-                    ext["flag"] = card_flag or "entity_not_in_session"
-                    results.append(ext)
-                    return None
-                if confidence < 0.60:
-                    ext["committed"] = False
-                    ext["flag"] = "uncertain"
-                    results.append(ext)
-                    return None
-                ext["_entity_id"] = card_id
-                ext["committed"] = True
-                if not persist_changes:
-                    ext["flag"] = "sandbox_only"
-                results.append(ext)
-                return None
-
-            entity_state = db_state.get(str(entity_name)) or {}
-            snapped = snap_inventory_key(str(attribute), entity_state.keys())
-            if snapped != attribute:
-                ext["attribute_as_extracted"] = attribute
-                ext["attribute"] = snapped
-                attribute = snapped
-
-            conflict = inventory_precondition_conflict(
-                str(attribute), ext.get("old_value"), entity_state.get(attribute), new_val
-            )
-            if conflict:
-                ext["committed"] = False
-                ext["flag"] = "contradiction"
-                ext["validation_status"] = "contradiction"
-                ext["contradiction_reason"] = conflict
-                results.append(ext)
-                return None
-
-            if not is_allowed_analyst_attribute(attribute):
-                ext["committed"] = False
-                ext["flag"] = "disallowed_key"
-                results.append(ext)
-                return None
-
-            if str(attribute).startswith("location.") and not is_location_value_sane(new_val):
-                ext["committed"] = False
-                ext["flag"] = "invalid_location"
-                results.append(ext)
-                return None
-
-            prepare_mood_attribute_extraction(ext, entity_state)
-
-            if _attribute_is_restated(ext, entity_state):
-                ext["committed"] = False
-                ext["flag"] = "attr_restated"
-                results.append(ext)
-                return None
-
-            if str(ext.get("attribute") or "").strip() == "location.current":
-                from engine.session_locks import is_location_locked
-
-                if is_location_locked(context):
-                    ext["committed"] = False
-                    ext["flag"] = "location_locked"
-                    results.append(ext)
-                    return None
-                try:
-                    move_turn = int(context.get("_explicit_location_move_turn"))
-                    turn_no = int(context.get("turn_count") or 0)
-                except (TypeError, ValueError):
-                    move_turn = None
-                    turn_no = -1
-                from engine.location import same_location_label
-
-                new_loc = str(ext.get("new_value") or "").strip()
-                if (
-                    move_turn is not None
-                    and move_turn == turn_no
-                    and same_location_label(context.get("scene"), new_loc)
-                ):
-                    ext["committed"] = False
-                    ext["flag"] = "scene_already_committed"
-                    results.append(ext)
-                    return None
-
-            if _location_extract_is_interior(ext, context):
-                ext["committed"] = False
-                ext["flag"] = "location_interior"
-                results.append(ext)
-                return None
-
-            if _location_extract_ungrounded(ext, context, message):
-                ext["committed"] = False
-                ext["flag"] = "location_not_in_turn"
-                results.append(ext)
-                return None
-
-            # Scene-scoped resolution only. Includes places/objects the message
-            # named this turn; no global name fallback.
-            eid = resolve_entity(entity_name, target_entities)
-
-            if dm_firewall is not None and _firewall_blocks_extra_character(
-                entity_name, dm_firewall, place_names=place_names
-            ):
-                ext["committed"] = False
-                ext["flag"] = "firewalled"
-                results.append(ext)
-                return None
-
-            if not eid:
-                # Off-cast world NPC arriving at the live scene: durable location
-                # stamp is allowed once Python scheduled the matching spawn.
-                eid = _resolve_offcast_arrival_location(
-                    ext,
-                    context=context,
-                    message=message,
-                    world_id=world_id,
-                )
-            if not eid:
-                ext["committed"] = False
-                ext["flag"] = "entity_not_in_scene"
-                results.append(ext)
-                return None
-
-            validation_status = validation_status_for(idx, ext)
-            ext["validation_status"] = validation_status
-
-            if validation_status != "clean":
-                ext["committed"] = False
-                ext["flag"] = validation_status or "ambiguous"
-                results.append(ext)
-                return None
-
-            if confidence < 0.60:
-                ext["committed"] = False
-                ext["flag"] = "uncertain"
-                results.append(ext)
-                return None
-
-            ext["_entity_id"] = eid
-            ext["committed"] = True
-            
-            tier = get_confidence_tier(confidence)
-            if tier == 'flag':
-                ext["flag"] = "commit_with_warning"
-            if not persist_changes:
-                ext["flag"] = "sandbox_only"
-                
-            results.append(ext)
 
     for idx, ext in enumerate(extractions):
         validate_extraction(ext, idx)
