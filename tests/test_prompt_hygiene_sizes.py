@@ -149,10 +149,11 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     assert "1d. DECISION:" not in prompt
     assert "Kernel law 1" not in prompt
     sample = "Don't say that name at the gate."
-    assert prompt.count(sample) == 0, "example lines are not injected"
+    assert "<voice_reference>" in prompt
+    assert prompt.count(sample) == 1, "addressed NPC cadence injects once via voice_reference"
+    assert "Example dialogue" not in prompt, "examples stay out of per-NPC profile blocks"
     assert prompt.count("**Speech Style:**") >= 1
     assert '<character name="Mira Ashford">' in prompt
-    assert "<voice_reference>" not in prompt
     assert "[{'speaker'" not in prompt
     assert "rp_style=" not in prompt
     assert "DIRECTIVE: RESOLVE STATE" not in prompt

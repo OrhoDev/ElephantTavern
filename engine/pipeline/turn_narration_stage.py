@@ -520,10 +520,8 @@ class NarrationStages:
                 _primary_model = str(_primary.model or "")
             except (AttributeError, TypeError):
                 pass
-        from engine.narration_pacing import resolve_narrator_output_mode
-
-        tc.context["_narration_output_mode"] = resolve_narrator_output_mode(tc.context)
-        tc.diagnostics["narration_output_mode"] = tc.context["_narration_output_mode"]
+        tc.context["_narration_output_mode"] = "tagged_prose"
+        tc.diagnostics["narration_output_mode"] = "tagged_prose"
         from engine.context import compile_system_prompt, user_character_label_for_prompt
 
         tc.context["system"] = compile_system_prompt(

@@ -106,9 +106,6 @@ def _build_wire(
     from engine.context import build_prompt, compile_system_prompt
     from engine.context.roster_labels import user_character_label_for_prompt
     from engine.engine_openai_compat import _build_messages
-    from engine.llm_router.structured_output import narrator_structured_kwargs
-    from engine.narration_pacing import narration_uses_json_schema, resolve_narrator_output_mode
-    from engine.narration_panels.few_shot import resolve_narrator_few_shot
     from engine.pipeline.dpr import resolve_dpr
     from engine.pipeline.turn import TurnContextState
 
@@ -116,7 +113,7 @@ def _build_wire(
     dpr = resolve_dpr(tc)
     ctx["_dpr_mode"] = dpr.get("mode")
     ctx.setdefault("diagnostics", {})["dpr"] = dpr
-    ctx["_narration_output_mode"] = resolve_narrator_output_mode(ctx)
+    ctx["_narration_output_mode"] = "tagged_prose"
 
     te_before = dict(ctx.get("token_economy") or {})
     user_label = user_character_label_for_prompt(ctx)
@@ -145,40 +142,14 @@ def _build_wire(
     nar_temp = float(inf.get("narration_temperature", 0.75))
     model_s = str(model or inf.get("model") or "openai/gpt-oss-20b").strip()
 
-    nar_kw: Dict[str, Any] = {"temperature": nar_temp, "model": model_s}
-    few_shot = None
     light = bool(te.get("light_dialogue_contract")) or bool(te.get("compact_narration_system"))
     compact = bool(te.get("compact_narration_system"))
-    if not te.get("skip_narration_few_shot"):
-        custom_opening = bool(str(ctx.get("starting_scenario") or "").strip())
-        few_shot = resolve_narrator_few_shot(
-            None,
-            tier=tier,
-            roster=ctx.get("characters") or [],
-            force_reprime=False,
-            custom_starting_scenario=custom_opening,
-            structured_json=narration_uses_json_schema(ctx),
-            light=light,
-        )
-        if few_shot:
-            few_shot = {k: v for k, v in few_shot.items() if not str(k).startswith("_")}
-
-    if narration_uses_json_schema(ctx):
-        nar_kw.update(narrator_structured_kwargs(ctx.get("characters") or [], context=ctx))
-
-    messages = _build_messages(user_prompt, system_final, few_shot)
+    messages = _build_messages(user_prompt, system_final, None)
     payload: Dict[str, Any] = {
         "model": model_s,
         "messages": messages,
         "temperature": nar_temp,
     }
-    if nar_kw.get("json_schema"):
-        payload["response_format"] = {
-            "type": "json_schema",
-            "json_schema": nar_kw["json_schema"],
-        }
-    elif nar_kw.get("response_format"):
-        payload["response_format"] = nar_kw["response_format"]
 
     pack_meta = te.get("_context_pack") if isinstance(te.get("_context_pack"), dict) else {}
     return {
@@ -194,7 +165,7 @@ def _build_wire(
             "system_chars_before_pack": len(system_before_pack),
             "system_chars_final": len(system_final),
             "user_chars": len(user_prompt),
-            "few_shot_in": (few_shot or {}).get("input") if few_shot else None,
+            "few_shot_in": None,
             "response_format_type": payload.get("response_format", {}).get("type"),
             "narration_min_length": _schema_min_length(payload),
             "note": (

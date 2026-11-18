@@ -69,12 +69,14 @@ social:
     <protocol>
     SCENE: SOCIAL
     Stay with what is already happening. The people in the room sound like themselves.
+    Ban setup/quip/mic-drop dialogue. Prefer mundane friction, disfluency, and uneven turns.
     </protocol>
 
 style:
   content: |
     <style_constraints>
     Spoken lines follow the output contract. Idle roster can stay silent.
+    Dialogue stays uneven and human; no three-beat mic-drop banter.
     </style_constraints>
 
 # Compact anti-slop block for Studio Architect (writer). Not used by analyst or intent.

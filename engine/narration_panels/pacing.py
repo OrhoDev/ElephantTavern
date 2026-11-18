@@ -105,16 +105,16 @@ _CAST_ACT_FOCUS: Dict[str, str] = {
 
 _CAST_VARIETY_SUFFIX: Dict[str, str] = {
     "minimal": (
-        "Active speakers: at most one NPC line unless interrupted; keep dialogue to one short sentence each."
+        "Active speakers: usually one NPC unless interrupted; uneven natural length, not punchlines."
     ),
     "focused": (
-        "Active speakers: at most two sentences each unless interrupted."
+        "Active speakers: uneven turns — multi-sentence when the beat needs it; no equal airtime."
     ),
     "social": (
-        "Active speakers: at most three sentences each unless interrupted."
+        "Active speakers: natural back-and-forth; uneven length; avoid monologues and equal airtime."
     ),
     "ensemble": (
-        "Active speakers: short lines only — no monologues; cap at four named speakers this turn."
+        "Active speakers: keep cross-talk tight — no monologues; cap at four named speakers this turn."
     ),
 }
 
@@ -259,39 +259,3 @@ def resolve_narrator_max_tokens(
             routed = 0
     return routed if routed > 0 else 0
 
-
-def resolve_narrator_output_mode(context: Optional[dict] = None) -> str:
-    """Narrator turn contract: tagged prose only."""
-    from engine.narration_output_format import sync_narration_output_mode
-
-    ctx = context if isinstance(context, dict) else {}
-    sync_narration_output_mode(ctx)
-    return "tagged_prose"
-
-
-def resolve_narration_output_mode(
-    context: Optional[dict] = None,
-    *,
-    provider: str = "",
-    model: str = "",
-) -> str:
-    """structured_json | prose_markers | prose — provider capability hint (not the narrator turn default)."""
-    ctx = context if isinstance(context, dict) else {}
-    forced = ctx.get("narration_structured_output")
-    if forced is False:
-        return "prose"
-    if forced is True:
-        return "structured_json"
-    from engine.llm_router.capabilities import StructuredOutputTier, resolve_tier
-
-    tier = resolve_tier(str(provider or ""), str(model or ""))
-    if tier in (StructuredOutputTier.JSON_SCHEMA_STRICT, StructuredOutputTier.FORCED_TOOL_CALL):
-        return "structured_json"
-    if tier == StructuredOutputTier.JSON_OBJECT:
-        return "prose_markers"
-    return "prose"
-
-
-def narration_uses_json_schema(context: Optional[dict] = None) -> bool:
-    _ = context
-    return False

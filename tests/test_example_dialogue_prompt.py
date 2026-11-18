@@ -364,3 +364,101 @@ def test_npc_decision_gets_voice_cues_not_verbatim_examples():
     cues = character_voice_cues_for_intent(rival, user="player", world="test")
     assert "Clipped, mocking." in cues
     assert "You call that a punch" not in cues
+
+
+def test_build_prompt_injects_gated_voice_reference_for_addressed_npc():
+    """Addressed NPC cadence lands in <voice_reference>; idle-heard NPCs drop out."""
+    from engine.context import build_prompt, create_context
+    from engine.state_manager import StateManager
+
+    player = {
+        "name": "Jordan Reed",
+        "character_id": "jordan_reed",
+        "is_player": True,
+        "speech_style": "Short.",
+        "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 80, "max_energy": 100}},
+    }
+    mira = {
+        "name": "Mira Ashford",
+        "character_id": "mira_ashford",
+        "speech_style": "Low voice, clipped.",
+        "example_dialogue": [
+            {"speaker": "Mira Ashford", "text": "Don't say that name at the gate."},
+        ],
+        "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 90, "max_energy": 100}},
+    }
+    ren = {
+        "name": "Ren Carver",
+        "character_id": "ren_carver",
+        "speech_style": "Fast talk.",
+        "example_dialogue": [
+            {"speaker": "Ren Carver", "text": "Ash fog hides pickpockets after five meters."},
+        ],
+        "state": {"stats": {"hp": 80, "max_hp": 80, "energy": 50, "max_energy": 50}},
+    }
+    sm = StateManager(world_name="standalone", enable_retriever=False)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player, mira, ren],
+        user_character="jordan_reed",
+        scene="Crossing Gate",
+        mode="api",
+    )
+    ctx["characters"] = [player, mira, ren]
+    ctx["_dpr_mode"] = "social"
+    ctx["history"] = [
+        {"role": "player", "content": "I nod at the booth."},
+        {
+            "role": "narrator",
+            "content": 'Ren leans on the booth. "They want names for every cough."',
+        },
+    ]
+    prompt = build_prompt(ctx, "I ask Mira about the toll argument.")
+    assert "<voice_reference>" in prompt
+    assert "Don't say that name at the gate." in prompt
+    assert "Ash fog hides pickpockets" not in prompt
+    assert "Example dialogue" not in prompt
+
+
+def test_character_dm_always_includes_voice_reference():
+    """Character DM keeps card cadence every turn, even after the NPC is established."""
+    from engine.context import build_prompt, create_context
+    from engine.state_manager import StateManager
+
+    player = {
+        "name": "Joh",
+        "character_id": "joh",
+        "is_player": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    kim_line = "The radiator just kicked the pipe. I'm not getting up."
+    kim = {
+        "name": "Kim Pine",
+        "character_id": "kim_pine",
+        "speech_style": "Monotone and dry.",
+        "mes_example": f'{{{{char}}}}: "{kim_line}"',
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    sm = StateManager(world_name="standalone", enable_retriever=False)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player, kim],
+        user_character="joh",
+        scene="Apartment",
+        mode="api",
+    )
+    ctx["chat_mode"] = "character_dm"
+    ctx["characters"] = [player, kim]
+    ctx["_dpr_mode"] = "social"
+    ctx["history"] = [
+        {"role": "player", "content": "I toss my bag on the chair."},
+        {
+            "role": "narrator",
+            "content": "<Kim Pine>You're tracking mud again.</>",
+        },
+    ]
+    # No name in the player line — Play gating would drop a heard idle NPC.
+    prompt = build_prompt(ctx, "I sit down without saying anything.")
+    assert "<voice_reference>" in prompt
+    assert kim_line in prompt
+    assert "Example dialogue" not in prompt

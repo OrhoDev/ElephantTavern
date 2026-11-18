@@ -6,7 +6,7 @@ Parser: [`engine/narration_panels/tagged_prose.py`](../../engine/narration_panel
 
 ## Pipeline
 
-1. `structured_narration_enabled` / `narration_uses_json_schema` are false for play.
+1. Play stamps `_narration_output_mode` as `tagged_prose` and does not send a narration JSON schema. Session prefs cannot switch it back.
 2. Streaming uses `llm_ask_stream` + `chunk` events (not `stream_structured_narration`).
 3. Adoption: optional bracket→tag rewrite → `repair_tagged_narrator_raw` → `tagged_prose_to_segments` → `enforce_player_speech` → splice → `tc.narration_segments`. Canonical history text is `format_segments_as_tagged_text` (`</>` closes).
 4. Quality gate may retry once for `tagged_format_unparsed` (leaked tags or missing dialogue when the player clearly asked a question). No per-NPC line caps or phrase blacklists.

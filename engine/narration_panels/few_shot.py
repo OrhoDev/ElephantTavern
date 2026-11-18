@@ -69,9 +69,10 @@ def _tagged_prose_few_shot() -> Dict[str, str]:
         ),
         "output": (
             "Kim Pine drums two fingers on the amp and doesn't look up.\n"
-            "<Kim Pine>You're late. Again.</>\n"
+            "<Kim Pine>The radiator just kicked the pipe. I'm not getting up. "
+            "Pass me the tape before it rolls under the couch.</>\n"
             "She angles the mic stand away from the door.\n"
-            "<Kim Pine>If Scott shows, tell him the set list changed.</>"
+            "<Kim Pine>If Scott shows, tell him the set list changed. And we're out of coffee.</>"
         ),
     }
 
@@ -260,26 +261,3 @@ def narration_few_shot_from_world(
         "output": json.dumps(doc, ensure_ascii=False),
         "_source": "world",
     }
-
-
-def resolve_narrator_few_shot(
-    example: Optional[Dict[str, str]],
-    *,
-    tier: str = "",
-    roster: Optional[List[dict]] = None,
-    force_reprime: bool = False,
-    custom_starting_scenario: bool = False,
-    structured_json: bool = True,
-    light: bool = False,
-) -> Optional[Dict[str, str]]:
-    """Retired for live play — use world ``narrator_format_few_shot`` on context if ever needed."""
-    _ = (
-        example,
-        custom_starting_scenario,
-        structured_json,
-        tier,
-        roster,
-        force_reprime,
-        light,
-    )
-    return None

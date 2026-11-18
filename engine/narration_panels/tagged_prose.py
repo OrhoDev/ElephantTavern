@@ -214,13 +214,16 @@ def compose_tagged_prose_output_contract(
             "Omit only when the macro site is unchanged.\n"
             "When a set character is actually there, append one tag per person, roster name only: "
             "<present>Scott Pilgrim</present>. Never a bartender, a bouncer, or some guy.\n"
+            "If you open a roster speech tag for someone who is not already in the active "
+            "scene cast, you MUST also emit <present> for that exact roster name on this turn — "
+            "dialogue alone does not put them in the scene.\n"
             "Party split (player stays, others leave): omit scene_update; emit <present> "
             "only for who remains with the player. Python removes the rest.\n"
         )
     return f"""<output_contract>
 Write the scene in reading order as plain prose. Wrap NPC speech in roster element tags.
 Open with the exact roster display name and close with </> only. Do not repeat the name in the close.
-<{example_name}>You're late. Again.</>
+<{example_name}>The radiator just kicked the pipe. I'm not getting up. Pass me the tape before it rolls under the couch.</>
 One tag holds one uninterrupted turn: every sentence that NPC says back-to-back
 stays inside the same open and close. After narration, or when someone else speaks, open a new tag.
 Write prose with those tags inline. Spoken words sit inside the tags.

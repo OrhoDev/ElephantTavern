@@ -135,19 +135,16 @@ class RefereeStages:
         if tc.is_combat:
             tc.context["_combat_technique_turn"] = True
 
+        # Pre-narration referee LLM is retired; hard rules ride narrator + analyst.
         skip_ref, ref_reason = _should_skip_referee(tc, hard_rules_block)
         tc.diagnostics["referee_skip"] = {"skipped": skip_ref, "reason": ref_reason}
+        if not tc.rule_violation:
+            tc.verdict = "VALID"
+            tc.rule_violation = None
+            raw_verdict = "VALID"
+        else:
+            raw_verdict = "INVALID_RULE"
 
-        if skip_ref:
-            if not tc.rule_violation:
-                tc.verdict = "VALID"
-                tc.rule_violation = None
-                raw_verdict = "VALID"
-            else:
-                raw_verdict = "INVALID_RULE"
-            val_prompt = ""
-            v_p, v_c = 0, 0
-            world_rules_str = "{}"
         tc.context["system"] = compile_system_prompt(
             tc.tier, user_character_label_for_prompt(tc.context), tc.context, te
         )
@@ -159,8 +156,8 @@ class RefereeStages:
             "validation_verdict": tc.verdict,
             "validation_prompt": "",
             "referee_hard_rules_block": hard_rules_block if hard_rules_block else None,
-            "validation_raw_response": raw_verdict if skip_ref else "",
-            "validation_tokens": {"prompt": v_p, "completion": v_c},
+            "validation_raw_response": raw_verdict,
+            "validation_tokens": {"prompt": 0, "completion": 0},
             "user_tech_summary": tc.user_tech_summary,
             "turn_count_before": tc.context.get("turn_count", 0),
             "system_prompt": tc.context.get("system", ""),
@@ -171,7 +168,7 @@ class RefereeStages:
                 "compact_narration_system": bool(te.get("compact_narration_system")),
                 "context_pack": te.get("_context_pack"),
             },
-            "_referee_world_rules_str": world_rules_str if not skip_ref else None,
+            "_referee_world_rules_str": None,
             "_referee_hard_rules_block": hard_rules_block,
         })
         if tc.sampling:

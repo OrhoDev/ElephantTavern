@@ -24,12 +24,6 @@ def _roster_names(active_roster: List[dict], *, include_player: bool = False) ->
     return names
 
 
-def structured_narration_enabled(context: Optional[dict] = None) -> bool:
-    """Live narrator uses tagged prose; marker JSON is for import/tests/tooling."""
-    _ = context
-    return False
-
-
 def build_narration_schema(
     active_roster: List[dict],
     *,

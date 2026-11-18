@@ -24,7 +24,7 @@ Archived samples live in [`retired-tier-narrator-examples.json`](./retired-tier-
 | Scene protocol | DPR social vs combat | `library.yaml` social / combat / dramatic blocks |
 | House constraints | `library.yaml` kernel + style | Player autonomy, state grounding, anti-inventory prose |
 | Per-NPC diction | `speech_style` on profile | Always on for roster members in `<active_entities>` |
-| Spoken cadence | `mes_example` / `example_dialogue` | Gated `<voice_reference>` (addressed, in intent plan, or not yet in narrator history) |
+| Spoken cadence | `mes_example` / `example_dialogue` | `<voice_reference>`: always on for Character DM; gated in world Play (addressed, intent plan, recent, or unheard) |
 | Format demo | Generic spliced few-shot | Marker + `dialogue[]` shape only; optional on repetition reprime |
 | Continuity | Role-tagged `<history>` | Strongest style signal; replaces frozen “style_sample” |
 | Player steering | `/good` `/bad` → `style_steering_cache` | `<style_steering>`: summarizer bullets plus raw liked pairs. `/bad` excerpts are summarizer input only |

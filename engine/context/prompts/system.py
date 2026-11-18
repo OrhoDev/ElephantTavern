@@ -185,8 +185,9 @@ def _output_contract_narration(
             '(building, street, venue); empty string when unchanged. Prefer a named place. '
             'A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. '
             'Python commits the place from this field.\n'
-            '- present: optional array of world-roster names who are actually in this beat. '
-            'One name each. Never "a bartender" or "some guy". Omit when nobody new is there.\n'
+            '- present: array of world-roster names who are actually in this beat. '
+            'Required for every roster speaker you invent who is not already on-scene. '
+            'One name each. Never "a bartender" or "some guy". Empty when nobody new is there.\n'
         )
     scene_tag = ""
     if allow_scene_update:
@@ -199,6 +200,8 @@ def _output_contract_narration(
             "When a set character is actually there, append one tag per person, roster name only: "
             "<present>Scott Pilgrim</present>. If the player named a set character "
             "at the new site, emit present for them. Never a bartender, a bouncer, or some guy.\n"
+            "If you put speech on a roster character who is not already in the scene cast, "
+            "emit <present> for that name this turn — dialogue alone does not spawn them.\n"
             "Party split (player stays, others leave): omit scene_update; emit <present> "
             "only for who remains with the player. Python removes the rest.\n"
         )
@@ -310,8 +313,6 @@ def _compile_system_prompt(
     world_brief: str = "",
     markers=None,
     compact: bool = False,
-    structured: bool = False,
-    allow_scene_update: bool = False,
     light: bool = False,
 ) -> str:
     """System text with a single active protocol block (no protocol bleed)."""
@@ -357,17 +358,9 @@ def _compile_system_prompt(
     if style_text:
         parts.append(style_text)
     if brief:
-        # After engine style so world voice wins density/tone; before the
-        # output contract so format rules stay last.
+        # After engine style so world voice wins density/tone. The tagged
+        # output contract is appended by compile_system_prompt so it stays last.
         parts.append(f"<world_narrator_orders>\n{brief}\n</world_narrator_orders>")
-    parts.append(
-        _output_contract_narration(
-            markers,
-            structured=structured,
-            allow_scene_update=allow_scene_update,
-            light=light or compact,
-        )
-    )
     return "\n".join(parts)
 
 
@@ -407,7 +400,6 @@ def compile_system_prompt(
     protocol_key = _protocol_key_for_turn(tier, context)
     world_brief = _narrator_brief_from_context(context)
     markers = load_prose_markers()
-    structured = False
     allow_scene_update = False
     if context:
         try:
@@ -423,11 +415,9 @@ def compile_system_prompt(
         bool(economy.get("compact_narration_system")),
         world_brief,
         prose_markers_fingerprint(markers),
-        structured,
         allow_scene_update,
-        str((context or {}).get("_narration_output_mode") or ""),
         bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
-        28,  # bump when narration output contract / library.yaml revision changes
+        29,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 
@@ -444,14 +434,9 @@ def compile_system_prompt(
         world_brief=world_brief,
         markers=markers,
         compact=compact,
-        structured=structured,
-        allow_scene_update=allow_scene_update,
         light=light,
     )
-    from engine.narration_panels.tagged_prose import (
-        compose_tagged_prose_output_contract,
-        replace_output_contract,
-    )
+    from engine.narration_panels.tagged_prose import compose_tagged_prose_output_contract
 
     roster = (context or {}).get("characters") or []
     contract = compose_tagged_prose_output_contract(
@@ -459,8 +444,8 @@ def compile_system_prompt(
         allow_scene_update=allow_scene_update,
         light=light,
         player_name=user_char,
-    )
-    result = replace_output_contract(result, contract)
+    ).strip()
+    result = f"{result.rstrip()}\n{contract}" if result.strip() else contract
     _SYSTEM_PROMPT_CACHE[cache_key] = result
     return result
 
@@ -636,8 +621,15 @@ def get_time_elapsed_classifier_system_prompt() -> str:
 
 
 def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
-    """Opening guidance (tone/stakes/approach) — not the physical location. Turn 0 only."""
-    if int(turn_count or 0) > 0:
+    """Opening oil (tone/stakes/approach) — not the physical location.
+
+    Stays in the volatile prompt tail while ``context["starting_scenario"]`` is
+    set and not cleared. The first history epoch compact clears the text and
+    ``starting_scenario_active`` so the story can evolve without re-staging the
+    Deploy opening. ``turn_count`` is unused (kept for call-site compatibility).
+    """
+    _ = turn_count
+    if context.get("starting_scenario_active") is False:
         return ""
     text = str(context.get("starting_scenario") or "").strip()
     if not text:

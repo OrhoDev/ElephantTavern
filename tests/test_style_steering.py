@@ -150,11 +150,13 @@ def test_summarizer_user_prompt_shape():
 
 def test_feedback_arg_split():
     assert _split_feedback_args("world refresh the tea was fine") == (
-        True, True, None, "the tea was fine",
+        True, True, None, False, "the tea was fine",
     )
-    assert _split_feedback_args("solid voice") == (False, False, None, "solid voice")
-    assert _split_feedback_args("12 nice pacing") == (False, False, 12, "nice pacing")
-    assert _split_feedback_args("world @7 refresh note") == (True, True, 7, "note")
+    assert _split_feedback_args("solid voice") == (False, False, None, False, "solid voice")
+    assert _split_feedback_args("12 nice pacing") == (False, False, 12, False, "nice pacing")
+    assert _split_feedback_args("world @7 refresh note") == (True, True, 7, False, "note")
+    assert _split_feedback_args("5 undo") == (False, False, 5, True, "")
+    assert _split_feedback_args("@3 undo crisp") == (False, False, 3, True, "crisp")
 
 
 def test_summarizer_hook_runs_after_analyst_idle():

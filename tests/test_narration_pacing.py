@@ -13,10 +13,7 @@ from engine.narration_pacing import (
     clamp_regen_narration_temperature,
     narration_max_chars,
     narration_min_chars,
-    narration_uses_json_schema,
     resolve_cast_tier,
-    resolve_narration_output_mode,
-    resolve_narrator_output_mode,
     resolve_prose_tier,
 )
 from engine.narration_panels.schemas import build_narration_schema
@@ -48,25 +45,6 @@ def test_narration_min_chars_by_tier():
 def test_narration_max_chars_by_tier():
     assert narration_max_chars({"session_prefs": {"narration_verbosity": "normal"}}) == 1200
     assert narration_max_chars({"session_prefs": {"narration_verbosity": "vivid"}}) == 2800
-
-
-def test_resolve_narrator_output_mode_defaults_tagged():
-    assert resolve_narrator_output_mode({}) == "tagged_prose"
-    assert resolve_narrator_output_mode(
-        {"session_prefs": {"narration_output_format": "legacy_prose"}}
-    ) == "tagged_prose"
-
-
-def test_resolve_narration_output_mode_tiers(monkeypatch):
-    from engine.llm_router.capabilities import StructuredOutputTier
-
-    monkeypatch.setattr(
-        "engine.llm_router.capabilities.resolve_tier",
-        lambda *_a, **_k: StructuredOutputTier.JSON_SCHEMA_STRICT,
-    )
-    assert resolve_narration_output_mode({}, provider="openai", model="gpt-4o") == "structured_json"
-    assert narration_uses_json_schema({"_narration_output_mode": "structured_json"}) is False
-    assert narration_uses_json_schema({"_narration_output_mode": "prose"}) is False
 
 
 def test_build_narration_schema_respects_context_min_length():

@@ -128,3 +128,11 @@ def test_output_contract_requires_scene_update_when_unlocked():
     assert "SITE MOVE" in block
     assert "<scene_update>" in block
     assert "prose alone" in block.lower() or "Python commits" in block
+
+
+def test_output_contract_requires_present_with_offscene_speech_tags():
+    block = compose_tagged_prose_output_contract(
+        ROSTER, allow_scene_update=True, player_name="Jack Doyle"
+    )
+    assert "<present>" in block
+    assert "dialogue alone does not" in block.lower()
