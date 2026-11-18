@@ -50,6 +50,8 @@ class InitRequest(BaseModel):
     user_character: str
     scene: str
     starting_scenario: Optional[str] = None
+    # Player-visible opening. None = legacy client: reuse starting_scenario for both.
+    starting_opening: Optional[str] = None
     session_label: Optional[str] = None
     chapters_enabled: Optional[bool] = None
     start_chapter_name: Optional[str] = None
@@ -250,16 +252,23 @@ def run_init_game(req: InitRequest):
                 target_char_id=target_char_id,
             )
         init_scene = sanitize_session_scene(req.scene, state)
+        scenario_oil = str(req.starting_scenario or "").strip()
+        if req.starting_opening is None:
+            # Legacy Deploy: one field was both player opening and narrator oil.
+            scenario_opening = scenario_oil
+        else:
+            scenario_opening = str(req.starting_opening or "").strip()
         set_game_session_context(create_context(
             state_manager=state,
             characters=active_chars,
             user_character=req.user_character,
             scene=init_scene,
-            starting_scenario=str(req.starting_scenario or "").strip(),
+            starting_scenario=scenario_oil,
             mode=req.mode,
             rp_style=rp_style,
             use_inventory=bool(systems.get("inventory", True)),
         ))
+        GAME_SESSION["context"]["starting_opening"] = scenario_opening
         installed = True
     finally:
         if not installed:
@@ -384,15 +393,19 @@ def run_init_game(req: InitRequest):
     except Exception:
         pass
 
+    _ctx = GAME_SESSION.get("context") or {}
     bootstrap = _derive_bootstrap_messages(
         state=state,
         standalone_mode=standalone_mode or is_character_dm,
         is_character_dm=is_character_dm,
         target_seed=target_seed,
-        user_display_name=str(GAME_SESSION["context"].get("user_character_label") or "").strip(),
-        starting_scenario=str(
-            (GAME_SESSION.get("context") or {}).get("starting_scenario") or ""
-        ).strip(),
+        user_display_name=str(_ctx.get("user_character_label") or "").strip(),
+        starting_opening=(
+            str(_ctx.get("starting_opening") or "")
+            if "starting_opening" in _ctx
+            else None
+        ),
+        starting_scenario=str(_ctx.get("starting_scenario") or "").strip(),
     )
     bootstrap_panels: List[Dict[str, Any]] = []
     if bootstrap["world_intro"]:

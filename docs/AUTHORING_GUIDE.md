@@ -283,7 +283,7 @@ Characters are the highest-leverage authored objects for dialogue quality.
 | `background` | Medium | Compressed history; not a wiki article |
 | `combat_behavior` | High if mechanics | How they fight, disengage, prioritize targets |
 | `first_message` | Medium | Opening line for chats / intros; use `{{user}}` when useful |
-| `scenario` / `starting_scenarios` | Optional | Opening presets on the card |
+| `scenario` / `starting_scenarios` | Optional | Opening presets (`first_message` + `context`; legacy `scenario` fills both) |
 | `base_techniques` | If mechanics | Library technique ids (innate kit) |
 | `inventory` | If items | `[{ "id": "...", "qty": n }]` — carried gear and artifacts; worn clothes stay in appearance |
 | `agendas` | High for NPCs | Structured goals (see below); `goals` may be derived for compatibility |
@@ -587,14 +587,17 @@ Use when spatial tracking matters (mansions, dungeons, multi-room hubs). Lore pl
 
 ### Starting scenarios (`scenarios.json`)
 
-Deploy picker presets. A picked scenario is shown as the session starting message
-(replacing `intro_message`); leave it unpicked to keep the world intro.
+Deploy picker presets. `first_message` is the player-visible opening (replacing
+`intro_message` when set). `context` is narrator oil until the first history
+epoch compact. Legacy `scenario` fills both. World presets may also set
+`location` and `characters`.
 
 ```json
 [
   {
     "title": "Night Bell Overdue",
-    "scenario": "Ash hangs low. The night bell has not rung. Toll lines are restless."
+    "first_message": "Ash hangs low. The night bell has not rung. Toll lines are restless.",
+    "context": "Keep the overdue bell as unresolved pressure; do not invent a cause yet."
   }
 ]
 ```

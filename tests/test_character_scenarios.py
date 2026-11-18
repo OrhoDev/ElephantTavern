@@ -1,4 +1,8 @@
-from engine.character_scenarios import normalize_starting_scenarios
+from engine.character_scenarios import (
+    normalize_scenario_entry,
+    normalize_starting_scenarios,
+    scenario_opening_and_context,
+)
 from engine.pipeline import _should_skip_analyst
 
 
@@ -12,11 +16,42 @@ def test_normalize_starting_scenarios_from_list():
     }
     rows = normalize_starting_scenarios(char)
     assert len(rows) == 2
-    assert rows[0] == {"title": "Default", "scenario": "Legacy default guidance."}
-    assert rows[1] == {
-        "title": "Café",
-        "scenario": "She's guarded but curious — you bumped into her by accident.",
-    }
+    assert rows[0]["title"] == "Default"
+    assert rows[0]["first_message"] == "Legacy default guidance."
+    assert rows[0]["context"] == "Legacy default guidance."
+    assert rows[1]["title"] == "Café"
+    assert rows[1]["first_message"] == "She's guarded but curious — you bumped into her by accident."
+    assert rows[1]["context"] == "She's guarded but curious — you bumped into her by accident."
+
+
+def test_normalize_split_first_message_and_context():
+    rows = normalize_starting_scenarios({
+        "starting_scenarios": [
+            {
+                "title": "Gate",
+                "first_message": "Ash hangs at the booth.",
+                "context": "Kesh wants the cord kept quiet. Mira is not here.",
+                "location": "Crossing Gate",
+                "characters": ["Guild Officer Kesh"],
+            },
+        ],
+    })
+    assert rows[0]["first_message"] == "Ash hangs at the booth."
+    assert rows[0]["context"] == "Kesh wants the cord kept quiet. Mira is not here."
+    assert rows[0]["scenario"] == "Ash hangs at the booth."
+    assert rows[0]["location"] == "Crossing Gate"
+    assert rows[0]["characters"] == ["Guild Officer Kesh"]
+
+
+def test_normalize_context_only_preset():
+    rows = normalize_starting_scenarios({
+        "starting_scenarios": [
+            {"title": "Oil only", "first_message": "", "context": "Keep the night bell overdue."},
+        ],
+    })
+    assert len(rows) == 1
+    assert rows[0]["first_message"] == ""
+    assert rows[0]["context"] == "Keep the night bell overdue."
 
 
 def test_normalize_starting_scenarios_keeps_location_and_characters():
@@ -49,12 +84,25 @@ def test_normalize_starting_scenarios_legacy_scene_key():
     rows = normalize_starting_scenarios({
         "starting_scenarios": [{"title": "Old", "scene": "Tense reunion after months apart."}],
     })
-    assert rows == [{"title": "Old", "scenario": "Tense reunion after months apart."}]
+    assert rows[0]["title"] == "Old"
+    assert rows[0]["first_message"] == "Tense reunion after months apart."
+    assert rows[0]["context"] == "Tense reunion after months apart."
 
 
 def test_normalize_starting_scenarios_legacy_only():
     rows = normalize_starting_scenarios({"scenario": "  Alone at the station.  "})
-    assert rows == [{"title": "Default", "scenario": "Alone at the station."}]
+    assert rows[0]["title"] == "Default"
+    assert rows[0]["first_message"] == "Alone at the station."
+    assert rows[0]["context"] == "Alone at the station."
+
+
+def test_scenario_opening_and_context_helper():
+    assert scenario_opening_and_context({
+        "first_message": "Hi.",
+        "context": "Keep it tense.",
+    }) == ("Hi.", "Keep it tense.")
+    assert scenario_opening_and_context({"scenario": "One blob."}) == ("One blob.", "One blob.")
+    assert normalize_scenario_entry("Plain.")["context"] == "Plain."
 
 
 def test_analyst_runs_unless_systems_toggle_off():

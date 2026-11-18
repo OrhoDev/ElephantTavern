@@ -788,7 +788,8 @@ export const WORLD_JSON_EXAMPLES = {
     scenarios: `[
   {
     "title": "Ash Arrives",
-    "scenario": "Ash drifts over the crossing. Someone is arguing about tolls at the gate.",
+    "first_message": "Ash drifts over the crossing. Someone is arguing about tolls at the gate.",
+    "context": "Night has not settled. Toll lines are restless; Guild and Free Company both want the first word.",
     "location": "Crossing Gate",
     "characters": ["Guild Officer Kesh"]
   }

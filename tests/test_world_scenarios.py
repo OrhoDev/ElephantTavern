@@ -18,10 +18,15 @@ def test_save_and_load_scenarios(tmp_path, monkeypatch):
     ])
     assert len(saved) == 1
     assert saved[0]["title"] == "Morning"
+    assert saved[0]["first_message"] == "Jack and Kim are at home packing to leave."
+    assert saved[0]["context"] == "Jack and Kim are at home packing to leave."
 
     loaded = load_scenarios(world_id)
     assert loaded == saved
     assert (world_dir / "scenarios.json").is_file()
+    on_disk = (world_dir / "scenarios.json").read_text(encoding="utf-8")
+    assert "first_message" in on_disk
+    assert '"scenario"' not in on_disk
 
 
 def test_save_and_load_scenarios_keeps_location_and_characters(tmp_path, monkeypatch):

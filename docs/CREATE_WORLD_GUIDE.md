@@ -481,18 +481,22 @@ Optional opening presets players can pick from when deploying a world.
 [
   {
     "title": "First Contact",
-    "scenario": "You receive a mysterious message on an encrypted channel. The secure line crackles to life."
+    "first_message": "You receive a mysterious message on an encrypted channel. The secure line crackles to life.",
+    "context": "The channel is real. Keep the sender unnamed until the player asks."
   },
   {
     "title": "Betrayal",
-    "scenario": "An ally has disappeared. Factions are closing in. Three days — that's how long Mika's been gone."
+    "first_message": "An ally has disappeared. Factions are closing in.",
+    "context": "Three days — that is how long Mika has been gone. Treat absences as unresolved.",
+    "location": "Crossing Gate",
+    "characters": ["Guild Officer Kesh"]
   }
 ]
 ```
 
-**Studio:** World editor → **Starting Scenarios** panel. Add scenarios (title + opening). The opening text is the session starting message when that preset is picked.
+**Studio:** World editor → **Scenarios** panel. Fields: title, characters, location, first message (player panel), context (narrator oil). Character Studio has the same section without cast.
 
-**Deploy usage:** Step 2 of deployment wizard shows scenario picker if the world has scenarios defined. Chosen text becomes the visible `world_intro` and `starting_scenario` for turn 0. No pick keeps `world.json` `intro_message`.
+**Deploy usage:** Scenario picker when presets exist. `first_message` → visible `world_intro`; `context` → sticky oil until the first history epoch compact. No pick keeps `world.json` `intro_message`.
 
 ### `examples.json` (retired)
 

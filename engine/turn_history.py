@@ -164,6 +164,10 @@ def compact_live_history(context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     keep = history_epoch_keep_rows(cap, rows)
     dropped = rows - keep
     context["history"] = hist[-keep:]
+    # Starting-scenario oil lasts until history pushes the early session out.
+    if str(context.get("starting_scenario") or "").strip():
+        context["starting_scenario"] = ""
+        context["starting_scenario_active"] = False
     debug = {
         "compacted": True,
         "dropped_rows": dropped,

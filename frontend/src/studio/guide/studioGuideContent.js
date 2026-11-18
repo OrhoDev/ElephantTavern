@@ -32,7 +32,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         paragraphs: [
             'Characters are cast members (NPCs or playable world characters). Personas are player identity shells you pick at Deploy as “you”. Personas stay in the library; they are not linked into a world’s cast list.',
             'Name is required. Appearance describes how they look and what they wear; the narrator is told not to invent gear outside appearance and inventory. Personality shapes how they think and react. Speech style and example dialogue are the strongest levers for voice quality.',
-            'First message is the opening line when they start a chat. Starting scenarios are optional openings: picking one in Deploy uses that text as the starting message instead of the default intro. A scenario can also set location and who is in the scene.',
+            'First message is the default opening line when they start a chat. Starting scenarios are Deploy presets: each has a first message (shown to the player), context (narrator oil until history pushes it out), and optional location.',
             'Goals (agendas) are what they are trying to achieve in play; priority and optional blocking conditions travel into live session agendas. Relationships are named ties to other people. Secrets are private facts injected for NPC intent, not shown as open narration. Hard rules on a character are constraints the referee must not break for that person.',
             'Techniques and inventory use library ids. When you save a character with grants, Studio can add missing ids to the world’s allow-list. World fields appear when the world defines a character schema.',
         ],
@@ -44,7 +44,7 @@ export const STUDIO_GUIDE_SECTIONS = [
             'A world has a slug (folder id) and a display name. The cover image is also used as the Narrator avatar in omniscient world play, so prefer a clear square image.',
             'Layers control what systems run: Mechanics gates combat, techniques, and vitals. Lore retrieval pulls matching world text into the narrator when topics come up.',
             'Narrator orders tell the model what this setting is, what to track, and how to write. Forbidden words block phrases you do not want. Combat labels rename magic, energy, and ultimates for prompts. Opening line is optional session-start copy.',
-            'Lore sections are topic blocks (setting, factions, physics, and so on). Put names and keywords players will mention so retrieval can find them. Locations are optional rooms or sites for /location. Starting scenarios are opening presets shown in Deploy; a picked scenario becomes the session starting message in place of the world intro, and can also set location and who is in the scene. Hard rules are enforceable world constraints in hard_rules.json — write testable sentences, not vague tone notes; they are not lore.',
+            'Lore sections are topic blocks (setting, factions, physics, and so on). Put names and keywords players will mention so retrieval can find them. Locations are optional rooms or sites for /location. Starting scenarios are Deploy presets with first message, narrator context, optional location, and cast. Hard rules are enforceable world constraints in hard_rules.json — write testable sentences, not vague tone notes; they are not lore.',
             'Link library characters into the world cast so Deploy can roster them. Link techniques, items, and tracks the world is allowed to use.',
         ],
     },

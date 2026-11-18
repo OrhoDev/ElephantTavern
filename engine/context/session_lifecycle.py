@@ -81,6 +81,7 @@ def create_context(
         "world_state": "",
         "scene": scene,
         "starting_scenario": str(starting_scenario or "").strip(),
+        "starting_scenario_active": bool(str(starting_scenario or "").strip()),
         "user_character": user_character,
         "user_character_label": "",
         "seen_techniques": [],

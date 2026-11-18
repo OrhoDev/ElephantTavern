@@ -43,6 +43,26 @@ def test_compact_drops_a_chunk_not_one_row():
     assert ctx["history"][-1]["content"] == "n7"
 
 
+def test_compact_clears_starting_scenario_oil():
+    ctx = _ctx(10, 8)
+    ctx["starting_scenario"] = "Ash at the gate. Toll lines restless."
+    ctx["starting_scenario_active"] = True
+    out = compact_live_history(ctx)
+    assert out["compacted"] is True
+    assert ctx["starting_scenario"] == ""
+    assert ctx["starting_scenario_active"] is False
+
+
+def test_compact_noop_keeps_starting_scenario_oil():
+    ctx = _ctx(20, 8)
+    ctx["starting_scenario"] = "Ash at the gate. Toll lines restless."
+    ctx["starting_scenario_active"] = True
+    out = compact_live_history(ctx)
+    assert out["compacted"] is False
+    assert "Ash at the gate" in ctx["starting_scenario"]
+    assert ctx["starting_scenario_active"] is True
+
+
 def test_add_to_history_appends_until_a_full_pair_overflows():
     ctx = {"history": [], "max_his_size": 4}
     for i in range(2):

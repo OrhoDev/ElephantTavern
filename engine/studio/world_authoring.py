@@ -780,6 +780,22 @@ def save_secrets(world_id: str, secrets: Any) -> List[Dict[str, Any]]:
     return rows
 
 
+def _scenario_save_row(norm: Dict[str, Any]) -> Dict[str, Any]:
+    """Persist split fields; omit empty optionals and the compat ``scenario`` alias."""
+    row: Dict[str, Any] = {
+        "title": str(norm.get("title") or "Scenario").strip() or "Scenario",
+        "first_message": str(norm.get("first_message") or "").strip(),
+        "context": str(norm.get("context") or "").strip(),
+    }
+    location = str(norm.get("location") or "").strip()
+    if location:
+        row["location"] = location
+    characters = norm.get("characters")
+    if isinstance(characters, list) and characters:
+        row["characters"] = [str(c).strip() for c in characters if str(c).strip()]
+    return row
+
+
 def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     seen: set[str] = set()
@@ -787,8 +803,8 @@ def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, Any]]:
         norm = normalize_scenario_entry(row)
         if not norm:
             continue
-        key = norm["scenario"].lower()
-        if key in seen:
+        key = f"{norm.get('first_message', '')}\n{norm.get('context', '')}".strip().lower()
+        if not key or key in seen:
             continue
         seen.add(key)
         out.append(norm)
@@ -814,7 +830,7 @@ def load_scenarios(world_id: str) -> List[Dict[str, Any]]:
 def save_scenarios(world_id: str, scenarios: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     rows = normalize_scenarios_list(scenarios)
     path = world_dir(world_id) / "scenarios.json"
-    write_json_atomic(path, {"scenarios": rows})
+    write_json_atomic(path, {"scenarios": [_scenario_save_row(r) for r in rows]})
     return rows
 
 
