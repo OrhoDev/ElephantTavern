@@ -52,7 +52,7 @@ def test_character_dm_label_without_rp_uses_character_only():
     assert label == "Maki Zenin"
 
 
-def test_world_session_label_uses_world_and_scene():
+def test_world_session_label_prefers_player_name_and_scene():
     active = [
         {"name": "Yuji Itadori", "character_id": "yuji"},
         {"name": "Megumi Fushiguro", "character_id": "megumi"},
@@ -63,6 +63,36 @@ def test_world_session_label_uses_world_and_scene():
     label = _default_session_label_for_init(
         req,
         active,
+        is_character_dm=False,
+        target_seed=None,
+        target_char_id="",
+    )
+    assert label == "Yuji Itadori - Tokyo alley"
+
+
+def test_world_session_label_uses_explicit_player_label():
+    active = [{"name": "Yuji Itadori", "character_id": "yuji"}]
+    req = _Req()
+    req.user_character = "yuji"
+    req.user_character_label = "Jack Doyle"
+    req.scene = "Second Cup"
+    label = _default_session_label_for_init(
+        req,
+        active,
+        is_character_dm=False,
+        target_seed=None,
+        target_char_id="",
+    )
+    assert label == "Jack Doyle - Second Cup"
+
+
+def test_world_session_label_falls_back_to_world_without_player():
+    req = _Req()
+    req.user_character = ""
+    req.scene = "Tokyo alley"
+    label = _default_session_label_for_init(
+        req,
+        [],
         is_character_dm=False,
         target_seed=None,
         target_char_id="",

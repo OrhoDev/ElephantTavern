@@ -120,7 +120,9 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
             "session_id": sid,
             "title": title,
             "world": coerce_session_world_slug(top.get("world") or "", session_id=sid),
+            "scene": str(top.get("scene") or "").strip(),
             "user_character": top.get("user_character") or "",
+            "user_character_label": str(top.get("user_character_label") or "").strip(),
             "updated_at": top.get("updated_at") or top.get("created_at") or "",
             "turn_count": tc,
             "readout": {
@@ -145,11 +147,22 @@ def build_home_resume_snapshot() -> Optional[Dict[str, Any]]:
         tc = int(readout.get("TURN_COUNT") or 0)
     except (TypeError, ValueError):
         tc = 0
+    scene = str(
+        ctx.get("scene") or meta.get("scene") or top.get("scene") or ""
+    ).strip()
+    player_label = str(
+        ctx.get("user_character_label")
+        or meta.get("user_character_label")
+        or top.get("user_character_label")
+        or ""
+    ).strip()
     out = {
         "session_id": sid,
         "title": (meta.get("label") or meta.get("scene") or title)[:200],
         "world": wslug,
+        "scene": scene,
         "user_character": meta.get("user_character") or top.get("user_character") or "",
+        "user_character_label": player_label,
         "updated_at": meta.get("updated_at") or top.get("updated_at") or "",
         "turn_count": tc,
         "readout": readout,
