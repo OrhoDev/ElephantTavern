@@ -841,23 +841,6 @@ def time_skip_op_matches_applied(context: Optional[Dict[str, Any]], ext: Dict[st
     )
 
 
-def apply_tier_a_time_skip_to_context(
-    context: Dict[str, Any],
-    *,
-    user_input: str = "",
-) -> Optional[Dict[str, Any]]:
-    """Player-input-only Tier-A elapsed time (no narration, no Tier-B inline)."""
-    return resolve_and_apply_time_skip(
-        context,
-        user_input=user_input,
-        narration="",
-        classifier_ask_fn=None,
-        source_prefix="inline_tier_a",
-        apply_commit=True,
-        tier_a_only=True,
-    )
-
-
 def estimate_explicit_time_skip(
     text: str,
     context: Optional[Dict[str, Any]] = None,
