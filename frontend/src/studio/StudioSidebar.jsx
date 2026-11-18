@@ -3,6 +3,7 @@ import { CaretRight, Plus } from '@phosphor-icons/react';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import CustomSelect from '../components/ui/CustomSelect';
 import StudioListSearch from './components/StudioListSearch';
+import { StudioCharacterLead } from './components/StudioCharacterRow';
 import {
     characterScopeOptions,
     filterBySearch,
@@ -10,7 +11,13 @@ import {
     groupStudioCharacters,
 } from './utils/studioListFilter';
 
-function CharacterNavButton({ character, selectedKey, onSelectCharacter, showWorldMeta = true }) {
+function CharacterNavButton({
+    character,
+    selectedKey,
+    onSelectCharacter,
+    showWorldMeta = true,
+    apiBase = '',
+}) {
     const k = `c:${character.world_id}:${character.char_id}`;
     const worlds = (character.linked_worlds || []).filter((w) => w && w !== 'standalone');
     const meta = showWorldMeta && worlds.length ? worlds.join(', ') : null;
@@ -22,14 +29,22 @@ function CharacterNavButton({ character, selectedKey, onSelectCharacter, showWor
                 onClick={() => onSelectCharacter(character.world_id, character.char_id, false)}
                 title={meta ? `${character.name}, ${character.char_id}, ${meta}` : `${character.name}, ${character.char_id}`}
             >
-                <span className="et-studio-nav-item__label">{character.name}</span>
-                {meta ? <span className="et-studio-nav-item__meta">{meta}</span> : null}
+                <StudioCharacterLead
+                    entry={character}
+                    name={character.name}
+                    apiBase={apiBase}
+                    worldId={character.world_id}
+                />
+                <span className="et-studio-nav-item__text">
+                    <span className="et-studio-nav-item__label">{character.name}</span>
+                    {meta ? <span className="et-studio-nav-item__meta">{meta}</span> : null}
+                </span>
             </button>
         </li>
     );
 }
 
-function CharacterNavList({ items, selectedKey, onSelectCharacter, showWorldMeta = true }) {
+function CharacterNavList({ items, selectedKey, onSelectCharacter, showWorldMeta = true, apiBase = '' }) {
     if (!items.length) {
         return <p className="et-studio-nav-empty">No matches.</p>;
     }
@@ -42,6 +57,7 @@ function CharacterNavList({ items, selectedKey, onSelectCharacter, showWorldMeta
                     selectedKey={selectedKey}
                     onSelectCharacter={onSelectCharacter}
                     showWorldMeta={showWorldMeta}
+                    apiBase={apiBase}
                 />
             ))}
         </ul>
@@ -153,7 +169,7 @@ function LibraryNavLink({
 }
 
 export default function StudioSidebar({
-    apiBase: _apiBase,
+    apiBase = '',
     section,
     onSection,
     characters,
@@ -256,6 +272,7 @@ export default function StudioSidebar({
                                             selectedKey={selectedKey}
                                             onSelectCharacter={onSelectCharacter}
                                             showWorldMeta={false}
+                                            apiBase={apiBase}
                                         />
                                     </div>
                                 ))
@@ -268,6 +285,7 @@ export default function StudioSidebar({
                                 selectedKey={selectedKey}
                                 onSelectCharacter={onSelectCharacter}
                                 showWorldMeta={characterScope === 'all' || characterScope === 'unlinked'}
+                                apiBase={apiBase}
                             />
                         )}
                     </div>

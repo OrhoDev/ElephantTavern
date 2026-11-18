@@ -26,8 +26,10 @@ import {
 } from './utils/characterPayload';
 import StudioPanelGroup from './components/StudioPanelGroup';
 import SecretsEditor from './components/SecretsEditor';
+import ScenariosEditor from './components/ScenariosEditor';
 import EditingContextSelect from './components/EditingContextSelect';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
+import { deleteStudioCharacter, saveCharacterRecord, saveStandaloneAndLink } from './utils/characterRecords';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
 import StudioMobileSectionNav from './StudioMobileSectionNav';
@@ -565,58 +567,22 @@ export default function CharacterEditor({
         lastTechCount.current = count;
     }, [char.base_techniques?.length]);
 
-    const deleteCharacterRequest = async (scopeWorld, resolve) => {
-        const res = await fetch(`${base}/api/studio/character/delete`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                world_id: scopeWorld,
-                char_key: charId,
-                ...(resolve ? { resolve } : {}),
-            }),
-        });
-        const txt = await res.text();
-        let data = {};
-        try {
-            data = JSON.parse(txt);
-        } catch {
-            data = { detail: txt };
-        }
-        return { res, data, txt };
-    };
-
     const handleDeleteCharacter = async () => {
         if (isNew || !charId) return;
-        const scopeWorld = editingContext;
-        const isLibrary = !scopeWorld || scopeWorld === 'standalone';
-        const ok = await modalConfirm({
-            title: isLibrary ? 'Delete character' : 'Remove from world',
-            message: isLibrary
-                ? `Delete "${char.name || charId}" from the library?`
-                : `Remove "${char.name || charId}" from "${scopeWorld}"? Library copy stays.`,
-            confirmText: isLibrary ? 'Delete' : 'Remove',
-            type: 'danger',
-        });
-        if (!ok) return;
         try {
-            let { res, data, txt } = await deleteCharacterRequest(scopeWorld);
-            if (data?.status === 'needs_resolve' && Array.isArray(data.links) && data.links.length) {
-                const worlds = data.links.map((l) => l.world_id).filter(Boolean).join(', ');
-                const purge = await modalConfirm({
-                    title: 'Linked in other worlds',
-                    message: `"${char.name || charId}" is linked in: ${worlds}. Purge those world copies, or decouple (freeze merged state locally)?`,
-                    confirmText: 'Purge world copies',
-                    cancelText: 'Decouple & delete library',
-                    type: 'danger',
-                });
-                const resolve = purge ? 'purge' : 'decouple';
-                ({ res, data, txt } = await deleteCharacterRequest(scopeWorld, resolve));
-            }
-            if (!res.ok) {
-                notify(data?.detail || txt || `Delete failed (${res.status})`, 'error');
+            const result = await deleteStudioCharacter({
+                apiBase: base,
+                worldId: editingContext,
+                charKey: charId,
+                label: char.name || charId,
+                confirm: modalConfirm,
+            });
+            if (result.cancelled) return;
+            if (!result.ok) {
+                notify(result.error, 'error');
                 return;
             }
-            notify(isLibrary ? 'Character deleted' : 'Removed from world', 'success');
+            notify(result.isLibrary ? 'Character deleted' : 'Removed from world', 'success');
             onDeleted?.();
         } catch (e) {
             notify(String(e), 'error');
@@ -666,32 +632,14 @@ export default function CharacterEditor({
             const saveKey = isNew ? key : charId;
 
             if (isNew && !isPersona && editingContext !== 'standalone') {
-                const libRes = await fetch(`${base}/api/studio/character/save`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        world_id: 'standalone',
-                        char_key: saveKey,
-                        character: body,
-                        is_override: false,
-                    }),
+                const linked = await saveStandaloneAndLink({
+                    apiBase: base,
+                    worldId: editingContext,
+                    charKey: saveKey,
+                    character: body,
                 });
-                if (!libRes.ok) {
-                    const t = await libRes.text();
-                    setSaveState(`err:${t}`);
-                    return false;
-                }
-                const linkRes = await fetch(`${base}/api/studio/character/link`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        world_id: editingContext,
-                        char_key: saveKey,
-                    }),
-                });
-                if (!linkRes.ok) {
-                    const t = await linkRes.text();
-                    setSaveState(`err:${t}`);
+                if (!linked.ok) {
+                    setSaveState(`err:${linked.errorText}`);
                     return false;
                 }
                 setSaveState('ok');
@@ -703,19 +651,14 @@ export default function CharacterEditor({
                 return true;
             }
 
-            const res = await fetch(`${base}/api/studio/character/save`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: editingContext,
-                    char_key: saveKey,
-                    character: body,
-                    is_override: false,
-                }),
+            const saved = await saveCharacterRecord({
+                apiBase: base,
+                worldId: editingContext,
+                charKey: saveKey,
+                character: body,
             });
-            if (!res.ok) {
-                const t = await res.text();
-                setSaveState(`err:${t}`);
+            if (!saved.ok) {
+                setSaveState(`err:${saved.errorText}`);
                 return false;
             }
             if (editingContext !== 'standalone') {
@@ -808,35 +751,21 @@ export default function CharacterEditor({
             const saveKey = isNew ? slugify(parsed.name) : charId;
 
             if (isNew && !isPersona && editingContext !== 'standalone') {
-                const libRes = await fetch(`${base}/api/studio/character/save`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        world_id: 'standalone',
-                        char_key: saveKey,
-                        character: parsed,
-                        is_override: false,
-                    }),
+                const linked = await saveStandaloneAndLink({
+                    apiBase: base,
+                    worldId: editingContext,
+                    charKey: saveKey,
+                    character: parsed,
                 });
-                if (!libRes.ok) throw new Error(await libRes.text());
-                const linkRes = await fetch(`${base}/api/studio/character/link`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ world_id: editingContext, char_key: saveKey }),
-                });
-                if (!linkRes.ok) throw new Error(await linkRes.text());
+                if (!linked.ok) throw new Error(linked.errorText);
             } else {
-                const res = await fetch(`${base}/api/studio/character/save`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        world_id: editingContext,
-                        char_key: saveKey,
-                        character: parsed,
-                        is_override: false,
-                    }),
+                const saved = await saveCharacterRecord({
+                    apiBase: base,
+                    worldId: editingContext,
+                    charKey: saveKey,
+                    character: parsed,
                 });
-                if (!res.ok) throw new Error(await res.text());
+                if (!saved.ok) throw new Error(saved.errorText);
             }
 
             setSaveState('ok');
@@ -1499,7 +1428,7 @@ export default function CharacterEditor({
                 <div hidden={mobilePanelHidden('identity')}>
                 <StudioPanelGroup
                     title="Hard rules"
-                    hint="The model must not break these."
+                    hint="Rules the referee must not break."
                     defaultOpen={false}
                 >
                     {String(char.name || '').trim() ? (
@@ -1515,10 +1444,30 @@ export default function CharacterEditor({
                     )}
                 </StudioPanelGroup>
 
+                <ScenariosEditor
+                    scenarios={(Array.isArray(char.starting_scenarios) ? char.starting_scenarios : []).map((row, i) => ({
+                        ...row,
+                        first_message: String(row?.first_message ?? row?.scenario ?? '').trim(),
+                        context: Object.prototype.hasOwnProperty.call(row || {}, 'context')
+                            ? String(row?.context || '').trim()
+                            : String(row?.scenario || '').trim(),
+                        _clientId: row?._clientId || `char-scenario-${i}`,
+                    }))}
+                    onChange={(rows) => setChar((c) => ({
+                        ...c,
+                        starting_scenarios: rows,
+                        scenario: '',
+                    }))}
+                    roster={[]}
+                    locations={[]}
+                    showCharacters={false}
+                    jsonTitle="Edit starting scenarios"
+                />
+
                 {!isGlobalContext ? (
                     <StudioPanelGroup
                         title="Presence and encounters"
-                        hint="Where this NPC belongs for occupancy inject (world play). Leave blank if they only appear via story."
+                        hint="Where they live or work so they can show up in world play. Leave blank if they only appear in the story."
                         defaultOpen={false}
                     >
                         <label className="et-studio-field">

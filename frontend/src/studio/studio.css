@@ -310,12 +310,12 @@
   .et-studio-nav-list button.et-studio-nav-item,
   .et-studio-nav-list .et-studio-nav-item {
       display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 0.15rem;
+      flex-direction: row;
+      align-items: center;
+      gap: 0.55rem;
       width: 100%;
       text-align: left;
-      padding: 0.62rem 0.7rem;
+      padding: 0.5rem 0.7rem;
       margin: 0;
       font-size: 0.92rem;
       color: var(--text-secondary);
@@ -328,6 +328,19 @@
       position: relative;
       box-shadow: none;
       transition: background 0.12s ease, color 0.12s ease;
+  }
+
+  .et-studio-nav-item__text {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.1rem;
+      min-width: 0;
+      flex: 1 1 auto;
+  }
+
+  .et-studio-nav-item .et-row__thumb {
+      flex-shrink: 0;
   }
 
   .et-studio-nav-list li:last-child .et-studio-nav-item {
@@ -1111,7 +1124,8 @@
       }
   }
 
-  .et-studio-stack__item .et-icon-action {
+  /* Align only the stack-entry remove (sibling of fields) with labeled inputs — not nested row actions. */
+  .et-studio-stack__item > .et-icon-action {
       margin-top: 1.15rem;
   }
 

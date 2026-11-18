@@ -1,4 +1,7 @@
-import { sanitizeStartingScenariosForSave } from './startingScenarios';
+import {
+    normalizeStartingScenarios,
+    sanitizeStartingScenariosForSave,
+} from './startingScenarios';
 import {
     agendasFromJson,
     deriveGoalsFromAgendas,
@@ -64,10 +67,13 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
             ? String(p.combat_behavior)
             : (prev.combat_behavior || ''),
         first_message: p.first_message != null ? String(p.first_message) : (prev.first_message || ''),
-        scenario: p.scenario != null ? String(p.scenario) : (prev.scenario || ''),
-        starting_scenarios: Array.isArray(p.starting_scenarios)
-            ? sanitizeStartingScenariosForSave(p.starting_scenarios)
-            : (prev.starting_scenarios || []),
+        scenario: '',
+        starting_scenarios: (() => {
+            if (Array.isArray(p.starting_scenarios) || p.scenario != null) {
+                return sanitizeStartingScenariosForSave(normalizeStartingScenarios(p));
+            }
+            return prev.starting_scenarios || [];
+        })(),
         mes_example: p.mes_example != null
             ? String(p.mes_example)
             : (p.example_dialogue != null ? String(p.example_dialogue) : (prev.mes_example || '')),
@@ -173,9 +179,14 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
                 .filter(Boolean);
         })(),
         first_message: String(c.first_message || '').trim() || undefined,
-        scenario: String(c.scenario || '').trim() || undefined,
+        scenario: undefined,
         starting_scenarios: (() => {
-            const rows = sanitizeStartingScenariosForSave(c.starting_scenarios);
+            const rows = sanitizeStartingScenariosForSave(
+                normalizeStartingScenarios({
+                    starting_scenarios: c.starting_scenarios,
+                    scenario: c.scenario,
+                }),
+            );
             return rows.length ? rows : undefined;
         })(),
         mes_example: c.mes_example || undefined,

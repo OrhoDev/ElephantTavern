@@ -95,7 +95,7 @@ export default function HardRulesEditor({ hardRules, onChange }) {
     return (
         <StudioPanelGroup
             title="Hard rules"
-            hint="Enforceable world constraints for the referee. Not lore. Max 300 characters each."
+            hint="Rules the referee must not break. Not lore. Max 300 characters each."
             defaultOpen={false}
             trail={count ? String(count) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit hard_rules.json" />}

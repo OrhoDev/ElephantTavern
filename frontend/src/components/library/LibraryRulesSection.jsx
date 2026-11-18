@@ -12,6 +12,7 @@ function newDraftRow() {
 export default function LibraryRulesSection({
     apiBase,
     title = 'Rules',
+    description = '',
     scope,
     scopeKey,
     worldId = '',
@@ -135,10 +136,12 @@ export default function LibraryRulesSection({
     if (!String(scopeKey || '').trim()) return null;
 
     const head = String(title || '').trim();
+    const desc = String(description || '').trim();
 
     return (
         <div className="et-library-rules">
             {head ? <div className="et-library-rules__head">{head}</div> : null}
+            {desc ? <p className="et-library-rules__desc">{desc}</p> : null}
             {scopeId == null ? (
                 <p className="wing-muted et-library-rules__hint">
                     Could not open rules. Check the name.

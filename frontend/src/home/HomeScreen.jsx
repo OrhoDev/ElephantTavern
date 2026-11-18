@@ -20,6 +20,8 @@ import { buildQuickTalkOverrides } from '../utils/playLaunch';
 import { persistTalkLaunch } from '../utils/talkPrefs';
 import { promptAndScanImportedChats } from '../utils/importMemoryScan';
 import EtInlineSpinner from '../components/ui/EtInlineSpinner';
+import { initialsFromLabel } from '../utils/initials';
+import { deleteStudioCharacter } from '../studio/utils/characterRecords';
 
 function viewAllLabel(total, previewCount) {
     const n = Number(total) || 0;
@@ -158,23 +160,72 @@ function characterDmCardTitles(chat) {
     return { rpName: raw, charName };
 }
 
+function formatSessionUpdatedAt(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const then = new Date(s);
+    if (Number.isNaN(then.getTime())) return '';
+    const now = Date.now();
+    const diffMs = Math.max(0, now - then.getTime());
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'Just now';
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return 'Yesterday';
+    if (days < 7) return `${days}d ago`;
+    try {
+        return then.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    } catch {
+        return '';
+    }
+}
+
+function sessionCardPersona(chat) {
+    return String(chat?.user_character_label || chat?.user_character || '').trim();
+}
+
+/** Shelf meta: one identity signal + when. Keep it short for phone cards. */
+function sessionCardMetaParts(chat, { includeTarget = false } = {}) {
+    const parts = [];
+    if (includeTarget) {
+        const target = String(chat?.target_character_name || '').trim();
+        if (target) parts.push(target);
+    } else {
+        const scene = String(chat?.scene || '').trim();
+        const persona = sessionCardPersona(chat);
+        if (scene && scene.toLowerCase() !== 'open scene') {
+            parts.push(scene);
+        } else if (persona) {
+            parts.push(persona);
+        }
+    }
+    const when = formatSessionUpdatedAt(chat?.updated_at);
+    if (when) parts.push(when);
+    if (chat?.demo) parts.push('Demo');
+    return parts;
+}
+
 function renderSessionCardInfo(chat) {
     if (isCharacterDmSession(chat)) {
         const { rpName, charName } = characterDmCardTitles(chat);
+        const meta = sessionCardMetaParts(
+            { ...chat, target_character_name: charName || chat?.target_character_name },
+            { includeTarget: true },
+        ).join(', ');
         return (
             <div className="et-home-card__info">
                 <span className="et-home-card__title">{rpName}</span>
-                {charName ? <span className="et-home-card__meta">{charName}</span> : null}
+                {meta ? <span className="et-home-card__meta">{meta}</span> : null}
             </div>
         );
     }
+    const meta = sessionCardMetaParts(chat).join(', ');
     return (
         <div className="et-home-card__info">
             <span className="et-home-card__title">{chat.title}</span>
-            <span className="et-home-card__meta">
-                {displayWorldSlug(chat.world)}
-                {chat.demo ? ', Demo' : ''}
-            </span>
+            {meta ? <span className="et-home-card__meta">{meta}</span> : null}
         </div>
     );
 }
@@ -186,9 +237,12 @@ function worldCardCharacterLabel(count) {
 
 function sessionCardMonogram(chat) {
     if (isCharacterDmSession(chat)) {
-        return String(chat?.title || '?').substring(0, 2).toUpperCase();
+        const { rpName, charName } = characterDmCardTitles(chat);
+        return initialsFromLabel(charName || rpName || chat?.title);
     }
-    return String(chat?.user_character || chat?.title || '?').substring(0, 2).toUpperCase();
+    return initialsFromLabel(
+        chat?.user_character_label || chat?.user_character || chat?.title,
+    );
 }
 
 function resolveSessionCardPortrait(chat, catalog, apiBase) {
@@ -483,13 +537,7 @@ function HomeScreen({
         const portrait = catalogPersonaImageUrl(p, apiBase);
         const key = `${p.world_id}::${p.char_key}`;
         const isLaunching = launchingKey === key;
-        const initials =
-            p.name
-                ?.split(' ')
-                .map((n) => n[0])
-                .join('')
-                .substring(0, 2)
-                .toUpperCase() || '?';
+        const initials = initialsFromLabel(p.name);
         return (
             <HomeCardButton
                 key={key}
@@ -771,56 +819,21 @@ function HomeScreen({
                 const charKey = String(persona?.char_key || persona?.char_id || '').trim();
                 if (!charKey) return;
                 const scopeWorld = String(persona?.world_id || '').trim() || 'standalone';
-                const isLibrary = !scopeWorld || scopeWorld === 'standalone';
                 const label = String(persona?.name || charKey).trim() || charKey;
-                const ok = await modalConfirm({
-                    title: isLibrary ? 'Delete character' : 'Remove from world',
-                    message: isLibrary
-                        ? `Delete "${label}" from the library?`
-                        : `Remove "${label}" from "${scopeWorld}"? Library copy stays.`,
-                    confirmText: isLibrary ? 'Delete' : 'Remove',
-                    type: 'danger',
-                });
-                if (!ok) return;
-
-                const deleteRequest = async (resolve) => {
-                    const res = await fetch(`${apiBase}/api/studio/character/delete`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            world_id: scopeWorld,
-                            char_key: charKey,
-                            ...(resolve ? { resolve } : {}),
-                        }),
-                    });
-                    const txt = await res.text();
-                    let data = {};
-                    try {
-                        data = JSON.parse(txt);
-                    } catch {
-                        data = { detail: txt };
-                    }
-                    return { res, data, txt };
-                };
-
                 try {
-                    let { res, data, txt } = await deleteRequest();
-                    if (data?.status === 'needs_resolve' && Array.isArray(data.links) && data.links.length) {
-                        const worlds = data.links.map((l) => l.world_id).filter(Boolean).join(', ');
-                        const purge = await modalConfirm({
-                            title: 'Linked in other worlds',
-                            message: `"${label}" is linked in: ${worlds}. Purge those world copies, or decouple (freeze merged state locally)?`,
-                            confirmText: 'Purge world copies',
-                            cancelText: 'Decouple & delete library',
-                            type: 'danger',
-                        });
-                        ({ res, data, txt } = await deleteRequest(purge ? 'purge' : 'decouple'));
-                    }
-                    if (!res.ok) {
-                        notify(data?.detail || txt || `Delete failed (${res.status})`, 'error');
+                    const result = await deleteStudioCharacter({
+                        apiBase,
+                        worldId: scopeWorld,
+                        charKey,
+                        label,
+                        confirm: modalConfirm,
+                    });
+                    if (result.cancelled) return;
+                    if (!result.ok) {
+                        notify(result.error, 'error');
                         return;
                     }
-                    notify(isLibrary ? 'Character deleted' : 'Removed from world', 'success');
+                    notify(result.isLibrary ? 'Character deleted' : 'Removed from world', 'success');
                     await fetchCatalog();
                 } catch (e) {
                     notify(String(e?.message || e || 'Delete failed'), 'error');
@@ -912,7 +925,9 @@ function HomeScreen({
                 session_id: sid,
                 title: String(s?.label || s?.scene || sid),
                 world: String(s?.world || ''),
+                scene: String(s?.scene || '').trim(),
                 user_character: String(s?.user_character || ''),
+                user_character_label: String(s?.user_character_label || '').trim(),
                 chat_mode: String(s?.chat_mode || ''),
                 target_character_id: String(s?.target_character_id || ''),
                 target_character_name: String(s?.target_character_name || ''),

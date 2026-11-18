@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import HomeSessionCardShell from './HomeSessionCardMenu';
 import HomeBrowseModal from './HomeBrowseModal';
+import { initialsFromLabel } from '../utils/initials';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 
 function catalogPersonaImageUrl(persona, apiBase) {
@@ -120,13 +121,7 @@ export default function CharacterBrowseModal({
     const renderItem = useCallback(
         (p, key) => {
             const portrait = catalogPersonaImageUrl(p, apiBase);
-            const initials =
-                p.name
-                    ?.split(' ')
-                    .map((n) => n[0])
-                    .join('')
-                    .substring(0, 2)
-                    .toUpperCase() || '?';
+            const initials = initialsFromLabel(p.name);
             const menuItems = [];
             if (onEdit) {
                 menuItems.push({

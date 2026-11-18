@@ -13,6 +13,7 @@ import EntityTriggersEditor from './components/EntityTriggersEditor';
 import WorldSimulationPanel, { WorldLoreLayersPanel, simulationFromConfig, configPatchFromSimulation } from './components/WorldSimulationPanel';
 import ArchitectJsonImportBar, { JsonToggleButton, JsonEditorPane } from './components/JsonPasteImport';
 import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
+import { linkCharacter, saveCharacterRecord } from './utils/characterRecords';
 import ArchitectPendingPanel from './components/ArchitectPendingPanel';
 import StudioBanner from './components/StudioBanner';
 import StudioIntegrityBanner from './components/StudioIntegrityBanner';
@@ -45,6 +46,7 @@ import CoverUpload from './components/CoverUpload';
 import CustomSelect from '../components/ui/CustomSelect';
 import { Icons } from '../components/ui/Icons';
 import { EtRow, EtRowItem, EtRowLine, EtRowList } from '../components/ui/EtRow';
+import StudioCharacterRow from './components/StudioCharacterRow';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import StudioMobileSectionNav from './StudioMobileSectionNav';
 
@@ -222,6 +224,10 @@ export default function WorldEditor({
         setSecretRows(normalizeSecretFormRows(d.secrets));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
+            first_message: String(row?.first_message || row?.scenario || row?.opening || '').trim(),
+            context: Object.prototype.hasOwnProperty.call(row || {}, 'context')
+                ? String(row?.context || '').trim()
+                : String(row?.scenario || row?.scene || '').trim(),
             location: String(row?.location || '').trim(),
             characters: normalizeScenarioCharacters(row?.characters),
             _clientId: row?._clientId || `scenario-loaded-${i}`,
@@ -819,25 +825,21 @@ export default function WorldEditor({
                 .replace(/[^a-z0-9]+/g, '_')
                 .replace(/^_|_$/g, '');
             if (!key) continue;
-            const saveRes = await fetch(`${base}/api/studio/character/save`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_id: 'standalone',
-                    char_key: key,
-                    is_override: false,
-                    character: {
-                        type: 'character',
-                        name: row.name,
-                        appearance: row.appearance || '',
-                        personality: row.personality || '',
-                        speech_style: row.speaking_style || '',
-                        background: row.background || '',
-                    },
-                }),
+            const saved = await saveCharacterRecord({
+                apiBase: base,
+                worldId: 'standalone',
+                charKey: key,
+                character: {
+                    type: 'character',
+                    name: row.name,
+                    appearance: row.appearance || '',
+                    personality: row.personality || '',
+                    speech_style: row.speaking_style || '',
+                    background: row.background || '',
+                },
             });
-            if (!saveRes.ok) {
-                if (!silent) notify?.(await saveRes.text() || `Could not save character ${row.name}`, 'error');
+            if (!saved.ok) {
+                if (!silent) notify?.(saved.errorText || `Could not save character ${row.name}`, 'error');
                 return false;
             }
             if (!castIds.includes(key)) castIds.push(key);
@@ -858,13 +860,9 @@ export default function WorldEditor({
         }
         for (const cid of castIds) {
             if (!baseline.worldCharIds.includes(cid)) {
-                const res = await fetch(`${base}/api/studio/character/link`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ world_id: wid, char_key: cid }),
-                });
-                if (!res.ok) {
-                    if (!silent) notify?.(await res.text() || `Could not link character ${cid}`, 'error');
+                const linked = await linkCharacter({ apiBase: base, worldId: wid, charKey: cid });
+                if (!linked.ok) {
+                    if (!silent) notify?.(linked.errorText || `Could not link character ${cid}`, 'error');
                     return false;
                 }
             }
@@ -1657,40 +1655,52 @@ export default function WorldEditor({
                                     const charLint = lintIssuesForChar(c.char_id);
                                     const charLintErr = charLint.filter((i) => i.severity === 'error');
                                     return (
-                                        <EtRowItem key={c.char_id}>
-                                            <EtRow
-                                                actions={(
-                                                    <>
-                                                        <GhostButton
-                                                            className="et-icon-action"
-                                                            onClick={() => onSelectCharacter(worldId, c.char_id)}
-                                                            title="Edit character"
-                                                            aria-label="Edit character"
-                                                        >
-                                                            <Icons.Edit aria-hidden />
-                                                        </GhostButton>
-                                                        <GhostButton
-                                                            className="et-icon-action et-icon-action--remove"
-                                                            onClick={() => handleUnlinkCharacter(c.char_id)}
-                                                            title="Remove from world"
-                                                            aria-label="Remove from world"
-                                                        >
-                                                            <Icons.Trash aria-hidden />
-                                                        </GhostButton>
-                                                    </>
-                                                )}
-                                            >
+                                        <StudioCharacterRow
+                                            key={c.char_id}
+                                            entry={c}
+                                            name={c.name}
+                                            apiBase={base}
+                                            worldId={worldId}
+                                            titleAttr={charLintErr.map((i) => i.message).join('\n')}
+                                            onClick={() => onSelectCharacter(worldId, c.char_id)}
+                                            actions={(
+                                                <>
+                                                    <GhostButton
+                                                        className="et-icon-action"
+                                                        onClick={() => onSelectCharacter(worldId, c.char_id)}
+                                                        title="Edit character"
+                                                        aria-label="Edit character"
+                                                    >
+                                                        <Icons.Edit aria-hidden />
+                                                    </GhostButton>
+                                                    <GhostButton
+                                                        className="et-icon-action et-icon-action--remove"
+                                                        onClick={() => handleUnlinkCharacter(c.char_id)}
+                                                        title="Remove from world"
+                                                        aria-label="Remove from world"
+                                                    >
+                                                        <Icons.Trash aria-hidden />
+                                                    </GhostButton>
+                                                </>
+                                            )}
+                                        >
+                                            <div className="et-row__line">
                                                 <span
                                                     className="et-row__title"
                                                     title={charLintErr.map((i) => i.message).join('\n')}
                                                 >
                                                     {c.name}
                                                     {charLintErr.length ? (
-                                                        <span className="et-studio-lint-warn" title={charLintErr.map((i) => i.message).join('\n')}>!</span>
+                                                        <span
+                                                            className="et-studio-lint-warn"
+                                                            title={charLintErr.map((i) => i.message).join('\n')}
+                                                        >
+                                                            !
+                                                        </span>
                                                     ) : null}
                                                 </span>
-                                            </EtRow>
-                                        </EtRowItem>
+                                            </div>
+                                        </StudioCharacterRow>
                                     );
                                 })}
                             </EtRowList>
@@ -2114,6 +2124,8 @@ export default function WorldEditor({
                     onChange={(rows) => { setScenarioRows(rows); onDirtyChange?.(true); }}
                     roster={inWorldChars}
                     locations={locationRows}
+                    apiBase={base}
+                    worldId={worldId}
                 />
 
                 <HardRulesEditor

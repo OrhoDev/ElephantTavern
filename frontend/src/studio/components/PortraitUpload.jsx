@@ -1,5 +1,6 @@
 import { Icons } from '../../components/ui/Icons';
 import { useNotifications } from '../../context/NotificationContext';
+import { initialsFromLabel } from '../../utils/initials';
 
 function sanitizedPortraitRaw(raw) {
     const s = String(raw || '').trim();
@@ -17,12 +18,7 @@ export default function PortraitUpload({
     onPortraitSaved,
 }) {
     const { notify } = useNotifications();
-    const initials = (name || '?')
-        .split(/\s+/)
-        .map((s) => s[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase();
+    const initials = initialsFromLabel(name);
 
     const raw = sanitizedPortraitRaw(portraitUrl);
     const src =

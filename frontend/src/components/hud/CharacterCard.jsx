@@ -11,6 +11,7 @@ import {
     SegmentedMeter,
     statsForDisplay,
 } from './characterSheetUi';
+import { shouldDimResourceMeter } from '../../utils/combatVitals';
 
 import { API_BASE } from '../../utils/apiBase';
 import AnalystPendingMark, { analystPendingSurfaceClass } from '../play/AnalystPendingMark';
@@ -75,7 +76,7 @@ export default function CharacterCard({
     systemMath = null,
     onSelect = null,
     isSelected = false,
-    /** When true (combat / direct edit), every meter stays full opacity. */
+    /** When true (combat), every meter stays full opacity. */
     vitalsForceBright = false,
     /** Soft pulse when this cast member just spoke/acted. */
     isActiveSpeaker = false,
@@ -241,7 +242,6 @@ export default function CharacterCard({
                         const current = stats[res.key];
                         const max = stats[res.max_key];
                         if (current === undefined || max === undefined) return null;
-                        const atMax = Number(current) >= Number(max);
                         return (
                             <SegmentedMeter
                                 key={res.key}
@@ -253,7 +253,11 @@ export default function CharacterCard({
                                 onCommit={handleStat}
                                 godMode={godMode && !!onPatch}
                                 dense={isCompact}
-                                dimmed={!vitalsForceBright && atMax}
+                                dimmed={shouldDimResourceMeter({
+                                    forceBright: vitalsForceBright,
+                                    current,
+                                    max,
+                                })}
                             />
                         );
                     })}

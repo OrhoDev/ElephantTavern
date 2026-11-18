@@ -117,7 +117,7 @@ export default function SecretsEditor({ secrets, onChange }) {
     return (
         <StudioPanelGroup
             title="Secrets"
-            hint="Private facts for NPC intent."
+            hint="Private facts this character knows. Used for their intent, not spoken aloud."
             defaultOpen={false}
             trail={secrets?.length ? String(secrets.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit secrets JSON" />}
