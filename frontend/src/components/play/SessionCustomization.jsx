@@ -8,6 +8,13 @@ import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
 import { isHostBrowser } from '../../utils/pairToken';
 import { loadTtsSettings } from '../../utils/speakNarration';
+import { useSession } from '../../context/SessionProvider';
+import SystemsToggleGrid from './SystemsToggleGrid';
+import {
+    ADAPTIVE_SYSTEMS,
+    DM_SYSTEMS,
+    supplementalSystemsPatch,
+} from '../../utils/playProfile';
 
 const TIME_PRESETS = [
     { label: 'Frozen (clock off)', value: 'off' },
@@ -58,7 +65,10 @@ export default function SessionCustomization({
     phoneLookOnly = false,
 }) {
     const { notify } = useNotifications();
+    const { setSessionSystems, setUseInventory } = useSession();
     const [prefs, setPrefs] = useState(null);
+    const [systems, setSystems] = useState(() => ({ ...ADAPTIVE_SYSTEMS }));
+    const [characterDm, setCharacterDm] = useState(false);
     const [timeMode, setTimeMode] = useState('pause');
     const [customMinutes, setCustomMinutes] = useState('0');
     const [sceneDraft, setSceneDraft] = useState(scene || '');
@@ -83,12 +93,25 @@ export default function SessionCustomization({
     });
     const hasFetchedRef = useRef(false);
 
+    const applySystemsFromResponse = useCallback((d) => {
+        const next = d?.systems || d?.prefs?.systems;
+        if (!next || typeof next !== 'object') return;
+        const dm = Boolean(d?.prefs?.character_dm);
+        if (typeof d?.prefs?.character_dm === 'boolean') setCharacterDm(dm);
+        const base = dm ? DM_SYSTEMS : ADAPTIVE_SYSTEMS;
+        const merged = { ...base, ...next };
+        setSystems(merged);
+        setSessionSystems?.(merged);
+        if (typeof next.inventory === 'boolean') setUseInventory?.(next.inventory);
+    }, [setSessionSystems, setUseInventory]);
+
     const loadPrefs = useCallback(() => {
         fetch(`${API_BASE}/api/session/play_prefs`)
             .then((r) => r.json())
             .then((d) => {
                 if (d.prefs) {
                     setPrefs(d.prefs);
+                    setCharacterDm(Boolean(d.prefs.character_dm));
                     setSceneDraft(d.prefs.scene || scene || '');
                     const mode = timeModeFromPrefs(d.prefs);
                     setTimeMode(mode);
@@ -100,9 +123,10 @@ export default function SessionCustomization({
                     onChronoChangeRef.current?.(d.chrono || chronoState);
                     onSessionPrefsChangeRef.current?.(d.session_prefs || d.prefs);
                 }
+                applySystemsFromResponse(d);
             })
             .catch(() => {});
-    }, [scene, chronoState]);
+    }, [scene, chronoState, applySystemsFromResponse]);
 
     useEffect(() => {
         if (hasFetchedRef.current) return;
@@ -122,7 +146,12 @@ export default function SessionCustomization({
         })
             .then((r) => r.json())
             .then((d) => {
-                if (d.prefs) setPrefs(d.prefs);
+                if (d.prefs) {
+                    setPrefs(d.prefs);
+                    if (typeof d.prefs.character_dm === 'boolean') {
+                        setCharacterDm(d.prefs.character_dm);
+                    }
+                }
                 if (d.scene != null) onSceneChangeRef.current?.(d.scene);
                 if (d.scene_display != null || d.prefs?.scene_display != null) {
                     onSceneDisplayChangeRef.current?.(
@@ -131,9 +160,10 @@ export default function SessionCustomization({
                 }
                 if (d.chrono) onChronoChangeRef.current?.(d.chrono);
                 if (d.session_prefs) onSessionPrefsChangeRef.current?.(d.session_prefs);
+                applySystemsFromResponse(d);
             })
             .catch(() => {});
-    }, []);
+    }, [applySystemsFromResponse]);
 
     const pushPatch = useCallback(
         (patch, { immediate = false } = {}) => {
@@ -146,6 +176,25 @@ export default function SessionCustomization({
         },
         [commitPatch],
     );
+
+    const toggleLiveSystem = useCallback((key) => {
+        setSystems((prev) => {
+            const next = { ...prev, [key]: !prev[key] };
+            if (next.analyst_strict) {
+                next.analyst = true;
+                next.analyst_fast_path = false;
+            }
+            if (key === 'analyst_fast_path' && next.analyst_fast_path) {
+                next.analyst_strict = false;
+            }
+            if (key === 'inventory' && !next.inventory) {
+                next.inventory_emergent = false;
+            }
+            if (characterDm) next.encounters = false;
+            pushPatch({ systems: supplementalSystemsPatch(next) }, { immediate: true });
+            return next;
+        });
+    }, [characterDm, pushPatch]);
 
     const applyTimeMode = (mode) => {
         setTimeMode(mode);
@@ -238,9 +287,30 @@ export default function SessionCustomization({
         notify('World time pace saved', 'success');
     };
 
+    const setLiveSystemNumber = useCallback((key, n) => {
+        setSystems((prev) => {
+            const next = { ...prev, [key]: n };
+            pushPatch({ systems: supplementalSystemsPatch(next) }, { immediate: true });
+            return next;
+        });
+    }, [pushPatch]);
+
+    const systemsSection = (
+        <section className="wing-custom-section">
+            <div className="hud-audio-label">Systems</div>
+            <SystemsToggleGrid
+                systems={systems}
+                onToggle={toggleLiveSystem}
+                showEncounters={!characterDm}
+                onNumberChange={!characterDm ? setLiveSystemNumber : null}
+            />
+        </section>
+    );
+
     if (phoneLookOnly) {
         return (
             <div className="wing-custom-stack wing-custom-stack--phone-look">
+                {systemsSection}
                 <section className="wing-custom-section">
                     <div className="hud-audio-label">Scene</div>
                     <input
@@ -372,6 +442,9 @@ export default function SessionCustomization({
 
     return (
         <div className="wing-custom-stack">
+            <WingSection id="systems" title="Systems" defaultOpen={false}>
+                {systemsSection}
+            </WingSection>
             <WingSection id="atmosphere" title="Atmosphere">
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Scene</div>

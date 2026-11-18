@@ -338,7 +338,12 @@ def get_session_play_prefs():
     ctx = GAME_SESSION.get("context")
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
-    return {"status": "ok", "prefs": _play_prefs_from_context(ctx)}
+    prefs = _play_prefs_from_context(ctx)
+    return {
+        "status": "ok",
+        "prefs": prefs,
+        "systems": prefs.get("systems") or {},
+    }
 
 
 class SessionPinsBody(BaseModel):
@@ -424,6 +429,7 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
                 body.lock_time,
                 body.lock_location,
                 body.advance_chrono_phase,
+                body.systems,
             )
         )
         _apply_play_prefs_patch(ctx, body)
@@ -474,6 +480,7 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
             "scene_display": prefs.get("scene_display") or prefs["scene"],
             "chrono": ctx.get("chrono") or {},
             "session_prefs": ctx.get("session_prefs") or {},
+            "systems": prefs.get("systems") or ctx.get("systems") or {},
         }
     finally:
         release_session_mutation()

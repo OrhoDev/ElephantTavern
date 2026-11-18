@@ -5,7 +5,9 @@ import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import ModalCloseButton from '../components/ui/ModalCloseButton';
 import LibraryRulesSection from '../components/library/LibraryRulesSection';
+import SystemsToggleGrid from '../components/play/SystemsToggleGrid';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
+import { initialsFromLabel } from '../utils/initials';
 import { resolvePortraitUrl } from '../utils/portraitUrl';
 import { normalizeStartingScenarios } from '../studio/utils/startingScenarios';
 import {
@@ -407,13 +409,24 @@ export default function DeploymentPanel({
     };
 
     /**
-     * The scenario actually sent to init. Presets are referenced by key rather
-     * than copied into the textarea, so the panel never shows the same prose twice.
+     * Opening / oil sent to init. Presets are referenced by key rather than
+     * copied into the textarea, so the panel never shows the same prose twice.
+     * Custom text fills both (write-my-own stays a single field).
      */
-    const effectiveScenario = useMemo(() => {
-        if (selectedScenarioKey === 'custom') return String(startingScenario || '').trim();
+    const effectiveScenarioParts = useMemo(() => {
+        if (selectedScenarioKey === 'custom') {
+            const text = String(startingScenario || '').trim();
+            return { opening: text, context: text };
+        }
         const preset = (activeScenarioPresets || [])[Number(selectedScenarioKey)];
-        return String(preset?.scenario || '').trim();
+        if (!preset) return { opening: '', context: '' };
+        const opening = String(
+            preset.first_message || preset.opening || preset.scenario || '',
+        ).trim();
+        const context = Object.prototype.hasOwnProperty.call(preset, 'context')
+            ? String(preset.context || '').trim()
+            : String(preset.scenario || opening).trim();
+        return { opening, context };
     }, [selectedScenarioKey, startingScenario, activeScenarioPresets]);
 
     const characterDmTargetKey = useMemo(
@@ -422,7 +435,9 @@ export default function DeploymentPanel({
     );
 
     const applyScenarioPresets = (presets) => {
-        const rows = Array.isArray(presets) ? presets.filter((p) => p?.scenario) : [];
+        const rows = Array.isArray(presets)
+            ? presets.filter((p) => p?.first_message || p?.context || p?.scenario)
+            : [];
         setCharacterScenarios(rows);
         setStartingScenario('');
         setSelectedScenarioKey('custom');
@@ -562,10 +577,14 @@ export default function DeploymentPanel({
         // User Starting characters + scenario cast, de-duped. Scenario select must not
         // wipe earlier picks; both lists are combined only when Play runs.
         const npcKeys = [...new Set([...userNpcKeys, ...scenarioNpcKeys])];
-        const scenarioText = effectiveScenario;
+        const { opening: scenarioOpening, context: scenarioContext } = effectiveScenarioParts;
         const sceneText = (selectedStructuredLocation || scene).trim() || 'Open scene';
         const scenarioPatch = {
             scene: sceneText,
+        };
+        const scenarioLaunchFields = {
+            starting_opening: scenarioOpening,
+            starting_scenario: scenarioContext,
         };
 
         if (pcSource === 'world_character' && selectedPc) {
@@ -589,7 +608,7 @@ export default function DeploymentPanel({
                         ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
                     }
                     : { chapters_enabled: false }),
-                ...(scenarioText ? { starting_scenario: scenarioText } : {}),
+                ...scenarioLaunchFields,
                 ...(authorNote.trim() ? { author_note: authorNote.trim() } : {}),
                 ...(dmName.trim() ? { session_label: dmName.trim() } : {}),
                 use_inventory: Boolean(systems.inventory),
@@ -623,7 +642,7 @@ export default function DeploymentPanel({
                     ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
                 }
                 : { chapters_enabled: false }),
-            ...(scenarioText ? { starting_scenario: scenarioText } : {}),
+            ...scenarioLaunchFields,
             ...(authorNote.trim() ? { author_note: authorNote.trim() } : {}),
             ...(dmName.trim() ? { session_label: dmName.trim() } : {}),
             use_inventory: Boolean(systems.inventory),
@@ -645,7 +664,7 @@ export default function DeploymentPanel({
         const playerKey = selectedPersonaKey || slugifyPersonaName(trimmedPlayerName);
         if (!playerKey || ['you', 'player'].includes(playerKey)) return;
         const locationText = (selectedStructuredLocation || location).trim() || 'Open scene';
-        const scenarioText = effectiveScenario;
+        const { opening: scenarioOpening, context: scenarioContext } = effectiveScenarioParts;
         const label = String(dmLabelOverride || dmName.trim() || `${charLabel(persona)}, chat`).trim();
         const dmSystems = { ...DM_SYSTEMS, ...systems, encounters: false };
         const overrides = {
@@ -664,7 +683,8 @@ export default function DeploymentPanel({
                     ...(chapterName.trim() ? { start_chapter_name: chapterName.trim() } : {}),
                 }
                 : { chapters_enabled: false }),
-            ...(scenarioText ? { starting_scenario: scenarioText } : {}),
+            starting_opening: scenarioOpening,
+            starting_scenario: scenarioContext,
             ...(authorNote.trim() ? { author_note: authorNote.trim() } : {}),
             session_label: label,
             use_inventory: Boolean(dmSystems.inventory),
@@ -756,15 +776,8 @@ export default function DeploymentPanel({
     const toggleSystem = (key) => {
         setSystems((prev) => {
             const next = { ...prev, [key]: !prev[key] };
-            if (key === 'referenced_entities' && !next.referenced_entities) {
-                next.referenced_entities_semantic = false;
-            }
             if (next.analyst_strict) {
                 next.analyst = true;
-                next.analyst_fast_path = false;
-            }
-            if (key === 'analyst' && !next.analyst) {
-                next.analyst_strict = false;
                 next.analyst_fast_path = false;
             }
             if (key === 'analyst_fast_path' && next.analyst_fast_path) {
@@ -898,6 +911,9 @@ export default function DeploymentPanel({
                             const active = selectedScenarioKey === key;
                             const cast = Array.isArray(preset.characters) ? preset.characters.filter(Boolean) : [];
                             const loc = String(preset.location || '').trim();
+                            const openingPreview = String(
+                                preset.first_message || preset.opening || preset.scenario || '',
+                            ).trim();
                             return (
                                 <GhostButton
                                     key={key}
@@ -907,7 +923,9 @@ export default function DeploymentPanel({
                                     onClick={() => selectScenarioKey(key)}
                                 >
                                     <span className="et-home-deploy-row__main">{preset.title}</span>
-                                    <span className="et-home-deploy-row__sub et-home-deploy-row__opening">{preset.scenario}</span>
+                                    {openingPreview ? (
+                                        <span className="et-home-deploy-row__sub et-home-deploy-row__opening">{openingPreview}</span>
+                                    ) : null}
                                     {loc ? (
                                         <span className="et-home-deploy-row__meta">Location: {loc}</span>
                                     ) : null}
@@ -1087,120 +1105,30 @@ export default function DeploymentPanel({
                         Reset to defaults
                     </GhostButton>
                 ) : null}
-                <div className="et-home-deploy-systems__grid">
-                <label><input type="checkbox" checked={!!systems.inventory} onChange={() => toggleSystem('inventory')} /> Inventory</label>
-                <label
-                    title="Session-only props when Studio has no matching item (still catalog-first)."
-                >
-                    <input
-                        type="checkbox"
-                        checked={!!systems.inventory_emergent}
-                        onChange={() => toggleSystem('inventory_emergent')}
-                        disabled={!systems.inventory}
-                    />
-                    {' '}
-                    Emergent items
-                </label>
-                <label><input type="checkbox" checked={!!systems.techniques} onChange={() => toggleSystem('techniques')} /> Techniques</label>
-                <label><input type="checkbox" checked={!!systems.npc_intent} onChange={() => toggleSystem('npc_intent')} /> NPC intent</label>
-                <label><input type="checkbox" checked={!!systems.rules_validation} onChange={() => toggleSystem('rules_validation')} /> Rules validation</label>
-                <label><input type="checkbox" checked={!!systems.analyst} onChange={() => toggleSystem('analyst')} /> Analyst</label>
-                    <label title="Wait for the database write before the turn unlocks. Slower, tighter.">
-                        <input
-                            type="checkbox"
-                            checked={!!systems.analyst_strict}
-                            onChange={() => toggleSystem('analyst_strict')}
-                            disabled={!systems.analyst}
-                        />
-                        {' '}
-                        Strict state commit
-                    </label>
-                    <label title="Opt-in: skip Analyst only for short, action-free turns">
-                        <input
-                            type="checkbox"
-                            checked={!!systems.analyst_fast_path}
-                            onChange={() => toggleSystem('analyst_fast_path')}
-                            disabled={!systems.analyst || !!systems.analyst_strict}
-                        />
-                        {' '}
-                        Analyst fast gate
-                    </label>
-                <label><input type="checkbox" checked={!!systems.memory} onChange={() => toggleSystem('memory')} /> Memory</label>
-                <label title="After each scene, offer a few next lines. Extra model call. Not world state.">
-                    <input type="checkbox" checked={!!systems.story_choices} onChange={() => toggleSystem('story_choices')} />
-                    {' '}
-                    Story choices
-                </label>
-                <label title="A quiet plan before narration. Extra model call. Not world state.">
-                    <input type="checkbox" checked={!!systems.scene_plan} onChange={() => toggleSystem('scene_plan')} />
-                    {' '}
-                    Scene plan
-                </label>
-                <label title="Python facts and legal social tags. The narrator still picks the take, including ignore.">
-                    <input type="checkbox" checked={!!systems.social_stage} onChange={() => toggleSystem('social_stage')} />
-                    {' '}
-                    Social stage
-                </label>
-                    {scope === 'world' ? (
-                    <label title="Authored characters placed at a location join the scene when you arrive">
-                        <input type="checkbox" checked={!!systems.encounters} onChange={() => toggleSystem('encounters')} />
-                        {' '}
-                        Encounters
-                    </label>
-                    ) : null}
-                    {scope === 'world' && systems.encounters ? (
-                        <>
-                            <label className="et-home-deploy-systems__number" title="Cap how many authored locals may arrive per site change">
-                                Max arrivals
-                                <input
-                                    type="number"
-                                    min={0}
-                                    className="et-home-deploy-search"
-                                    value={systems.encounter_max_arrivals ?? 2}
-                                    onChange={(e) => {
-                                        const n = Math.max(0, parseInt(e.target.value, 10) || 0);
-                                        setSystems((prev) => ({ ...prev, encounter_max_arrivals: n }));
-                                    }}
-                                />
-                            </label>
-                            <label className="et-home-deploy-systems__number" title="Turns before the same site can spawn again">
-                                Encounter cooldown
-                                <input
-                                    type="number"
-                                    min={0}
-                                    className="et-home-deploy-search"
-                                    value={systems.encounter_cooldown_turns ?? 8}
-                                    onChange={(e) => {
-                                        const n = Math.max(0, parseInt(e.target.value, 10) || 0);
-                                        setSystems((prev) => ({ ...prev, encounter_cooldown_turns: n }));
-                                    }}
-                                />
-                            </label>
-                        </>
-                    ) : null}
-                <label><input type="checkbox" checked={!!systems.referenced_entities} onChange={() => toggleSystem('referenced_entities')} /> Referenced entities</label>
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={!!systems.referenced_entities_semantic}
-                                onChange={() => toggleSystem('referenced_entities_semantic')}
-                                disabled={!systems.referenced_entities}
-                            />
-                            {' '}
-                            Semantic refs
-                        </label>
-            </div>
-            <div className="et-home-deploy-rules">
-                <LibraryRulesSection
-                    apiBase={apiBase}
-                        title={scope === 'world' ? 'World' : 'Character'}
-                    scope={scope}
-                    scopeKey={scopeKey}
-                    worldId={worldId || scopeKey}
+                <SystemsToggleGrid
+                    systems={systems}
+                    onToggle={toggleSystem}
+                    showEncounters={scope === 'world'}
+                    onNumberChange={scope === 'world' ? (key, n) => {
+                        setSystems((prev) => ({ ...prev, [key]: n }));
+                    } : null}
                 />
-            </div>
-        </>
-    );
+                <div className="et-home-deploy-rules">
+                    <LibraryRulesSection
+                        apiBase={apiBase}
+                        title={scope === 'world' ? 'World rules' : 'Character rules'}
+                        description={
+                            scope === 'world'
+                                ? 'Hard constraints this world must honor — travel limits, powers, fight protocol, and similar.'
+                                : 'Hard constraints for this character only.'
+                        }
+                        scope={scope}
+                        scopeKey={scopeKey}
+                        worldId={worldId || scopeKey}
+                    />
+                </div>
+            </>
+        );
         if (alwaysOpen) {
             return (
                 <div className="et-home-deploy-systems">
@@ -1605,12 +1533,7 @@ export default function DeploymentPanel({
                                                 {filteredPersonas.map((p) => {
                                                     const active = String(selectedPersonaId || '') === String(p.char_id || '');
                                                     const portrait = personaOptionPortrait(p, apiBase);
-                                                    const initials = String(p.name || '?')
-                                                        .split(/\s+/)
-                                                        .map((n) => n[0])
-                                                        .join('')
-                                                        .slice(0, 2)
-                                                        .toUpperCase();
+                                                    const initials = initialsFromLabel(p.name);
                                                     return (
                                                         <HomeCardButton
                                                             key={`${p.world_id}:${p.char_id}`}

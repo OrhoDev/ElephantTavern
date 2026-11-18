@@ -151,6 +151,8 @@ class SessionPlayPrefsBody(BaseModel):
     author_note: Optional[str] = None
     advance_chrono_phase: Optional[bool] = None
     token_economy_preset: Optional[str] = None  # ignored; kept so old clients do not 422
+    # Supplemental systems only; cores are forced on server-side.
+    systems: Optional[Dict[str, Any]] = None
 
 
 def _style_pending(ctx: Dict[str, Any]) -> int:
@@ -165,6 +167,23 @@ def _style_pending(ctx: Dict[str, Any]) -> int:
 def _style_refreshed_at(ctx: Dict[str, Any]) -> str:
     cache = ctx.get("style_steering_cache") if isinstance(ctx.get("style_steering_cache"), dict) else {}
     return str(cache.get("refreshed_at") or "")
+
+
+def _is_character_dm_context(ctx: Dict[str, Any]) -> bool:
+    return str(ctx.get("chat_mode") or "").strip().lower() == "character_dm"
+
+
+def _systems_for_prefs(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    from engine.play_profile import apply_supplemental_guards, base_systems_for_profile
+
+    character_dm = _is_character_dm_context(ctx)
+    systems = ctx.get("systems") if isinstance(ctx.get("systems"), dict) else {}
+    out = dict(base_systems_for_profile("adaptive", character_dm=character_dm))
+    out.update({k: v for k, v in systems.items() if k in out or isinstance(v, (bool, int))})
+    apply_supplemental_guards(out, character_dm=character_dm)
+    ctx["systems"] = out
+    ctx["use_inventory"] = bool(out.get("inventory"))
+    return dict(out)
 
 
 def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -201,10 +220,21 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "author_note": str(sp.get("author_note") or ""),
         "style_steering_pending": _style_pending(ctx),
         "style_steering_refreshed_at": _style_refreshed_at(ctx),
+        "character_dm": _is_character_dm_context(ctx),
+        "systems": _systems_for_prefs(ctx),
     }
 
 
 def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> None:
+    if body.systems is not None:
+        from engine.play_profile import patch_live_systems
+
+        ctx["systems"] = patch_live_systems(
+            ctx.get("systems"),
+            body.systems if isinstance(body.systems, dict) else {},
+            character_dm=_is_character_dm_context(ctx),
+        )
+        ctx["use_inventory"] = bool((ctx.get("systems") or {}).get("inventory"))
     if body.scene is not None:
         ctx["scene"] = str(body.scene).strip()
     ch = ctx.setdefault("chrono", {})

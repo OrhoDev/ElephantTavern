@@ -117,6 +117,12 @@ def _load_game_unlocked(req: LoadRequest):
             rp_style=ctx_data.get("rp_style", "balanced"),
             use_inventory=ctx_data.get("use_inventory"),
         )
+        # Oil cleared by the first history epoch must not revive on load.
+        if ctx_data.get("starting_scenario_active") is False:
+            context["starting_scenario"] = ""
+            context["starting_scenario_active"] = False
+        if "starting_opening" in ctx_data:
+            context["starting_opening"] = str(ctx_data.get("starting_opening") or "").strip()
         if isinstance(ctx_data.get("systems"), dict):
             context["systems"] = dict(ctx_data.get("systems") or {})
 
@@ -171,18 +177,15 @@ def _load_game_unlocked(req: LoadRequest):
             context["sandbox_world_id"] = wn
         if is_dm:
             context["memory_isolated"] = True
-            _dm_systems = context.setdefault("systems", {})
-            # Older Character DM sessions defaulted mechanics off; re-enable planning + combat loops.
-            if _dm_systems.get("npc_intent") is False:
-                _dm_systems["npc_intent"] = True
-            for _key in ("inventory", "techniques", "rules_validation"):
-                if _dm_systems.get(_key) is False:
-                    _dm_systems[_key] = True
-            _dm_systems.setdefault("analyst", True)
-            _dm_systems.setdefault("memory", True)
-            if _dm_systems.get("referenced_entities") is False:
-                _dm_systems["referenced_entities"] = True
-            _dm_systems.setdefault("encounters", False)
+        from engine.play_profile import apply_supplemental_guards
+
+        _systems = context.get("systems")
+        if not isinstance(_systems, dict):
+            _systems = {}
+            context["systems"] = _systems
+        # Cores always on. DM topology forces encounters off. Keep supplemental choices.
+        apply_supplemental_guards(_systems, character_dm=is_dm)
+        context["use_inventory"] = bool(_systems.get("inventory"))
         if "persona_id" in ctx_data:
             context["persona_id"] = ctx_data.get("persona_id")
         if "standalone" in ctx_data:

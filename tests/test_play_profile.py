@@ -1,6 +1,7 @@
-"""Play profile — one adaptive full-engine default, plus Character DM isolation."""
+"""Play profile — adaptive defaults, core force, supplemental patches."""
 
 from engine.play_profile import (
+    CORE_SYSTEM_KEYS,
     PROFILE_ADAPTIVE,
     PROFILE_CASUAL,
     PROFILE_SIMULATION,
@@ -10,6 +11,7 @@ from engine.play_profile import (
     enable_strict_analyst_runtime,
     merge_systems,
     normalize_play_profile,
+    patch_live_systems,
 )
 
 
@@ -34,7 +36,7 @@ def test_legacy_aliases_share_adaptive_systems():
     assert adaptive["encounters"] is True
     assert "agendas" not in adaptive
     assert adaptive["referenced_entities"] is True
-    assert adaptive["referenced_entities_semantic"] is False
+    assert adaptive["referenced_entities_semantic"] is True
     assert adaptive["social_stage"] is True
 
 
@@ -47,17 +49,35 @@ def test_character_dm_isolation_not_a_quality_mode():
     assert systems["memory"] is True
     assert systems["encounters"] is False
     assert systems["referenced_entities"] is True
-    assert systems["referenced_entities_semantic"] is False
+    assert systems["referenced_entities_semantic"] is True
 
 
-def test_merge_systems_respects_advanced_overrides():
+def test_merge_systems_forces_cores_on():
     merged = merge_systems(
         PROFILE_CASUAL,
-        {"memory": False, "analyst_fast_path": True},
+        {
+            "memory": False,
+            "analyst": False,
+            "referenced_entities": False,
+            "referenced_entities_semantic": False,
+            "analyst_fast_path": True,
+        },
     )
-    assert merged["memory"] is False
+    for key in CORE_SYSTEM_KEYS:
+        assert merged[key] is True
     assert merged["analyst_fast_path"] is True
-    assert merged["referenced_entities"] is True
+
+
+def test_merge_systems_respects_supplemental_overrides():
+    merged = merge_systems(
+        PROFILE_ADAPTIVE,
+        {"inventory": False, "npc_intent": False, "story_choices": True},
+    )
+    assert merged["inventory"] is False
+    assert merged["inventory_emergent"] is False
+    assert merged["npc_intent"] is False
+    assert merged["story_choices"] is True
+    assert merged["memory"] is True
 
 
 def test_merge_systems_accepts_encounter_tuning_ints():
@@ -74,12 +94,33 @@ def test_merge_systems_accepts_encounter_tuning_ints():
     assert merged["encounter_cooldown_turns"] == 12
 
 
-def test_semantic_forced_off_when_lane_r_off():
-    merged = merge_systems(
-        PROFILE_SIMULATION,
-        {"referenced_entities": False, "referenced_entities_semantic": True},
+def test_patch_live_systems_allowlist_and_cores():
+    current = merge_systems(PROFILE_ADAPTIVE, {"inventory": True})
+    patched = patch_live_systems(
+        current,
+        {
+            "inventory": False,
+            "memory": False,
+            "referenced_entities_semantic": False,
+            "scene_plan": True,
+            "encounter_max_arrivals": 3,
+        },
     )
-    assert merged["referenced_entities_semantic"] is False
+    assert patched["inventory"] is False
+    assert patched["scene_plan"] is True
+    assert patched["encounter_max_arrivals"] == 3
+    for key in CORE_SYSTEM_KEYS:
+        assert patched[key] is True
+
+
+def test_patch_live_systems_character_dm_forces_encounters_off():
+    patched = patch_live_systems(
+        {"encounters": True, "inventory": True},
+        {"encounters": True},
+        character_dm=True,
+    )
+    assert patched["encounters"] is False
+    assert patched["memory"] is True
 
 
 def test_apply_play_profile_stamps_adaptive_on_context():
@@ -114,4 +155,5 @@ def test_enable_strict_analyst_runtime_sets_validate_retry():
     enable_strict_analyst_runtime(ctx)
     assert ctx["systems"]["analyst"] is True
     assert ctx["systems"]["analyst_fast_path"] is False
+    assert ctx["systems"]["memory"] is True
     assert ctx["token_economy"]["analyst_validate_retry"] is True
