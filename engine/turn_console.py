@@ -66,6 +66,13 @@ def _want_color() -> bool:
 
 def _ensure_windows_ansi() -> None:
     global _ANSI_READY
+    try:
+        from engine.stdio_utf8 import force_utf8_stdio
+
+        # UTF-8 before ANSI so ─/→/· are not written as cp1252 into an OEM console.
+        force_utf8_stdio()
+    except Exception:
+        pass
     if _ANSI_READY or sys.platform != "win32":
         _ANSI_READY = True
         return
@@ -83,6 +90,19 @@ def _ensure_windows_ansi() -> None:
     except Exception:
         pass
     _ANSI_READY = True
+
+
+def _emit_console(text: str) -> None:
+    """Print turn dump to stderr as UTF-8 (never ascii/backslashreplace)."""
+    try:
+        from engine.stdio_utf8 import emit_utf8
+
+        emit_utf8(text, stream=sys.stderr)
+    except Exception:
+        try:
+            print(text, file=sys.stderr, flush=True)
+        except Exception:
+            logger.info("%s", text)
 
 
 def _c(text: str, *codes: str) -> str:
@@ -431,11 +451,7 @@ def log_turn_console(
     )
     # Print like [PIPELINE] lines so it always shows next to uvicorn access logs,
     # independent of logger level configuration.
-    text = "\n".join(lines)
-    try:
-        print(text, file=sys.stderr, flush=True)
-    except Exception:
-        logger.info("%s", text)
+    _emit_console("\n".join(lines))
 
 
 def log_deferred_analyst_console(
@@ -493,8 +509,4 @@ def log_deferred_analyst_console(
         lines.append(f"  vitals_applied: {vitals}")
     lines.append(_c("─" * 64, _DIM, _CYAN))
     lines.append("")
-    text = "\n".join(lines)
-    try:
-        print(text, file=sys.stderr, flush=True)
-    except Exception:
-        logger.info("%s", text)
+    _emit_console("\n".join(lines))
