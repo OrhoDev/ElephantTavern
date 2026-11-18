@@ -466,8 +466,8 @@ _HELP_LINES = [
     "/use TechniqueName [action] - declare a named technique this turn",
     "/ooc your instruction - narrator directive for this turn only",
     "/summary - refresh the extension summary (off unless systems.extension_summary)",
-    "/good [world] [N|@N] [refresh] optional note - save liked narration (last turn, or turn N)",
-    "/bad [world] [N|@N] [refresh] optional note - disliked sample for the style summary only",
+    "/good [world] [N|@N] [undo] [refresh] optional note - like narration (or undo)",
+    "/bad [world] [N|@N] [undo] [refresh] optional note - dislike for style summary (or undo)",
     "/give \"Character Name\" \"Item name\" - add an item",
     "/take \"Character Name\" item_id_or_name - remove an item",
     "/inv [CharacterName] - list inventory",
@@ -524,21 +524,25 @@ def _resolve_roster_target(context, rest: str):
     return best
 
 
-def _split_feedback_args(rest: str) -> tuple[bool, bool, int | None, str]:
-    """Parse optional ``world``, turn ``N``/``@N``, and ``refresh``.
+def _split_feedback_args(rest: str) -> tuple[bool, bool, int | None, bool, str]:
+    """Parse optional ``world``, turn ``N``/``@N``, ``undo``, and ``refresh``.
 
-    Returns ``(world_scope, force, turn_no|None, note)``.
+    Returns ``(world_scope, force, turn_no|None, undo, note)``.
     ``world`` is only accepted as the first token; turn number is the first
     remaining numeric token before note text.
     """
     world_scope = False
     force = False
+    undo = False
     turn_no = None
     kept: list[str] = []
     for word in str(rest or "").split():
         low = word.lower()
         if low == "world" and not world_scope and not kept and turn_no is None:
             world_scope = True
+            continue
+        if low in {"undo", "clear", "unlike", "undislike"} and not undo:
+            undo = True
             continue
         if low == "refresh" and not force:
             force = True
@@ -549,7 +553,7 @@ def _split_feedback_args(rest: str) -> tuple[bool, bool, int | None, str]:
                 turn_no = int(m.group(1))
                 continue
         kept.append(word)
-    return world_scope, force, turn_no, " ".join(kept)
+    return world_scope, force, turn_no, undo, " ".join(kept)
 
 
 def _active_save_session_id(context) -> str | None:
@@ -588,40 +592,43 @@ def _ensure_feedback_snapshot(context) -> dict:
 
 
 def _record_style_feedback(command: str, rest: str, context, state, turn_events) -> None:
+    from engine.context.session_persist import clear_narration_feedback_for_turn
     from engine.session_store import get_session_turn
     from engine.style_steering import note_feedback_recorded, schedule_style_steering_refresh
 
     sentiment = "good" if command == "/good" else "bad"
-    world_scope, force, turn_no, note = _split_feedback_args(rest)
+    world_scope, force, turn_no, undo, note = _split_feedback_args(rest)
     sid = _active_save_session_id(context)
     ui = ""
     nar = ""
     rated_turn = turn_no
     if turn_no is not None:
-        if not sid:
+        if not sid and not world_scope:
             if turn_events is not None:
                 turn_events.append({
                     "type": "system",
                     "text": f"No active save — cannot rate turn {turn_no}.",
                 })
             return
-        row = get_session_turn(sid, turn_no)
-        if not row:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": f"Turn {turn_no} not found in this save.",
-                })
-            return
-        ui = row.get("user_input") or ""
-        nar = str(row.get("narration_text") or "").strip()
-        if not nar and not force:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": f"Turn {turn_no} has no narration to rate.",
-                })
-            return
+        if sid:
+            row = get_session_turn(sid, turn_no)
+            if not row and not undo:
+                if turn_events is not None:
+                    turn_events.append({
+                        "type": "system",
+                        "text": f"Turn {turn_no} not found in this save.",
+                    })
+                return
+            if row:
+                ui = row.get("user_input") or ""
+                nar = str(row.get("narration_text") or "").strip()
+            if not undo and not nar and not force:
+                if turn_events is not None:
+                    turn_events.append({
+                        "type": "system",
+                        "text": f"Turn {turn_no} has no narration to rate.",
+                    })
+                return
     else:
         snap = _ensure_feedback_snapshot(context)
         ui = snap.get("user_input") or ""
@@ -633,6 +640,23 @@ def _record_style_feedback(command: str, rest: str, context, state, turn_events)
                 rated_turn = None
     world = getattr(state, "world_name", None) or str(context.get("world") or "")
     session_id = None if world_scope else sid
+    if undo:
+        if rated_turn is None:
+            if turn_events is not None:
+                turn_events.append({
+                    "type": "system",
+                    "text": f"No turn to undo — use {command} N undo.",
+                })
+            return
+        clear_narration_feedback_for_turn(
+            world,
+            session_id=session_id,
+            turn_no=rated_turn,
+            sentiment=sentiment,
+            world_defaults=bool(world_scope),
+        )
+        # Silent success — thumbs UI is the confirmation.
+        return
     if not nar and not force:
         if turn_events is not None:
             turn_events.append({
@@ -643,6 +667,14 @@ def _record_style_feedback(command: str, rest: str, context, state, turn_events)
                 ),
             })
         return
+    if rated_turn is not None:
+        # One rating per turn in this scope; switching thumbs replaces.
+        clear_narration_feedback_for_turn(
+            world,
+            session_id=session_id,
+            turn_no=rated_turn,
+            world_defaults=bool(world_scope),
+        )
     if nar:
         record_narration_feedback(
             world, sentiment, ui, nar, note, session_id=session_id, turn_no=rated_turn
@@ -650,24 +682,7 @@ def _record_style_feedback(command: str, rest: str, context, state, turn_events)
     info = note_feedback_recorded(context, force=force)
     if info.get("queued"):
         schedule_style_steering_refresh(context)
-    if turn_events is None:
-        return
-    scope = "world default" if world_scope else "this save"
-    turn_bit = f" (turn {rated_turn})" if rated_turn is not None else ""
-    if sentiment == "good":
-        text = f"Saved liked narration for {scope}{turn_bit}. Not model training."
-    else:
-        text = (
-            f"Saved a disliked sample for {scope}{turn_bit}. "
-            "It steers the style summary only, not raw disliked excerpts in narration."
-        )
-    if info.get("queued"):
-        text += " Style summary queued."
-    elif nar:
-        pending = int(info.get("pending") or 0)
-        threshold = int(info.get("threshold") or 3)
-        text += f" Summary updates after {threshold} ratings ({pending} since last summary)."
-    turn_events.append({"type": "system", "text": text})
+    # Silent success — thumbs / slash need no toast.
 
 
 def handle_command(cmd_input, context, turn_events=None):
@@ -682,622 +697,7 @@ def handle_command(cmd_input, context, turn_events=None):
     if dispatch_command(command, rest, context, turn_events):
         return
 
-    if command in ("/help", "/commands", "/?"):
-        if turn_events is not None:
-            turn_events.append({
-                "type": "system",
-                "text": "Commands:\n" + "\n".join(_HELP_LINES),
-            })
-    elif command in ["/damage", "/heal"]:
-        math_parts = rest.split(" ", 1)
-        if len(math_parts) == 2:
-            try:
-                amt = int(math_parts[0])
-                target_name = _strip_wrapping_quotes(math_parts[1])
-                target = get_active_character(context, target_name)
-                if not target:
-                    if turn_events is not None:
-                        turn_events.append({
-                            "type": "system",
-                            "text": f"No one named {target_name} is in the scene.",
-                        })
-                elif target:
-                    if "Incapacitated" in target["state"].get("conditions",[]): return
-                    
-                    stats = target["state"]["stats"]
-                    h_name = state.config.get("system_math", {}).get("health_stat", "HP")
-                    
-                    if command == "/damage":
-                        stats["hp"] -= amt
-                        if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} took {amt} damage."})
-                        if stats["hp"] <= 0:
-                            stats["hp"] = 0
-                            target["state"].setdefault("conditions",[]).append("Incapacitated")
-                            if turn_events is not None: turn_events.append({"type": "impact", "text": f"{target['name']} is defeated."})
-                    else:
-                        stats["hp"] = min(stats["max_hp"], stats["hp"] + amt)
-                        if turn_events is not None: turn_events.append({"type": "system", "text": f"{target['name']} healed {amt} {h_name}."})
-            except ValueError:
-                pass
-    elif command == "/stat":
-        stat_parts = rest.split(None, 2)
-        if len(stat_parts) >= 3:
-            stat_name = stat_parts[0].lower()
-            try:
-                amt = int(stat_parts[1])
-            except ValueError:
-                return
-            target = get_active_character(context, stat_parts[2])
-            if target and stat_name == "ce":
-                stats = target["state"].setdefault("stats", {})
-                stats["ce"] = max(0, int(stats.get("ce", 0)) + amt)
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"{target['name']} CE {amt:+d}."})
-    elif command == "/spawn":
-        match = re.search(r'"([^"]+)"', rest)
-        char_name = match.group(1) if match else rest.strip()
-        char = state.get_character(char_name)
-        if char and not any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
-            entity_ref = str(
-                char.get("character_id") or char.get("char_key") or char.get("name") or char_name
-            ).strip()
-            spawned = False
-            try:
-                from engine.memory.policy import is_event_sourced_context
-                if is_event_sourced_context(context) and entity_ref:
-                    from engine.ese_apply import apply_ese_ops
-                    from engine.memory_store import ensure_memory_event_id
+    from engine.chat_command_registry import dispatch_registry_command
 
-                    apply_ese_ops(
-                        [{"type": "spawn_entity", "entity_id": entity_ref}],
-                        context,
-                        session_id=ensure_memory_event_id(context),
-                        turn_number=int(context.get("turn_count") or 0),
-                        persist_changes=True,
-                    )
-                    spawned = any(
-                        str((c or {}).get("name") or "").lower() == str(char.get("name") or "").lower()
-                        for c in context.get("characters") or []
-                    )
-            except Exception:
-                spawned = False
-            if not spawned:
-                import copy
-
-                fresh = copy.deepcopy(char)
-                fresh["_presence_origin"] = "spawn"
-                context.setdefault("characters", []).append(fresh)
-                spawned = True
-                try:
-                    from engine.memory.policy import is_event_sourced_context
-
-                    if is_event_sourced_context(context) and entity_ref:
-                        from engine.ese_apply import persist_applied_ese_ops
-                        from engine.memory_store import ensure_memory_event_id
-
-                        persist_applied_ese_ops(
-                            {
-                                "applied_ops": [
-                                    {
-                                        "type": "spawn_entity",
-                                        "entity_id": entity_ref,
-                                        "spawned_name": char.get("name"),
-                                        "committed": True,
-                                    }
-                                ]
-                            },
-                            context,
-                            session_id=ensure_memory_event_id(context),
-                            turn_number=int(context.get("turn_count") or 0),
-                            push_character_vitals=True,
-                        )
-                except Exception:
-                    pass
-            if spawned:
-                context["_canon_override_applied"] = True
-                allowed = context.setdefault("_turn_allowed_spawns", [])
-                for token in (
-                    char.get("character_id"),
-                    char.get("char_key"),
-                    char.get("name"),
-                    char_name,
-                ):
-                    low = str(token or "").strip().lower()
-                    if low and low not in allowed:
-                        allowed.append(low)
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"Summoned {char['name']}."})
-    elif command == "/encounter":
-        from engine.presence import force_encounter
-
-        outcome = force_encounter(context, rest.strip().strip('"'))
-        if turn_events is not None:
-            if outcome.get("applied"):
-                who = ", ".join(outcome.get("names") or [])
-                turn_events.append({
-                    "type": "system",
-                    "text": f"Encounter: {who} is here.",
-                })
-            elif outcome.get("reason") in ("no_authored_occupants", "empty_pool"):
-                turn_events.append({
-                    "type": "system",
-                    "text": (
-                        f"No authored character is placed at {outcome.get('location')}. "
-                        "Nobody is invented."
-                    ),
-                })
-            elif outcome.get("reason") == "chance_miss":
-                eligible = ", ".join(outcome.get("eligible") or []) or "none"
-                rolled = ", ".join(outcome.get("rolled_out") or []) or "none"
-                turn_events.append({
-                    "type": "system",
-                    "text": (
-                        f"Encounter chance miss at {outcome.get('location')}. "
-                        f"Eligible: {eligible}. Rolled out: {rolled}."
-                    ),
-                })
-            else:
-                turn_events.append({
-                    "type": "system",
-                    "text": f"Encounter skipped ({outcome.get('reason')}).",
-                })
-    elif command in ["/remove", "/dead"]:
-        target_char = _resolve_roster_target(context, rest)
-        idx = None
-        if target_char:
-            idx = next((i for i, c in enumerate(context["characters"]) if c is target_char), None)
-        if idx is not None:
-            char = context["characters"][idx]
-            if command == "/dead":
-                char["state"].setdefault("stats", {}).setdefault("hp", 0)
-                char["state"]["stats"]["hp"] = 0
-                char["state"].setdefault("conditions", [])
-                if "Incapacitated" not in char["state"]["conditions"]:
-                    char["state"]["conditions"].append("Incapacitated")
-            entity_ref = str(
-                char.get("character_id") or char.get("char_key") or char.get("name") or rest
-            ).strip()
-            removed_name = str(char.get("name") or entity_ref)
-            try:
-                from engine.memory.policy import is_event_sourced_context
-
-                if is_event_sourced_context(context) and entity_ref:
-                    from engine.ese_apply import apply_ese_ops
-                    from engine.memory_store import ensure_memory_event_id
-
-                    apply_ese_ops(
-                        [{"type": "despawn_entity", "entity_id": entity_ref}],
-                        context,
-                        session_id=ensure_memory_event_id(context),
-                        turn_number=int(context.get("turn_count") or 0),
-                        persist_changes=True,
-                    )
-            except Exception:
-                pass
-            removed = None
-            if get_active_character(context, removed_name) is not None:
-                idx_live = next(
-                    (i for i, c in enumerate(context["characters"]) if c is target_char),
-                    None,
-                )
-                if idx_live is None:
-                    idx_live = next(
-                        (
-                            i
-                            for i, c in enumerate(context["characters"])
-                            if str(c.get("name") or "").strip().lower() == removed_name.lower()
-                        ),
-                        None,
-                    )
-                if idx_live is not None:
-                    removed = context["characters"].pop(idx_live)
-            else:
-                removed = {"name": removed_name}
-            if turn_events is not None:
-                if removed:
-                    if command == "/dead":
-                        turn_events.append({
-                            "type": "system",
-                            "text": f"{removed['name']} defeated and removed from scene.",
-                        })
-                    else:
-                        turn_events.append({
-                            "type": "system",
-                            "text": f"Removed {removed['name']} from scene.",
-                        })
-                elif rest.strip():
-                    turn_events.append({
-                        "type": "system",
-                        "text": (
-                            f"Could not remove {rest.strip()!r} "
-                            "(not in scene or protected)."
-                        ),
-                    })
-        elif turn_events is not None and rest.strip():
-            turn_events.append({
-                "type": "system",
-                "text": f"No one in scene matches {rest.strip()!r}. Try the exact name or a shorter substring.",
-            })
-    elif command == "/condition":
-        match = re.search(r'"([^"]+)"\s+(\d+)\s+(.+)', rest)
-        if match:
-            effect_name, duration, target_name = match.group(1), int(match.group(2)), match.group(3)
-            target = get_active_character(context, target_name)
-            if target:
-                from engine.status_mechanics import apply_status_to_character
-                stored, turns = apply_status_to_character(
-                    target, effect_name, duration=duration,
-                )
-                turn_label = "until cleared" if turns < 0 else f"{turns}T"
-                if turn_events is not None:
-                    turn_events.append({
-                        "type": "system",
-                        "text": f"{target['name']} afflicted with {stored} ({turn_label})",
-                    })
-    elif command in ("/good", "/bad"):
-        _record_style_feedback(command, rest, context, state, turn_events)
-    elif command == "/give":
-        target_name, item_payload = _parse_quoted_target_payload(rest)
-        if not target_name or not item_payload:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": 'Usage: /give "Character Name" "Item name"  (or /give OneWordName Item name)',
-                })
-        else:
-            who = get_active_character(context, target_name)
-            if not who:
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"No character in scene matching '{target_name}'."})
-            else:
-                catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
-                add_item(who, item_payload, catalog=catalog)
-                if turn_events is not None:
-                    inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
-                    turn_events.append({
-                        "type": "system",
-                        "text": f"GAVE to {who['name']}: {item_payload.strip()}. Inventory: {inv}",
-                    })
-    elif command == "/take":
-        target_name, spec = _parse_quoted_target_payload(rest)
-        if not target_name or not spec:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": 'Usage: /take "Character Name" item_id_or_name  (match is case-insensitive)',
-                })
-        else:
-            who = get_active_character(context, target_name)
-            if not who:
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"No character in scene matching '{target_name}'."})
-            else:
-                n, snap = remove_item(who, spec)
-                if n <= 0:
-                    if turn_events is not None:
-                        turn_events.append({
-                            "type": "system",
-                            "text": f"No stack matched '{spec}' on {who['name']} (use /inv to see ids and names).",
-                        })
-                else:
-                    if turn_events is not None:
-                        label = (snap or {}).get("name") or spec
-                        inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
-                        turn_events.append({
-                            "type": "system",
-                            "text": f"TOOK ×{n} {label} from {who['name']}. Inventory: {inv}",
-                        })
-    elif command == "/inv":
-        q = rest.strip().strip('"')
-        if not q:
-            lines = []
-            for c in context["characters"]:
-                ensure_state_inventory(c)
-                inv = format_inventory_for_prompt(c["state"]["inventory"], max_chars=400)
-                lines.append(f"{c['name']}: {inv}")
-            msg = "\n".join(lines) if lines else "No characters in scene."
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": msg})
-        else:
-            who = get_active_character(context, q)
-            if not who:
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"No character in scene matching '{q}'."})
-            else:
-                ensure_state_inventory(who)
-                inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=500)
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"{who['name']}: {inv}"})
-    elif command == "/ginv":
-        inv = context.setdefault("global_inventory", [])
-        if not inv:
-            msg = "Global inventory is empty."
-        else:
-            parts = []
-            for it in inv:
-                if isinstance(it, dict):
-                    name = str(it.get("name") or it.get("id") or "?")
-                    qty = int(it.get("qty", 1) or 1)
-                    parts.append(f"{name} ×{qty}" if qty != 1 else name)
-                else:
-                    parts.append(str(it))
-            msg = "Global inventory: " + ", ".join(parts[:30])
-        if turn_events is not None:
-            turn_events.append({"type": "system", "text": msg})
-    elif command == "/gadd":
-        item_name = rest.strip().strip('"')
-        if not item_name:
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": 'Usage: /gadd "Item name"'})
-        else:
-            inv = context.setdefault("global_inventory", [])
-            matched = None
-            for it in inv:
-                if isinstance(it, dict) and str(it.get("name", "")).lower() == item_name.lower():
-                    matched = it
-                    break
-            catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
-            if matched:
-                matched["qty"] = int(matched.get("qty", 1) or 1) + 1
-            else:
-                lib = lookup_catalog_entry(catalog, item_name)
-                if lib:
-                    inv.append(resolve_item_input({"id": lib.get("id"), "qty": 1}, catalog))
-                else:
-                    inv.append({"id": item_name.lower().replace(" ", "_")[:64], "name": item_name, "qty": 1})
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"Added to global inventory: {item_name}"})
-    elif command == "/guse":
-        item_name = rest.strip().strip('"')
-        if not item_name:
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": 'Usage: /guse "Item name"'})
-        else:
-            inv = context.setdefault("global_inventory", [])
-            idx = -1
-            for i, it in enumerate(inv):
-                if isinstance(it, dict) and str(it.get("name", "")).lower() == item_name.lower():
-                    idx = i
-                    break
-            if idx < 0:
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"Global inventory has no '{item_name}'."})
-            else:
-                it = inv[idx]
-                qty = int(it.get("qty", 1) or 1) - 1
-                if qty <= 0:
-                    inv.pop(idx)
-                else:
-                    it["qty"] = qty
-                if turn_events is not None:
-                    turn_events.append({"type": "system", "text": f"Used global item: {item_name}"})
-    elif command in ("/time", "/clock"):
-        mins = _parse_time_to_minutes(rest)
-        if mins is None:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Usage: /time 14:30  or  /time 870  (minutes from midnight)",
-                })
-        else:
-            from engine.analyst import commit_clock_set
-
-            commit_clock_set(
-                context,
-                mins,
-                label=f"/time {rest.strip()}",
-                source="slash_time",
-            )
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": f"World time set to {_format_clock_from_minutes(mins)}.",
-                })
-    elif command == "/pass":
-        match = re.match(r'^(?:(\d+)h)?\s*(?:(\d+)m)?$', rest.strip())
-        if not match or not rest.strip():
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Usage: /pass 8h, /pass 30m, /pass 1h30m"})
-        else:
-            h_str, m_str = match.groups()
-            h = int(h_str) if h_str else 0
-            m = int(m_str) if m_str else 0
-            total_mins = h * 60 + m
-            if total_mins > 0:
-                from engine.analyst import commit_time_skip
-
-                commit_time_skip(
-                    context,
-                    total_mins,
-                    label=f"/pass {rest.strip()}",
-                    source="slash_pass",
-                )
-                if turn_events is not None:
-                    time_str = []
-                    if h > 0:
-                        time_str.append(f"{h} hour{'s' if h > 1 else ''}")
-                    if m > 0:
-                        time_str.append(f"{m} minute{'s' if m > 1 else ''}")
-                    turn_events.append({"type": "system", "text": f"*Time advances by {' and '.join(time_str)}.*"})
-    elif command == "/day":
-        try:
-            day_n = max(1, int(rest.strip()))
-        except ValueError:
-            day_n = None
-        if day_n is None:
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Usage: /day 3"})
-        else:
-            context.setdefault("chrono", {})["day"] = day_n
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"In-world day set to {day_n}."})
-    elif command in ("/location", "/scene", "/loc"):
-        label = rest.strip().strip('"')
-        if not label:
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Usage: /location Market square"})
-        else:
-            from engine.presence.boundary import commit_scene_with_side_effects
-
-            info = commit_scene_with_side_effects(
-                context, label, source="slash_location"
-            )
-            from engine.dm_sandbox import is_character_dm_session
-
-            if is_character_dm_session(context):
-                try:
-                    from engine.dm_sandbox import maybe_mint_sandbox_location
-
-                    maybe_mint_sandbox_location(context, (info or {}).get("label") or label)
-                except Exception:
-                    pass
-            if turn_events is not None:
-                shown = (info or {}).get("label") or label
-                turn_events.append({"type": "system", "text": f"Scene location set to {shown}."})
-    elif command == "/weekday":
-        key = rest.strip().lower()
-        target = _WEEKDAY_ALIASES.get(key)
-        if target is None:
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Usage: /weekday mon  (sun–sat)",
-                })
-        else:
-            ch = context.setdefault("chrono", {})
-            day = max(1, int(ch.get("day", 1)))
-            ch["start_weekday"] = (target - (day - 1)) % 7
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"Weekday anchor set to {key.title()}."})
-    elif command == "/weather":
-        label = rest.strip().strip('"')
-        sp = _session_prefs(context)
-        sp["weather"] = label
-        if turn_events is not None:
-            turn_events.append({
-                "type": "system",
-                "text": f"Weather set to {label or '-'}." if label else "Weather cleared.",
-            })
-    elif command == "/chapter":
-        try:
-            n = max(1, min(500, int(rest.strip())))
-        except ValueError:
-            n = None
-        if n is None:
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Usage: /chapter 20  (turns per chapter)"})
-        else:
-            sp = _session_prefs(context)
-            sp["chapter_turns"] = n
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": f"Chapter length set to {n} turns."})
-    elif command == "/lock":
-        from engine.session_locks import (
-            is_location_locked,
-            is_time_locked,
-            pins_frozen,
-            set_location_locked,
-            set_time_locked,
-        )
-
-        if pins_frozen(context):
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Wait for world-state update to finish.",
-                })
-            return
-        key = rest.strip().lower()
-        if not key:
-            tl = "on" if is_time_locked(context) else "off"
-            ll = "on" if is_location_locked(context) else "off"
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": f"Time pin: {tl}. Location pin: {ll}. Use /lock time or /lock location.",
-                })
-        elif key in ("time", "clock"):
-            set_time_locked(context, True)
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Time pinned (slash and Look still set the clock)."})
-        elif key in ("location", "scene", "loc"):
-            set_location_locked(context, True)
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Location pinned (slash and Look still set the scene)."})
-        elif turn_events is not None:
-            turn_events.append({"type": "system", "text": "Usage: /lock time  or  /lock location"})
-    elif command == "/unlock":
-        from engine.session_locks import pins_frozen, set_location_locked, set_time_locked
-
-        if pins_frozen(context):
-            if turn_events is not None:
-                turn_events.append({
-                    "type": "system",
-                    "text": "Wait for world-state update to finish.",
-                })
-            return
-        key = rest.strip().lower()
-        if key in ("time", "clock"):
-            set_time_locked(context, False)
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Time pin released."})
-        elif key in ("location", "scene", "loc"):
-            set_location_locked(context, False)
-            if turn_events is not None:
-                turn_events.append({"type": "system", "text": "Location pin released."})
-        elif turn_events is not None:
-            turn_events.append({"type": "system", "text": "Usage: /unlock time  or  /unlock location"})
-    elif command == "/mood":
-        if turn_events is not None:
-            turn_events.append({
-                "type": "system",
-                "text": "Mood is not stored. Tone stays in the scene.",
-            })
-    elif command == "/rel":
-        subject, tail = _pop_slash_token(rest)
-        obj, tail = _pop_slash_token(tail)
-        predicate, memo = _pop_slash_token(tail)
-        memo = _strip_wrapping_quotes(memo)
-        if not subject or not obj or not predicate:
-            _slash_usage(
-                turn_events,
-                'Usage: /rel "Subject" "Object" trusts  (optional memo after the predicate)',
-            )
-        else:
-            subj = _roster_name(context, subject) or subject
-            target = _roster_name(context, obj) or obj
-            op = {
-                "op": "relation",
-                "subject": subj,
-                "object": target,
-                "predicate": predicate,
-            }
-            if memo:
-                op["memo"] = memo
-            op["visibility"] = "public"
-            if _finish_god_op(context, op, turn_events):
-                bit = f"{subj} {predicate} {target}."
-                if memo:
-                    bit = f"{subj} {predicate} {target} ({memo})."
-                _slash_usage(turn_events, bit)
-    elif command == "/place":
-        name, label = _pop_slash_token(rest)
-        label = _strip_wrapping_quotes(label)
-        if not name or not label:
-            _slash_usage(turn_events, 'Usage: /place "Character" back room')
-        else:
-            who = _roster_name(context, name) or name
-            if _finish_god_op(
-                context,
-                {"op": "location", "entity": who, "label": label},
-                turn_events,
-            ):
-                _slash_usage(turn_events, f"{who} place set to {label}.")
-    elif command == "/combat":
-        flag = rest.strip().lower()
-        if flag not in ("on", "off"):
-            _slash_usage(turn_events, "Usage: /combat on  or  /combat off")
-        elif _finish_god_op(
-            context, {"op": "combat", "active": flag == "on"}, turn_events
-        ):
-            _slash_usage(turn_events, f"Combat {flag}.")
+    if dispatch_registry_command(command, rest, context, state, turn_events):
+        return
