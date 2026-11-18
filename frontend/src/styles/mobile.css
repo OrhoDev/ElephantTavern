@@ -1033,6 +1033,11 @@ html.et-narrow .play-turn-status {
     font-size: 0.78rem;
 }
 
+html.et-narrow .et-state-receipt--composer {
+    margin: 0 0 0.3rem;
+    font-size: 0.78rem;
+}
+
 html.et-narrow .et-next-lines {
     gap: 0.12rem;
     margin: 0 0 0.12rem;

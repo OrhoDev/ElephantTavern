@@ -20,6 +20,7 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                 <LibraryRulesSection
                     apiBase={apiBase}
                     title="World rules"
+                    description="Hard constraints this world must honor — travel limits, powers, fight protocol, and similar."
                     scope="world"
                     scopeKey={worldName}
                     worldId={worldName}
@@ -29,7 +30,8 @@ export default function PlaySessionRulesScroll({ apiBase, worldName, characters 
                 <LibraryRulesSection
                     key={n}
                     apiBase={apiBase}
-                    title={n}
+                    title={`${n} rules`}
+                    description="Hard constraints for this character only."
                     scope="character"
                     scopeKey={n}
                     worldId={worldName}

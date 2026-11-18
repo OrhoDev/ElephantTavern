@@ -10,6 +10,7 @@ export const TURN_DRAFT_FIELDS = [
     'turn_count',
     'event_log',
     'diagnostics',
+    'state_proof',
     'chrono',
     'global_inventory',
     'scene_plan',
@@ -27,7 +28,12 @@ export function withActiveDraftApplied(turn, activeIdx) {
     next.active_draft_index = idx;
     const active = drafts[idx] || {};
     TURN_DRAFT_FIELDS.forEach((k) => {
-        if (Object.prototype.hasOwnProperty.call(active, k)) next[k] = active[k];
+        if (Object.prototype.hasOwnProperty.call(active, k)) {
+            next[k] = active[k];
+        } else if (k === 'diagnostics' || k === 'state_proof') {
+            // Drop the previous take's receipt when this draft has none of its own.
+            delete next[k];
+        }
     });
     return next;
 }
