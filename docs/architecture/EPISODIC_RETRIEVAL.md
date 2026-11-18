@@ -114,8 +114,10 @@ because relations are already injected as their own block.
 Episodic hits that repeat a turn already in `<history>` are dropped. Fact
 lines are not history, so a card or lore hit still fills `<memory_context>`
 when every quote was already on screen. If neither lane has a line, the
-block is omitted. Witness / scene-public filters still apply to quotes.
-The token budget can drop the block even after a hit
+block is omitted. Witness / scene-public filters still apply to quotes
+(`event_is_scene_public`: witnesses must still be present; multi-person plants
+stay injectable after the cast grows; solo asides stay private when extras are
+on stage). The token budget can drop the block even after a hit
 (`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
 
 **Narrator recall embeds the subject, not the previous scene.** The

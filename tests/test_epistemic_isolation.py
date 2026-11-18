@@ -303,7 +303,7 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
     assert "cinder-nine" in prompt.lower()
 
 
-def test_event_is_scene_public_requires_full_scene_witnesses():
+def test_event_is_scene_public_aside_vs_full_scene():
     from engine.witness_utils import event_is_scene_public
 
     scene = ["Jordan Reed", "Mira Ashford"]
@@ -317,6 +317,16 @@ def test_event_is_scene_public_requires_full_scene_witnesses():
     assert event_is_scene_public(["Jordan Reed"], ["Jordan Reed"]) is True
     # No overlap with current scene → private.
     assert event_is_scene_public(["Scott Pilgrim"], scene) is False
+
+
+def test_event_is_scene_public_keeps_shared_plant_when_cast_grows():
+    """Jack+Kim plant stays Lane-B public after Scott arrives; Kim-only does not."""
+    from engine.witness_utils import event_is_scene_public
+
+    grown = ["Jack Doyle", "Kim Pine", "Scott Pilgrim"]
+    assert event_is_scene_public(["Jack Doyle", "Kim Pine"], grown) is True
+    assert event_is_scene_public(["Kim Pine"], grown) is False
+    assert event_is_scene_public(["Jack Doyle", "Kim Pine", "Scott Pilgrim"], grown) is True
 
 
 def test_narrator_lane_b_keeps_shared_plant_drops_private_aside():
@@ -353,6 +363,45 @@ def test_narrator_lane_b_keeps_shared_plant_drops_private_aside():
     # Private aside stays off shared narrator; full-scene chapel beat stays.
     assert 4 not in turns
     assert 5 in turns
+
+
+def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
+    """Jack+Kim plum-wire plant must survive Scott joining the scene."""
+    log_event(
+        51,
+        3,
+        "turn",
+        'Jack told Kim the meet code is plum-wire and the passphrase is zx9q-blade.',
+        witnesses=["Jack Doyle", "Kim Pine"],
+    )
+    log_event(
+        51,
+        4,
+        "turn",
+        "Kim muttered a private aside about the heater with nobody else listening.",
+        witnesses=["Kim Pine"],
+    )
+    hits = retrieve_memory_context(
+        "What meet code did I just give you? plum-wire",
+        session_id=51,
+        limit_per_source=8,
+        total_limit=8,
+        include_graph=False,
+        config={"memory_retrieval_mode": "legacy_fill"},
+        current_turn=20,
+        scene_names=["Jack Doyle", "Kim Pine", "Scott Pilgrim"],
+    )
+    turns = []
+    blob = ""
+    for row in hits:
+        try:
+            turns.append(int(row.get("turn_number") or 0))
+        except (TypeError, ValueError):
+            continue
+        blob += " " + str(row.get("content") or row.get("snippet") or "")
+    assert 3 in turns
+    assert 4 not in turns
+    assert "plum-wire" in blob.lower()
 
 
 def test_empty_witness_plant_zeroed_for_narrator_lane(tmp_path, monkeypatch):

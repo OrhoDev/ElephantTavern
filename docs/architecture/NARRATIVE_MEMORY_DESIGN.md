@@ -120,6 +120,14 @@ milestone that lists Kim cannot leak a Scott-only turn. `search_session_turns`
 replaces FTS snippets with that same turn quote. Turns with no `events` row are
 dropped from scene-gated recall: missing witness data is not public.
 
+Scene-public (`event_is_scene_public`) for omniscient Lane B: every witness must
+still be on stage (`witnesses ⊆ scene`). A beat stays public when the full scene
+was there (`scene ⊆ witnesses`), when it was a multi-person beat among people
+still present (cast may have grown — Jack+Kim plant survives Scott joining), or
+when a solo witness is alone on stage. A solo aside while extras are present
+stays private; departed witnesses drop the row from shared Lane B (they still
+recall via `retrieve_witnessed_episodic`).
+
 `recall_hits_for_prompt` is the only session-recall gap-fill path. Narrator
 assembly passes the Lane B turns plus the `<history>` window as
 `injectable_turns`; the helper excludes them and applies the scene-public witness

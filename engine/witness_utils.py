@@ -173,12 +173,19 @@ def event_is_witnessed_by(witnesses_json: Any, witness_name: str) -> bool:
 def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> bool:
     """True when an episodic row may appear in omniscient narrator Lane B.
 
-    NULL witnesses are legacy public. ``[]`` is nobody (private). Otherwise every
-    current scene member must be listed (``scene ⊆ witnesses``): a Kim-only aside
-    stays private while Scott is on stage, and a private “it’s gold” does not
-    replace a public “it’s silver.” Later arrivals who were not witnesses also
-    keep that row off the shared narrator; those witnesses still recall it via
-    ``retrieve_witnessed_episodic``.
+    NULL witnesses are legacy public. ``[]`` is nobody (private).
+
+    Otherwise the beat stays public when every witness is still on stage
+    (``witnesses ⊆ scene``) and it is not a solo aside with extras present:
+
+    - Full scene was there (``scene ⊆ witnesses``) → public.
+    - Multi-person beat among people still present (``len(witnesses) >= 2``) →
+      public even if a later arrival joined (Jack+Kim plant survives Scott).
+    - Solo witness while others are on stage → private (Kim-only aside).
+    - Solo witness alone on stage → public.
+
+    Witnesses who left the scene drop the row from shared Lane B; they still
+    recall it via ``retrieve_witnessed_episodic``.
     """
     parsed = coerce_witnesses_field(witnesses_json)
     if parsed is None:
@@ -189,5 +196,16 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
     if not scene:
         return True
     witness_set = {w.lower() for w in parsed}
-    return all(_entity_in_witnesses(name, witness_set) for name in scene)
+    scene_set = {w.lower() for w in scene}
+    # Every witness must still be present.
+    if not all(_entity_in_witnesses(w, scene_set) for w in parsed):
+        return False
+    # Everyone now on stage was a witness.
+    if all(_entity_in_witnesses(name, witness_set) for name in scene):
+        return True
+    # Shared multi-person beat among people still here (cast may have grown).
+    if len(witness_set) >= 2:
+        return True
+    # Solo aside while extras are on stage stays private.
+    return len(scene_set) <= 1
 
