@@ -1,10 +1,12 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
-import { scoreMusicMood } from '../utils/playPreferences';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream, applyStreamPhaseToTurn } from '../utils/playStreaming';
 import { buildPlayTurnProof, emptyTurnProof, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
+import { useTurnRequest, initFetchSignal } from './useTurnRequest';
+import { useDeferredAnalystPoll } from './useDeferredAnalystPoll';
+import { useTurnSubmit } from './useTurnSubmit';
 import {
     EMPTY_TURN_PAGINATION,
     mergeSlicePagination,
@@ -18,33 +20,9 @@ import { useTimelineOps } from './useTimelineOps';
 import { API_BASE } from '../utils/apiBase';
 import { describeApiError, errorFromResponseBody, isUserAbortError, shouldRetryRegenAsJson } from '../utils/apiError';
 import {
-    ANALYST_POLL_MAX_WALL_MS,
-    isDeferredAnalystDiagnostics,
-    liveAnalystStillPending,
-    nextAnalystPollDelayMs,
-} from '../utils/analystPending';
-import {
     captureScrollAnchor,
     restoreScrollAnchor,
 } from '../utils/scrollAnchor';
-
-/** AbortSignal helper with timeout + optional parent abort linkage. */
-function initFetchSignal(ms, parentSignal) {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(new DOMException('Init timed out', 'TimeoutError')), ms);
-    const onParentAbort = () => ac.abort(parentSignal.reason);
-    if (parentSignal) {
-        if (parentSignal.aborted) onParentAbort();
-        else parentSignal.addEventListener('abort', onParentAbort, { once: true });
-    }
-    return {
-        signal: ac.signal,
-        cancel: () => {
-            clearTimeout(timer);
-            if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
-        },
-    };
-}
 
 function isMechanicalSlashCommand(text) {
     const t = String(text || '').trim();
@@ -85,10 +63,11 @@ export function useChatState({
     const refreshStoryChoicesRef = useRef(async () => {});
     const [choicesBusy, setChoicesBusy] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [generating, setGenerating] = useState(false);
     const [turnCount, setTurnCount] = useState(0);
     const [worldState, setWorldState] = useState('');
     const [pinnedMessages, setPinnedMessages] = useState([]);
+    /** Session-local last /good|/bad per turn number (UI highlight only). */
+    const [styleFeedbackByTurn, setStyleFeedbackByTurn] = useState({});
 
     const applyPlayProjections = useCallback((data) => {
         if (!data || typeof data !== 'object') return;
@@ -154,22 +133,13 @@ export function useChatState({
     const [draftBusyTurnIdx, setDraftBusyTurnIdx] = useState(null);
     const latestUserPromptOverrideRef = useRef(null);
     const initAbortRef = useRef(null);
-    const turnAbortRef = useRef(null);
     const suggestAbortRef = useRef(null);
     const lastSuggestionRef = useRef('');
     const avoidedSuggestionsRef = useRef([]);
     const suggestInFlightRef = useRef(false);
     const [suggesting, setSuggesting] = useState(false);
-    const turnReqGenRef = useRef(0);
-    const analystPollRef = useRef(null);
-    const analystPollGenRef = useRef(0);
     const patchTurnByTurnNumberRef = useRef(null);
-    const [analystPending, setAnalystPending] = useState(false);
     const regenInFlightRef = useRef(false);
-
-    const abortTurnRequest = useCallback(() => {
-        turnAbortRef.current?.abort();
-    }, []);
 
     const abortSuggestRequest = useCallback(() => {
         suggestAbortRef.current?.abort();
@@ -178,254 +148,42 @@ export function useChatState({
         setSuggesting(false);
     }, []);
 
-    const supersedeTurnRequest = useCallback(() => {
-        abortTurnRequest();
-        abortSuggestRequest();
-        turnAbortRef.current = null;
-        turnReqGenRef.current += 1;
-        setGenerating(false);
-    }, [abortTurnRequest, abortSuggestRequest]);
-
-    const beginTurnRequest = useCallback(() => {
-        abortTurnRequest();
-        abortSuggestRequest();
-        const ac = new AbortController();
-        turnAbortRef.current = ac;
-        const gen = ++turnReqGenRef.current;
-        setGenerating(true);
-        const handle = initFetchSignal(180000, ac.signal);
-        return {
-            signal: handle.signal,
-            isCurrent: () => turnReqGenRef.current === gen,
-            dispose: () => {
-                handle.cancel();
-                if (turnAbortRef.current === ac) turnAbortRef.current = null;
-                if (turnReqGenRef.current === gen) setGenerating(false);
-            },
-        };
-    }, [abortTurnRequest, abortSuggestRequest]);
-
-    const stopTurn = useCallback(() => {
-        turnAbortRef.current?.abort();
-    }, []);
+    const {
+        generating,
+        turnAbortRef,
+        supersedeTurnRequest,
+        beginTurnRequest,
+        stopTurn,
+    } = useTurnRequest({ abortSuggestRequest });
 
     const stopSuggest = useCallback(() => {
         abortSuggestRequest();
     }, [abortSuggestRequest]);
 
     useEffect(() => () => {
-        turnAbortRef.current?.abort();
         suggestAbortRef.current?.abort();
     }, []);
 
-    const clearAnalystPoll = useCallback(() => {
-        analystPollGenRef.current += 1;
-        if (analystPollRef.current) {
-            clearTimeout(analystPollRef.current);
-            analystPollRef.current = null;
-        }
-    }, []);
-
-    const pollSessionLiveAfterAnalyst = useCallback((diagnostics, meta = {}) => {
-        if (!isDeferredAnalystDiagnostics(diagnostics)) {
-            setAnalystPending(false);
-            return;
-        }
-
-        clearAnalystPoll();
-        const pollGen = analystPollGenRef.current;
-        setAnalystPending(true);
-        let attempts = 0;
-        const maxAttempts = 90;
-        const pollStartedAt = Date.now();
-        const expectedTurn = Number(meta.turnCount);
-        const expectedDraft = Number(meta.draftIndex);
-        const userInput = String(meta.userInput || '');
-
-        const stillMine = () => pollGen === analystPollGenRef.current;
-
-        const finishPending = () => {
-            if (stillMine()) setAnalystPending(false);
-        };
-
-        const schedule = () => {
-            if (!stillMine()) return;
-            if (Date.now() - pollStartedAt >= ANALYST_POLL_MAX_WALL_MS) {
-                if (typeof onNotify === 'function') {
-                    onNotify(
-                        'World-state update is taking longer than expected; stats may refresh on the next turn.',
-                        'info',
-                        8000,
-                    );
-                }
-                finishPending();
-                return;
-            }
-            if (attempts >= maxAttempts) {
-                finishPending();
-                return;
-            }
-            analystPollRef.current = setTimeout(poll, nextAnalystPollDelayMs(attempts));
-        };
-
-        const applyLiveHud = (data, td) => {
-            if (Array.isArray(data.characters)) setCharacters(data.characters);
-            if (typeof data.scene === 'string' && data.scene.trim()) {
-                applySceneFromPayload(data, setScene, setSceneDisplay);
-            }
-            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
-            if (data.chrono) setChronoState(data.chrono);
-            if (typeof data.world_state === 'string') setWorldState(data.world_state);
-            applyPlayProjections(data);
-
-            const proofSource = {
-                analyst_pipeline: td.analyst_pipeline,
-                explicit_time_skip: td.explicit_time_skip ?? diagnostics.explicit_time_skip,
-                memory_retrieval: td.memory_retrieval,
-                recall: td.recall,
-                turn_rail: td.turn_rail,
-                deferred_state_merged: td.deferred_state_merged,
-            };
-            setPlayTurnProof(buildPlayTurnProof(proofSource, { userInput }));
-
-            if (td?.analyst_pipeline || td?.turn_rail || td?.explicit_time_skip || td?.social_take || td?.analyst_skip) {
-                setLastDiagnostics((prev) => {
-                    const next = {
-                        ...(prev && typeof prev === 'object' ? prev : {}),
-                        analyst_pipeline: td.analyst_pipeline != null
-                            ? td.analyst_pipeline
-                            : prev?.analyst_pipeline,
-                        turn_rail: td.turn_rail != null ? td.turn_rail : prev?.turn_rail,
-                        deferred_state_merged: td.deferred_state_merged != null
-                            ? td.deferred_state_merged
-                            : prev?.deferred_state_merged,
-                        explicit_time_skip: td.explicit_time_skip != null
-                            ? td.explicit_time_skip
-                            : (prev?.explicit_time_skip ?? diagnostics.explicit_time_skip),
-                        memory_retrieval: td.memory_retrieval != null
-                            ? td.memory_retrieval
-                            : prev?.memory_retrieval,
-                        social_take: td.social_take != null ? td.social_take : prev?.social_take,
-                        social_stage: td.social_stage != null ? td.social_stage : prev?.social_stage,
-                        analyst_skip: td.analyst_skip != null ? td.analyst_skip : prev?.analyst_skip,
-                    };
-                    bumpPlayRailHints(next);
-                    return next;
-                });
-                const turnNo = Number(data.turn_count);
-                setTurns((prev) => {
-                    if (!prev.length) return prev;
-                    let targetIdx = prev.length - 1;
-                    if (Number.isFinite(turnNo)) {
-                        const found = prev.findIndex((t) => Number(t?.turn) === turnNo);
-                        if (found >= 0) targetIdx = found;
-                    }
-                    const out = [...prev];
-                    const cur = out[targetIdx] || {};
-                    const liveDraft = Number(cur.active_draft_index ?? 0);
-                    if (Number.isFinite(expectedDraft) && liveDraft !== expectedDraft) {
-                        return prev;
-                    }
-                    const nextDiag = {
-                        ...(cur.diagnostics && typeof cur.diagnostics === 'object' ? cur.diagnostics : {}),
-                        analyst_pipeline: td.analyst_pipeline ?? cur.diagnostics?.analyst_pipeline,
-                        turn_rail: td.turn_rail ?? cur.diagnostics?.turn_rail,
-                        deferred_state_merged: td.deferred_state_merged ?? cur.diagnostics?.deferred_state_merged,
-                        explicit_time_skip: td.explicit_time_skip
-                            ?? cur.diagnostics?.explicit_time_skip
-                            ?? diagnostics.explicit_time_skip,
-                    };
-                    let nextTurn = { ...cur, diagnostics: nextDiag };
-                    if (Array.isArray(data.characters)) nextTurn.characters = data.characters;
-                    if (typeof data.scene === 'string' && data.scene.trim()) nextTurn.scene = data.scene;
-                    if (data.chrono) nextTurn.chrono = data.chrono;
-                    if (Array.isArray(cur.drafts) && cur.drafts.length) {
-                        const dIdx = Math.max(
-                            0,
-                            Math.min(cur.drafts.length - 1, Number(cur.active_draft_index ?? 0) || 0),
-                        );
-                        const drafts = cur.drafts.map((d, i) => (
-                            i === dIdx
-                                ? {
-                                    ...d,
-                                    diagnostics: nextDiag,
-                                    ...(Array.isArray(data.characters) ? { characters: data.characters } : {}),
-                                    ...(typeof data.scene === 'string' && data.scene.trim()
-                                        ? { scene: data.scene }
-                                        : {}),
-                                    ...(data.chrono ? { chrono: data.chrono } : {}),
-                                }
-                                : d
-                        ));
-                        nextTurn = withActiveDraftApplied(
-                            { ...nextTurn, drafts, active_draft_index: dIdx },
-                            dIdx,
-                        );
-                    }
-                    out[targetIdx] = nextTurn;
-                    return out;
-                });
-            }
-        };
-
-        const poll = async () => {
-            if (!stillMine()) return;
-            attempts += 1;
-            try {
-                const res = await fetch(`${API_BASE}/api/session/live`, {
-                    signal: AbortSignal.timeout(8000),
-                });
-                if (!stillMine()) return;
-                if (!res.ok) {
-                    schedule();
-                    return;
-                }
-                const data = await res.json();
-                if (Number.isFinite(expectedTurn) && Number(data.turn_count) !== expectedTurn) {
-                    schedule();
-                    return;
-                }
-                const liveDraft = Number(data.active_draft_index);
-                if (Number.isFinite(expectedDraft) && Number.isFinite(liveDraft) && liveDraft !== expectedDraft) {
-                    if (liveAnalystStillPending(data)) {
-                        schedule();
-                        return;
-                    }
-                    try {
-                        const refresh = await fetch(`${API_BASE}/api/turn/latest`, {
-                            signal: AbortSignal.timeout(8000),
-                        });
-                        if (stillMine() && refresh.ok) {
-                            const turnPayload = await refresh.json().catch(() => null);
-                            if (turnPayload && !turnPayload.error) {
-                                patchTurnByTurnNumberRef.current?.(turnPayload);
-                            }
-                        }
-                    } catch { /* background slot refresh */ }
-                    finishPending();
-                    return;
-                }
-                if (liveAnalystStillPending(data)) {
-                    schedule();
-                    return;
-                }
-                if (!stillMine()) return;
-                applyLiveHud(data, data.turn_diagnostics || {});
-                const saveFailures = (Array.isArray(data.persist_failures) ? data.persist_failures : [])
-                    .filter((f) => !Number.isFinite(expectedTurn) || Number(f?.turn) === expectedTurn);
-                if (saveFailures.length && typeof onNotify === 'function') {
-                    onNotify("Couldn't save this turn's state to disk.", 'error');
-                }
-                finishPending();
-            } catch {
-                if (stillMine()) schedule();
-            }
-        };
-
-        schedule();
-    }, [applyPlayProjections, bumpPlayRailHints, clearAnalystPoll, onNotify, setLastDiagnostics]);
-
-    useEffect(() => () => clearAnalystPoll(), [clearAnalystPoll]);
+    const {
+        analystPending,
+        setAnalystPending,
+        clearAnalystPoll,
+        pollSessionLiveAfterAnalyst,
+    } = useDeferredAnalystPoll({
+        onNotify,
+        applyPlayProjections,
+        bumpPlayRailHints,
+        setCharacters,
+        setScene,
+        setSceneDisplay,
+        setGlobalInventory,
+        setChronoState,
+        setWorldState,
+        setPlayTurnProof,
+        setLastDiagnostics,
+        setTurns,
+        patchTurnByTurnNumberRef,
+    });
 
     const patchTurnByTurnNumber = useCallback((updatedTurn) => {
         const normalized = normalizeTurn(updatedTurn);
@@ -474,445 +232,71 @@ export function useChatState({
     }, []);
     patchTurnByTurnNumberRef.current = patchTurnByTurnNumber;
 
-    const submitTurn = useCallback(async (e, {
-        smartBgm,
-        smartBgmAutoplay,
-        musicPlaybackActive,
-        musicMeta,
-        currentTrack,
-        setCurrentTrack,
-        setMusicPlaybackActive,
-        setShowCommandHelp,
-        setFilteredCommands,
-        setShowParamSuggestions,
-        setParameterSuggestions,
-        continuation = false,
-        user_input: userInputOverride,
-    } = {}) => {
-        if (e?.preventDefault) e.preventDefault();
-        if (loading || turnAbortRef.current) return;
-        const isContinuation = Boolean(continuation);
-        const cur = isContinuation
-            ? ''
-            : String(userInputOverride != null ? userInputOverride : inputRef.current).trim();
-        if (!isContinuation && !cur) return;
-        if (!isContinuation && cur.startsWith('/') && !isMechanicalSlashCommand(cur) && typeof window !== 'undefined') {
-            const st = window.SillyTavern;
-            const cmdHead = cur.slice(1).trim().split(/\s+/)[0]?.toLowerCase() || '';
-            if (cmdHead && st?.slash_commands?.[cmdHead] && typeof st.executeSlashCommandsWithOptions === 'function') {
-                setInput('');
-                try {
-                    const out = await st.executeSlashCommandsWithOptions(cur);
-                    if (out?.pipe) onNotify?.(String(out.pipe), 'info');
-                } catch (err) {
-                    onNotify?.(String(err?.message || err || 'Extension command failed'), 'error');
-                }
-                return;
-            }
-        }
-        if (turnAbortRef.current) return;
-        const turnReq = beginTurnRequest();
-        const hadSessionId = Boolean(sessionId);
-        setLoading(true);
-        setPlayTurnProof(emptyTurnProof());
-        clearAnalystPoll();
-        setAnalystPending(false);
-        // Composer mirrors the chat bubble once send starts; restore only on abort/failure.
-        if (!isContinuation) {
-            lastSuggestionRef.current = '';
-            avoidedSuggestionsRef.current = [];
-            setInput('');
-        }
-        let streamTurnIndex = null;
-        const lastBeforeSend = turns[turns.length - 1];
-        const reuseLastSlot = Boolean(lastBeforeSend && (lastBeforeSend.isError || lastBeforeSend._pending));
-        const sendScrollSnap = reuseLastSlot ? captureScrollAnchor() : null;
-        setTurns((prev) => {
-            const last = prev[prev.length - 1];
-            const reuseLast = Boolean(last && (last.isError || last._pending));
-            streamTurnIndex = reuseLast ? prev.length - 1 : prev.length;
-            const nextTurn = {
-                user_input: isContinuation ? '' : cur,
-                continuation: isContinuation,
-                turn: Number.isFinite(turnCount)
-                    ? turnCount + 1
-                    : (reuseLast ? last.turn : prev.length + 1),
-                _pending: true,
-            };
-            const stripped = prev.map((row) => (
-                Array.isArray(row?.story_choices) && row.story_choices.length
-                    ? { ...row, story_choices: [] }
-                    : row
-            ));
-            if (reuseLast) {
-                const out = [...stripped];
-                out[streamTurnIndex] = nextTurn;
-                return out;
-            }
-            return [...stripped, nextTurn];
+
+    const { submitTurn, continueScene, canContinueScene } = useTurnSubmit({
+        onNotify,
+        loading,
+        setLoading,
+        sessionId,
+        scene,
+        turnCount,
+        turns,
+        turnAbortRef,
+        beginTurnRequest,
+        clearAnalystPoll,
+        pollSessionLiveAfterAnalyst,
+        setAnalystPending,
+        bumpPlayRailHints,
+        applyPlayProjections,
+        setPlayTurnProof,
+        setLastDiagnostics,
+        setTurns,
+        setTurnLog,
+        setInput,
+        inputRef,
+        setCharacters,
+        setTargetCharacterId,
+        setScene,
+        setSceneDisplay,
+        setChronoState,
+        setSessionPrefs,
+        setGlobalInventory,
+        setTurnCount,
+        setSessionId,
+        setEventLog,
+        setWorldState,
+        setSavedSessions,
+        refreshStoryChoicesRef,
+        lastSuggestionRef,
+        avoidedSuggestionsRef,
+    });
+
+    const rateNarrationStyle = useCallback(async ({ sentiment, turn }) => {
+        const kind = sentiment === 'bad' ? 'bad' : 'good';
+        const turnNo = Number(turn);
+        if (!Number.isFinite(turnNo) || turnNo < 0 || loading) return;
+        const prevKind = styleFeedbackByTurn?.[turnNo];
+        const undo = prevKind === kind;
+        setStyleFeedbackByTurn((prev) => {
+            const next = { ...prev };
+            if (undo) delete next[turnNo];
+            else next[turnNo] = kind;
+            return next;
         });
-        if (sendScrollSnap) restoreScrollAnchor(sendScrollSnap);
-        const replaceOrAppendTurn = (turn) => {
-            setTurns((prev) => {
-                if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
-                    const out = [...prev];
-                    out[streamTurnIndex] = turn;
-                    return out;
-                }
-                return [...prev, turn];
-            });
-        };
-
-        const applySmartMusic = (data) => {
-            if (!smartBgm || !data?.music_mood || !musicMeta || !setCurrentTrack) return;
-            const mood = data.music_mood.toLowerCase();
-            let bestTrack = null;
-            let bestScore = -1;
-            Object.entries(musicMeta).forEach(([track, tags]) => {
-                const score = scoreMusicMood(mood, tags);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestTrack = track;
-                }
-            });
-            if (bestTrack && bestScore > 0 && bestTrack !== currentTrack) {
-                if (!musicPlaybackActive && smartBgmAutoplay && setMusicPlaybackActive) {
-                    setMusicPlaybackActive(true);
-                }
-                if (musicPlaybackActive || smartBgmAutoplay) {
-                    setCurrentTrack(bestTrack);
-                }
-            }
-        };
-
-        const applyCompletedTurn = (data) => {
-            const turnIsContinuation = Boolean(isContinuation || data?.continuation);
-            if (data.error) {
-                replaceOrAppendTurn({
-                    isError: true,
-                    text: data.error,
-                    user_input: turnIsContinuation ? '' : cur,
-                    continuation: turnIsContinuation,
-                });
-                if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-                if (!isContinuation) setInput(cur);
-                return;
-            }
-            if (data.blocked) {
-                const normalizedTurn = normalizeTurn({
-                    ...data,
-                    user_input: turnIsContinuation ? '' : cur,
-                    continuation: turnIsContinuation,
-                    turn: Number.isFinite(Number(data.turn_count)) ? Number(data.turn_count) : turnCount,
-                });
-                if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-            if (data.characters) setCharacters(data.characters);
-            if (data.metadata?.target_character_id) {
-                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
-            }
-            replaceOrAppendTurn(normalizedTurn);
-                setTurnLog((prev) => [
-                    ...prev,
-                    {
-                        turn: data.turn_count ?? prev.length + 1,
-                        user_input: cur,
-                        panels: data.panels || [],
-                        scene: data.scene || scene,
-                        timestamp: new Date().toISOString(),
-                        blocked: true,
-                    },
-                ]);
-                return;
-            }
-
-            const normalizedTurn = normalizeTurn({
-                ...data,
-                continuation: turnIsContinuation || data.continuation,
-            });
-            if (data.chrono) setChronoState(data.chrono);
-            if (data.session_prefs) setSessionPrefs(data.session_prefs);
-            if (Array.isArray(data.global_inventory)) {
-                setGlobalInventory(data.global_inventory);
-            }
-            const isCommand = !turnIsContinuation && isMechanicalSlashCommand(cur);
-            if (!normalizedTurn.user_input && !isCommand && !turnIsContinuation) normalizedTurn.user_input = cur;
-            if (turnIsContinuation) {
-                normalizedTurn.user_input = '';
-                normalizedTurn.continuation = true;
-            }
-            delete normalizedTurn._pending;
-            delete normalizedTurn._isStreaming;
-            delete normalizedTurn._streamPhase;
-            delete normalizedTurn._streamStatus;
-            if (isCommand) {
-                setTurns((prev) => {
-                    if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
-                        return prev.filter((_, i) => i !== streamTurnIndex);
-                    }
-                    return prev;
-                });
-                const cmdMsg = (data.panels || [])
-                    .map((p) => (p && typeof p.text === 'string' ? p.text.trim() : ''))
-                    .filter(Boolean)
-                    .join(' ');
-                if (cmdMsg) onNotify?.(cmdMsg, 'info');
-            } else {
-                replaceOrAppendTurn(normalizedTurn);
-            }
-            if (!isCommand && typeof window !== "undefined") {
-                window.dispatchEvent(new CustomEvent("et-st-narration-done"));
-            }
-            if (!isCommand && !data.blocked) {
-                void refreshStoryChoicesRef.current();
-            }
-            applyPlayProjections(data);
-            if (data.diagnostics) {
-                setLastDiagnostics(data.diagnostics);
-                setPlayTurnProof(buildPlayTurnProof(data.diagnostics, { userInput: cur }));
-                bumpPlayRailHints(data.diagnostics);
-                pollSessionLiveAfterAnalyst(data.diagnostics, {
-                    turnCount: data.turn_count,
-                    userInput: cur,
-                    draftIndex: data.active_draft_index,
-                });
-            }
-            const analystDeferred = isDeferredAnalystDiagnostics(data.diagnostics);
-            setAnalystPending(analystDeferred);
-            if (Array.isArray(data.characters)) {
-                setCharacters(data.characters);
-            }
-            if (data.metadata?.target_character_id) {
-                setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
-            }
-            if (data.scene) applySceneFromPayload(data, setScene, setSceneDisplay);
-            if (data.turn_count !== undefined) setTurnCount(data.turn_count);
-            if (data.session_id) {
-                setSessionId(data.session_id);
-                if (!hadSessionId) {
-                    fetch(`${API_BASE}/api/sessions`)
-                        .then((r) => r.json())
-                        .then((d) => setSavedSessions(d.sessions || []))
-                        .catch(() => {});
-                }
-            }
-            if (data.event_log) setEventLog(data.event_log);
-            if (typeof data.world_state === 'string') setWorldState(data.world_state);
-
-            if (!isCommand) {
-                setTurnLog((prev) => [
-                    ...prev,
-                    {
-                        turn: data.turn_count || prev.length,
-                        user_input: turnIsContinuation ? null : cur,
-                        continuation: turnIsContinuation,
-                        panels: data.panels || [],
-                        scene: data.scene || scene,
-                        timestamp: new Date().toISOString(),
-                    },
-                ]);
-            }
-
-            if (isCommand) {
-                setShowCommandHelp?.(false);
-                setFilteredCommands?.([]);
-                setShowParamSuggestions?.(false);
-                setParameterSuggestions?.([]);
-            }
-            applySmartMusic(data);
-        };
-
-        // Shared across the stream attempt and its non-streaming retry: a stream that
-        // dies after the server persisted the turn must not apply that turn twice.
-        const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
-
-        const runTurnRequest = async (useStream) => {
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-message-sent'));
-                const runInterceptors = window.SillyTavern?.runGenerationInterceptors;
-                if (typeof runInterceptors === 'function') {
-                    await Promise.race([
-                        Promise.resolve().then(() => runInterceptors(undefined, 4096, isContinuation ? 'continue' : 'normal')),
-                        new Promise((resolve) => setTimeout(resolve, 5000)),
-                    ]).catch(() => {});
-                }
-            }
-            const res = await fetch(`${API_BASE}/api/turn`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    user_input: cur,
-                    stream: !!useStream,
-                    continuation: isContinuation,
-                    request_id: requestId,
-                }),
-                signal: turnReq.signal,
-            });
-            if (!res.ok) {
-                const errBody = await res.json().catch(() => ({}));
-                const failure = new Error(errorFromResponseBody(errBody, res.status) || `HTTP ${res.status}`);
-                failure.busy = res.status === 409;
-                throw failure;
-            }
-            if (!useStream || !res.body?.getReader) {
-                applyCompletedTurn(await res.json());
-                return;
-            }
-            await consumeTurnNdjsonStream(res.body.getReader(), {
-                extractStreamingNarration,
-                onStreamText: (text) => {
-                    setTurns((prev) => {
-                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                        const out = [...prev];
-                        const prevTurn = out[streamTurnIndex];
-                        const phase = prevTurn._streamPhase;
-                        const keepPhase = phase === 'dialogue' || phase === 'finalizing';
-                        out[streamTurnIndex] = {
-                            ...prevTurn,
-                            user_input: isContinuation ? '' : cur,
-                            continuation: isContinuation,
-                            turn: Number.isFinite(turnCount) ? turnCount + 1 : prevTurn.turn,
-                            _pending: true,
-                            _isStreaming: true,
-                            panels: [],
-                            narration_text: text,
-                            _streamPhase: keepPhase ? phase : 'writing',
-                        };
-                        return out;
-                    });
-                },
-                onStreamPhase: (evt) => {
-                    setTurns((prev) => {
-                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                        const out = [...prev];
-                        out[streamTurnIndex] = applyStreamPhaseToTurn(out[streamTurnIndex], evt);
-                        return out;
-                    });
-                },
-                onStreamClear: () => {
-                    setTurns((prev) => {
-                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                        const out = [...prev];
-                        const prevTurn = out[streamTurnIndex];
-                        out[streamTurnIndex] = {
-                            ...prevTurn,
-                            _pending: true,
-                            _isStreaming: true,
-                            _streamPhase: 'retry',
-                            _streamStatus: 'Rewriting narration…',
-                        };
-                        return out;
-                    });
-                },
-                onStatus: (evt) => {
-                    const msg = String(evt?.message || '').trim();
-                    if (!msg) return;
-                    setTurns((prev) => {
-                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                        const out = [...prev];
-                        out[streamTurnIndex] = {
-                            ...out[streamTurnIndex],
-                            _pending: true,
-                            _isStreaming: true,
-                            _streamStatus: msg,
-                        };
-                        return out;
-                    });
-                },
-                onContentReady: (evt) => {
-                    const panels = Array.isArray(evt?.panels) ? evt.panels : [];
-                    const narr = String(evt?.narration_text ?? '').trim();
-                    setTurns((prev) => {
-                        if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                        const out = [...prev];
-                        const prevTurn = out[streamTurnIndex];
-                        const {
-                            _streamPhase: _sp,
-                            _streamStatus: _ss,
-                            ...rest
-                        } = prevTurn;
-                        out[streamTurnIndex] = {
-                            ...rest,
-                            user_input: isContinuation ? '' : cur,
-                            continuation: isContinuation,
-                            turn: Number.isFinite(turnCount) ? turnCount + 1 : prevTurn.turn,
-                            _pending: true,
-                            _isStreaming: false,
-                            panels,
-                            narration_text: narr || prevTurn.narration_text || '',
-                        };
-                        return out;
-                    });
-                },
-                onComplete: (evt) => applyCompletedTurn(evt),
-            });
-        };
-
-        const wantStream = getStreamNarrationEnabled();
         try {
-            if (wantStream) {
-                try {
-                    await runTurnRequest(true);
-                } catch (streamErr) {
-                    if (streamErr?.busy || isUserAbortError(streamErr)) throw streamErr;
-                    await runTurnRequest(false);
-                }
-            } else {
-                await runTurnRequest(false);
-            }
+            const cmd = undo ? `/${kind} ${turnNo} undo` : `/${kind} ${turnNo}`;
+            await submitTurn(null, { user_input: cmd });
         } catch (err) {
-            if (!turnReq.isCurrent()) return;
-            if (isUserAbortError(err)) {
-                setTurns((prev) => {
-                    if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                    return prev.filter((_, i) => i !== streamTurnIndex);
-                });
-                if (!isContinuation) setInput(cur);
-                return;
-            }
-            const busy = Boolean(err?.busy);
-            const text = busy
-                ? (describeApiError(err, 'That turn is still resolving. Wait for it to finish before sending another.'))
-                : describeApiError(
-                    err,
-                    "Couldn't reach the API. Is the backend running?",
-                );
-            // Put the line back so the user can edit and retry; regen clears again.
-            if (!isContinuation) setInput(cur);
-            setTurns((prev) => {
-                const errTurn = {
-                    isError: true,
-                    text,
-                    user_input: isContinuation ? '' : cur,
-                    continuation: isContinuation,
-                };
-                if (streamTurnIndex !== null && streamTurnIndex < prev.length) {
-                    const out = [...prev];
-                    out[streamTurnIndex] = errTurn;
-                    return out;
-                }
-                return [...prev, errTurn];
+            setStyleFeedbackByTurn((prev) => {
+                const next = { ...prev };
+                if (undo) next[turnNo] = kind;
+                else if (prevKind) next[turnNo] = prevKind;
+                else delete next[turnNo];
+                return next;
             });
-        } finally {
-            turnReq.dispose();
-            if (turnReq.isCurrent()) setLoading(false);
+            onNotify?.(describeApiError(err, 'Could not save style feedback.'), 'error');
         }
-    }, [loading, sessionId, scene, turnCount, turns, bumpPlayRailHints, clearAnalystPoll, pollSessionLiveAfterAnalyst, beginTurnRequest]);
-
-    const canContinueScene = useMemo(() => {
-        if (loading) return false;
-        for (let i = turns.length - 1; i >= 0; i -= 1) {
-            const last = turns[i];
-            if (last?.diagnostics?.command_mode) continue;
-            if (!last || last._pending || last.isError) return false;
-            const panels = last.panels || [];
-            return panels.length > 0 || Boolean(String(last.narration_text || '').trim());
-        }
-        return false;
-    }, [turns, loading]);
-
-    const continueScene = useCallback(async (e, ui = {}) => {
-        await submitTurn(e, { ...ui, continuation: true });
-    }, [submitTurn]);
+    }, [loading, submitTurn, onNotify, styleFeedbackByTurn]);
 
     const suggestReply = useCallback(async () => {
         if (loading || generating || suggestInFlightRef.current) return;
@@ -991,6 +375,7 @@ export function useChatState({
         setAnalystPending(false);
         setLastDiagnostics(null);
         setPinnedMessages([]);
+        setStyleFeedbackByTurn({});
         setPlayTurnProof(emptyTurnProof());
         try {
             const res = await fetch(`${API_BASE}/api/load`, {
@@ -1351,6 +736,7 @@ export function useChatState({
         setPlayRailHints({ diagnostics: false, cast: false });
         setLastDiagnostics(null);
         setPinnedMessages([]);
+        setStyleFeedbackByTurn({});
         setAnalystPending(false);
         clearAnalystPoll();
         setSessionId(null);
@@ -1473,16 +859,31 @@ export function useChatState({
                     Number(t?.active_draft_index ?? 0) || 0,
                 ),
             );
-            const cleared = { panels: [], narration_text: '' };
+            const stripPlaceReceipt = (row) => {
+                if (!row || typeof row !== 'object') return row;
+                const nextRow = { ...row, panels: [], narration_text: '' };
+                if (nextRow.diagnostics && typeof nextRow.diagnostics === 'object') {
+                    const diag = { ...nextRow.diagnostics };
+                    delete diag.scene_move;
+                    delete diag.explicit_location_move;
+                    nextRow.diagnostics = diag;
+                }
+                if (nextRow.state_proof && typeof nextRow.state_proof === 'object') {
+                    const proof = { ...nextRow.state_proof };
+                    delete proof.scene_move;
+                    delete proof.explicit_location_move;
+                    nextRow.state_proof = proof;
+                }
+                return nextRow;
+            };
             let next = {
-                ...t,
+                ...stripPlaceReceipt(t),
                 user_input: nextUserInput,
                 _pending: true,
                 providerError: undefined,
-                ...cleared,
             };
             if (Array.isArray(t?.drafts) && t.drafts.length > 0) {
-                const drafts = t.drafts.map((d, i) => (i === activeIdx ? { ...d, ...cleared } : d));
+                const drafts = t.drafts.map((d, i) => (i === activeIdx ? stripPlaceReceipt(d) : d));
                 next = withActiveDraftApplied({ ...next, drafts, active_draft_index: activeIdx }, activeIdx);
             }
             const out = [...prev];
@@ -1922,6 +1323,34 @@ export function useChatState({
         return d;
     }, [mirrorLiveOntoActiveDraft, onNotify]);
 
+    /** After receipt Undo: pull live HUD without waiting for the next turn. */
+    const refreshLiveHudAfterRevert = useCallback(async () => {
+        try {
+            const res = await fetch(`${API_BASE}/api/session/live`, {
+                signal: AbortSignal.timeout(8000),
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data.characters)) setCharacters(data.characters);
+            if (typeof data.scene === 'string' && data.scene.trim()) {
+                applySceneFromPayload(data, setScene, setSceneDisplay);
+            }
+            if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
+            if (data.chrono) setChronoState(data.chrono);
+            if (typeof data.world_state === 'string') setWorldState(data.world_state);
+            applyPlayProjections(data);
+            mirrorLiveOntoActiveDraft({
+                scene: data.scene,
+                chrono: data.chrono,
+                characters: data.characters,
+                world_state: data.world_state,
+                global_inventory: data.global_inventory,
+            });
+        } catch {
+            /* HUD refresh is best-effort after Undo */
+        }
+    }, [applyPlayProjections, mirrorLiveOntoActiveDraft]);
+
 
     const {
         refetchSessions,
@@ -1979,6 +1408,8 @@ export function useChatState({
         worldState,
         pinnedMessages,
         toggleMessagePin,
+        styleFeedbackByTurn,
+        rateNarrationStyle,
         turnLog,
         turnPagination,
         loadingOlderTurns,
@@ -2039,6 +1470,7 @@ export function useChatState({
         selectDraftAtTurn,
         patchCharacter,
         godEdit,
+        refreshLiveHudAfterRevert,
         refetchSessions,
         fetchSessionsOnMount,
         renameSession,

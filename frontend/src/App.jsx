@@ -122,6 +122,8 @@ function AppContent() {
         worldState,
         pinnedMessages,
         toggleMessagePin,
+        styleFeedbackByTurn,
+        rateNarrationStyle,
         turnLog,
         turnPagination,
         loadingOlderTurns,
@@ -155,6 +157,7 @@ function AppContent() {
         selectDraftAtTurn,
         patchCharacter,
         godEdit,
+        refreshLiveHudAfterRevert,
         fetchSessionsOnMount,
         refetchSessions,
         renameSession: _hookRenameSession,
@@ -824,6 +827,8 @@ function AppContent() {
     }, [_hookRenameSession, sessionId]);
 
     const parkPlaySession = useCallback(async (targetView = 'HOME') => {
+        setLeftWingOpen(false);
+        setRightWingOpen(false);
         const result = await _hookParkPlaySession({
             setIsSetup, setNavActiveView, setMusicPlaybackActive, setInitError,
         }, targetView);
@@ -833,7 +838,7 @@ function AppContent() {
             setSessionLabel('');
         }
         return result;
-    }, [_hookParkPlaySession, notify]);
+    }, [_hookParkPlaySession, notify, setLeftWingOpen, setRightWingOpen]);
 
     const showGlobalNav = bootstrapDone && !serverUnreachable;
     const hasResumableChat = savedSessions.some((s) => Boolean(s?.session_id));
@@ -943,6 +948,8 @@ function AppContent() {
     const navigateView = async (view) => {
         setIsImportMenuOpen(false);
         if (view === 'HOME') {
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
             setStudioOpenTarget(null);
             playNavLockRef.current = 'leaving';
             clearResumeSessionId();
@@ -972,6 +979,8 @@ function AppContent() {
             return;
         }
         if (view === 'STUDIO') {
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
             setStudioCreationType(null);
             setStudioOpenTarget(null);
             setNavActiveView('STUDIO');
@@ -979,6 +988,8 @@ function AppContent() {
             return;
         }
         if (view === 'SETTINGS') {
+            setLeftWingOpen(false);
+            setRightWingOpen(false);
             setNavActiveView('SETTINGS');
             navigate('/settings');
         }
@@ -1258,6 +1269,49 @@ function AppContent() {
         if (real && placeholder && placeholder !== real) placeholder.remove();
     });
 
+    const homeScreen = (
+        <HomeScreen
+            apiBase={API_BASE}
+            savedSessions={savedSessions}
+            sessionsLoaded={sessionsLoaded}
+            loadSession={loadSession}
+            launchFromHome={(overrides) => performInit(null, overrides)}
+            setWorldName={setWorldName}
+            setRosterNonce={setRosterNonce}
+            isDemoMode={isDemoMode}
+            initError={initError}
+            onDismissInitError={() => setInitError('')}
+            loading={loading}
+            deleteSession={deleteSession}
+            exportSession={exportSession}
+            renameSession={renameSession}
+            hasAnyBackend={hasAnyBackend}
+            onNeedBackend={openSetup}
+            onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
+            onStudioOpenCharacter={(worldId, charId) =>
+                openStudioFromHome({ type: 'character', worldId, charId })
+            }
+            onStudioOpenPersonaInstance={(worldId, charId) =>
+                openStudioFromHome({ type: 'persona_instance', worldId, charId })
+            }
+            onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
+            onStudioForgeWorld={() => forgePick('world')}
+            onStudioForgeCharacter={() => forgePick('character')}
+            onStudioForgePersona={() => forgePick('persona')}
+            onStudioImportCharacter={(worldId) =>
+                openStudioFromHome({ type: 'import_character', worldId })
+            }
+            refetchSessions={refetchSessions}
+            initialCatalog={cachedCatalog}
+            initialHydrated={catalogHydrated}
+            onCatalogLoaded={onCatalogLoaded}
+            pendingWorldDeployId={pendingWorldDeployId}
+            onPendingWorldDeployHandled={() => setPendingWorldDeployId(null)}
+            pendingImportTab={pendingImportTab}
+            onPendingImportHandled={() => setPendingImportTab(null)}
+        />
+    );
+
     if (!isSetup) {
         if (serverUnreachable) {
             return (
@@ -1285,58 +1339,22 @@ function AppContent() {
             return null;
         }
 
-        const homeScreen = (
-            <HomeScreen
-                apiBase={API_BASE}
-                savedSessions={savedSessions}
-                sessionsLoaded={sessionsLoaded}
-                loadSession={loadSession}
-                launchFromHome={(overrides) => performInit(null, overrides)}
-                setWorldName={setWorldName}
-                setRosterNonce={setRosterNonce}
-                isDemoMode={isDemoMode}
-                initError={initError}
-                onDismissInitError={() => setInitError('')}
-                loading={loading}
-                deleteSession={deleteSession}
-                exportSession={exportSession}
-                renameSession={renameSession}
-                hasAnyBackend={hasAnyBackend}
-                onNeedBackend={openSetup}
-                onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
-                onStudioOpenCharacter={(worldId, charId) =>
-                    openStudioFromHome({ type: 'character', worldId, charId })
-                }
-                onStudioOpenPersonaInstance={(worldId, charId) =>
-                    openStudioFromHome({ type: 'persona_instance', worldId, charId })
-                }
-                onStudioOpenSection={(section) => openStudioFromHome({ type: 'section', section })}
-                onStudioForgeWorld={() => forgePick('world')}
-                onStudioForgeCharacter={() => forgePick('character')}
-                onStudioForgePersona={() => forgePick('persona')}
-                onStudioImportCharacter={(worldId) =>
-                    openStudioFromHome({ type: 'import_character', worldId })
-                }
-                refetchSessions={refetchSessions}
-                initialCatalog={cachedCatalog}
-                initialHydrated={catalogHydrated}
-                onCatalogLoaded={onCatalogLoaded}
-                pendingWorldDeployId={pendingWorldDeployId}
-                onPendingWorldDeployHandled={() => setPendingWorldDeployId(null)}
-                pendingImportTab={pendingImportTab}
-                onPendingImportHandled={() => setPendingImportTab(null)}
-            />
-        );
-
         const setupBody =
             navActiveView === 'CHAT' ? (
-                loading || hasResumableChat ? (
+                loading ? (
                     <div className="et-bootstrap-loading" role="status" aria-live="polite" aria-busy="true">
                         <EtInlineSpinner />
                         Opening chat…
                     </div>
                 ) : (
-                    <ChatGateView onGoHome={() => navigateView('HOME')} />
+                    <ChatGateView
+                        onGoHome={() => navigateView('HOME')}
+                        onResumeLatest={
+                            latestResumableSessionId
+                                ? () => { void loadSession(latestResumableSessionId); }
+                                : undefined
+                        }
+                    />
                 )
             ) : navActiveView === 'STUDIO' ? (
                 <Studio
@@ -1480,6 +1498,10 @@ function AppContent() {
                         onResetSetup={resetFirstRunSetup}
                     />
                 </div>
+            ) : navActiveView === 'HOME' ? (
+                <div key="play-home" className="et-play-nav-fill et-nav-screen screen-enter">
+                    {homeScreen}
+                </div>
             ) : (
             <div className="play-chrome">
                 <div className="play-chrome-body">
@@ -1491,17 +1513,9 @@ function AppContent() {
                         <PlayChatChrome
                             worldName={worldName}
                             worldConfig={worldConfig}
-                characters={characters}
-                scene={scene}
-                sceneDisplay={sceneDisplay}
                             userChar={userChar}
                             userCharLabel={userCharLabel}
                             personaId={personaId}
-                            chatMode={chatMode}
-                            targetCharacterId={targetCharacterId}
-                            turnCount={turnCount}
-                            patchCharacter={patchCharacter}
-                            godEdit={godEdit}
                             onRewindTurn={handleRewindTurn}
                             onBranchTurn={handleBranchTurn}
                             directStatEdit={directStatEdit}
@@ -1514,34 +1528,21 @@ function AppContent() {
                             setSmartBgm={setSmartBgm}
                             viewMode={viewMode}
                             setViewMode={setViewMode}
-                isMuted={isMuted}
-                setIsMuted={setIsMuted}
-                tracks={tracks}
-                currentTrack={currentTrack}
-                setCurrentTrack={setCurrentTrack}
-                musicPlaybackActive={musicPlaybackActive}
-                setMusicPlaybackActive={setMusicPlaybackActive}
-                isDemoMode={isDemoMode}
-                            turnLog={turnLog}
-                            eventLog={eventLog}
-                            worldState={worldState}
-                            turns={turns}
-                sessionId={sessionId}
+                            isMuted={isMuted}
+                            setIsMuted={setIsMuted}
+                            tracks={tracks}
+                            currentTrack={currentTrack}
+                            setCurrentTrack={setCurrentTrack}
+                            musicPlaybackActive={musicPlaybackActive}
+                            setMusicPlaybackActive={setMusicPlaybackActive}
+                            isDemoMode={isDemoMode}
                             sessionLabel={sessionLabel}
                             onMemoryHoverEngineTurn={jumpToEngineTurn}
                             savedSessions={savedSessions}
                             loadSession={loadSession}
                             deleteSession={handleDeleteSession}
-                            chronoState={chronoState}
-                            sessionPrefs={sessionPrefs}
-                            onSceneChange={setSceneAndMirrorDraft}
-                            onSceneDisplayChange={setSceneDisplay}
-                            onChronoChange={setChronoAndMirrorDraft}
-                            onSessionPrefsChange={setSessionPrefs}
                             playMode={playMode}
                             setPlayTopTab={setPlayTopTab}
-                            diagnostics={lastDiagnostics}
-                            playRailHints={playRailHints}
                             leftWingOpen={leftWingOpen}
                             leftWingTab={leftWingTab}
                             setLeftWingOpen={setLeftWingOpen}
@@ -1564,9 +1565,6 @@ function AppContent() {
                             }}
                             playBackgroundDataUrl={playBackgroundDataUrl}
                             setPlayBackgroundDataUrl={setPlayBackgroundDataUrl}
-                            analystPending={analystPending}
-                            loading={loading}
-                            generating={generating}
                             onHelp={screenHelp.onHelp}
                             helpLabel={screenHelp.helpLabel}
                             onFindOpen={openFind}
@@ -1618,6 +1616,8 @@ function AppContent() {
                                             onDeleteTurn={handleDeleteTurn}
                                             pinnedMessages={pinnedMessages}
                                             onTogglePin={toggleMessagePin}
+                                            styleFeedbackByTurn={styleFeedbackByTurn}
+                                            onRateNarration={rateNarrationStyle}
                                             scrollParentRef={scrollRef}
                                             scrollHostEpoch={scrollHostEpoch}
                                             turnPagination={turnPagination}
@@ -1641,6 +1641,7 @@ function AppContent() {
                     onStopSuggest={stopSuggest}
                     analystStrict={Boolean(sessionSystems?.analyst_strict)}
                     analystPending={analystStripPending}
+                    onStateReverted={refreshLiveHudAfterRevert}
                     godPaused={Boolean(leftWingOpen && leftWingTab === 'god' && directStatEdit)}
                     backendReady={hasAnyBackend}
                     onNeedBackend={openSetup}
