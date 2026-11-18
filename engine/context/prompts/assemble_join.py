@@ -1,0 +1,225 @@
+"""Final XML join, turn frame, and hard-cap."""
+
+from typing import Any
+
+from engine.continuation import is_continuation_turn
+from engine.context.prompts.assemble_plan import _forbidden_speak_line
+from engine.context.prompts.blocks import _narrator_social_scene
+
+
+def join_and_cap_prompt(
+    *,
+    context: dict,
+    budget: Any,
+    waterfall: Any,
+    turn_count: Any,
+    npc_decisions: str,
+    scene_social_map: str,
+    world_text: str,
+    immediate_lore_text: str,
+    mechanics_block: str,
+    memory_block: str,
+    recall_block: str,
+    char_text: str,
+    combat_status_text: str,
+    pinned_text: str,
+    hist: str,
+    now_text: str,
+    starting_scenario_block: str,
+    referenced_block: str,
+    story_objects_block: str,
+    feedback_block: str,
+    user_action_block: str,
+    player_engagement_block: str,
+    author_block: str,
+    scene_plan_block: str,
+    extension_block: str,
+    player_directive_block: str,
+    hard_rules_narrator_block: str,
+    encounter_block: str,
+    social_stage_block: str,
+    voice_reference_block: str,
+    resolved_block: str,
+    solo_scene_block: str,
+    act_speak_line: str,
+    roster_focus: str,
+    decision_rule: str,
+    critical_directive: str,
+    intent_follow_rule: str,
+    npc_dialogue_rule: str,
+    player_directive_rule: str,
+    encounter_rule: str,
+    site_move_rule: str,
+    social_stage_rule_line: str,
+    opening_guidance_rule: str,
+    regen_directive: str,
+    regen_nonce: Any,
+    continuation_directive: str,
+    time_cut_directive: str,
+    pacing_directive: str,
+    prose_variety_rule: str,
+    kinetic_directive: str,
+    length_hint: str,
+    active_relations: str,
+    user_cn: str,
+    solo_scene: bool,
+    compact_cast_line_fn,
+    dpr_mode: str,
+) -> str:
+    from engine.context.prompts.system import _use_dramatic_protocol
+
+    tech_rejection = context.pop("_turn_technique_rejection", None)
+    tech_rejection_rule = ""
+    if isinstance(tech_rejection, dict) and tech_rejection.get("reason"):
+        _t_name = str(tech_rejection.get("tech") or "the technique").strip()
+        _t_reason = str(tech_rejection.get("reason") or "").strip()
+        tech_rejection_rule = (
+            f"0a. TECHNIQUE BLOCKED: {_t_reason} Narrate the attempt to use {_t_name} "
+            "failing or fizzling; do not land its effect.\n"
+        )
+
+    from engine.secrets import narrator_secret_lines
+
+    _regen_active = regen_nonce is not None and str(regen_nonce).strip()
+    _compact_social_turn_frame = (
+        dpr_mode == "social"
+        and not context.get("combat_active")
+        and not _use_dramatic_protocol(context)
+        and not solo_scene
+        and not is_continuation_turn(context)
+        and not _regen_active
+        and not (npc_decisions or "").strip()
+    )
+    if _compact_social_turn_frame:
+        turn_frame_header = (
+            f"{act_speak_line}\n"
+            f"{_forbidden_speak_line(user_cn)}"
+        )
+        turn_frame_rules = (
+            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{social_stage_rule_line}{opening_guidance_rule}{time_cut_directive}"
+            f"1. Honor{(' <scene_social_map> and' if str(scene_social_map or '').strip() else '')} <user_action>.\n"
+            f"2. {length_hint}\n"
+            f"3. {compact_cast_line_fn(context)}\n"
+        )
+    else:
+        turn_frame_header = (
+            f"{act_speak_line}{roster_focus}\n"
+            f"{_forbidden_speak_line(user_cn)}"
+        )
+        _has_rule_2 = bool(
+            (npc_decisions and not solo_scene)
+            or decision_rule
+            or kinetic_directive
+        )
+        _style_rule_n = "3" if _has_rule_2 else "2"
+        turn_frame_rules = (
+            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
+            f"{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}"
+            f"{npc_dialogue_rule}{prose_variety_rule}{decision_rule}"
+            f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"
+            f"{kinetic_directive}"
+            f"{_style_rule_n}. {length_hint}\n"
+        )
+
+    from engine.private_knowledge import narrator_private_knowledge
+    from engine.prompt_markup import prompt_xml_block
+
+    known_secrets_text = str(narrator_secret_lines(context) or "").strip()
+    known_secrets_block = prompt_xml_block("known_secrets", known_secrets_text, trailing_newlines=1)
+
+    private_knowledge_block = prompt_xml_block(
+        "private_knowledge",
+        narrator_private_knowledge(context),
+        trailing_newlines=1,
+    )
+
+    if _narrator_social_scene(context):
+        logic_body = ""
+    else:
+        logic_body = str(mechanics_block or "").strip()
+    _logic_filler = {
+        "No additional technique constraints loaded.",
+        "No additional technique constraints this turn.",
+    }
+    if logic_body and logic_body not in _logic_filler:
+        logic_constraints_block = prompt_xml_block("logic_constraints", logic_body, trailing_newlines=1)
+    else:
+        logic_constraints_block = ""
+
+    immediate_lore_block = prompt_xml_block("immediate_lore", immediate_lore_text, trailing_newlines=1)
+
+    now_block = f"<now>\n{now_text}\n</now>\n" if now_text else ""
+    offscene_block = prompt_xml_block("offscene_relations", active_relations, trailing_newlines=2)
+    social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)
+    canon_block = prompt_xml_block("canon", world_text, trailing_newlines=1)
+    # World head stays in front so a prefix cache can reuse it. History is
+    # append-only. Retrieval, the clock, and the turn frame follow it because
+    # those bytes change when the transcript itself does not.
+    assembled_prompt = f"""{canon_block}{offscene_block}{known_secrets_block}{private_knowledge_block}
+<active_entities>
+{char_text}
+
+{social_map_block}{combat_status_text}
+</active_entities>
+{logic_constraints_block}{pinned_text}<history>
+{hist}
+</history>
+
+{now_block}{starting_scenario_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
+turn={turn_count}
+<user_action>
+{user_action_block}
+</user_action>
+{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}
+{voice_reference_block}{resolved_block}
+
+{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
+"""
+    from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap
+
+    raw_cap = max(
+        1,
+        int(
+            (context.get("token_economy") or {}).get("prompt_total_max_chars")
+            or getattr(budget, "prompt_total_max_chars", 24000)
+            or 24000
+        ),
+    )
+    prompt_cap = narrator_user_char_cap(raw_cap, str(context.get("system") or ""))
+    final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
+    hard_cap_debug["system_chars"] = len(str(context.get("system") or ""))
+    hard_cap_debug["cap_before_system"] = raw_cap
+    from engine.prompt_budget import split_narrator_prompt_at_turn_frame
+
+    stable_part, volatile_part, split_dbg = split_narrator_prompt_at_turn_frame(final_prompt)
+    context["_narrator_prompt_parts"] = {
+        "stable": stable_part,
+        "volatile": volatile_part,
+        "stable_chars": split_dbg.get("stable_chars", 0),
+        "volatile_chars": split_dbg.get("volatile_chars", 0),
+        "split": split_dbg,
+    }
+    hard_cap_debug["prompt_split"] = split_dbg
+    hard_cap_debug["estimated_tokens"] = estimate_tokens(final_prompt)
+    # System prompt is uncapped (separate request field); report size for hygiene.
+    system_text = str(context.get("system") or "")
+    hard_cap_debug["system_chars"] = len(system_text)
+    hard_cap_debug["system_estimated_tokens"] = estimate_tokens(system_text) if system_text else 0
+    pack_dbg = (context.get("token_economy") or {}).get("_context_pack")
+    if pack_dbg:
+        hard_cap_debug["context_pack"] = pack_dbg
+    context["_last_prompt_budget_debug"] = hard_cap_debug
+    try:
+        from engine.prompt_memory_inspect import attach_prompt_memory_debug
+
+        attach_prompt_memory_debug(context, assembled_prompt=final_prompt)
+    except Exception:
+        pass
+    if waterfall is not None:
+        waterfall_debug = dict(context.get("_last_waterfall_debug") or {})
+        waterfall_debug["final_prompt"] = dict(hard_cap_debug)
+        waterfall_debug["voice_reference_chars"] = len(voice_reference_block or "")
+        context["_last_waterfall_debug"] = waterfall_debug
+    return final_prompt

@@ -1,0 +1,435 @@
+"""Episodic memory, facts, and session recall lanes."""
+
+import re
+from typing import Any, Callable
+
+from engine.continuation import is_continuation_turn
+from engine.context.prompts.blocks import history_window_turn_numbers, strip_injectable_history_overlap
+from engine.context.prompts.system import (
+    _clamp_plain_text,
+    _last_narrator_narration_string,
+    _truncate_at_word_boundary,
+)
+from engine.message_format import neutralize_prompt_markup
+from engine.memory.campaign_facts import (
+    build_subject_query,
+    clip_fact_text,
+    facts_for_prompt,
+    last_player_line as _last_player_line,
+    packet_subjects_for_turn,
+    resolve_fact_subjects,
+    roster_names,
+)
+
+
+def assemble_memory_recall(
+    *,
+    context: dict,
+    user_input: str,
+    state: Any,
+    active_sorted: list,
+    retrieval_plan: dict,
+    te: dict,
+    waterfall: Any,
+    turn_count: Any,
+    pb_tick: Callable[[str], None],
+) -> dict[str, Any]:
+    mechanics_block = ""
+
+    from engine.context.roster_labels import get_active_character
+
+    user_char = get_active_character(context, context.get("user_character", ""))
+    allowed_for_user = []
+    if user_char:
+        allowed_for_user = user_char.get("base_techniques", []) + user_char.get("state", {}).get("unlocked_techniques", [])
+
+    _fact_scene_names = [
+        str(c.get("name") or "").strip()
+        for c in (context.get("characters") or [])
+        if isinstance(c, dict) and str(c.get("name") or "").strip()
+    ]
+    _fact_last_narr = _last_narrator_narration_string(context.get("history") or [])
+    _fact_pending = context.get("_pending_turn")
+    if isinstance(_fact_pending, dict):
+        _fact_pending_text = str(_fact_pending.get("narration") or "").strip()
+        if _fact_pending_text:
+            _fact_last_narr = _fact_pending_text
+    _resolved_subjects = resolve_fact_subjects(
+        user_input,
+        _fact_last_narr,
+        roster_names(getattr(state, "characters", None) or {}),
+        _fact_scene_names,
+        previous_player_line=_last_player_line(context.get("history") or []),
+    )
+    _cont = is_continuation_turn(user_input) or is_continuation_turn(context)
+    # Non-continue turns always refresh sticky subjects (including clear-to-empty).
+    # Continue keeps the last named beat via packet_subjects_for_turn remembered list.
+    if not _cont:
+        if _resolved_subjects:
+            context["_named_packet_subjects"] = list(_resolved_subjects)
+        else:
+            context.pop("_named_packet_subjects", None)
+    elif _resolved_subjects:
+        context["_named_packet_subjects"] = list(_resolved_subjects)
+    _fact_subjects = packet_subjects_for_turn(
+        _resolved_subjects,
+        context.get("_named_packet_subjects"),
+        continuation=_cont,
+    )
+    _subject_line = "" if _cont else user_input
+    _subject_query = build_subject_query(_subject_line, _fact_subjects)
+    _fact_rows = facts_for_prompt(context, _subject_query, _fact_subjects)
+    _fact_lines: list[str] = []
+    for _fact in _fact_rows:
+        _fact_text = clip_fact_text(str(_fact.get("text") or ""))
+        if not _fact_text:
+            continue
+        _fact_lines.append(f"- {neutralize_prompt_markup(_fact_text)}")
+
+    _mem_session = (context.get("memory_session_id") or "").strip()
+    _mem_k = te.get("memory_top_k")
+    _mem_k_i = int(_mem_k) if _mem_k is not None else 5
+
+    # A branch owns only its post-fork events; without lineage it would read as a
+    # session with no past. Unforked sessions skip the lineage query entirely.
+    _mem_scope: list = []
+    if _mem_session and int(context.get("fork_turn_number") or 0) > 0:
+        from engine.memory.replay import episodic_lineage_scope
+
+        _mem_scope = episodic_lineage_scope(_mem_session, context)
+
+    _mem_hits: list = []
+    _mem_broaden_dbg: dict = {}
+    _injectable: dict = {}
+    _mem_lane_dbg: dict = {}
+    _mem_sid_int = None
+    _scene_names: list[str] = []
+    _hist_exclude: set = set()
+    if _mem_session:
+        from engine.memory.retrieval import (
+            broaden_memory_query,
+            filter_episodic_hits_for_prompt,
+            merge_retrieval_windows,
+            retrieve_memory_context,
+        )
+        from engine.memory_store import resolve_memory_event_id
+
+        _mem_sid_int = resolve_memory_event_id(context)
+        _active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
+        _scene_names = [
+            str(c.get("name") or "").strip()
+            for c in (context.get("characters") or [])
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ]
+        _mem_query = retrieval_plan["memory_query"]
+        _mem_cfg = dict(getattr(state, "config", None) or {})
+        _te_mode = te.get("memory_retrieval_mode")
+        if _te_mode:
+            _mem_cfg["memory_retrieval_mode"] = _te_mode
+        try:
+            _mem_turn = int(turn_count) if turn_count is not None else None
+        except (TypeError, ValueError):
+            _mem_turn = None
+
+        _hist_exclude = history_window_turn_numbers(context)
+        _mem_total = max(_mem_k_i, 5)
+        _primary = str(retrieval_plan.get("primary_query") or "").strip()
+        _recent_q = str(_mem_query or "").strip()
+        _bm25_current = _primary or _subject_query
+
+        def _search_window(
+            query: str,
+            debug_out: dict,
+            *,
+            semantic_query: str | None = None,
+            allow_embed: bool = True,
+        ) -> list:
+            if not query:
+                return []
+            return retrieve_memory_context(
+                query=query,
+                session_id=_mem_sid_int,
+                active_entity_names=_active_names,
+                limit_per_source=_mem_k_i,
+                total_limit=_mem_total,
+                include_graph=False,
+                config=_mem_cfg,
+                current_turn=_mem_turn,
+                out_debug=debug_out,
+                scene_names=_scene_names,
+                session_scope=_mem_scope or None,
+                exclude_turn_nos=_hist_exclude,
+                allow_embed=allow_embed,
+                semantic_query=semantic_query,
+            )
+
+        _current_dbg: dict = {}
+        _recent_dbg: dict = {}
+        _current_hits = _search_window(
+            _bm25_current or _subject_query or _primary,
+            _current_dbg,
+            semantic_query=_subject_query or _primary,
+            allow_embed=True,
+        )
+        _recent_hits = []
+        if _recent_q and _recent_q != (_subject_query or _primary):
+            _recent_hits = _search_window(_recent_q, _recent_dbg, allow_embed=False)
+
+        def _injectable_rows(hits: list) -> list:
+            by_turn = filter_episodic_hits_for_prompt(hits)
+            rows = []
+            seen: set[int] = set()
+            for row in hits or []:
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    turn_no = int(row.get("turn_number") or 0)
+                except (TypeError, ValueError):
+                    continue
+                if turn_no <= 0 or turn_no not in by_turn or turn_no in seen:
+                    continue
+                seen.add(turn_no)
+                rows.append(by_turn[turn_no])
+            return rows
+
+        _mem_hits = merge_retrieval_windows(
+            _injectable_rows(_current_hits),
+            _injectable_rows(_recent_hits),
+            total_limit=_mem_total,
+        )
+        _mem_lane_dbg.update(_current_dbg)
+        _mem_lane_dbg["lineage_segments"] = len(_mem_scope)
+        _mem_lane_dbg["windows"] = {
+            "current": len(_current_hits),
+            "recent": len(_recent_hits),
+            "merged": len(_mem_hits),
+            "current_query": _primary[:160],
+            "recent_query": _recent_q[:160],
+        }
+
+        _injectable = {
+            int(row["turn_number"]): row
+            for row in _mem_hits
+            if int(row.get("turn_number") or 0) > 0
+        }
+        _used_query = _primary or _recent_q
+        if te.get("memory_broaden_once") and not _injectable:
+            _broad_q = broaden_memory_query(retrieval_plan)
+            if _broad_q and _broad_q not in {_primary, _recent_q}:
+                _hit_count_before = len(_mem_hits)
+                _second_dbg: dict = {}
+                _second = _search_window(_broad_q, _second_dbg)
+                _second_dbg["lineage_segments"] = len(_mem_scope)
+                _second_injectable = filter_episodic_hits_for_prompt(_second)
+                _mem_broaden_dbg = {
+                    "broadened": True,
+                    "broaden_reason": "empty_after_filter",
+                    "query_preview_before": _used_query[:160],
+                    "query_preview_after": str(_broad_q or "")[:160],
+                    "hit_count_before": _hit_count_before,
+                }
+                _used_query = str(_broad_q or "").strip()
+                if _second_injectable:
+                    _mem_hits = _second
+                    _injectable = _second_injectable
+                    _mem_lane_dbg = _second_dbg
+
+        _injectable = strip_injectable_history_overlap(_injectable, context)
+
+    if _injectable:
+        try:
+            _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1200)
+        except (TypeError, ValueError):
+            _snippet_cap = 1200
+        _snippet_cap = max(220, _snippet_cap)
+        from engine.memory.quote_scrub import scrub_retrieved_quote
+
+        _epi_lines = []
+        for turn_no in sorted(_injectable.keys()):
+            cleaned = scrub_retrieved_quote(
+                str(_injectable[turn_no].get("content") or ""),
+                context,
+            )
+            if not cleaned:
+                continue
+            shown = neutralize_prompt_markup(_truncate_at_word_boundary(cleaned, _snippet_cap))
+            _epi_lines.append(f"- Turn {turn_no}: {shown}")
+    else:
+        _epi_lines = []
+
+    _memory_parts: list[str] = []
+    if _fact_lines:
+        _memory_parts.append(
+            "[FACTS]\n"
+            "The name before the arrow is whose record the line is.\n"
+            "Those lines are that person's public record for this beat. "
+            "Do not invent extra named people, groups or factions, or relationship "
+            "claims about them unless they already appear in [FACTS], <history>, or "
+            "character cards already in this prompt.\n"
+            + "\n".join(_fact_lines)
+        )
+    if _epi_lines:
+        _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_lines))
+    if _memory_parts:
+        memory_block = "<memory_context>\n" + "\n".join(_memory_parts) + "\n</memory_context>\n"
+    else:
+        memory_block = ""
+
+    _mem_char_cap = te.get("memory_context_max_chars")
+    if _mem_char_cap is not None and (memory_block or "").strip():
+        memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
+
+    mech_proc_extra = ""
+    mem_dbg = {
+        "mode": _mem_lane_dbg.get("mode") or "rrf",
+        "session_id": _mem_session,
+        "query_preview": str(_subject_query or retrieval_plan.get("primary_query") or "")[:160],
+        "fact_count": len(_fact_lines),
+        "fact_subjects": list(_fact_subjects),
+        "facts": [
+            {
+                "kind": row.get("kind") or "",
+                "score": row.get("score"),
+                "snippet": str(row.get("text") or "").strip().replace("\n", " ")[:180],
+            }
+            for row in _fact_rows[:8]
+            if str(row.get("text") or "").strip()
+        ],
+        "hit_count": len(_mem_hits),
+        "bm25_candidates": int(_mem_lane_dbg.get("bm25_candidates") or 0),
+        "semantic_candidates": int(_mem_lane_dbg.get("semantic_candidates") or 0),
+        "fused_count": int(_mem_lane_dbg.get("fused_count") or 0),
+        "bm25_hits": len(_mem_hits),
+        "hits": [
+            {
+                "id": r.get("id"),
+                "turn_number": r.get("turn_number"),
+                "type": r.get("type"),
+                "source": r.get("source"),
+                "fusion_score": r.get("fusion_score"),
+                "bm25_rank": r.get("bm25_rank"),
+                "semantic_rank": r.get("semantic_rank"),
+                "snippet": str(r.get("content") or "").strip().replace("\n", " ")[:180],
+            }
+            for r in _mem_hits[:12]
+            if str(r.get("content") or "").strip()
+        ],
+    }
+    if _mem_broaden_dbg:
+        mem_dbg.update(_mem_broaden_dbg)
+    context["_last_memory_retrieval_debug"] = mem_dbg
+    if (mech_proc_extra or "").strip():
+        mechanics_block = (mechanics_block or "").rstrip() + "\n\n" + mech_proc_extra.strip()
+
+    # Donate unused memory budget into NCE before packing lore.
+    if waterfall is not None:
+        try:
+            from engine.prompt_budget import reallocate_unused
+
+            reallocate_unused(
+                waterfall,
+                nce_used=0,
+                memory_used=len(memory_block or ""),
+                favor="nce",
+            )
+            if waterfall.memory_budget > 0:
+                te["memory_context_max_chars"] = int(waterfall.memory_budget)
+            context["token_economy"] = te
+            context["_last_waterfall_debug"] = waterfall.to_debug()
+        except Exception as ex:
+            context["_waterfall_realloc_error"] = str(ex)
+
+    recall_block = ""
+    recall_limit = int(te.get("recall_top_k") or 3)
+    # Session recall: player line only, and only when episodic hits are empty.
+    # History-window turns are dropped inside recall_hits_for_prompt.
+    if _mem_session and recall_limit > 0 and len(_injectable) < 1:
+        from engine.memory.retrieval import recall_hits_for_prompt
+        # Look up on the prompts barrel so runtime's patch bridge still applies.
+        from engine.context.prompts import search_session_turns
+
+        _recall_skip = set(_injectable.keys()) | set(_hist_exclude)
+        _recall_dbg: dict = {}
+        recall_hits = recall_hits_for_prompt(
+            _mem_session,
+            retrieval_plan["primary_query"],
+            memory_session_id=_mem_sid_int,
+            scene_names=_scene_names,
+            session_scope=_mem_scope or None,
+            injectable_turns=_recall_skip,
+            limit=recall_limit,
+            search_fn=search_session_turns,
+            out_debug=_recall_dbg,
+        )
+        user_needle = re.sub(r"\s+", " ", str(user_input or "")).strip().lower()
+        filtered_hits = []
+        for row in recall_hits:
+            snippet = str(row.get("snippet") or "").replace("\n", " ").strip()
+            if not snippet:
+                continue
+            hay = re.sub(r"[\[\]]", "", snippet).lower()
+            if (
+                user_needle
+                and len(user_needle) >= 20
+                and user_needle[:80] in hay
+            ):
+                continue
+            filtered_hits.append(row)
+        recall_hits = filtered_hits
+
+        context["_last_recall_debug"] = {
+            "session_id": _mem_session,
+            "query_preview": str(retrieval_plan.get("primary_query") or "")[:160],
+            "hit_count": len(recall_hits),
+            "hits": len(recall_hits),
+            "witness_dropped": int(_recall_dbg.get("witness_dropped") or 0),
+            "limit": recall_limit,
+            "selected": [
+                {
+                    "turn_number": int(r.get("turn_no") or 0),
+                    "snippet": str(r.get("snippet") or "").replace("\n", " ").strip()[:180],
+                }
+                for r in recall_hits
+                if str(r.get("snippet") or "").strip()
+            ],
+        }
+        if recall_hits:
+            recall_lines = []
+            for r in recall_hits:
+                turn_no = int(r.get("turn_no") or 0)
+                snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
+                if snippet:
+                    recall_lines.append(
+                        f"- Turn {turn_no}: {neutralize_prompt_markup(snippet[:260])}"
+                    )
+            if recall_lines:
+                recall_block = (
+                    "<recall_context>\n[SESSION_RECALL]\n"
+                    + "\n".join(recall_lines)
+                    + "\n</recall_context>\n"
+                )
+    else:
+        context["_last_recall_debug"] = {
+            "session_id": _mem_session,
+            "query_preview": str(retrieval_plan.get("primary_query") or "")[:160],
+            "hit_count": 0,
+            "hits": 0,
+            "limit": recall_limit,
+            "selected": [],
+            "skipped": True,
+            "reason": (
+                "no_session"
+                if not _mem_session
+                else ("recall_disabled" if recall_limit <= 0 else "episodic_sufficient")
+            ),
+        }
+
+    pb_tick("memory_ms")
+
+    return {
+        "memory_block": memory_block,
+        "recall_block": recall_block,
+        "mechanics_block": mechanics_block,
+        "allowed_for_user": allowed_for_user,
+        "te": te,
+    }
