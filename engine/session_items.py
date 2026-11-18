@@ -71,7 +71,9 @@ def maybe_mint_player_line_transfer(
             break
     if not isinstance(player, dict):
         return None
-    add_item(player, {"id": item_id, "name": token, "qty": 1}, catalog=catalog)
+    entry = catalog.get(item_id) if isinstance(catalog, dict) else None
+    label = str((entry or {}).get("name") or _display_name(token))
+    add_item(player, {"id": item_id, "name": label, "qty": 1}, catalog=catalog)
     return {"item_id": item_id, "token": token, "session_minted": minted}
 
 
@@ -82,11 +84,19 @@ def _slug_id(label: str) -> str:
 
 
 def _display_name(token: str) -> str:
-    t = str(token or "").strip().replace("_", " ").replace("-", " ")
-    t = re.sub(r"\s+", " ", t).strip()
+    """Human label for an emergent item — title-case, never raw snake_case."""
+    from engine.inventory import humanize_item_slug
+
+    t = str(token or "").strip()
     if not t:
         return "Item"
-    return t[:80]
+    # humanize_item_slug title-cases hyphen/underscore tokens; spaced lowercase
+    # phrases (after a prior replace) still need the same treatment.
+    name = humanize_item_slug(t)
+    spaced = re.sub(r"\s+", " ", t.replace("_", " ").replace("-", " ")).strip()
+    if spaced and name.casefold() == spaced.casefold() and not any(ch.isupper() for ch in name):
+        name = " ".join(part.capitalize() for part in spaced.split() if part)
+    return (name or "Item")[:80]
 
 
 def session_items_list(context: Dict[str, Any]) -> List[Dict[str, Any]]:

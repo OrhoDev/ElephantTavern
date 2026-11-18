@@ -46,7 +46,13 @@ def humanize_item_slug(slug: str) -> str:
     s = str(slug or "").strip()
     if not s:
         return "?"
+    # Drop session-mint prefixes so HUD/receipts show the object, not the id scheme.
+    if s.lower().startswith("session-"):
+        s = s[8:]
     if " " in s and "-" not in s and "_" not in s:
+        # Already a phrase — title-case when the whole string is lowercase.
+        if s.lower() == s:
+            return " ".join(p.capitalize() for p in s.split() if p) or "?"
         return s
     parts = re.split(r"[-_]+", s)
     return " ".join(p.capitalize() for p in parts if p)

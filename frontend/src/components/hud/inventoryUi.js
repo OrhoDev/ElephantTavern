@@ -22,8 +22,14 @@ function looksLikeSlug(text) {
 export function inventoryItemLabel(it) {
     const rawName = String(it?.name || it?.label || it?.title || '').trim();
     const id = String(it?.library_id || it?.id || '').trim();
-    if (rawName && rawName !== id && !looksLikeSlug(rawName)) return rawName;
-    if (rawName && !looksLikeSlug(rawName)) return rawName;
+    // Authored display names that already have casing stay as-is.
+    if (rawName && rawName !== id && !looksLikeSlug(rawName) && /[A-Z]/.test(rawName)) {
+        return rawName;
+    }
+    if (rawName && !looksLikeSlug(rawName) && /[A-Z]/.test(rawName)) {
+        return rawName;
+    }
+    // Emergent / all-lowercase names and raw slugs get title case.
     return humanizeSlug(rawName || id) || '?';
 }
 

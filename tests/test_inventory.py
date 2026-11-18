@@ -24,6 +24,9 @@ def test_item_prompt_label_prefers_catalog_name():
 
 def test_humanize_item_slug():
     assert humanize_item_slug("practice-drum-pad") == "Practice Drum Pad"
+    assert humanize_item_slug("peanut butter sandwich") == "Peanut Butter Sandwich"
+    assert humanize_item_slug("session-peanut-butter-sandwich") == "Peanut Butter Sandwich"
+    assert humanize_item_slug("USB Drive") == "USB Drive"
 
 
 def test_merge_catalog_copies_description():
