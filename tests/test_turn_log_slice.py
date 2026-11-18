@@ -2,6 +2,7 @@
 
 from api.init_runtime import (
     CLIENT_TURN_WINDOW,
+    build_state_proof,
     build_turn_log_pagination,
     package_client_turn_log,
     sanitize_turn_log_for_client,
@@ -35,6 +36,9 @@ def test_package_client_turn_log_pagination():
     assert pag["has_older"] is True
     assert pkg["turn_log"][-1].get("diagnostics") == {"x": 1}
     assert pkg["turn_log"][0].get("diagnostics") is None
+    # Older turns keep a slim state_proof even after diagnostics are stripped.
+    assert "state_proof" in pkg["turn_log"][0]
+    assert "state_proof" in pkg["turn_log"][-1]
 
 
 def test_slice_turn_log_before_turn():
@@ -79,3 +83,99 @@ def test_sanitize_turn_log_for_client_keeps_diagnostics_on_all_turns():
     out = sanitize_turn_log_for_client(log, world_id="")
     assert out[0].get("diagnostics") == {"a": 1}
     assert out[1].get("diagnostics") == {"b": 2}
+
+
+def test_package_client_turn_log_keeps_state_proof_on_older_turns():
+    log = [
+        {
+            "turn": 1,
+            "panels": [],
+            "diagnostics": {
+                "analyst_pipeline": {
+                    "extractions": [
+                        {
+                            "type": "attribute",
+                            "entity": "Jack Doyle",
+                            "attribute": "inventory.sword",
+                            "new_value": True,
+                            "committed": True,
+                            "evidence": "x" * 400,
+                        }
+                    ],
+                    "deferred": False,
+                    "reason": "",
+                    "status": "success",
+                },
+                "scene_move": {
+                    "label": "Market",
+                    "previous": "Gate",
+                    "source": "narrator",
+                },
+                "prompt_blocks": {"huge": "drop me"},
+            },
+            "drafts": [
+                {
+                    "narration_text": "Take A",
+                    "diagnostics": {
+                        "analyst_pipeline": {
+                            "extractions": [
+                                {
+                                    "type": "relation",
+                                    "subject": "Kim",
+                                    "predicate": "trusts",
+                                    "object": "Jack",
+                                    "committed": True,
+                                }
+                            ],
+                        }
+                    },
+                }
+            ],
+        },
+        {
+            "turn": 2,
+            "panels": [],
+            "diagnostics": {
+                "analyst_pipeline": {
+                    "extractions": [
+                        {
+                            "type": "milestone",
+                            "content": "They argued.",
+                            "committed": True,
+                        }
+                    ],
+                }
+            },
+        },
+    ]
+    pkg = package_client_turn_log(log, window=10)
+    older, latest = pkg["turn_log"]
+    assert older.get("diagnostics") is None
+    proof = older.get("state_proof") or {}
+    pipe = proof.get("analyst_pipeline") or {}
+    assert pipe.get("extractions")
+    assert pipe["extractions"][0]["attribute"] == "inventory.sword"
+    assert len(pipe["extractions"][0]["evidence"]) <= 241
+    assert proof.get("scene_move", {}).get("label") == "Market"
+    assert proof.get("explicit_location_move", {}).get("label") == "Market"
+    draft0 = (older.get("drafts") or [None])[0]
+    assert draft0 and draft0.get("diagnostics") is None
+    draft_proof = draft0.get("state_proof") or {}
+    assert (draft_proof.get("analyst_pipeline") or {}).get("extractions")[0]["type"] == "relation"
+    assert latest.get("diagnostics")
+    assert latest.get("state_proof")
+
+
+def test_build_state_proof_marks_queued_stub():
+    proof = build_state_proof({
+        "analyst_pipeline": {
+            "deferred": True,
+            "reason": "queued_background",
+            "extractions": [
+                {"type": "attribute", "entity": "Kim", "attribute": "status.mood", "new_value": "mad", "committed": True}
+            ],
+        }
+    })
+    assert proof["analyst_pipeline"]["deferred"] is True
+    assert proof["analyst_pipeline"]["reason"] == "queued_background"
+    assert len(proof["analyst_pipeline"]["extractions"]) == 1

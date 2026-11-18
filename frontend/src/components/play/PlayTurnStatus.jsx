@@ -43,8 +43,7 @@ function ProofGroup({ label, lines }) {
 }
 
 export default function PlayTurnStatus({ proof = null, lines = [], pending = false }) {
-    // Changed stays out of the input strip — mood/inventory/location proof above
-    // the box invites players to steer the model. Full extractions remain in Logs.
+    // Sheet changes live in TurnStateReceipt (composer). This strip keeps recall + pending.
     const remembered = proof && typeof proof === 'object'
         ? (proof.remembered || [])
         : (lines || []).filter((l) => l && String(l).trim());

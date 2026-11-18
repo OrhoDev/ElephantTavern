@@ -18,10 +18,17 @@ function displayName(value, fallback = 'Someone') {
 }
 
 function humanItemId(attr) {
-    return String(attr || '')
+    let raw = String(attr || '')
         .replace(/^inventory\./i, '')
-        .replace(/_/g, ' ')
+        .replace(/^session-/i, '')
         .trim();
+    if (!raw) return '';
+    // Title-case slug tokens: peanut_butter_sandwich → Peanut Butter Sandwich.
+    return raw
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
 function isTruthyFlag(value) {
@@ -104,7 +111,10 @@ export function formatProofExtraction(ext) {
         const who = displayName(ext.entity);
         const next = ext.new_value;
         if (attr.startsWith('inventory.')) {
-            const item = humanItemId(attr) || 'item';
+            const labeled = String(ext.label || ext.item_label || '').trim();
+            const item = labeled
+                ? labeled.replace(/\b\w/g, (ch) => ch.toUpperCase())
+                : (humanItemId(attr) || 'item');
             if (isFalsyFlag(next)) return `${who} no longer has the ${item}.`;
             if (isTruthyFlag(next)) return `${who} now has the ${item}.`;
             return `${who}'s ${item} is now ${next}.`;
@@ -185,12 +195,24 @@ export function rememberedLines(diagnostics, { max = 2, userInput = '' } = {}) {
     return lines.slice(0, max);
 }
 
-export function changedLines(diagnostics, { max = 2 } = {}) {
+function placeMoveFromSource(source, { scene = '' } = {}) {
+    if (!source || typeof source !== 'object') return null;
+    const move = source.scene_move || source.explicit_location_move;
+    if (!move || typeof move !== 'object') return null;
+    const label = String(move.label || '').trim();
+    if (!label) return null;
+    const sceneNow = String(scene || '').trim();
+    // Drop orphaned "Now at …" receipts when the draft/HUD scene rolled back.
+    if (sceneNow && sceneNow.toLowerCase() !== label.toLowerCase()) return null;
+    return move;
+}
+
+export function changedLines(diagnostics, { max = 2, scene = '' } = {}) {
     const lines = [];
     const skipLine = formatTimeSkipLine(diagnostics?.explicit_time_skip);
     if (skipLine) lines.push(skipLine);
-    const loc = diagnostics?.explicit_location_move;
-    if (loc && typeof loc === 'object') {
+    const loc = placeMoveFromSource(diagnostics, { scene });
+    if (loc) {
         const label = String(loc.label || '').trim();
         if (label) lines.push(`Now at ${label}.`);
     }
@@ -211,11 +233,150 @@ export function emptyTurnProof() {
 export function buildPlayTurnProof(diagnostics, opts = {}) {
     if (!diagnostics || typeof diagnostics !== 'object') return emptyTurnProof();
     return {
-        changed: changedLines(diagnostics, { max: 2 }),
+        changed: changedLines(diagnostics, { max: 2, scene: opts.scene || '' }),
         remembered: rememberedLines(diagnostics, { max: 2, userInput: opts.userInput || '' }),
     };
 }
 
 export function proofHasContent(proof) {
     return Boolean(proof?.changed?.length || proof?.remembered?.length);
+}
+
+/** Prefer live diagnostics; fall back to the slim state_proof kept on older turns. */
+
+export function resolveTurnStateProof(turn) {
+    const scene = String(turn?.scene || '').trim();
+    const diag = turn?.diagnostics;
+    if (diag && typeof diag === 'object') {
+        if (diag.analyst_pipeline || diag.explicit_time_skip || placeMoveFromSource(diag, { scene })) {
+            return diag;
+        }
+    }
+    const proof = turn?.state_proof;
+    return proof && typeof proof === 'object' ? proof : null;
+}
+
+/**
+ * Body for POST /api/memory/analyst/revert, or null when that route cannot clear the fact.
+ * Attribute removals (falsy new_value) are not undoable — revert tombstones the key.
+ */
+export function buildAnalystRevertBody(ext) {
+    if (!ext || typeof ext !== 'object' || !extractionIsCommitted(ext)) return null;
+    const type = String(ext.type || '').trim().toLowerCase();
+    if (type === 'relation') {
+        const subject = String(ext.subject || '').trim();
+        const predicate = String(ext.predicate || '').trim();
+        const objectName = String(ext.object || '').trim();
+        if (!subject || !predicate || !objectName) return null;
+        return {
+            entity_name: subject,
+            predicate,
+            object_name: objectName,
+            extract_type: 'relation',
+        };
+    }
+    if (type === 'secret_discover' || type === 'secret') {
+        const secretId = String(ext.secret_id || ext.id || ext.attribute || '').trim();
+        if (!secretId) return null;
+        return {
+            entity_name: String(ext.entity || ext.audience || '').trim(),
+            secret_id: secretId,
+            extract_type: 'secret',
+        };
+    }
+    if (type === 'itinerary') {
+        return {
+            extract_type: 'itinerary',
+            stop_id: String(ext.stop_id || ext.id || '').trim(),
+        };
+    }
+    if (type === 'attribute') {
+        const entity = String(ext.entity || '').trim();
+        const attribute = String(ext.attribute || '').trim();
+        if (!entity || !attribute) return null;
+        if (isFalsyFlag(ext.new_value)) return null;
+        return {
+            entity_name: entity,
+            attribute,
+            extract_type: 'attribute',
+        };
+    }
+    return null;
+}
+
+/**
+ * Uncapped sheet-update rows for the composer turn receipt.
+ * @returns {{ key: string, text: string, canUndo: boolean, revertBody: object|null }[]}
+ */
+export function buildTurnStateReceipt(source, { canUndo = false, scene = '' } = {}) {
+    if (!source || typeof source !== 'object') return [];
+    const pipeline = source.analyst_pipeline || {};
+    if (isQueuedStub(pipeline)) return [];
+
+    const rows = [];
+    const skipLine = formatTimeSkipLine(source.explicit_time_skip);
+    if (skipLine) {
+        rows.push({
+            key: 'explicit_time_skip',
+            text: skipLine,
+            canUndo: false,
+            revertBody: null,
+        });
+    }
+    const loc = placeMoveFromSource(source, { scene });
+    if (loc) {
+        const label = String(loc.label || '').trim();
+        if (label) {
+            rows.push({
+                key: 'scene_move',
+                text: `Now at ${label}.`,
+                canUndo: false,
+                revertBody: null,
+            });
+        }
+    }
+
+    let idx = 0;
+    for (const ext of stripWorthyExtractions(source)) {
+        const text = formatProofExtraction(ext);
+        if (!text) continue;
+        const revertBody = canUndo ? buildAnalystRevertBody(ext) : null;
+        rows.push({
+            key: `ext-${idx}-${ext.type || 'row'}`,
+            text,
+            canUndo: Boolean(revertBody),
+            revertBody,
+        });
+        idx += 1;
+    }
+    return rows;
+}
+
+/** Keep a slim state_proof beside live diagnostics so draft switches keep the receipt. */
+export function slimStateProofFromDiagnostics(diagnostics) {
+    if (!diagnostics || typeof diagnostics !== 'object') return null;
+    const pipe = diagnostics.analyst_pipeline && typeof diagnostics.analyst_pipeline === 'object'
+        ? diagnostics.analyst_pipeline
+        : {};
+    const proof = {
+        analyst_pipeline: {
+            extractions: Array.isArray(pipe.extractions) ? pipe.extractions : [],
+            deferred: Boolean(pipe.deferred),
+            reason: String(pipe.reason || ''),
+            status: String(pipe.status || ''),
+        },
+    };
+    if (diagnostics.explicit_time_skip && typeof diagnostics.explicit_time_skip === 'object') {
+        proof.explicit_time_skip = diagnostics.explicit_time_skip;
+    }
+    const place = placeMoveFromSource(diagnostics);
+    if (place) {
+        proof.scene_move = place;
+        proof.explicit_location_move = {
+            label: place.label,
+            previous: place.previous,
+            source: place.source,
+        };
+    }
+    return proof;
 }

@@ -38,6 +38,8 @@ export default function PlayTurnRow({
     onDeleteTurn,
     pinnedMessages = [],
     onTogglePin = null,
+    styleFeedbackByTurn = {},
+    onRateNarration = null,
     findQuery = '',
     findActive = null,
 }) {
@@ -134,6 +136,8 @@ export default function PlayTurnRow({
         onDeleteTurn,
         pinnedMessages,
         onTogglePin,
+        styleFeedbackByTurn,
+        onRateNarration,
         personaId,
         timelineDisabled: loading,
     };
@@ -158,6 +162,7 @@ export default function PlayTurnRow({
                 sessionPrefs={sessionPrefs}
                 findQuery={findQuery}
                 findActive={findActive}
+                isLatestTurn={isLatestTurn}
             />
         </div>
     );

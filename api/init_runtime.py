@@ -17,10 +17,10 @@ CLIENT_TURN_WINDOW = 40
 CLIENT_TURN_SLICE_DEFAULT = 30
 CLIENT_TURN_SLICE_MAX = 50
 
-# Turn log hygiene (keep in sync when adding new paths):
-# - Client load/window/slice + portrait strip: _sanitize_turn_entry_for_client here
-# - Durable saves: play_runtime.sanitize_turn_log_for_persistence (keeps recent _runtime)
-# - Live RAM between turns: play_runtime.prune_live_turn_log_runtime
+from api.turn_log_hygiene import (
+    _sanitize_turn_entry_for_client,
+    sanitize_turn_log_for_client,
+)
 
 _ensure_runtime_user_character = ensure_runtime_user_character
 _inject_runtime_npc_character = inject_runtime_npc_character
@@ -176,57 +176,101 @@ def turn_engine_number(entry: Any) -> int:
         return 0
 
 
-def _strip_heavy_client_diagnostics(row: Dict[str, Any], *, keep: bool) -> Dict[str, Any]:
-    if keep:
-        return row
-    out = dict(row)
-    out.pop("diagnostics", None)
-    drafts = out.get("drafts")
-    if isinstance(drafts, list):
-        cleaned: List[Any] = []
-        for d in drafts:
-            if not isinstance(d, dict):
-                cleaned.append(d)
-                continue
-            dd = dict(d)
-            dd.pop("diagnostics", None)
-            cleaned.append(dd)
-        out["drafts"] = cleaned
+_STATE_PROOF_EXTRACTION_KEYS = (
+    "type",
+    "entity",
+    "attribute",
+    "new_value",
+    "committed",
+    "subject",
+    "predicate",
+    "object",
+    "content",
+    "impact_severity",
+    "condition_applied",
+    "combat_active",
+    "spawned_name",
+    "despawned_name",
+    "entity_id",
+    "secret_id",
+    "id",
+    "audience",
+    "stop_id",
+    "agenda_key",
+    "_milestone_content",
+    "evidence",
+    "label",
+    "weekday",
+    "minutes_passed",
+)
+_STATE_PROOF_TEXT_KEYS = frozenset(
+    {"content", "evidence", "_milestone_content", "label"}
+)
+_STATE_PROOF_TEXT_MAX = 240
+
+
+def _clip_state_proof_text(value: Any, *, max_len: int = _STATE_PROOF_TEXT_MAX) -> str:
+    blob = " ".join(str(value or "").split())
+    if len(blob) <= max_len:
+        return blob
+    return f"{blob[: max(1, max_len - 1)].rstrip()}…"
+
+
+def _slim_state_proof_extraction(ext: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(ext, dict):
+        return None
+    out: Dict[str, Any] = {}
+    for key in _STATE_PROOF_EXTRACTION_KEYS:
+        if key not in ext:
+            continue
+        value = ext.get(key)
+        if key in _STATE_PROOF_TEXT_KEYS and isinstance(value, str):
+            value = _clip_state_proof_text(value)
+        out[key] = value
+    if not out.get("type") and not out:
+        return None
     return out
 
 
-def _sanitize_turn_entry_for_client(
-    entry: Any,
-    *,
-    world_id: str,
-    latest_no: int,
-    strip_heavy_diagnostics: bool = True,
-) -> Any:
-    if not isinstance(entry, dict):
-        return entry
-    row = dict(entry)
-    row.pop("_runtime", None)
-    if isinstance(row.get("characters"), list):
-        row["characters"] = sanitize_characters_for_client(row["characters"], world_id)
-    drafts = row.get("drafts")
-    if isinstance(drafts, list):
-        row["drafts"] = [
-            (
-                {
-                    **d,
-                    "characters": sanitize_characters_for_client(d["characters"], world_id),
-                }
-                if isinstance(d, dict) and isinstance(d.get("characters"), list)
-                else d
-            )
-            for d in drafts
-        ]
-    if strip_heavy_diagnostics:
-        return _strip_heavy_client_diagnostics(
-            row,
-            keep=turn_engine_number(row) == latest_no,
-        )
-    return row
+def build_state_proof(diagnostics: Any) -> Dict[str, Any]:
+    """Slim analyst projection for older client turns (receipt UI, not Logs)."""
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    pipe = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    extractions: List[Dict[str, Any]] = []
+    for row in pipe.get("extractions") or []:
+        slim = _slim_state_proof_extraction(row)
+        if slim is not None:
+            extractions.append(slim)
+    proof: Dict[str, Any] = {
+        "analyst_pipeline": {
+            "extractions": extractions,
+            "deferred": bool(pipe.get("deferred")),
+            "reason": str(pipe.get("reason") or ""),
+            "status": str(pipe.get("status") or ""),
+        },
+    }
+    skip = diag.get("explicit_time_skip")
+    if isinstance(skip, dict) and skip:
+        proof["explicit_time_skip"] = {
+            k: (_clip_state_proof_text(v) if k in ("label",) and isinstance(v, str) else v)
+            for k, v in skip.items()
+            if k in ("label", "weekday", "minutes_passed")
+        }
+    loc = diag.get("scene_move")
+    if not isinstance(loc, dict) or not loc:
+        loc = diag.get("explicit_location_move")
+    if isinstance(loc, dict) and loc:
+        proof["scene_move"] = {
+            "label": _clip_state_proof_text(loc.get("label")),
+            "previous": _clip_state_proof_text(loc.get("previous")),
+            "source": str(loc.get("source") or ""),
+        }
+        # Compat alias for older receipt readers.
+        proof["explicit_location_move"] = {
+            "label": proof["scene_move"]["label"],
+            "previous": proof["scene_move"]["previous"],
+        }
+    return proof
 
 
 def build_turn_log_pagination(
@@ -358,23 +402,6 @@ def package_client_turn_log(
     }
 
 
-def sanitize_turn_log_for_client(
-    turn_log: List[Dict[str, Any]], world_id: str = ""
-) -> List[Dict[str, Any]]:
-    """Strip dead portrait URLs from turn snapshots before sending to the client."""
-    rows = list(turn_log or [])
-    latest_no = max((turn_engine_number(e) for e in rows if isinstance(e, dict)), default=0)
-    return [
-        _sanitize_turn_entry_for_client(
-            entry,
-            world_id=world_id,
-            latest_no=latest_no,
-            strip_heavy_diagnostics=False,
-        )
-        for entry in rows
-    ]
-
-
 def _inject_persona_bootstrap(context: Dict[str, Any], persona: Dict[str, Any]) -> None:
     """Persist persona facts into typed memory stores at session start."""
     sid = str(context.get("memory_session_id") or "").strip()
@@ -491,12 +518,14 @@ def _derive_bootstrap_messages(
     is_character_dm: bool,
     target_seed: Optional[Dict[str, Any]],
     user_display_name: str = "",
+    starting_opening: Optional[str] = None,
     starting_scenario: str = "",
 ) -> Dict[str, str]:
     """
     Compute optional startup messages shown before the first user action.
-    - Deployed starting_scenario replaces world intro_message when present
-    - world intro_message: world.json top-level key (used when no scenario)
+    - Deployed starting_opening replaces intro_message when the split field is used
+    - Legacy: starting_opening is None → starting_scenario is both panel and oil
+    - world intro_message: world.json top-level key (used when no opening)
     - character first message: first_message / first_mes ({{user}}/{{char}} expanded)
     """
     from engine.authoring import expand_dialogue_placeholders
@@ -506,10 +535,13 @@ def _derive_bootstrap_messages(
     world_slug = str(getattr(state, "world_name", "") or "").strip()
 
     try:
-        scenario = str(starting_scenario or "").strip()
-        if scenario:
+        if starting_opening is not None:
+            opening = str(starting_opening or "").strip()
+        else:
+            opening = str(starting_scenario or "").strip()
+        if opening:
             out["world_intro"] = expand_dialogue_placeholders(
-                scenario,
+                opening,
                 user=user_name,
                 character_name="",
                 world=world_slug,
@@ -663,4 +695,12 @@ def _default_session_label_for_init(
         return custom
     world_slug = str(req.world or "").strip().lower() or "standalone"
     wl = _world_label_for_session(None, world_slug)
-    return _compose_session_label(wl, scene)
+    player = str(getattr(req, "user_character_label", None) or "").strip()
+    if not player:
+        player = _character_display_name(
+            active_chars,
+            str(getattr(req, "user_character", None) or ""),
+        )
+        if player == "Character":
+            player = ""
+    return _compose_session_label(player or wl, scene)

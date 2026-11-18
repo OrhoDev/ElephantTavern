@@ -3,7 +3,7 @@ import { collectRawModelOutput } from '../../utils/dialoguePlaceholders';
 import { API_BASE } from '../../utils/apiBase';
 import PulledContextPanel from './PulledContextPanel';
 import { shouldShowCombatVitals } from '../../utils/combatVitals';
-import { formatProofExtraction } from './turnProofCopy';
+import { buildAnalystRevertBody, formatProofExtraction } from './turnProofCopy';
 import { isDeferredAnalystDiagnostics } from '../../utils/analystPending';
 
 function budgetRows(waterfall) {
@@ -213,34 +213,18 @@ export default function AnalystLogs({
 
     const handleRevert = async (ext, idx) => {
         const key = `${idx}`;
+        // Logs still allow reverting attribute removals; receipt Undo does not.
+        let body = buildAnalystRevertBody(ext);
+        if (!body && ext?.type === 'attribute' && ext.entity && ext.attribute) {
+            body = {
+                entity_name: ext.entity,
+                attribute: ext.attribute,
+                extract_type: 'attribute',
+            };
+        }
+        if (!body) return;
         setReverting((r) => ({ ...r, [key]: true }));
         try {
-            let body;
-            if (ext.type === 'relation') {
-                body = {
-                    entity_name: ext.subject,
-                    predicate: ext.predicate,
-                    object_name: ext.object,
-                    extract_type: 'relation',
-                };
-            } else if (ext.type === 'secret_discover' || ext.type === 'secret') {
-                body = {
-                    entity_name: ext.entity || ext.audience || '',
-                    secret_id: ext.secret_id || ext.id || ext.attribute,
-                    extract_type: 'secret',
-                };
-            } else if (ext.type === 'itinerary') {
-                body = {
-                    extract_type: 'itinerary',
-                    stop_id: ext.stop_id || ext.id || '',
-                };
-            } else {
-                body = {
-                    entity_name: ext.entity,
-                    attribute: ext.attribute,
-                    extract_type: ext.type || 'attribute',
-                };
-            }
             const res = await fetch(`${API_BASE}/api/memory/analyst/revert`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

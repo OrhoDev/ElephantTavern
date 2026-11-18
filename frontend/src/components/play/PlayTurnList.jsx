@@ -45,6 +45,8 @@ const PlayTurnList = forwardRef(function PlayTurnList(
         onDeleteTurn,
         pinnedMessages = [],
         onTogglePin = null,
+        styleFeedbackByTurn = {},
+        onRateNarration = null,
         scrollParentRef,
         scrollHostEpoch,
         turnPagination,
@@ -288,6 +290,8 @@ const PlayTurnList = forwardRef(function PlayTurnList(
                         onDeleteTurn={onDeleteTurn}
                         pinnedMessages={pinnedMessages}
                         onTogglePin={onTogglePin}
+                        styleFeedbackByTurn={styleFeedbackByTurn}
+                        onRateNarration={onRateNarration}
                         findQuery={findQuery}
                         findActive={activeHit && activeHit.idx === idx ? activeHit : null}
                     />

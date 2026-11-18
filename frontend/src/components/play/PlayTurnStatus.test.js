@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildPlayTurnProof, playRailHintsFromDiagnostics } from './PlayTurnStatus';
+import {
+    buildAnalystRevertBody,
+    buildTurnStateReceipt,
+    resolveTurnStateProof,
+} from './turnProofCopy';
 
 describe('playRailHintsFromDiagnostics', () => {
     it('highlights diagnostics when turn diagnostics exist', () => {
@@ -48,8 +53,27 @@ describe('buildPlayTurnProof', () => {
             },
         });
         expect(proof.changed).toEqual([
-            'Jack Doyle no longer has the sword.',
+            'Jack Doyle no longer has the Sword.',
             'Jack Doyle is at Costco.',
+        ]);
+    });
+
+    it('title-cases emergent inventory slugs in receipt lines', () => {
+        const proof = buildPlayTurnProof({
+            analyst_pipeline: {
+                extractions: [
+                    {
+                        type: 'attribute',
+                        entity: 'Jack Doyle',
+                        attribute: 'inventory.peanut_butter_sandwich',
+                        new_value: true,
+                        committed: true,
+                    },
+                ],
+            },
+        });
+        expect(proof.changed).toEqual([
+            'Jack Doyle now has the Peanut Butter Sandwich.',
         ]);
     });
 
@@ -68,7 +92,7 @@ describe('buildPlayTurnProof', () => {
         expect(proof.changed[1]).toMatch(/took a light hit/);
     });
 
-    it('keeps location moves in proof data for Logs (input strip hides Changed)', () => {
+    it('keeps location moves in proof data (composer receipt reads the same source)', () => {
         const proof = buildPlayTurnProof({
             explicit_location_move: { label: 'Burger joint', previous: "Jack and Kim's apartment" },
         });
@@ -131,5 +155,129 @@ describe('buildPlayTurnProof', () => {
             recall: { hit_count: 0, selected: [] },
         });
         expect(proof.remembered).toEqual([]);
+    });
+});
+
+describe('buildTurnStateReceipt', () => {
+    const inventoryAndRelation = {
+        analyst_pipeline: {
+            extractions: [
+                { type: 'attribute', entity: 'Jack Doyle', attribute: 'inventory.sword', new_value: true, committed: true },
+                { type: 'attribute', entity: 'Jack Doyle', attribute: 'inventory.knife', new_value: false, committed: true },
+                { type: 'relation', subject: 'Kim', predicate: 'annoyed_with', object: 'Jack', committed: true },
+                { type: 'vitals_delta', entity: 'Jack', impact_severity: 'light', committed: true },
+                { type: 'milestone', content: 'Kim despises The Clash at Demonhead.', committed: true },
+            ],
+        },
+        explicit_location_move: { label: 'Burger joint' },
+    };
+
+    it('lists every committed change without the composer cap of two', () => {
+        const rows = buildTurnStateReceipt(inventoryAndRelation, { canUndo: true });
+        expect(rows.map((r) => r.text)).toEqual([
+            'Now at Burger joint.',
+            'Jack Doyle now has the Sword.',
+            'Jack Doyle no longer has the Knife.',
+            'Kim annoyed with Jack.',
+            'Jack took a light hit.',
+            'Kim despises The Clash at Demonhead.',
+        ]);
+    });
+
+    it('offers Undo only for facts the revert route can clear', () => {
+        const rows = buildTurnStateReceipt(inventoryAndRelation, { canUndo: true });
+        const byText = Object.fromEntries(rows.map((r) => [r.text, r]));
+        expect(byText['Jack Doyle now has the Sword.'].canUndo).toBe(true);
+        expect(byText['Jack Doyle now has the Sword.'].revertBody).toEqual({
+            entity_name: 'Jack Doyle',
+            attribute: 'inventory.sword',
+            extract_type: 'attribute',
+        });
+        expect(byText['Jack Doyle no longer has the Knife.'].canUndo).toBe(false);
+        expect(byText['Kim annoyed with Jack.'].canUndo).toBe(true);
+        expect(byText['Jack took a light hit.'].canUndo).toBe(false);
+        expect(byText['Now at Burger joint.'].canUndo).toBe(false);
+    });
+
+    it('hides Undo bodies when canUndo is false', () => {
+        const rows = buildTurnStateReceipt(inventoryAndRelation, { canUndo: false });
+        expect(rows.every((r) => !r.canUndo && r.revertBody == null)).toBe(true);
+    });
+
+    it('stays empty for a queued analyst stub', () => {
+        expect(buildTurnStateReceipt({
+            analyst_pipeline: {
+                deferred: true,
+                reason: 'queued_background',
+                extractions: [
+                    { type: 'attribute', entity: 'Kim', attribute: 'status.mood', new_value: 'irritated', committed: true },
+                ],
+            },
+        }, { canUndo: true })).toEqual([]);
+    });
+
+    it('drops Now at when the draft scene no longer matches the place receipt', () => {
+        const rows = buildTurnStateReceipt(
+            {
+                analyst_pipeline: { extractions: [] },
+                scene_move: { label: 'Kitchen', previous: 'Apartment' },
+            },
+            { scene: 'Apartment' },
+        );
+        expect(rows.map((r) => r.text)).toEqual([]);
+        const kept = buildTurnStateReceipt(
+            {
+                analyst_pipeline: { extractions: [] },
+                scene_move: { label: 'Kitchen', previous: 'Apartment' },
+            },
+            { scene: 'Kitchen' },
+        );
+        expect(kept.map((r) => r.text)).toEqual(['Now at Kitchen.']);
+    });
+});
+
+describe('buildAnalystRevertBody', () => {
+    it('rejects falsy inventory removals and accepts gains', () => {
+        expect(buildAnalystRevertBody({
+            type: 'attribute',
+            entity: 'Jack',
+            attribute: 'inventory.sword',
+            new_value: false,
+            committed: true,
+        })).toBeNull();
+        expect(buildAnalystRevertBody({
+            type: 'attribute',
+            entity: 'Jack',
+            attribute: 'inventory.sword',
+            new_value: true,
+            committed: true,
+        })).toEqual({
+            entity_name: 'Jack',
+            attribute: 'inventory.sword',
+            extract_type: 'attribute',
+        });
+    });
+});
+
+describe('resolveTurnStateProof', () => {
+    it('prefers live diagnostics then falls back to state_proof', () => {
+        const diag = {
+            analyst_pipeline: {
+                extractions: [
+                    { type: 'combat_state', combat_active: true, committed: true },
+                ],
+            },
+        };
+        expect(resolveTurnStateProof({ diagnostics: diag, state_proof: { analyst_pipeline: { extractions: [] } } }))
+            .toBe(diag);
+        expect(resolveTurnStateProof({
+            state_proof: {
+                analyst_pipeline: {
+                    extractions: [
+                        { type: 'attribute', entity: 'Kim', attribute: 'status.mood', new_value: 'calm', committed: true },
+                    ],
+                },
+            },
+        }).analyst_pipeline.extractions[0].attribute).toBe('status.mood');
     });
 });
