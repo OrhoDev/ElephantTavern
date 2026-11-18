@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
@@ -11,8 +10,6 @@ from engine.llm_router.capabilities import (
     tier_supports_incremental_stream,
     weakest_tier,
 )
-from engine.narration_panels.few_shot import narration_few_shot_from_world
-from engine.narration_panels.splice import format_narration_document_as_legacy_text
 from engine.narration_panels.narration_stream import (
     DialogueFilledEvent,
     MarkerEvent,
@@ -50,25 +47,6 @@ def parse_narration_response(
         if text and not text.startswith("API Error"):
             logger.warning("narration_parse_failed: could not parse narrator JSON")
     return doc
-
-
-def narration_few_shot_from_world_entry(
-    example: Optional[Dict[str, str]],
-    *,
-    tier: str = "",
-    roster: Optional[List[dict]] = None,
-    allow_generic_fallback: bool = False,
-    fallback_generic_on_reject: bool = True,
-    prefer_generic: bool = False,
-) -> Optional[Dict[str, str]]:
-    return narration_few_shot_from_world(
-        example,
-        tier=tier,
-        roster=roster,
-        allow_generic_fallback=allow_generic_fallback,
-        fallback_generic_on_reject=fallback_generic_on_reject,
-        prefer_generic=prefer_generic,
-    )
 
 
 def _reachable_tier(
@@ -193,9 +171,3 @@ async def stream_structured_narration(
             else:
                 doc = validated
     return doc, raw
-
-
-def document_to_legacy_text(doc: Optional[dict]) -> str:
-    if not doc:
-        return ""
-    return format_narration_document_as_legacy_text(doc)

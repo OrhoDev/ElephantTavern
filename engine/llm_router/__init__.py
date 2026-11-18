@@ -343,6 +343,61 @@ def _prefix_kwargs_for_call(task: str, hop_prompt: str, kwargs: dict) -> dict:
     )
 
 
+_PROVIDER_MODULES = {
+    "groq": "engine.engine_groq",
+    "ollama": "engine.engine_local",
+    "local_openai": "engine.providers.local_openai",
+    "anthropic": "engine.engine_anthropic",
+    "openai": "engine.engine_openai",
+    "gemini": "engine.engine_gemini",
+}
+
+
+def _provider_call_kwargs(assignment: ModelAssignment, kwargs: dict) -> dict:
+    """Task defaults, then caller kwargs. Local hops may also get a base URL."""
+    call_kwargs = {
+        "temperature": assignment.temperature,
+        "max_tokens": assignment.max_tokens,
+        "model": assignment.model,
+        **kwargs,
+    }
+    provider = assignment.provider
+    if provider == "openrouter" and assignment.or_model_route:
+        call_kwargs["or_model_route"] = list(assignment.or_model_route)
+    if provider in ("ollama", "local_openai"):
+        from engine.local_accept import base_url_for
+
+        base = base_url_for(provider, str(assignment.model or ""))
+        if base:
+            call_kwargs["base_url"] = base
+    return call_kwargs
+
+
+def _provider_ask(provider: str, *, stream: bool):
+    """Return ``(fn, pass_provider)``. ``fn`` is None when the provider is unknown."""
+    import importlib
+
+    attr = "ask_stream" if stream else "ask"
+    if provider in OPENAI_COMPAT_PROVIDERS:
+        mod = importlib.import_module("engine.engine_openai_compat")
+        return getattr(mod, attr), True
+    module_name = _PROVIDER_MODULES.get(provider)
+    if not module_name:
+        return None, False
+    mod = importlib.import_module(module_name)
+    return getattr(mod, attr), False
+
+
+def _invoke_provider(assignment: ModelAssignment, prompt: str, system: str, *, stream: bool, **kwargs):
+    fn, pass_provider = _provider_ask(assignment.provider, stream=stream)
+    if fn is None:
+        return None
+    call_kwargs = _provider_call_kwargs(assignment, kwargs)
+    if pass_provider:
+        return fn(prompt, system, provider=assignment.provider, **call_kwargs)
+    return fn(prompt, system, **call_kwargs)
+
+
 def _call_provider_sync(
     assignment: ModelAssignment,
     prompt: str,
@@ -350,52 +405,10 @@ def _call_provider_sync(
     **kwargs,
 ) -> tuple[str, int, int, str]:
     """Synchronously call the provider described by *assignment*."""
-    provider = assignment.provider
-
-    # Merge task-level defaults with caller kwargs (caller wins for temperature/max_tokens).
-    call_kwargs = {
-        "temperature": assignment.temperature,
-        "max_tokens": assignment.max_tokens,
-        "model": assignment.model,
-        **kwargs,
-    }
-    if assignment.provider == "openrouter" and assignment.or_model_route:
-        call_kwargs["or_model_route"] = list(assignment.or_model_route)
-
-    if provider == "groq":
-        from engine.engine_groq import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-
-    if provider in ("ollama", "local_openai"):
-        from engine.local_accept import base_url_for
-
-        base = base_url_for(provider, str(assignment.model or ""))
-        if base:
-            call_kwargs["base_url"] = base
-    if provider == "ollama":
-        from engine.engine_local import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-    if provider == "local_openai":
-        from engine.providers.local_openai import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-
-    if provider == "anthropic":
-        from engine.engine_anthropic import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-
-    if provider == "openai":
-        from engine.engine_openai import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-
-    if provider == "gemini":
-        from engine.engine_gemini import ask as _ask
-        return _ask(prompt, system, **call_kwargs)
-
-    if provider in OPENAI_COMPAT_PROVIDERS:
-        from engine.engine_openai_compat import ask as _ask_compat
-        return _ask_compat(prompt, system, provider=provider, **call_kwargs)
-
-    raise ValueError(f"Unknown provider: {provider!r}")
+    result = _invoke_provider(assignment, prompt, system, stream=False, **kwargs)
+    if result is None:
+        raise ValueError(f"Unknown provider: {assignment.provider!r}")
+    return result
 
 
 def ask_sync(
@@ -579,45 +592,13 @@ async def ask(
     return await asyncio.to_thread(ask_sync, task, prompt, system, routing_config, **kwargs)
 
 async def _call_provider_stream(assignment, prompt, system, **kwargs):
-    provider = assignment.provider
-    call_kwargs = {
-        "temperature": assignment.temperature,
-        "max_tokens": assignment.max_tokens,
-        "model": assignment.model,
-        **kwargs,
-    }
-    if assignment.provider == "openrouter" and assignment.or_model_route:
-        call_kwargs["or_model_route"] = list(assignment.or_model_route)
-    if provider == "groq":
-        from engine.engine_groq import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider in ("ollama", "local_openai"):
-        from engine.local_accept import base_url_for
-
-        base = base_url_for(provider, str(assignment.model or ""))
-        if base:
-            call_kwargs["base_url"] = base
-    if provider == "ollama":
-        from engine.engine_local import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider == "local_openai":
-        from engine.providers.local_openai import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider == "anthropic":
-        from engine.engine_anthropic import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider == "gemini":
-        from engine.engine_gemini import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider == "openai":
-        from engine.engine_openai import ask_stream as _ask_stream
-        return _ask_stream(prompt, system, **call_kwargs)
-    if provider in OPENAI_COMPAT_PROVIDERS:
-        from engine.engine_openai_compat import ask_stream as _ask_compat_stream
-        return _ask_compat_stream(prompt, system, provider=provider, **call_kwargs)
+    result = _invoke_provider(assignment, prompt, system, stream=True, **kwargs)
+    if result is not None:
+        return result
 
     async def _fallback_stream():
-        yield f"API Error: stream not supported for provider '{provider}'"
+        yield f"API Error: stream not supported for provider '{assignment.provider}'"
+
     return _fallback_stream()
 
 async def ask_stream(
@@ -875,6 +856,17 @@ def _accumulate_usage(sink: Optional[dict], task: str, p_tok: Any, c_tok: Any) -
     row["calls"] += 1
 
 
+def _make_task_ask_fn(task: str, routing_cfg: Any, usage: Optional[dict]) -> Callable:
+    def task_fn(prompt, system="", **kw):
+        content, p_tok, c_tok, status = ask_sync(
+            task, prompt, system, routing_config=routing_cfg, **kw
+        )
+        _accumulate_usage(usage, task, p_tok, c_tok)
+        return content, p_tok, c_tok, status
+
+    return task_fn
+
+
 def make_analyst_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Callable:
     """Analyst ask fn that reports real usage.
 
@@ -883,39 +875,16 @@ def make_analyst_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Call
     deferred-analyst turn that is a large slice of the actual spend. ``usage`` is an
     optional dict the caller owns; totals accumulate into it across calls.
     """
-
-    def analyst_fn(prompt, system="", **kw):
-        content, p_tok, c_tok, status = ask_sync(
-            "analyst", prompt, system, routing_config=routing_cfg, **kw
-        )
-        _accumulate_usage(usage, "analyst", p_tok, c_tok)
-        return content, p_tok, c_tok, status
-
-    return analyst_fn
+    return _make_task_ask_fn("analyst", routing_cfg, usage)
 
 
 def make_style_steering_ask_fn(routing_cfg: Any = None, usage: Optional[dict] = None) -> Callable:
     """Fast-chain summarizer. Separate from analyst so extract stays isolated."""
-
-    def style_fn(prompt, system="", **kw):
-        content, p_tok, c_tok, status = ask_sync(
-            "style_steering", prompt, system, routing_config=routing_cfg, **kw
-        )
-        _accumulate_usage(usage, "style_steering", p_tok, c_tok)
-        return content, p_tok, c_tok, status
-
-    return style_fn
+    return _make_task_ask_fn("style_steering", routing_cfg, usage)
 
 
 def make_classifier_ask_fns(routing_cfg: Any, usage: Optional[dict] = None) -> Callable:
-    def classifier_fn(prompt, system="", **kw):
-        content, p_tok, c_tok, status = ask_sync(
-            "classifier", prompt, system, routing_config=routing_cfg, **kw
-        )
-        _accumulate_usage(usage, "classifier", p_tok, c_tok)
-        return content, p_tok, c_tok, status
-
-    return classifier_fn
+    return _make_task_ask_fn("classifier", routing_cfg, usage)
 
 
 def apply_classification_to_diagnostics(diagnostics: dict, analyst_out: dict) -> None:

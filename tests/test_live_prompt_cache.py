@@ -31,9 +31,7 @@ pytestmark = [
 
 
 def _compile(ctx, line: str) -> tuple[str, str, str]:
-    from engine.narration_pacing import resolve_narrator_output_mode
-
-    ctx["_narration_output_mode"] = resolve_narrator_output_mode(ctx)
+    ctx["_narration_output_mode"] = "tagged_prose"
     ctx["system"] = compile_system_prompt("standard", "Jack Doyle", ctx, ctx.get("token_economy") or {})
     build_prompt(ctx, line)
     parts = ctx.get("_narrator_prompt_parts") or {}
