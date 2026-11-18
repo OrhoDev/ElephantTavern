@@ -98,29 +98,15 @@ export function useTimelineOps({
         setTargetCharacterId,
     ]);
 
-    const rewindToTurn = useCallback(
-        async (turnNo, { setNavActiveView, setIsSetup, confirm } = {}) => {
-            if (loading) return { ok: false, error: 'busy' };
-            const n = Number(turnNo);
-            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
-            const confirmed = confirm
-                ? await confirm({
-                    title: `Rewind to turn ${n}?`,
-                    message: `Delete turns after ${n}.`,
-                    confirmText: 'Rewind',
-                    danger: true,
-                })
-                : window.confirm(`Rewind to turn ${n}? Later turns will be deleted.`);
-            if (!confirmed) {
-                return { ok: false, cancelled: true };
-            }
+    const commitSessionRewind = useCallback(
+        async (targetTurn, { setNavActiveView, setIsSetup } = {}) => {
             clearAnalystPoll?.();
             setLoading(true);
             try {
                 const res = await fetch(`${API_BASE}/api/session/rewind`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ turn: n }),
+                    body: JSON.stringify({ turn: targetTurn }),
                     signal: AbortSignal.timeout(120000),
                 });
                 const data = await res.json().catch(() => ({}));
@@ -145,7 +131,28 @@ export function useTimelineOps({
                 setLoading(false);
             }
         },
-        [loading, applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
+        [applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
+    );
+
+    const rewindToTurn = useCallback(
+        async (turnNo, { setNavActiveView, setIsSetup, confirm } = {}) => {
+            if (loading) return { ok: false, error: 'busy' };
+            const n = Number(turnNo);
+            if (!Number.isFinite(n) || n < 1) return { ok: false, error: 'invalid_turn' };
+            const confirmed = confirm
+                ? await confirm({
+                    title: `Rewind to turn ${n}?`,
+                    message: `Delete turns after ${n}.`,
+                    confirmText: 'Rewind',
+                    danger: true,
+                })
+                : window.confirm(`Rewind to turn ${n}? Later turns will be deleted.`);
+            if (!confirmed) {
+                return { ok: false, cancelled: true };
+            }
+            return commitSessionRewind(n, { setNavActiveView, setIsSetup });
+        },
+        [loading, commitSessionRewind],
     );
 
     const deleteTurn = useCallback(
@@ -172,38 +179,9 @@ export function useTimelineOps({
             if (!confirmed) {
                 return { ok: false, cancelled: true };
             }
-            clearAnalystPoll?.();
-            setLoading(true);
-            try {
-                const res = await fetch(`${API_BASE}/api/session/rewind`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ turn: target }),
-                    signal: AbortSignal.timeout(120000),
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    return {
-                        ok: false,
-                        error: data.detail || data.error || `HTTP ${res.status}`,
-                    };
-                }
-                applyPlayPayload(data, data.session_id);
-                if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('et-st-message-deleted'));
-                }
-                setInput('');
-                setIsSetup?.(true);
-                setNavActiveView?.('CHAT');
-                await refetchSessions();
-                return { ok: true };
-            } catch {
-                return { ok: false, error: 'network' };
-            } finally {
-                setLoading(false);
-            }
+            return commitSessionRewind(target, { setNavActiveView, setIsSetup });
         },
-        [loading, applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
+        [loading, commitSessionRewind],
     );
 
     const branchFromTurn = useCallback(

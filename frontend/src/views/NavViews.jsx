@@ -1,6 +1,7 @@
 import ModelSettings from '../components/ModelSettings';
 import PhoneAccess from '../components/PhoneAccess';
 import CustomSelect from '../components/ui/CustomSelect';
+import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import ProseMarkersFields from '../components/play/ProseMarkersFields';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
@@ -8,14 +9,31 @@ import { isHostBrowser } from '../utils/pairToken';
 import { FONT_MODES, PROSE_SIZES } from '../utils/playPreferences';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 
-export function ChatGateView({ onGoHome }) {
+export function ChatGateView({ onGoHome, onResumeLatest }) {
+    const canResume = typeof onResumeLatest === 'function';
     return (
         <div className="setup-wrap et-nav-view">
             <div className="setup-card setup-card--screen et-nav-view__card">
                 <h1 className="setup-screen-title">Chat</h1>
-                <PrimaryButton type="button" className="setup-btn" onClick={onGoHome}>
-                    Go to Home
-                </PrimaryButton>
+                <p className="setup-sub setup-sub--muted">
+                    {canResume
+                        ? 'No live session here. Resume your latest chat, or go Home to deploy.'
+                        : 'No chat yet. Go Home to deploy a world or start Talk.'}
+                </p>
+                {canResume ? (
+                    <PrimaryButton type="button" className="setup-btn" onClick={onResumeLatest}>
+                        Resume latest
+                    </PrimaryButton>
+                ) : null}
+                {canResume ? (
+                    <GhostButton type="button" className="setup-btn" onClick={onGoHome}>
+                        Go to Home
+                    </GhostButton>
+                ) : (
+                    <PrimaryButton type="button" className="setup-btn" onClick={onGoHome}>
+                        Go to Home
+                    </PrimaryButton>
+                )}
             </div>
         </div>
     );
