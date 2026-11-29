@@ -335,6 +335,12 @@ def _load_game_unlocked(req: LoadRequest):
             memory_isolated=bool(context.get("memory_isolated")),
             play_context=context,
         )
+        try:
+            from engine.player_attitude import seed_player_attitudes
+
+            seed_player_attitudes(context)
+        except Exception as ex:
+            print(f"[API] player attitude seed: {ex}")
 
         set_game_session_context(context)
         installed = True

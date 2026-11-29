@@ -458,6 +458,12 @@ def run_init_game(req: InitRequest):
         memory_isolated=bool(ctx_after_init.get("memory_isolated")),
         play_context=ctx_after_init,
     )
+    try:
+        from engine.player_attitude import seed_player_attitudes
+
+        seed_player_attitudes(GAME_SESSION["context"])
+    except Exception as ex:
+        print(f"[API] player attitude seed: {ex}")
     client_chars = GAME_SESSION["context"]["characters"]
 
     init_payload = {

@@ -669,6 +669,9 @@ def _write_character_dm_session(
             from engine.context.session_persist import seed_session_roster_locations
 
             seed_session_roster_locations(ctx)
+            from engine.player_attitude import seed_player_attitudes
+
+            seed_player_attitudes(ctx)
         except Exception:
             pass
         try:

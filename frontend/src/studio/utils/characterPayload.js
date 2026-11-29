@@ -14,13 +14,24 @@ export {
     serializeAgendas,
 } from './agendaPayload';
 
+export function relationshipStrength(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return null;
+    return Math.min(1, Math.max(0, n));
+}
+
 /** Relationship map ↔ editor triples. */
 export function relationshipTriplesFromJson(parsed) {
-    const mapTriple = (t) => ({
-        predicate: String(t?.predicate || ''),
-        object: String(t?.object || ''),
-        context: String(t?.context || t?.memo || '').trim(),
-    });
+    const mapTriple = (t) => {
+        const row = {
+            predicate: String(t?.predicate || ''),
+            object: String(t?.object || ''),
+            context: String(t?.context || t?.memo || '').trim(),
+        };
+        const strength = relationshipStrength(t?.strength);
+        if (strength != null) row.strength = strength;
+        return row;
+    };
     if (Array.isArray(parsed?.relationship_triples) && parsed.relationship_triples.length) {
         return parsed.relationship_triples.map(mapTriple);
     }
@@ -45,6 +56,8 @@ export function serializeRelationshipTriples(triples) {
             };
             const context = String(t.context || '').trim();
             if (context) row.context = context;
+            const strength = relationshipStrength(t.strength);
+            if (strength != null) row.strength = strength;
             return row;
         });
 }

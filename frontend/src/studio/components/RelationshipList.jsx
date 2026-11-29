@@ -17,6 +17,7 @@ export default function RelationshipList({
     onAddSuggestion,
     onDismissSuggestion,
     otherNames,
+    simple = false,
 }) {
     const scrollRef = useRef(null);
     const lastCount = useRef(triples.length);
@@ -40,7 +41,10 @@ export default function RelationshipList({
 
     return (
         <section className="et-studio-section">
-            <h3 className="et-studio-h3">Relationships</h3>
+            <h3 className="et-studio-h3">
+                <span className="et-studio-h3__text">Relationships</span>
+                <span className="et-studio-field__mark">Optional</span>
+            </h3>
 
             {suggestionChips?.length ? (
                 <div className="et-studio-chips">
@@ -113,6 +117,7 @@ export default function RelationshipList({
                                             </GhostButton>
                                         </div>
                                     </div>
+                                    {simple ? null : (
                                     <label className="et-rel-backstory">
                                         <span className="et-studio-field__l">Note</span>
                                         <textarea
@@ -122,6 +127,7 @@ export default function RelationshipList({
                                             onChange={(e) => update(i, 'context', e.target.value)}
                                         />
                                     </label>
+                                    )}
                                 </div>
                             </EtRow>
                         </EtRowItem>
