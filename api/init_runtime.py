@@ -60,11 +60,13 @@ def sanitize_characters_for_client(
 
     wid = str(world_id or "").strip().lower()
     system_math: Dict[str, Any] = {}
+    world_cfg: Dict[str, Any] = {}
     if wid and world_exists(wid):
         cfg = load_config(wid)
         if isinstance(cfg, dict):
+            world_cfg = cfg
             system_math = cfg.get("system_math") if isinstance(cfg.get("system_math"), dict) else {}
-    has_vitals = bool(system_math.get("health_stat") or system_math.get("energy_stat"))
+    has_vitals = bool(system_math.get("health_stat") or system_math.get("energy_stat") or world_cfg.get("resource_bars"))
 
     tagged = tag_session_roster(characters, user_character, persona_id)
     name_to_eid: Dict[str, int] = {}
@@ -102,7 +104,7 @@ def sanitize_characters_for_client(
             continue
         row = dict(raw)
         if has_vitals:
-            ensure_character_stats(row, system_math)
+            ensure_character_stats(row, world_cfg or system_math)
         ck = str(row.get("character_id") or row.get("char_key") or "").strip()
         row["portrait"] = resolve_play_portrait_url(row.get("portrait"), wid, ck) or ""
         if graph_ok:

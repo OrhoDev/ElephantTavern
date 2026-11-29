@@ -28,6 +28,7 @@ from engine.analyst.types import (
 ANALYST_ATTRIBUTE_KEYS = (
     "status.condition, status.form, location.current, "
     "inventory.<item_id> bool (true gain / false|0 loss), label, material, alias.<word>, "
+    "resources.<bar_id> integer (attached bars only; out of range is clamped), "
     "knowledge.<topic> (not a prop and not a secret id — use secret_discover), "
     "technique.<id>.level, technique.<id>.unlock (true grant / false revoke unlocked only)"
 )

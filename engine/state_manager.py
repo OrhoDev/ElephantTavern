@@ -190,7 +190,7 @@ class StateManager:
         if found_char and not isinstance(found_char, dict):
             found_char = None
         if found_char:
-            ensure_character_stats(found_char, self.config.get("system_math"))
+            ensure_character_stats(found_char, self.config)
             ensure_state_inventory(found_char, self.items_catalog)
 
         return found_char

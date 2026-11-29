@@ -257,7 +257,7 @@ def _physical_validator_bypass(ext: Dict[str, Any]) -> bool:
     if change_type == "attribute":
         if attribute_name == "location.current":
             return True
-        if attribute_name.startswith("inventory."):
+        if attribute_name.startswith("inventory.") or attribute_name.startswith("resources."):
             return True
         from engine.analyst.attributes import is_technique_unlock_key
 

@@ -80,6 +80,8 @@ def tag_session_roster(
                 row["type"] = "persona"
         else:
             row.pop("is_player", None)
+            if not str(row.get("_presence_origin") or "").strip():
+                row["_presence_origin"] = "session"
         out.append(row)
     return out
 
@@ -242,7 +244,7 @@ def ensure_runtime_user_character(
         hydrated = hydrate_persona_instance_in_state(state, world, pid)
         if hydrated is not None:
             hydrated["is_player"] = True
-            ensure_character_stats(hydrated, state.config.get("system_math"))
+            ensure_character_stats(hydrated, state.config)
             upsert_active_char(active_chars, hydrated)
             return
 

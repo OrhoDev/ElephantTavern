@@ -45,6 +45,7 @@ export function SegmentedMeter({
     godMode,
     dense,
     dimmed = false,
+    note = '',
 }) {
     const safeMax = Math.max(1, Number(max || 1));
     const now = Math.max(0, Math.min(safeMax, Number(current || 0)));
@@ -162,6 +163,7 @@ export function SegmentedMeter({
                     );
                 })}
             </div>
+            {note ? <span className="seg-note">{note}</span> : null}
         </div>
     );
 }

@@ -454,6 +454,68 @@ def library_delete_status(status_id: str):
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+class LibraryBarBody(BaseModel):
+    id: Optional[str] = None
+    name: str
+    description: str = ""
+    tags: List[str] = []
+    color: str = ""
+    icon_name: str = ""
+    minimum: int = 0
+    maximum: int = 100
+    start: int = 0
+    bands: List[dict] = []
+
+
+class LibraryBarPatchBody(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[List[str]] = None
+    color: Optional[str] = None
+    icon_name: Optional[str] = None
+    minimum: Optional[int] = None
+    maximum: Optional[int] = None
+    start: Optional[int] = None
+    bands: Optional[List[dict]] = None
+
+
+@router.get("/library/bars")
+def library_list_bars():
+    from engine.library.bars import list_bars
+
+    return list_bars()
+
+
+@router.post("/library/bars")
+def library_create_bar(body: LibraryBarBody):
+    from engine.library.bars import create_bar
+
+    try:
+        return create_bar(body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@router.patch("/library/bars/{bar_id}")
+def library_update_bar(bar_id: str, body: LibraryBarPatchBody):
+    from engine.library.bars import update_bar
+
+    try:
+        return update_bar(bar_id, body.model_dump(exclude_none=True))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.delete("/library/bars/{bar_id}")
+def library_delete_bar(bar_id: str):
+    from engine.library.bars import delete_bar
+
+    try:
+        return delete_bar(bar_id)
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
 @router.get("/library/tracks")
 def library_list_tracks():
     from engine.library_ops import list_tracks

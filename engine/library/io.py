@@ -20,6 +20,7 @@ ITEMS_FILE = LIBRARY_DIR / "items.json"
 ITEMS_MEDIA_DIR = LIBRARY_DIR / "items"
 STATUS_FILE = LIBRARY_DIR / "status.json"
 STATUS_MEDIA_DIR = LIBRARY_DIR / "status"
+BARS_FILE = LIBRARY_DIR / "bars.json"
 META_FILE = ROOT_DIR / "elephantavern.json"
 
 TRACK_AUDIO_EXT = {".mp3", ".wav", ".ogg", ".flac"}
@@ -74,6 +75,8 @@ def ensure_library() -> None:
         _write_json(ITEMS_FILE, {})
     if not STATUS_FILE.is_file():
         _write_json(STATUS_FILE, {})
+    if not BARS_FILE.is_file():
+        _write_json(BARS_FILE, {})
     ITEMS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     STATUS_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     TECHNIQUES_MEDIA_DIR.mkdir(parents=True, exist_ok=True)

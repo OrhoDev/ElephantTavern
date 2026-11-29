@@ -22,8 +22,10 @@ function emptyMechanics() {
         tickMode: 'lose',
         tickAmount: 5,
         tickStat: 'hp',
+        tickBar: '',
         adjustEnabled: false,
         adjustStat: 'hp',
+        adjustBar: '',
         adjustDelta: -2,
         autoExpire: true,
         durationDefault: 3,
@@ -43,14 +45,22 @@ function mechanicsFromEntry(existing) {
         tickMode: tick?.mode === 'gain' ? 'gain' : 'lose',
         tickAmount: Math.abs(Number(tick?.amount) || 5),
         tickStat: tick?.stat === 'energy' ? 'energy' : 'hp',
+        tickBar: tick?.stat && tick.stat !== 'hp' && tick.stat !== 'energy' ? String(tick.stat) : '',
         adjustEnabled: Boolean(adjust),
         adjustStat: adjust?.stat === 'energy' ? 'energy' : 'hp',
+        adjustBar: adjust?.stat && adjust.stat !== 'hp' && adjust.stat !== 'energy' ? String(adjust.stat) : '',
         adjustDelta: Number(adjust?.delta) || -2,
         autoExpire,
         durationDefault: autoExpire
             ? Math.max(1, Number(m.duration_default) || 3)
             : 3,
     };
+}
+
+function statusStat(select, bar) {
+    const custom = String(bar || '').trim();
+    if (custom) return custom;
+    return select === 'energy' ? 'energy' : 'hp';
 }
 
 function mechanicsToPayload(ui) {
@@ -65,14 +75,14 @@ function mechanicsToPayload(ui) {
         out.tick = {
             mode: ui.tickMode === 'gain' ? 'gain' : 'lose',
             amount: Math.max(1, Math.abs(Number(ui.tickAmount) || 1)),
-            stat: ui.tickStat === 'energy' ? 'energy' : 'hp',
+            stat: statusStat(ui.tickStat, ui.tickBar),
         };
     }
     if (ui.adjustEnabled) {
         const delta = Number(ui.adjustDelta) || 0;
         if (delta !== 0) {
             out.adjust = {
-                stat: ui.adjustStat === 'energy' ? 'energy' : 'hp',
+                stat: statusStat(ui.adjustStat, ui.adjustBar),
                 delta,
             };
         }
@@ -324,12 +334,12 @@ export default function StatusModal({
     if (mech.block_techniques) factBits.push('Blocks techniques');
     if (mech.tickEnabled) {
         factBits.push(
-            `${mech.tickMode === 'gain' ? '+' : '−'}${mech.tickAmount} ${mech.tickStat}/turn`,
+            `${mech.tickMode === 'gain' ? '+' : '−'}${mech.tickAmount} ${statusStat(mech.tickStat, mech.tickBar)}/turn`,
         );
     }
     if (mech.adjustEnabled) {
         const sign = mech.adjustDelta > 0 ? '+' : '';
-        factBits.push(`${sign}${mech.adjustDelta} ${mech.adjustStat}`);
+        factBits.push(`${sign}${mech.adjustDelta} ${statusStat(mech.adjustStat, mech.adjustBar)}`);
     }
     if (mech.autoExpire) factBits.push(`${mech.durationDefault} turns`);
     else factBits.push('Until cleared');
@@ -498,6 +508,13 @@ export default function StatusModal({
                                         ]}
                                         aria-label="Tick resource"
                                     />
+                                    <input
+                                        className="et-studio-input et-mech-flat__num"
+                                        value={mech.tickBar}
+                                        placeholder="Bar"
+                                        aria-label="Tick bar"
+                                        onChange={(e) => patchMech({ tickBar: e.target.value })}
+                                    />
                                 </>
                             ) : null}
                         </div>
@@ -523,6 +540,13 @@ export default function StatusModal({
                                             { value: 'energy', label: 'Energy' },
                                         ]}
                                         aria-label="Adjust resource"
+                                    />
+                                    <input
+                                        className="et-studio-input et-mech-flat__num"
+                                        value={mech.adjustBar}
+                                        placeholder="Bar"
+                                        aria-label="Adjust bar"
+                                        onChange={(e) => patchMech({ adjustBar: e.target.value })}
                                     />
                                     <span className="et-mech-flat__unit">by</span>
                                     <input

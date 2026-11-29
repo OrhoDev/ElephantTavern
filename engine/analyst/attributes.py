@@ -98,7 +98,7 @@ MAX_MOOD_TIER_JUMP = 1
 _MOOD_ATTRIBUTE_KEYS = frozenset({"status.mood", "status.emotional_state"})
 
 # Prefixes with optional extra rules (see is_allowed_analyst_attribute).
-ALLOWED_PREFIXES = ("knowledge.", "inventory.")
+ALLOWED_PREFIXES = ("knowledge.", "inventory.", "resources.")
 
 MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
@@ -490,7 +490,7 @@ def requires_validator_llm(ext: Dict[str, Any]) -> bool:
     if ext.get("type") != "attribute":
         return False
     attr = str(ext.get("attribute") or "").strip()
-    if attr == "location.current" or attr.startswith("inventory."):
+    if attr == "location.current" or attr.startswith("inventory.") or attr.startswith("resources."):
         return False
     if is_mood_attribute(attr):
         return False

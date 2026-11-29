@@ -1,0 +1,24 @@
+{
+  "heat": {
+    "id": "heat",
+    "name": "Heat",
+    "description": "",
+    "tags": [],
+    "color": "#c4a35a",
+    "icon_name": "",
+    "minimum": 0,
+    "maximum": 100,
+    "start": 0,
+    "stat_key": "heat",
+    "bands": [
+      {
+        "min": 0,
+        "max": 30,
+        "caption": "Warm",
+        "instruction": "The lamp is close.",
+        "block_techniques": false,
+        "tick": null
+      }
+    ]
+  }
+}

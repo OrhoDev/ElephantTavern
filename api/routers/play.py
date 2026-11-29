@@ -293,8 +293,10 @@ def patch_character_state(body: CharacterPatchBody):
                         continue
             from engine.combat_state import sync_incapacitation_from_hp
             from engine.memory_store import push_state_to_db, world_id_from_context
+            from engine.resource_bars import bars_from_context, refresh_resource_captions
 
             sync_incapacitation_from_hp(target)
+            refresh_resource_captions(target, bars_from_context(ctx))
             try:
                 push_state_to_db(
                     target,

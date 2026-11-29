@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import EntityCombobox from '../../components/ui/EntityCombobox';
 import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
@@ -45,7 +46,21 @@ export function simulationFromConfig(cfg) {
         nceScanDepth: nce.scan_depth ?? 4,
         nceMaxBudget: nce.max_token_budget ?? 1200,
         nceDecay: nce.decay_rate ?? 0.65,
+        resourceBars: attachedBarIds(c),
     };
+}
+
+function attachedBarIds(cfg) {
+    const listed = cfg?.resource_bars;
+    if (Array.isArray(listed)) {
+        return listed.map((id) => String(id || '').trim()).filter(Boolean).slice(0, 4);
+    }
+    const resources = cfg?.ui_config?.resources;
+    if (!Array.isArray(resources)) return [];
+    return resources
+        .map((row) => String(row?.bar_id || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
 }
 
 export function configPatchFromSimulation(sim) {
@@ -80,6 +95,9 @@ export function configPatchFromSimulation(sim) {
             max_token_budget: Number(sim.nceMaxBudget) || 1200,
             decay_rate: Number(sim.nceDecay) || 0.65,
         },
+        resource_bars: Array.isArray(sim.resourceBars)
+            ? sim.resourceBars.map((id) => String(id || '').trim()).filter(Boolean).slice(0, 4)
+            : [],
     };
 }
 
@@ -94,6 +112,7 @@ export function WorldLoreLayersPanel({
     return (
         <StudioPanelGroup
             title="Layers"
+            mark="Optional"
             hint="Combat rules and lore retrieval."
             defaultOpen={false}
         >
@@ -132,6 +151,7 @@ export function WorldLoreLayersPanel({
 }
 
 export default function WorldSimulationPanel({
+    apiBase = '',
     sim,
     onChange,
     showMechanics,
@@ -225,6 +245,7 @@ export default function WorldSimulationPanel({
         <>
             <StudioPanelGroup
                 title="Simulation"
+                mark="Optional"
                 hint="Narrator and system behavior."
                 actions={onImportConfig ? <JsonToggleButton active={jsonMode} onClick={toggleJson} title="Paste config.json" /> : null}
             >
@@ -241,6 +262,7 @@ export default function WorldSimulationPanel({
             {showMechanics ? (
                 <StudioPanelGroup
                     title="Combat"
+                    mark="Optional"
                     hint="Energy costs for named techniques."
                     defaultOpen={false}
                 >
@@ -275,6 +297,50 @@ export default function WorldSimulationPanel({
                             <span className="et-studio-field__l">Base max energy</span>
                             <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
                         </label>
+                    </div>
+                    <div className="et-studio-field">
+                        <span className="et-studio-field__l">Bars</span>
+                        <EtRowList>
+                            {(sim.resourceBars || []).map((id) => (
+                                <EtRowItem key={id}>
+                                    <EtRow
+                                        size="sm"
+                                        actions={(
+                                            <GhostButton
+                                                type="button"
+                                                className="et-icon-action et-icon-action--remove"
+                                                title="Detach bar"
+                                                aria-label={`Detach ${id}`}
+                                                onClick={() => set({
+                                                    resourceBars: (sim.resourceBars || []).filter((row) => row !== id),
+                                                })}
+                                            >
+                                                <Icons.Trash aria-hidden />
+                                            </GhostButton>
+                                        )}
+                                    >
+                                        <span className="et-row__title">{id}</span>
+                                    </EtRow>
+                                </EtRowItem>
+                            ))}
+                        </EtRowList>
+                        {(sim.resourceBars || []).length < 4 ? (
+                            <EntityCombobox
+                                apiBase={apiBase}
+                                endpoint="/api/library/bars"
+                                placeholder="Attach a bar…"
+                                onCreatenew={() => {
+                                    window.dispatchEvent(new CustomEvent('forge', { detail: 'bar' }));
+                                }}
+                                onSelect={(row) => {
+                                    const id = String(row?.id || '').trim();
+                                    if (!id) return;
+                                    const current = sim.resourceBars || [];
+                                    if (current.includes(id) || current.length >= 4) return;
+                                    set({ resourceBars: [...current, id] });
+                                }}
+                            />
+                        ) : null}
                     </div>
                     <div className="et-studio-tier-list">
                         <div className="et-studio-tier-list__columns" aria-hidden>

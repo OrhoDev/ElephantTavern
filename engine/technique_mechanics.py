@@ -336,6 +336,12 @@ def technique_use_blocker(
     if blocker:
         return f"{name} is {blocker} and cannot use techniques."
 
+    from engine.resource_bars import bar_blocks_techniques
+
+    bar_blocker = bar_blocks_techniques(character, config)
+    if bar_blocker:
+        return f"{name} is {bar_blocker} and cannot use techniques."
+
     cooldowns = state.get("cooldowns") or {}
     remaining = 0
     if isinstance(cooldowns, dict):

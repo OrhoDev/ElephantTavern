@@ -185,6 +185,7 @@ export default function StudioSidebar({
     onNewTechnique,
     onNewItem,
     onNewStatus,
+    onNewBar,
     onNewTrack,
     refreshToken: _refreshToken = 0,
 }) {
@@ -354,6 +355,14 @@ export default function StudioSidebar({
                     onSelect={openSection}
                     onCreate={onNewStatus}
                     createTitle="New status effect"
+                />
+                <LibraryNavLink
+                    id="bars"
+                    title="Bars"
+                    active={section === 'bars'}
+                    onSelect={openSection}
+                    onCreate={onNewBar}
+                    createTitle="New bar"
                 />
                 <LibraryNavLink
                     id="tracks"

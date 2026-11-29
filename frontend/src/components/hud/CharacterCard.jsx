@@ -253,6 +253,7 @@ export default function CharacterCard({
                                 onCommit={handleStat}
                                 godMode={godMode && !!onPatch}
                                 dense={isCompact}
+                                note={character?.state?.resource_captions?.[res.key] || ''}
                                 dimmed={shouldDimResourceMeter({
                                     forceBright: vitalsForceBright,
                                     current,

@@ -675,6 +675,13 @@
       text-transform: none;
   }
 
+  .seg-note {
+      font-family: var(--font-ui);
+      font-size: 0.64rem;
+      color: var(--text-muted);
+      line-height: 1.3;
+  }
+
   .seg-val {
       font-family: var(--font-ui);
       font-size: 0.68rem;

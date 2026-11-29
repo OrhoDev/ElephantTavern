@@ -13,6 +13,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ALLOWED_STATS = ("hp", "energy")
 
+
+def _allowed_stat(stat: str) -> bool:
+    """HP, energy, and any declared bar key (``corruption``, ``ammo``)."""
+    from engine.resource_bars import is_resource_stat
+
+    return is_resource_stat(stat)
+
 # Pre-catalog behavior preserved for worlds that never authored library statuses.
 _LEGACY_BLOCKERS = frozenset(
     {"stunned", "burnout", "paralyzed", "unconscious", "frozen", "incapacitated"}
@@ -52,7 +59,7 @@ def normalize_mechanics(raw: Any) -> Dict[str, Any]:
         except (TypeError, ValueError):
             amount = 0
         stat = str(tick.get("stat") or "hp").strip().lower()
-        if stat not in ALLOWED_STATS:
+        if not _allowed_stat(stat):
             stat = "hp"
         if amount > 0:
             base["tick"] = {"mode": mode, "amount": amount, "stat": stat}
@@ -60,7 +67,7 @@ def normalize_mechanics(raw: Any) -> Dict[str, Any]:
     adjust = raw.get("adjust")
     if isinstance(adjust, dict):
         stat = str(adjust.get("stat") or "hp").strip().lower()
-        if stat not in ALLOWED_STATS:
+        if not _allowed_stat(stat):
             stat = "hp"
         try:
             delta = int(adjust.get("delta") or 0)
@@ -182,13 +189,30 @@ def _clamp_stat(stats: Dict[str, Any], stat: str) -> None:
             stats["energy"] = max(0, min(cur, max_e))
         else:
             stats["energy"] = max(0, cur)
+    elif _allowed_stat(stat):
+        cur = int(stats.get(stat) or 0)
+        hi = stats.get(f"max_{stat}")
+        lo = stats.get(f"min_{stat}")
+        if hi is not None:
+            try:
+                cur = min(cur, int(hi))
+            except (TypeError, ValueError):
+                pass
+        if lo is not None:
+            try:
+                cur = max(cur, int(lo))
+            except (TypeError, ValueError):
+                cur = max(0, cur)
+        else:
+            cur = max(0, cur)
+        stats[stat] = cur
 
 
 def apply_adjust(stats: Dict[str, Any], adjust: Optional[Dict[str, Any]], *, reverse: bool = False) -> None:
     if not adjust or not isinstance(stats, dict):
         return
     stat = str(adjust.get("stat") or "").lower()
-    if stat not in ALLOWED_STATS:
+    if not _allowed_stat(stat):
         return
     try:
         delta = int(adjust.get("delta") or 0)
@@ -214,7 +238,7 @@ def apply_tick(stats: Dict[str, Any], tick: Optional[Dict[str, Any]]) -> int:
     if amount <= 0:
         return 0
     stat = str(tick.get("stat") or "hp").lower()
-    if stat not in ALLOWED_STATS:
+    if not _allowed_stat(stat):
         return 0
     signed = -amount if mode == "lose" else amount
     stats[stat] = int(stats.get(stat) or 0) + signed

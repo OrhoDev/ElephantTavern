@@ -33,6 +33,7 @@ class AnalystSchemaContext:
     scene_objects: List[str] = field(default_factory=list)
     agenda_keys: List[str] = field(default_factory=list)
     catalog_item_ids: List[str] = field(default_factory=list)
+    resource_bar_ids: List[str] = field(default_factory=list)
     mood_labels: List[str] = field(default_factory=list)
     secret_ids: List[str] = field(default_factory=list)
     include_lore_invalidate: bool = False
@@ -62,6 +63,7 @@ class AnalystSchemaContext:
             db = {}
 
         catalog_ids: List[str] = []
+        bar_ids: List[str] = []
         if isinstance(context, dict):
             sm = context.get("state_manager")
             catalog = getattr(sm, "items_catalog", None) or {}
@@ -70,6 +72,12 @@ class AnalystSchemaContext:
                     sid = str(key or "").strip()
                     if sid:
                         catalog_ids.append(sid)
+            from engine.resource_bars import bars_from_context
+
+            for bar in bars_from_context(context):
+                key = str(bar.get("stat_key") or "").strip()
+                if key:
+                    bar_ids.append(key)
 
         mood_labels = sorted(MOOD_TIER_BY_LABEL.keys(), key=str.lower)
         agenda_keys = sorted({str(k).strip() for k in (agenda_allowlist or set()) if str(k).strip()})
@@ -97,6 +105,7 @@ class AnalystSchemaContext:
             scene_objects=list(scene_objects or []),
             agenda_keys=agenda_keys,
             catalog_item_ids=catalog_ids,
+            resource_bar_ids=bar_ids,
             mood_labels=mood_labels,
             secret_ids=secret_ids,
             include_lore_invalidate=include_lore,
@@ -132,6 +141,8 @@ class AnalystSchemaContext:
                     keys.add(ks)
         for iid in self.catalog_item_ids:
             keys.add(f"inventory.{iid}")
+        for bid in self.resource_bar_ids:
+            keys.add(f"resources.{bid}")
         for attrs in self.db_state.values():
             if not isinstance(attrs, dict):
                 continue

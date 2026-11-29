@@ -986,6 +986,22 @@
       margin-bottom: 1.35rem;
   }
 
+  .et-studio-field__mark {
+      margin-left: 0.4rem;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: var(--text-muted);
+  }
+
+  .et-studio-h3 .et-studio-field__mark,
+  .et-studio-panel-group__head:hover .et-studio-field__mark {
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 500;
+  }
+
   .et-studio-field__l {
       display: inline-flex;
       align-items: center;
@@ -3225,6 +3241,18 @@
 .et-mech-flat__num {
     width: 4.5rem;
     max-width: 5.5rem;
+}
+
+.et-mech-flat__color {
+    width: 2.75rem;
+    height: 1.75rem;
+    padding: 0.15rem;
+    cursor: pointer;
+}
+
+.et-mech-flat__grow {
+    flex: 1 1 8rem;
+    min-width: 0;
 }
 
 .et-mech-flat__label {

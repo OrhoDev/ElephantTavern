@@ -45,6 +45,7 @@ class StudioWorldSettingsBody(BaseModel):
     terminology: Dict[str, str] = {}
     system_math: Optional[Dict[str, Any]] = None
     nce: Optional[Dict[str, Any]] = None
+    resource_bars: Optional[List[str]] = None
 
 
 class StudioWorldSchemaBody(BaseModel):
@@ -830,6 +831,10 @@ def studio_world_settings(body: StudioWorldSettingsBody):
             if key in body.nce:
                 nce[key] = body.nce[key]
         cfg["nce"] = nce
+    if body.resource_bars is not None:
+        from engine.resource_bars import attach_bars_to_config
+
+        attach_bars_to_config(cfg, body.resource_bars)
     save_config(w, cfg)
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "ok", "config": cfg}
