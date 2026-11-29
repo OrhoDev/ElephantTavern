@@ -436,3 +436,147 @@ def test_party_split_remain_despawns_leavers():
     assert "Jack Doyle" in names
     assert "Stephen Stills" not in names
     assert "Stephen Stills" in (diag.get("narrator_present", {}).get("left") or [])
+
+
+def test_same_site_scene_update_uses_remain_not_additive_join():
+    """Same-site scene_update + present must not keep leavers via additive join."""
+    from engine.location.narrator_scene import resolve_and_apply_narrator_scene
+
+    class _CastSM:
+        characters = {
+            "wallace_wells": {"character_id": "wallace_wells", "name": "Wallace Wells"},
+            "kim_pine": {"character_id": "kim_pine", "name": "Kim Pine"},
+        }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Chaos Theatre",
+        "_turn_user_input": (
+            "*Wallace peels off down the block alone and is gone from this scene.* "
+            '"Kim stays with me. Wallace is not here anymore."'
+        ),
+        "state_manager": _CastSM(),
+        "characters": [
+            {"name": "Jack Doyle", "state": {}},
+            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+            {"name": "Wallace Wells", "character_id": "wallace_wells", "state": {}},
+        ],
+        "user_character": "Jack Doyle",
+    }
+    diag = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "Kim stays put.\n"
+            "<scene_update>Chaos Theatre</scene_update>\n"
+            "<present>Kim Pine</present>\n"
+            "<present>Wallace Wells</present>\n"
+        ),
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Chaos Theatre"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Kim Pine" in names
+    assert "Wallace Wells" not in names
+    assert "Wallace Wells" in (diag.get("narrator_present", {}).get("left") or [])
+
+
+def test_player_leave_language_despawns_without_present_tags():
+    """When the narrator omits remain tags, explicit player leave still drops cast."""
+    from engine.location.narrator_scene import resolve_and_apply_narrator_scene
+
+    class _CastSM:
+        characters = {
+            "wallace_wells": {"character_id": "wallace_wells", "name": "Wallace Wells"},
+            "kim_pine": {"character_id": "kim_pine", "name": "Kim Pine"},
+        }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Chaos Theatre",
+        "_narrator_site_move_cued": False,
+        "_turn_user_input": (
+            "*Wallace peels off down the block alone and is gone from this scene.* "
+            '"Kim stays with me. Wallace is not here anymore."'
+        ),
+        "state_manager": _CastSM(),
+        "characters": [
+            {"name": "Jack Doyle", "state": {}},
+            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+            {"name": "Wallace Wells", "character_id": "wallace_wells", "state": {}},
+        ],
+        "user_character": "Jack Doyle",
+    }
+    diag = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="Kim watches him go and stays by the door.\n",
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Chaos Theatre"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Kim Pine" in names
+    assert "Jack Doyle" in names
+    assert "Wallace Wells" not in names
+    assert "Wallace Wells" in (diag.get("narrator_present", {}).get("left") or [])
+
+
+def test_same_site_reaffirm_without_split_does_not_wipe_companions():
+    """Partial <present> on a same-site reaffirm must not despawn traveling companions."""
+    from engine.location.narrator_scene import resolve_and_apply_narrator_scene
+
+    class _CastSM:
+        characters = {
+            "kim_pine": {"character_id": "kim_pine", "name": "Kim Pine"},
+            "knives_chau": {"character_id": "knives_chau", "name": "Knives Chau"},
+        }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Lee's Palace",
+        "_turn_user_input": (
+            "Earlier — Scott. Remind me what you said about him, "
+            "without turning it into a comic book."
+        ),
+        "state_manager": _CastSM(),
+        "characters": [
+            {"name": "Jack Doyle", "state": {}},
+            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
+            {"name": "Knives Chau", "character_id": "knives_chau", "state": {}},
+        ],
+        "user_character": "Jack Doyle",
+    }
+    diag = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "Knives answers about Scott.\n"
+            "<scene_update>Lee's Palace</scene_update>\n"
+            "<present>Jack Doyle</present>\n"
+            "<present>Knives Chau</present>\n"
+        ),
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Lee's Palace"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Kim Pine" in names
+    assert "Knives Chau" in names
+    assert "Kim Pine" not in (diag.get("narrator_present", {}).get("left") or [])

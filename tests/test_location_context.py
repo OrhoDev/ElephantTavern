@@ -644,6 +644,58 @@ def test_presence_framed_chaos_theatre_cues_named_site_move():
     assert ctx["scene"] == "Driveway"
 
 
+def test_presence_framed_on_the_rim_cues_caldera():
+    """We're on the X now — presence frame must accept 'on', not only at/in/under."""
+    from engine.location.travel import (
+        cue_player_site_relocation,
+        extract_presence_framed_site_label,
+    )
+
+    locations = [
+        {"id": "crossing_gate", "name": "Crossing Gate", "parent": ""},
+        {"id": "caldera_rim", "name": "Caldera Rim", "parent": ""},
+    ]
+    ctx = {
+        "scene": "Crossing Gate",
+        "state_manager": SimpleNamespace(locations=locations, characters={}),
+        "session_locations": [],
+    }
+    ui = (
+        "*We're on the Caldera Rim now — wind stripping the filters.* "
+        '"Caldera Rim. Not the market. Commit it."'
+    )
+    assert extract_presence_framed_site_label(ui, ctx) == "Caldera Rim"
+    cue = cue_player_site_relocation(ctx, user_input=ui)
+    assert cue and cue.get("label") == "Caldera Rim"
+    assert cue.get("presence_framed") is True
+    assert ctx["scene"] == "Crossing Gate"
+
+
+def test_bare_club_reuses_live_music_venue():
+    """Walk into a club at Sonic should stay put, not mint Club."""
+    from engine.location.travel import (
+        cue_player_site_relocation,
+        reuse_generic_site,
+        turn_establishes_place,
+    )
+
+    locations = [
+        {"id": "sonic-and-knuckles", "name": "Sonic & Knuckles", "parent": ""},
+        {"id": "lee-palace", "name": "Lee's Palace", "parent": ""},
+    ]
+    ctx = {
+        "scene": "Sonic & Knuckles",
+        "state_manager": SimpleNamespace(locations=locations, characters={}),
+        "session_locations": {"Sonic & Knuckles": {"name": "Sonic & Knuckles"}},
+    }
+    assert reuse_generic_site("Club", ctx) == "Sonic & Knuckles"
+    assert turn_establishes_place('*I walk into a club.* "Same sticky floor."', ctx) is None
+    assert cue_player_site_relocation(
+        ctx, user_input='*I walk into a club.* "Same sticky floor."'
+    ) is None
+    assert ctx["scene"] == "Sonic & Knuckles"
+
+
 def test_talk_about_named_site_does_not_presence_cue():
     from engine.location.travel import (
         cue_player_site_relocation,

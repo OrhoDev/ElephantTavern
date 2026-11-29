@@ -20,6 +20,7 @@ from engine.location.session import (
 )
 from engine.location.resolve import (
     apply_resolved_turn_scene_move,
+    close_pending_soft_travel_on_request_path,
     ensure_scene_commit_after_analyst,
     player_location_label_from_extractions,
     resolve_scene_after_analyst,
@@ -61,6 +62,7 @@ __all__ = [
     "build_session_snapshot_text",
     "collect_scene_character_locations",
     "commit_scene_move",
+    "close_pending_soft_travel_on_request_path",
     "cue_player_site_relocation",
     "extractions_committed_location",
     "ensure_scene_commit_after_analyst",

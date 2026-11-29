@@ -55,6 +55,7 @@ _LOCATION_MOVE_RE = re.compile(
     r"|duck(?:s|ed|ing)?\s+into"
     r"|slip(?:s|ped|ping)?\s+into"
     r"|step(?:s|ped|ping)?\s+into"
+    r"|cut(?:s|ting)?\s+(?:through|across)\s+(?:[\w'\-]+\s+){0,6}into"
     r"|arrive(?:s|d)?\s+(?:at|in)"
     r"|get(?:s|ting)?\s+to"
     r"|got\s+to"
@@ -95,6 +96,18 @@ _MEAL_SITE_HINTS = (
     "coffee",
 )
 _BAR_SITE_HINTS = ("bar", "pub")
+_VENUE_KIND_HINTS = ("club", "venue")
+_VENUE_PLACE_HINTS = (
+    "club",
+    "venue",
+    "theatre",
+    "theater",
+    "palace",
+    "sonic",
+    "knuckles",
+    "gig",
+    "stage",
+)
 _LEADING_ARTICLE_RE = re.compile(r"(?i)^(?:the|a|an)\s+")
 
 
@@ -191,8 +204,8 @@ _ARRIVAL_CUE_RE = re.compile(
     r"drive(?:s|ing)?\s+to|drove\s+to|head(?:s|ed|ing)?\s+to|walk(?:s|ed|ing)?\s+to|"
     r"finally\s+(?:get|made|reach|arrive)|"
     # Presence-framed arrival (uncued named site — no travel verb required).
-    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|outside|here)\b|"
-    r"standing\s+(?:under|inside|at|in|outside)\b|"
+    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|on|outside|here)\b|"
+    r"standing\s+(?:under|inside|at|in|on|outside)\b|"
     r"we\s+are\s+here\b|"
     r"this\s+is\s+the\s+stop\b|"
     r"marquee\b"
@@ -202,10 +215,11 @@ _ARRIVAL_CUE_RE = re.compile(
 # Player-line presence/arrival frame for naming a catalog site without a travel verb.
 _PRESENCE_ARRIVAL_FRAME_RE = re.compile(
     r"(?ix)\b(?:"
-    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|outside|here)\b|"
-    r"standing\s+(?:under|inside|at|in|outside)\b|"
+    r"(?:we(?:'re|\s+are)|i(?:'m|\s+am))\s+(?:under|inside|at|in|on|outside|here)\b|"
+    r"standing\s+(?:under|inside|at|in|on|outside)\b|"
     r"under\s+the\b|"
     r"inside\s+the\b|"
+    r"on\s+the\b|"
     r"we\s+are\s+here\b|"
     r"this\s+is\s+the\s+stop\b|"
     r"door'?s?\s+right\s+there\b|"
@@ -441,6 +455,9 @@ def _same_kind_of_venue(label: str, scene: str) -> bool:
         return True
     if _label_has_hint(label, _BAR_SITE_HINTS) and _label_has_hint(scene, _BAR_SITE_HINTS):
         return True
+    # Bare "club" / "venue" should reuse the live music venue, not mint Club #2.
+    if _label_has_hint(label, _VENUE_KIND_HINTS) and _label_has_hint(scene, _VENUE_PLACE_HINTS):
+        return True
     return False
 
 
@@ -628,6 +645,11 @@ def commit_scene_move(
     if previous and loose_location_key(previous) == loose_location_key(label):
         return None
     context["scene"] = label
+    # Any real scene writer drops stale SITE MOVE hammers (slash / god / soft
+    # commit / narrator) so the next beat cannot force a prior soft cue.
+    context.pop("_soft_travel_label", None)
+    context.pop("_pending_site_cue", None)
+    context.pop("_vague_site_move_cued", None)
     if stamp_player:
         try:
             from engine.presence.travel import stamp_player_on_scene_commit
@@ -791,8 +813,8 @@ def finalize_soft_travel_as_durable(
         return None
     scene = str(context.get("scene") or "").strip()
     if scene and loose_location_key(scene) != loose_location_key(label):
-        # Soft label no longer matches live scene; drop the pending stamp.
-        context.pop("_soft_travel_label", None)
+        # Narrator has not committed the cued site yet. Keep soft so the next
+        # beat still hammers SITE MOVE — do not drop the pending cue here.
         return None
     try:
         from engine.presence.travel import stamp_player_on_scene_commit

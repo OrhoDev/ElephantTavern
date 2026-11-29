@@ -184,9 +184,11 @@ def _output_contract_narration(
             '- scene_update: required string when this turn arrives at a new macro site '
             '(building, street, venue); empty string when unchanged. Prefer a named place. '
             'A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. '
-            'Python commits the place from this field.\n'
+            'Python commits the place from this field only — prose arrival is not enough.\n'
             '- present: array of world-roster names who are actually in this beat. '
-            'Required for every roster speaker you invent who is not already on-scene. '
+            'Required for every roster speaker you invent who is not already on-scene, '
+            'and for every roster name the player named for this place. '
+            'On a non-move party split, this array is who remains (omit leavers). '
             'One name each. Never "a bartender" or "some guy". Empty when nobody new is there.\n'
         )
     scene_tag = ""
@@ -194,16 +196,19 @@ def _output_contract_narration(
         scene_tag = (
             "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
             "append on its own line <scene_update>Site name</scene_update>. "
-            "Python commits the place from that tag — prose alone is not enough. "
+            "That tag is the only place commit — describing the venue, saying you arrived, "
+            "or having a character confirm it does not move the scene. "
             "Prefer a named place. A bare kind (cafe, road, sidewalk) names that kind, "
             "not a second cafe. Omit only when the macro site is unchanged.\n"
             "When a set character is actually there, append one tag per person, roster name only: "
             "<present>Scott Pilgrim</present>. If the player named a set character "
-            "at the new site, emit present for them. Never a bartender, a bouncer, or some guy.\n"
+            "for this place or beat, emit present for them — do not invent them as missing. "
+            "Never a bartender, a bouncer, or some guy.\n"
             "If you put speech on a roster character who is not already in the scene cast, "
             "emit <present> for that name this turn — dialogue alone does not spawn them.\n"
-            "Party split (player stays, others leave): omit scene_update; emit <present> "
-            "only for who remains with the player. Python removes the rest.\n"
+            "Party split (player stays, others leave): omit scene_update. Emit <present> "
+            "only for who remains with the player; listing someone keeps them, omitting "
+            "them removes them. Never list a person the player said left.\n"
         )
     if structured:
         # One reply shape for every model: markers in narration, words in dialogue[].

@@ -234,17 +234,51 @@ def assemble_directives_and_state(
             context["_narrator_site_move_cued"] = True
             site_move_rule = (
                 f"0s. SITE MOVE (required): This turn arrives at {_named_target}. "
-                f"After the prose, append exactly <scene_update>{_named_target}</scene_update> "
-                "on its own line. Python commits the place from that tag.\n"
+                f"The reply is incomplete without a final line that is exactly "
+                f"<scene_update>{_named_target}</scene_update>. "
+                "Describing the place, saying you arrived, or having a character "
+                "confirm it does not commit — only that tag does.\n"
             )
         elif _vague_travel or _vague_cued or _pending_cue or _established_site:
             context["_narrator_site_move_cued"] = True
             site_move_rule = (
-                "0s. SITE MOVE (required): This turn relocates. After the prose, append "
-                "<scene_update>Exact site name</scene_update> on its own line "
+                "0s. SITE MOVE (required): This turn relocates. The reply is incomplete "
+                "without a final line <scene_update>Exact site name</scene_update> "
                 "(a named place from the beat — not 'the venue' or 'outside'). "
-                "Python commits the place from that tag; prose alone is not enough.\n"
+                "Prose arrival or confirmation dialogue does not commit the place.\n"
             )
+        if site_move_rule:
+            try:
+                from engine.presence.narrator_cast import roster_names_mentioned_in_text
+
+                _named_cast = roster_names_mentioned_in_text(
+                    context if isinstance(context, dict) else {},
+                    str(user_input or ""),
+                )
+            except Exception:
+                _named_cast = []
+            if _named_cast:
+                _cast_list = ", ".join(_named_cast)
+                site_move_rule += (
+                    f"0t. CAST ON ARRIVAL (required): Player named {_cast_list}. "
+                    "After the prose, append one <present>Exact Name</present> per name. "
+                    "Do not invent them as missing or already gone.\n"
+                )
+        elif not _loc_locked and not is_continuation_turn(context):
+            # Party split / remain: someone leaves while the macro site stays put.
+            try:
+                from engine.presence.narrator_cast import party_split_signaled
+
+                _split = party_split_signaled(str(user_input or ""))
+            except Exception:
+                _split = False
+            if _split:
+                site_move_rule = (
+                    "0p. PARTY SPLIT (required): Macro site unchanged — omit scene_update. "
+                    "Emit <present> only for who remains with the player (roster names). "
+                    "Listing someone keeps them; omitting them removes them. "
+                    "Never list a person the player said left.\n"
+                )
 
     from engine.director import (
         build_social_stage,

@@ -521,6 +521,16 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 elif deferred_scene_move and not deferred_scene_move.get("skipped"):
                     # Compat for older merge readers.
                     latest_diag["scene_move"] = deferred_scene_move
+                    latest_diag["explicit_location_move"] = {
+                        "label": deferred_scene_move.get("label"),
+                        "previous": deferred_scene_move.get("previous") or "",
+                        "source": deferred_scene_move.get("source") or "",
+                    }
+                soft_fin = scene_tail.get("soft_travel_finalize") or analyst_out.get(
+                    "soft_travel_finalize"
+                )
+                if isinstance(soft_fin, dict) and soft_fin.get("label"):
+                    latest_diag["soft_travel_finalize"] = soft_fin
                 if sandbox_out is not None:
                     latest_diag["sandbox_lore"] = sandbox_out
                 if persist_ok:

@@ -20,21 +20,32 @@ def _finalize_player_site_cast(
     """Keep traveling companions after the analyst batch.
 
     A missing location row does not drop someone who was already with the player.
+    Named-on-place attach is deferred until after this sync so destination
+    arrivals are not wiped as left-behind spawns from the old site.
     """
     if int(context.get("_ese_apply_depth") or 0) != 1:
         return []
     batch = context.pop("_player_site_travel_batch", None)
-    if not isinstance(batch, dict):
-        return []
-    from engine.presence.occupancy import sync_cast_on_player_site_change
+    left: List[str] = []
+    if isinstance(batch, dict):
+        from engine.presence.occupancy import sync_cast_on_player_site_change
 
-    return sync_cast_on_player_site_change(
-        context,
-        previous=str(batch.get("previous") or ""),
-        new_label=str(batch.get("new") or context.get("scene") or ""),
-        applied_ops=applied_ops,
-        user_input=str(context.get("_turn_user_input") or ""),
-    )
+        left = sync_cast_on_player_site_change(
+            context,
+            previous=str(batch.get("previous") or ""),
+            new_label=str(batch.get("new") or context.get("scene") or ""),
+            applied_ops=applied_ops,
+            user_input=str(context.get("_turn_user_input") or ""),
+        )
+    from engine.presence.commit import flush_pending_named_cast_attach
+
+    attached = flush_pending_named_cast_attach(context)
+    if isinstance(attached, dict) and (
+        attached.get("spawned") or attached.get("already")
+    ):
+        # Surface on the ESE ledger so turn diagnostics can mirror narrator path.
+        context.setdefault("_scene_commit_named_cast", attached)
+    return left
 
 
 def _release_ese_apply_depth(context: Dict[str, Any], base_depth: int) -> None:
@@ -150,6 +161,9 @@ def _apply_ese_ops_unlocked(
     left = _finalize_player_site_cast(context, applied_ops)
     if left:
         ese_out["cast_left_behind"] = left
+    named = context.pop("_scene_commit_named_cast", None)
+    if isinstance(named, dict):
+        ese_out["named_cast"] = named
 
     if use_copy and (applied_ops or combat_write is not None):
         import engine.ese_apply as ese

@@ -259,11 +259,23 @@ def resolve_and_apply_narrator_scene(
         )
 
     place_ok = not (isinstance(scene_out, dict) and scene_out.get("skipped"))
-    place_committed = (
+    # Same-site <scene_update> reaffirm is not a place move. Remain (exclusive
+    # stay set) applies only on party split; a plain reaffirm must not wipe
+    # companions the narrator omitted from <present>.
+    place_committed = False
+    same_site_reaffirm = False
+    if (
         isinstance(scene_out, dict)
         and not scene_out.get("skipped")
         and bool(scene_out.get("label"))
-    )
+    ):
+        prev = str(scene_out.get("previous") or "").strip()
+        new = str(scene_out.get("label") or "").strip()
+        if new and prev and prev.lower() == new.lower():
+            same_site_reaffirm = True
+        place_committed = bool(new) and (
+            not prev or prev.lower() != new.lower()
+        )
     cast_out: Dict[str, Any] = {
         "spawned": [],
         "dropped": [],
@@ -274,20 +286,58 @@ def resolve_and_apply_narrator_scene(
         from engine.presence.narrator_cast import (
             apply_narrator_present,
             apply_narrator_remain,
+            party_split_signaled,
+            remain_names_from_player_split,
+            roster_names_marked_leaving,
             roster_names_mentioned_in_text,
         )
+        from engine.presence.roster import resolve_world_entity_key
 
+        user_line = str(
+            context.get("_turn_user_input") or context.get("user_input") or ""
+        )
+        split_remain = None
         if place_committed:
-            user_line = str(
-                context.get("_turn_user_input") or context.get("user_input") or ""
-            )
             for named in roster_names_mentioned_in_text(context, user_line):
                 if named not in names:
                     names.append(named)
-        if names:
-            # Place commit: additive join. Non-move beat with <present>:
-            # remain set (party split — who stays with the player).
-            if place_committed:
+        else:
+            # Player leave language wins over a narrator remain list that
+            # still includes the leaver (common same-site reaffirm miss).
+            if party_split_signaled(user_line):
+                leavers = roster_names_marked_leaving(context, user_line)
+                if leavers:
+                    leave_keys = {
+                        (resolve_world_entity_key(n, context) or n).lower()
+                        for n in leavers
+                    }
+                    names = [
+                        n
+                        for n in names
+                        if (resolve_world_entity_key(n, context) or n).lower()
+                        not in leave_keys
+                    ]
+                    if not names:
+                        split_remain = remain_names_from_player_split(
+                            context, user_line
+                        )
+                        if split_remain is not None:
+                            names = list(split_remain)
+            if not names:
+                # Narrator forgot remain tags: still honor explicit leave language.
+                split_remain = remain_names_from_player_split(context, user_line)
+                if split_remain is not None:
+                    names = list(split_remain)
+        apply_cast = bool(names) or (not place_committed and split_remain is not None)
+        if apply_cast:
+            # Place commit: additive join. Party split / inferred leave: remain.
+            # Same-site reaffirm without split: additive (omit ≠ despawn).
+            use_remain = not place_committed and (
+                party_split_signaled(user_line)
+                or split_remain is not None
+                or not same_site_reaffirm
+            )
+            if place_committed or not use_remain:
                 cast_out = apply_narrator_present(context, names)
             else:
                 cast_out = apply_narrator_remain(context, names)

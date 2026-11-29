@@ -208,17 +208,21 @@ def compose_tagged_prose_output_contract(
         scene_line = (
             "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
             "append on its own line <scene_update>Site name</scene_update>. "
-            "That tag is how Python commits the place — do not rely on prose alone. "
-            "Prefer a named place (Cameron House, Ember Market). "
+            "That tag is the only place commit — describing the venue, saying you arrived, "
+            "or having a character confirm it does not move the scene. "
+            "Prefer a named place (Cameron House, Ember Market, Chaos Theatre). "
             "A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. "
             "Omit only when the macro site is unchanged.\n"
             "When a set character is actually there, append one tag per person, roster name only: "
             "<present>Scott Pilgrim</present>. Never a bartender, a bouncer, or some guy.\n"
+            "If the player named a roster character for this place or beat, emit <present> "
+            "for that exact name — do not invent them as missing or already gone.\n"
             "If you open a roster speech tag for someone who is not already in the active "
             "scene cast, you MUST also emit <present> for that exact roster name on this turn — "
             "dialogue alone does not put them in the scene.\n"
-            "Party split (player stays, others leave): omit scene_update; emit <present> "
-            "only for who remains with the player. Python removes the rest.\n"
+            "Party split (player stays, others leave): omit scene_update. Emit <present> "
+            "only for who remains with the player; listing someone keeps them, omitting "
+            "them removes them. Never list a person the player said left.\n"
         )
     return f"""<output_contract>
 Write the scene in reading order as plain prose. Wrap NPC speech in roster element tags.

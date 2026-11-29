@@ -218,9 +218,9 @@ class PostSyncStages:
 
         _update_seen_techniques(tc.user_input, tc.context)
 
-        from engine.witness_utils import witnesses_from_context
+        from engine.witness_utils import live_roster_witnesses
 
-        turn_witnesses = witnesses_from_context(tc.context)
+        turn_witnesses = live_roster_witnesses(tc.context)
         tc.context["_turn_witnesses"] = turn_witnesses
         set_pending_turn(
             tc.context,
@@ -411,8 +411,32 @@ class PostSyncStages:
                 "is_combat_move": bool(tc.is_combat),
             }
             tc.diagnostics.setdefault("vitals_applied", dict(tc.context.get("_turn_vitals_committed") or {}))
-            # Scene resolve runs in the deferred worker after extract so regex
-            # is a fallback when the analyst did not commit a player location.
+            # Named soft cues must close on the request path when the narrator
+            # omitted <scene_update>. Waiting for the deferred worker leaves the
+            # HUD / cast / place receipt a full hop behind arrival prose.
+            # Analyst location.current still runs later; scene_committed_this_turn
+            # prevents a second commit for the same soft cue.
+            from engine.location.resolve import close_pending_soft_travel_on_request_path
+            from engine.presence.preflight import apply_location_move_to_turn
+
+            scene_tail = close_pending_soft_travel_on_request_path(
+                tc.context,
+                user_input=str(tc.user_input or ""),
+                narration=str(tc.final_output or ""),
+                diagnostics=tc.diagnostics,
+            )
+            move = scene_tail.get("scene_move")
+            if isinstance(move, dict) and not move.get("skipped"):
+                apply_location_move_to_turn(
+                    tc,
+                    move,
+                    system_location_event=True,
+                )
+                tc.diagnostics["soft_travel_request_path"] = {
+                    "path": scene_tail.get("path"),
+                    "label": move.get("label"),
+                    "source": move.get("source") or "soft_travel_commit",
+                }
         elif analyst_runnable:
             intent_block = (tc.npc_decisions or "").strip()
             player_label = user_character_label_for_prompt(tc.context)
@@ -558,11 +582,14 @@ class PostSyncStages:
                 if cds[tech] <= 0: del cds[tech]
 
             statuses = char["state"].get("status_effects", {})
+            from engine.resource_bars import tick_character_bars
             from engine.status_mechanics import tick_character_statuses
             if isinstance(statuses, dict) and statuses:
                 tick_events = tick_character_statuses(char)
                 for text in tick_events:
                     tc.turn_events.append({"type": "system", "text": text})
+            for text in tick_character_bars(char, tc.context):
+                tc.turn_events.append({"type": "system", "text": text})
             
             if push_state_to_db and ((not mem_isolated) or is_character_dm) and not self.defer_analyst:
                 await asyncio.to_thread(

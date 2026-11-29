@@ -272,6 +272,9 @@ def _restore_leaver_location(context: Dict[str, Any], name: str, whereabouts: st
 def drop_old_site_occupants(
     context: Dict[str, Any],
     departed_label: str,
+    *,
+    user_input: str = "",
+    keep_names: Optional[set] = None,
 ) -> List[str]:
     departed_label = str(departed_label or "").strip()
     if not isinstance(context, dict) or not departed_label:
@@ -286,7 +289,15 @@ def drop_old_site_occupants(
         for k in (context.get(_SITE_LOCAL_INJECT_KEYS) or [])
         if str(k or "").strip()
     }
-    index = _location_index(context)
+    ui = str(user_input or context.get("_turn_user_input") or "")
+    keep = {str(n or "").strip().lower() for n in (keep_names or set()) if str(n or "").strip()}
+    if not keep:
+        keep = build_travel_keep_names(
+            context,
+            new_label=str(context.get("scene") or "").strip(),
+            applied_ops=None,
+            user_input=ui,
+        )
     sm = context.get("state_manager")
     world_roster = getattr(sm, "characters", None) or {}
     departed: List[str] = []
@@ -298,19 +309,25 @@ def drop_old_site_occupants(
         name = str(char.get("name") or char.get("character_id") or "").strip()
         if not name:
             continue
+        if name.strip().lower() in keep:
+            continue
         key = resolve_world_entity_key(name, context)
         if not key:
             cid = str(char.get("character_id") or char.get("char_key") or "").strip()
             if cid:
                 key = resolve_world_entity_key(cid, context)
         roster_key = str(key or name or "").strip().lower()
-        if not inject_keys or roster_key not in inject_keys:
-            continue
         record = world_roster.get(key) if key else None
         if not isinstance(record, dict):
+            record = {}
+        raw_origin = str(char.get("_presence_origin") or "").strip().lower()
+        injected = bool(inject_keys) and roster_key in inject_keys
+        # Inject keys and explicit occupancy locals leave with the site.
+        # Missing origin stays a companion here; sync_cast infers occupancy
+        # for authored locals of the departed site.
+        if not injected and raw_origin != "occupancy":
             continue
-        # Drop every site-local inject; restore via authored whereabouts when set.
-        restore_label = _authored_whereabouts(record)
+        restore_label = _authored_whereabouts(record) if record else ""
         ok, shown = remove_entity_from_active_scene(key or name, context)
         if not ok:
             continue
@@ -321,7 +338,7 @@ def drop_old_site_occupants(
 
 
 _CO_TRAVEL_RE = re.compile(
-    r"(?ix)\b(?:with|and)\s+([A-Za-z][\w\s'.\-]{0,40}?)(?:\s*,|\s+and\s+|\s+to\b|\s+head\b|\s+go\b|$)"
+    r"(?ix)\b(?:with|and)\s+([A-Za-z][\w\s'.\-]{0,40}?)(?:\s*,|\s+and\s+|\s+to\b|\s+head\b|\s+go\b|\W*$)"
 )
 
 
@@ -352,6 +369,8 @@ def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str
             found.add(name)
         if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc}\b", blob):
             found.add(name)
+        if re.search(rf"(?ix)\bwith\s+{esc}\b", blob):
+            found.add(name)
         first = name.split()[0] if name else ""
         if first and first != name:
             esc_first = re.escape(first)
@@ -361,13 +380,64 @@ def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str
                 found.add(name)
             if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc_first}\b", blob):
                 found.add(name)
+            if re.search(rf"(?ix)\bwith\s+{esc_first}\b", blob):
+                found.add(name)
     return found
 
 
-def _presence_origin(row: Any) -> str:
-    raw = str((row or {}).get("_presence_origin") or "").strip().lower() if isinstance(row, dict) else ""
-    if raw in ("spawn", "occupancy"):
+def _world_record_for_row(
+    context: Dict[str, Any],
+    row: Any,
+    *,
+    world_key: str = "",
+) -> Dict[str, Any]:
+    sm = context.get("state_manager") if isinstance(context, dict) else None
+    roster = getattr(sm, "characters", None) or {}
+    if not isinstance(roster, dict):
+        return row if isinstance(row, dict) else {}
+    key = str(world_key or "").strip()
+    if not key and isinstance(row, dict):
+        key = str(
+            row.get("character_id") or row.get("char_key") or row.get("name") or ""
+        ).strip()
+        key = resolve_world_entity_key(key, context) or key
+    record = roster.get(key) if key else None
+    if isinstance(record, dict):
+        return record
+    shown = str((row or {}).get("name") or "").strip() if isinstance(row, dict) else ""
+    if shown:
+        resolved = resolve_world_entity_key(shown, context)
+        record = roster.get(resolved) if resolved else None
+        if isinstance(record, dict):
+            return record
+    return row if isinstance(row, dict) else {}
+
+
+def _presence_origin(
+    row: Any,
+    *,
+    site: str = "",
+    context: Optional[Dict[str, Any]] = None,
+    world_key: str = "",
+) -> str:
+    """How this NPC entered the live cast.
+
+    Explicit occupancy/spawn/session win. A missing flag on someone whose
+    authored whereabouts belong at ``site`` is a local, not a traveling companion.
+    """
+    raw = (
+        str((row or {}).get("_presence_origin") or "").strip().lower()
+        if isinstance(row, dict)
+        else ""
+    )
+    if raw in ("spawn", "occupancy", "session"):
         return raw
+    site_label = str(site or "").strip()
+    if site_label and isinstance(context, dict):
+        record = _world_record_for_row(context, row, world_key=world_key)
+        index = _location_index(context)
+        if _authored_belongs_at_site(record, site_label, index):
+            return "occupancy"
     return "session"
 
 
@@ -433,14 +503,21 @@ def _locations_elsewhere(
     return out
 
 
-def _stamp_companion_location(context: Dict[str, Any], row: Dict[str, Any], label: str) -> None:
+def _stamp_companion_location(
+    context: Dict[str, Any],
+    row: Dict[str, Any],
+    label: str,
+    *,
+    promote_session: bool = False,
+) -> None:
     shown = str(row.get("name") or "").strip()
     loc = row.get("location")
     if isinstance(loc, dict):
         loc["current"] = label
     else:
         row["location"] = {"current": label}
-    row["_presence_origin"] = "session"
+    if promote_session:
+        row["_presence_origin"] = "session"
     if shown:
         _restore_leaver_location(context, shown, label)
 
@@ -560,7 +637,12 @@ def sync_cast_on_player_site_change(
     for name, key in _roster_npc_candidates(context):
         low = name.strip().lower()
         row = get_active_character(context, name)
-        origin = _presence_origin(row if isinstance(row, dict) else {})
+        origin = _presence_origin(
+            row if isinstance(row, dict) else {},
+            site=previous,
+            context=context,
+            world_key=key,
+        )
         if low in elsewhere:
             restore = elsewhere[low]
         elif low in left_by_line:
@@ -570,7 +652,13 @@ def sync_cast_on_player_site_change(
                 previous,
                 index,
             )
-        elif origin == "session" or low in keep:
+        elif low in keep:
+            if isinstance(row, dict):
+                _stamp_companion_location(
+                    context, row, new_label, promote_session=True
+                )
+            continue
+        elif origin == "session":
             if isinstance(row, dict):
                 _stamp_companion_location(context, row, new_label)
             continue
@@ -703,7 +791,11 @@ def encounter_blocker(context: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
+def try_schedule_encounter(
+    context: Dict[str, Any],
+    *,
+    exclude_names: Optional[set] = None,
+) -> Dict[str, Any]:
     label = current_location_label(context)
     index = _location_index(context)
     current_site = site_key(label, index)
@@ -729,6 +821,10 @@ def try_schedule_encounter(context: Dict[str, Any]) -> Dict[str, Any]:
         return out
 
     exclude = {str(n).strip().lower() for n in departed if str(n).strip()}
+    for n in exclude_names or set():
+        low = str(n or "").strip().lower()
+        if low:
+            exclude.add(low)
     meta = find_occupants_with_meta(context, exclude_names=exclude)
     occupants = meta["selected"]
     out_base = {

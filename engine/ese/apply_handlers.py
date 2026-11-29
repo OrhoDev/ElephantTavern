@@ -185,6 +185,13 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
                     maybe_mint_sandbox_location(context, loc)
                 except Exception:
                     pass
+        if attribute.lower().startswith("resources."):
+            from engine.resource_bars import apply_resource_attribute
+
+            if not apply_resource_attribute(change, attribute, context):
+                change["committed"] = False
+                change.setdefault("flag", "resource_not_attached")
+                return
         if attribute.lower().startswith("inventory.") and not _apply_inventory_attribute(
             change, attribute, context, turn_events, turn_number=turn_no
         ):
@@ -346,19 +353,22 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
     @registry.register(OP_SPAWN_ENTITY)
     def _apply_spawn_entity(ctx: ApplyCtx) -> None:
         from engine.presence import add_entity_to_active_scene
-        from engine.witness_utils import witnesses_from_context
+        from engine.witness_utils import live_roster_witnesses
 
         change = ctx.change
         context = ctx.context
         applied_ops = ctx.applied_ops
         entity_ref = str(change.get("entity_id") or "").strip()
-        ok, spawned_name = add_entity_to_active_scene(entity_ref, context)
+        origin = str(change.get("presence_origin") or "spawn").strip() or "spawn"
+        ok, spawned_name = add_entity_to_active_scene(
+            entity_ref, context, origin=origin
+        )
         if not ok:
             change["committed"] = False
             change["flag"] = "already_in_scene" if spawned_name else "entity_not_found"
             return
         change["spawned_name"] = spawned_name
-        context["_turn_witnesses"] = witnesses_from_context(context)
+        context["_turn_witnesses"] = live_roster_witnesses(context)
         applied_ops.append(change)
 
     @registry.register(OP_TIME_SKIP)
@@ -387,7 +397,7 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
     @registry.register(OP_DESPAWN_ENTITY)
     def _apply_despawn_entity(ctx: ApplyCtx) -> None:
         from engine.presence import remove_entity_from_active_scene
-        from engine.witness_utils import witnesses_from_context
+        from engine.witness_utils import live_roster_witnesses
 
         change = ctx.change
         context = ctx.context
@@ -401,5 +411,5 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
             change["flag"] = "not_in_scene"
             return
         change["despawned_name"] = removed_name
-        context["_turn_witnesses"] = witnesses_from_context(context)
+        context["_turn_witnesses"] = live_roster_witnesses(context)
         applied_ops.append(change)

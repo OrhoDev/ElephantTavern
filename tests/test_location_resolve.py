@@ -169,6 +169,65 @@ def test_finalize_soft_travel_stamps_player_when_analyst_misses():
     stamp.assert_called_once()
 
 
+def test_finalize_soft_travel_keeps_cue_when_narrator_still_owes_tag():
+    """Mismatched soft vs scene must not drop the cue — SITE MOVE still needed."""
+    from engine.location import finalize_soft_travel_as_durable
+
+    ctx = {
+        "scene": "Driveway",
+        "turn_count": 8,
+        "_soft_travel_label": "Chaos Theatre",
+        "_pending_site_cue": "Chaos Theatre",
+        "user_character": "jack_doyle",
+        "characters": [
+            {
+                "name": "Jack Doyle",
+                "character_id": "jack_doyle",
+                "is_player": True,
+                "location": {"current": "Driveway"},
+                "state": {"attributes": {}},
+            }
+        ],
+    }
+    with patch("engine.presence.travel.stamp_player_on_scene_commit") as stamp:
+        out = finalize_soft_travel_as_durable(ctx)
+    assert out is None
+    assert ctx.get("_soft_travel_label") == "Chaos Theatre"
+    assert ctx.get("_pending_site_cue") == "Chaos Theatre"
+    stamp.assert_not_called()
+
+
+def test_commit_scene_move_clears_stale_soft_site_cues():
+    """Slash / god commits must not leave a prior SITE MOVE hammer sticky."""
+    from engine.location import commit_scene_move
+
+    ctx = {
+        "scene": "Caldera Rim",
+        "turn_count": 12,
+        "_soft_travel_label": "Caldera Rim",
+        "_pending_site_cue": "Caldera Rim",
+        "_vague_site_move_cued": True,
+        "session_locations": {
+            "Caldera Rim": {"name": "Caldera Rim"},
+            "Crossing Gate": {"name": "Crossing Gate"},
+        },
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "is_player": True,
+                "location": {"current": "Caldera Rim"},
+                "state": {},
+            }
+        ],
+        "user_character": "Jordan Reed",
+    }
+    info = commit_scene_move(ctx, "Crossing Gate", source="god_mode")
+    assert info and info.get("label") == "Crossing Gate"
+    assert "_soft_travel_label" not in ctx
+    assert "_pending_site_cue" not in ctx
+    assert "_vague_site_move_cued" not in ctx
+
+
 def test_resolve_scene_after_analyst_soft_finalize_when_no_location_extract():
     """Analyst ok without location.current must soft-finalize, not drop the label.
 
@@ -252,6 +311,132 @@ def test_analyst_skipped_soft_travel_uses_shared_resolver():
     assert diag.get("soft_travel_finalize", {}).get("label") == "Ember Market"
     ensure.assert_not_called()
     occ.assert_not_called()
+
+
+def test_resolve_commits_soft_cue_when_narrator_missed_tag():
+    """Named soft cue + mismatched scene → commit with occupancy, not drop."""
+    from engine.location import resolve_scene_after_analyst
+
+    class _SM:
+        locations = [
+            {"id": "driveway", "name": "Driveway", "parent": None},
+            {"id": "chaos", "name": "Chaos Theatre", "parent": None},
+        ]
+        characters = {}
+
+        def get_character(self, ref):
+            return None
+
+    ctx = {
+        "scene": "Driveway",
+        "turn_count": 9,
+        "_soft_travel_label": "Chaos Theatre",
+        "_pending_site_cue": "Chaos Theatre",
+        "session_locations": {
+            "Driveway": {"name": "Driveway"},
+            "Chaos Theatre": {"name": "Chaos Theatre"},
+        },
+        "user_character": "Jack Doyle",
+        "characters": [
+            {
+                "name": "Jack Doyle",
+                "is_player": True,
+                "location": {"current": "Driveway"},
+                "state": {},
+            }
+        ],
+        "systems": {"encounters": True},
+        "state_manager": _SM(),
+    }
+    diag: dict = {}
+    with patch(
+        "engine.location.resolve.ensure_scene_commit_after_analyst"
+    ) as ensure:
+        tail = resolve_scene_after_analyst(
+            ctx,
+            user_input="*We're under the Chaos Theatre marquee now.*",
+            narration="Neon washes the brick. Kim stops on the sidewalk.",
+            extractions=[],
+            diagnostics=diag,
+        )
+    assert tail["path"] == "soft_travel_commit"
+    assert ctx["scene"] == "Chaos Theatre"
+    assert "_soft_travel_label" not in ctx
+    ensure.assert_not_called()
+
+
+def test_request_path_soft_close_commits_named_presence_venue():
+    """Deferred-analyst turns still close Sonic-style soft cues on the request path."""
+    from engine.location import close_pending_soft_travel_on_request_path
+
+    class _SM:
+        locations = [
+            {"id": "lees", "name": "Lee's Palace", "parent": None},
+            {"id": "sonic", "name": "Sonic & Knuckles", "parent": None},
+        ]
+        characters = {}
+
+        def get_character(self, ref):
+            return None
+
+    ctx = {
+        "scene": "Lee's Palace",
+        "turn_count": 14,
+        "_soft_travel_label": "Sonic & Knuckles",
+        "_pending_site_cue": "Sonic & Knuckles",
+        "session_locations": {
+            "Lee's Palace": {"name": "Lee's Palace"},
+            "Sonic & Knuckles": {"name": "Sonic & Knuckles"},
+        },
+        "user_character": "Jack Doyle",
+        "characters": [
+            {
+                "name": "Jack Doyle",
+                "is_player": True,
+                "location": {"current": "Lee's Palace"},
+                "state": {},
+            }
+        ],
+        "systems": {"encounters": False},
+        "state_manager": _SM(),
+    }
+    diag: dict = {}
+    tail = close_pending_soft_travel_on_request_path(
+        ctx,
+        user_input=(
+            "*We're under the Sonic & Knuckles awning now — sticky floor smell.* "
+            '"Sonic and Knuckles. Not Lee\'s. We are here. Commit it."'
+        ),
+        narration="The Sonic & Knuckles awning hangs over the door.",
+        diagnostics=diag,
+    )
+    assert tail["path"] == "soft_travel_commit"
+    assert ctx["scene"] == "Sonic & Knuckles"
+    assert diag.get("scene_move", {}).get("label") == "Sonic & Knuckles"
+    assert diag.get("scene_move", {}).get("source") == "soft_travel_commit"
+    assert "_soft_travel_label" not in ctx
+
+
+def test_request_path_soft_close_noop_when_narrator_already_committed():
+    from engine.location import close_pending_soft_travel_on_request_path
+
+    ctx = {
+        "scene": "Sonic & Knuckles",
+        "turn_count": 14,
+        "_explicit_location_move_turn": 14,
+        "_soft_travel_label": "Sonic & Knuckles",
+        "user_character": "Jack Doyle",
+        "characters": [],
+        "systems": {"encounters": False},
+    }
+    tail = close_pending_soft_travel_on_request_path(
+        ctx,
+        user_input="*We're under the Sonic & Knuckles awning now.*",
+        narration="Already tagged.",
+        diagnostics={},
+    )
+    assert tail["path"] == "noop"
+    assert ctx["scene"] == "Sonic & Knuckles"
 
 
 def test_analyst_skipped_no_soft_falls_through_to_ensure_then_occupancy_gate():

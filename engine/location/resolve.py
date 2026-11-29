@@ -267,6 +267,43 @@ def ensure_scene_commit_after_analyst(
     return move
 
 
+def close_pending_soft_travel_on_request_path(
+    context: Optional[dict],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    diagnostics: Optional[dict] = None,
+) -> Dict[str, Any]:
+    """Commit a named soft cue on the HTTP request path when narrator omitted the tag.
+
+    Used while the analyst is deferred so HUD / cast / ``scene_move`` do not lag
+    a background hop behind arrival prose. No-op when the narrator already
+    committed, when no soft cue is pending, or when the live scene already
+    matches the cue.
+    """
+    out: Dict[str, Any] = {
+        "scene_move": None,
+        "soft_travel_finalize": None,
+        "path": "noop",
+    }
+    if not isinstance(context, dict):
+        return out
+    soft = str(context.get("_soft_travel_label") or "").strip()
+    if not soft:
+        return out
+    if scene_committed_this_turn(context):
+        return out
+    if same_location_label(context.get("scene"), soft):
+        return out
+    return resolve_scene_after_analyst(
+        context,
+        user_input=str(user_input or ""),
+        narration=str(narration or ""),
+        extractions=[],
+        diagnostics=diagnostics,
+    )
+
+
 def resolve_scene_after_analyst(
     context: Optional[dict],
     *,
@@ -337,6 +374,29 @@ def resolve_scene_after_analyst(
         out["soft_travel_finalize"] = soft_meta
         out["path"] = "soft_travel_finalize"
         return out
+
+    # Narrator omitted <scene_update> for a named soft cue: commit + occupancy
+    # so authored locals (and player-named cast) still arrive this beat.
+    soft = str(context.get("_soft_travel_label") or "").strip()
+    if (
+        soft
+        and not scene_committed_this_turn(context)
+        and not same_location_label(context.get("scene"), soft)
+    ):
+        from engine.presence.boundary import commit_scene_with_side_effects
+
+        move = commit_scene_with_side_effects(
+            context,
+            soft,
+            source="soft_travel_commit",
+            diagnostics=diag,
+        )
+        if move and not move.get("skipped"):
+            context.pop("_soft_travel_label", None)
+            context.pop("_pending_site_cue", None)
+            out["scene_move"] = move
+            out["path"] = "soft_travel_commit"
+            return out
 
     if not scene_committed_this_turn(context):
         move = _ensure()
