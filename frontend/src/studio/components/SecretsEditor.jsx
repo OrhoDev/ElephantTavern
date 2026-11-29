@@ -117,6 +117,7 @@ export default function SecretsEditor({ secrets, onChange }) {
     return (
         <StudioPanelGroup
             title="Secrets"
+            mark="Optional"
             hint="Private facts this character knows. Used for their intent, not spoken aloud."
             defaultOpen={false}
             trail={secrets?.length ? String(secrets.length) : null}

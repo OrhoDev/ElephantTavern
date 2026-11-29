@@ -90,7 +90,7 @@ export default function AgendaList({ agendas, onChange }) {
 
     return (
         <section className="et-studio-section">
-            <StudioSectionTitle hint="Keyed goals complete via Analyst when narration finishes the arc (session-scoped).">
+            <StudioSectionTitle mark="Optional" hint="Keyed goals complete via Analyst when narration finishes the arc (session-scoped).">
                 Goals
             </StudioSectionTitle>
 

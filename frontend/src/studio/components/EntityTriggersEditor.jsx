@@ -98,6 +98,7 @@ export default function EntityTriggersEditor({ data, onChange, onJsonModeChange 
     return (
         <StudioPanelGroup
             title="Entity triggers"
+            mark="Optional"
             hint="Lore when a name is mentioned."
             defaultOpen={false}
             trail={entries.length ? String(entries.length) : null}

@@ -12,6 +12,7 @@ export default function StudioPanelGroup({
     defaultOpen = true,
     open: controlledOpen,
     onOpenChange,
+    mark = '',
     trail = null,
     actions = null,
     className = '',
@@ -59,6 +60,7 @@ export default function StudioPanelGroup({
                         <Icons.ChevronRight className="et-studio-panel-group__chevron" aria-hidden />
                         <h3 className="et-studio-h3">
                             <span className="et-studio-h3__text">{title}</span>
+                            {mark ? <span className="et-studio-field__mark">{mark}</span> : null}
                         </h3>
                         {trail ? <span className="et-studio-panel-group__trail">{trail}</span> : null}
                     </button>

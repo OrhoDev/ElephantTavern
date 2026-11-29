@@ -9,10 +9,14 @@ import WorldEditor from './WorldEditor';
 import TechniqueLibrary from './TechniqueLibrary';
 import ItemLibrary from './ItemLibrary';
 import StatusLibrary from './StatusLibrary';
+import BarLibrary from './BarLibrary';
 import TrackLibrary from './TrackLibrary';
+import QuickCharacterCreate from './components/QuickCharacterCreate';
+import QuickWorldCreate from './components/QuickWorldCreate';
 import TechniqueModal from './components/TechniqueModal';
 import ItemModal from './components/ItemModal';
 import StatusModal from './components/StatusModal';
+import BarModal from './components/BarModal';
 import TrackModal from './components/TrackModal';
 import CharacterImportModal from './components/CharacterImportModal';
 import DeploymentPanel from '../home/DeploymentPanel';
@@ -482,6 +486,16 @@ function Studio({
         });
     };
 
+    const onNewBar = () => {
+        void guard(() => {
+            setSection('bars');
+            setModalTarget({ type: 'bar', existing: null });
+            setSelectedKey(null);
+            setWorldPick(null);
+            setCharPick(null);
+        });
+    };
+
     const openCharacterDeploy = useCallback(({ worldId, charId, charName, portrait }) => {
         const wid = String(worldId || 'standalone').trim().toLowerCase();
         const key = String(charId || '').trim().toLowerCase();
@@ -511,6 +525,7 @@ function Studio({
             if (kind === 'technique') onNewTechnique();
             else if (kind === 'item') onNewItem();
             else if (kind === 'status') onNewStatus();
+            else if (kind === 'bar') onNewBar();
             else if (kind === 'track') onNewTrack();
         };
         window.addEventListener('forge', onForge);
@@ -523,7 +538,42 @@ function Studio({
         </div>
     );
 
-    if (section === 'characters' && charPick) {
+    const openSavedCharacter = (info) => {
+        setIsNewChar(false);
+        setDefaultType(info?.isPersona ? 'persona' : 'character');
+        setCharPick({ worldId: info.worldId || 'standalone', charId: info.charId });
+        setSelectedKey(`c:${info.worldId || 'standalone'}:${info.charId}`);
+        setMobileBrowse(false);
+        void refreshLists();
+    };
+
+    if (section === 'characters' && charPick && isNewChar) {
+        main = (
+            <QuickCharacterCreate
+                apiBase={apiBase}
+                isPersona={defaultType === 'persona'}
+                onSaved={() => { void refreshLists(); }}
+                onTalk={(info) => {
+                    openCharacterDeploy({
+                        worldId: info.worldId,
+                        charId: info.charId,
+                        charName: info.charName,
+                        portrait: info.portrait,
+                    });
+                }}
+                onMore={openSavedCharacter}
+                onRequestImport={(preferredWorldId) => {
+                    setCharacterImportWorld(preferredWorldId || 'standalone');
+                    setCharacterImportOpen(true);
+                }}
+                onCancel={() => void guard(() => {
+                    setCharPick(null);
+                    setSelectedKey(null);
+                    setIsNewChar(false);
+                })}
+            />
+        );
+    } else if (section === 'characters' && charPick) {
         main = (
             <CharacterEditor
                 key={`${charPick.worldId}:${charPick.charId ?? 'new'}:${charPick.initialEditingWorld || ''}:${isNewChar}:${charEditorGeneration}`}
@@ -559,7 +609,30 @@ function Studio({
                 onOpenCharacterDeploy={openCharacterDeploy}
             />
         );
-    } else if (section === 'worlds' && (worldPick || selectedKey === 'new:world')) {
+    } else if (section === 'worlds' && selectedKey === 'new:world') {
+        main = (
+            <QuickWorldCreate
+                apiBase={apiBase}
+                onCreated={() => {
+                    _lastFetchTime = 0;
+                    void refreshLists();
+                }}
+                onDeploy={(info) => {
+                    _lastFetchTime = 0;
+                    void refreshLists().then(() => onPlayWorld?.(info.id));
+                }}
+                onMore={(info) => {
+                    _lastFetchTime = 0;
+                    void refreshLists();
+                    onSelectWorld(info.id, { skipGuard: true });
+                }}
+                onCancel={() => void guard(() => {
+                    setSelectedKey(null);
+                    setWorldPick(null);
+                })}
+            />
+        );
+    } else if (section === 'worlds' && worldPick) {
         main = (
             <WorldEditor
                 key={selectedKey === 'new:world' ? `world:new:${worldEditorGeneration}` : worldPick}
@@ -601,6 +674,14 @@ function Studio({
             setModalTarget({ type, existing, linkContext: targetWorld ? { worldId: targetWorld } : null });
         };
         main = <ItemLibrary apiBase={apiBase} onOpenModal={(t, existing) => handleOpenParams(t, existing)} onRefreshToken={refreshToken} />;
+    } else if (section === 'bars') {
+        main = (
+            <BarLibrary
+                apiBase={apiBase}
+                onOpenModal={(t, existing) => setModalTarget({ type: t, existing })}
+                onRefreshToken={refreshToken}
+            />
+        );
     } else if (section === 'status') {
         main = (
             <StatusLibrary
@@ -630,7 +711,7 @@ function Studio({
                     void guard(() => {
                         setSection(s);
                         if (s === 'characters') setCharacterScope('all');
-                        if (s === 'techniques' || s === 'items' || s === 'status' || s === 'tracks') {
+                        if (s === 'techniques' || s === 'items' || s === 'status' || s === 'bars' || s === 'tracks') {
                             setMobileBrowse(false);
                             setSelectedKey(null);
                             setWorldPick(null);
@@ -651,6 +732,7 @@ function Studio({
                 onNewTechnique={onNewTechnique}
                 onNewItem={onNewItem}
                 onNewStatus={onNewStatus}
+                onNewBar={onNewBar}
                 onNewTrack={onNewTrack}
                 refreshToken={refreshToken}
             />
@@ -723,6 +805,18 @@ function Studio({
                     onCreated={() => {
                         setRefreshToken((n) => n + 1);
                         notify(modalTarget.existing?.id ? 'Item saved' : 'Item created', 'success');
+                    }}
+                />
+            )}
+            {modalTarget?.type === 'bar' && (
+                <BarModal
+                    key={modalTarget.existing?.id || 'new'}
+                    apiBase={apiBase}
+                    existing={modalTarget.existing}
+                    onClose={() => setModalTarget(null)}
+                    onCreated={() => {
+                        setRefreshToken((n) => n + 1);
+                        notify(modalTarget.existing?.id ? 'Bar saved' : 'Bar created', 'success');
                     }}
                 />
             )}

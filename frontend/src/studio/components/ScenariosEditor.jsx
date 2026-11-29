@@ -189,6 +189,7 @@ export default function ScenariosEditor({
     return (
         <StudioPanelGroup
             title="Scenarios"
+            mark="Optional"
             hint={hint}
             defaultOpen={false}
             trail={scenarios?.length ? String(scenarios.length) : null}

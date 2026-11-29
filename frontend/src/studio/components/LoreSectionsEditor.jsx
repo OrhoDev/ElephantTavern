@@ -120,6 +120,7 @@ export default function LoreSectionsEditor({
     return (
         <StudioPanelGroup
             title="Lore sections"
+            mark="Optional"
             hint="Retrievable setting text."
             defaultOpen={false}
             trail={sections.length ? String(sections.length) : null}

@@ -14,7 +14,7 @@ import LibraryRulesSection from '../components/library/LibraryRulesSection';
 import StudioBanner from './components/StudioBanner';
 import StudioIntegrityBanner from './components/StudioIntegrityBanner';
 import { fixLintIssue as runLintFix } from './lintFixes';
-import { StudioSectionTitle } from './components/StudioHint';
+import { FieldLabel, StudioSectionTitle } from './components/StudioHint';
 import {
     buildCharacterExportDocument,
     buildCharacterSaveBody,
@@ -852,7 +852,10 @@ export default function CharacterEditor({
                 {!isGlobalContext ? (
                     <div hidden={mobileChunkHidden('vitals')}>
                         <section className="et-studio-section">
-                            <h3 className="et-studio-h3">Vitals</h3>
+                            <h3 className="et-studio-h3">
+                                <span className="et-studio-h3__text">Vitals</span>
+                                <span className="et-studio-field__mark">Optional</span>
+                            </h3>
                             <div className="et-studio-grid et-studio-grid--2">
                                 {['hp', 'max_hp', 'energy', 'max_energy'].map((key) => (
                                     <label key={key} className="et-studio-field">
@@ -881,7 +884,10 @@ export default function CharacterEditor({
                 {!isGlobalContext ? (
                     <div hidden={mobileChunkHidden('combat')}>
                         <section className="et-studio-section">
-                            <h3 className="et-studio-h3">Techniques</h3>
+                            <h3 className="et-studio-h3">
+                                <span className="et-studio-h3__text">Techniques</span>
+                                <span className="et-studio-field__mark">Optional</span>
+                            </h3>
                             <EntityCombobox
                                 apiBase={apiBase}
                                 endpoint="/api/library/techniques"
@@ -924,7 +930,7 @@ export default function CharacterEditor({
                         </section>
 
                         <section className="et-studio-section">
-                            <StudioSectionTitle hint="Starting gear for new sessions.">
+                            <StudioSectionTitle mark="Optional" hint="Starting gear for new sessions.">
                                 Inventory
                             </StudioSectionTitle>
                             <EntityCombobox
@@ -1029,7 +1035,7 @@ export default function CharacterEditor({
                             </div>
                         </section>
                         <section className="et-studio-section">
-                            <StudioSectionTitle hint="Applied when a new session starts. Turns is how long it lasts (−1 until cleared).">
+                            <StudioSectionTitle mark="Optional" hint="Applied when a new session starts. Turns is how long it lasts (−1 until cleared).">
                                 Starting status
                             </StudioSectionTitle>
                             <EntityCombobox
@@ -1289,7 +1295,7 @@ export default function CharacterEditor({
                 ) : null}
 
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">Name</span>
+                    <FieldLabel required>Name</FieldLabel>
                     <input
                         type="text"
                         className="et-studio-input"
@@ -1298,7 +1304,7 @@ export default function CharacterEditor({
                     />
                 </label>
                 <div className="et-studio-field">
-                    <span className="et-studio-field__l">Type</span>
+                    <FieldLabel>Type</FieldLabel>
                     <CustomSelect
                         value={char.type || 'character'}
                         onChange={(v) => setChar((c) => ({ ...c, type: v }))}
@@ -1328,10 +1334,10 @@ export default function CharacterEditor({
                 </div>
 
                 <div hidden={mobilePanelHidden('story')}>
-                <StudioPanelGroup title="Appearance" defaultOpen={false}>
+                <StudioPanelGroup title="Appearance" mark="Optional" defaultOpen={false}>
                         <label className="et-studio-field">
                             <span className="et-studio-field__head">
-                                <span className="et-studio-field__l">Appearance</span>
+                                <FieldLabel>Appearance</FieldLabel>
                                 <span className="et-studio-field__meta">
                                     Recommended: {(char.appearance || '').length}/280 chars
                                 </span>
@@ -1346,10 +1352,10 @@ export default function CharacterEditor({
                         </label>
                 </StudioPanelGroup>
 
-                <StudioPanelGroup title="Voice & dialogue" defaultOpen={false}>
+                <StudioPanelGroup title="Voice & dialogue" mark="Optional" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <span className="et-studio-field__l">Personality</span>
+                        <FieldLabel>Personality</FieldLabel>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.personality || '').length}/400 chars
                         </span>
@@ -1363,7 +1369,7 @@ export default function CharacterEditor({
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <span className="et-studio-field__l">Speaking style</span>
+                        <FieldLabel>Speaking style</FieldLabel>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.speech_style || '').length}/200 chars
                         </span>
@@ -1376,7 +1382,7 @@ export default function CharacterEditor({
                     />
                 </label>
                 <label className="et-studio-field">
-                    <span className="et-studio-field__l">First message</span>
+                    <FieldLabel>First message</FieldLabel>
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
@@ -1386,7 +1392,7 @@ export default function CharacterEditor({
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <span className="et-studio-field__l">Example dialogue</span>
+                        <FieldLabel>Example dialogue</FieldLabel>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.mes_example || '').length}/400 chars
                         </span>
@@ -1401,10 +1407,10 @@ export default function CharacterEditor({
                 </label>
                 </StudioPanelGroup>
 
-                <StudioPanelGroup title="Background" defaultOpen={false}>
+                <StudioPanelGroup title="Background" mark="Optional" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <span className="et-studio-field__l">Background</span>
+                        <FieldLabel>Background</FieldLabel>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.background || '').length}/400 chars
                         </span>
@@ -1428,6 +1434,7 @@ export default function CharacterEditor({
                 <div hidden={mobilePanelHidden('identity')}>
                 <StudioPanelGroup
                     title="Hard rules"
+                    mark="Optional"
                     hint="Rules the referee must not break."
                     defaultOpen={false}
                 >

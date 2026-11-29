@@ -60,11 +60,21 @@ export default function StudioHint({ text }) {
     );
 }
 
-export function StudioSectionTitle({ children, hint, className = '' }) {
+export function StudioSectionTitle({ children, hint, mark = '', className = '' }) {
     return (
         <h3 className={['et-studio-h3', className].filter(Boolean).join(' ')}>
             <span className="et-studio-h3__text">{children}</span>
+            {mark ? <span className="et-studio-field__mark">{mark}</span> : null}
             {hint ? <StudioHint text={hint} /> : null}
         </h3>
+    );
+}
+
+export function FieldLabel({ children, required = false }) {
+    return (
+        <span className="et-studio-field__l">
+            {children}
+            <span className="et-studio-field__mark">{required ? 'Required' : 'Optional'}</span>
+        </span>
     );
 }

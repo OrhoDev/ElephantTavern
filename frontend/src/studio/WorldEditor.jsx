@@ -19,6 +19,7 @@ import StudioBanner from './components/StudioBanner';
 import StudioIntegrityBanner from './components/StudioIntegrityBanner';
 import { fixLintIssue as runLintFix } from './lintFixes';
 import StudioPanelGroup from './components/StudioPanelGroup';
+import { FieldLabel } from './components/StudioHint';
 import {
     applyWorldDraftToSimulation,
     loreSectionsFromAnalyst,
@@ -1628,7 +1629,7 @@ export default function WorldEditor({
                     }}
                 />
                 {worldId ? (
-                    <StudioPanelGroup title="Characters" defaultOpen={false} trail={inWorldChars.length ? String(inWorldChars.length) : null}>
+                    <StudioPanelGroup title="Characters" mark="Optional" defaultOpen={false} trail={inWorldChars.length ? String(inWorldChars.length) : null}>
                         <CustomSelect
                             value=""
                             placeholder="Link library character..."
@@ -1707,7 +1708,7 @@ export default function WorldEditor({
                         </div>
                     </StudioPanelGroup>
                 ) : (
-                    <StudioPanelGroup title="Characters" defaultOpen={false}>
+                    <StudioPanelGroup title="Characters" mark="Optional" defaultOpen={false}>
                         <p className="et-studio-muted">Create the world first.</p>
                     </StudioPanelGroup>
                 )}
@@ -1716,6 +1717,7 @@ export default function WorldEditor({
                         {mechanics ? (
                             <StudioPanelGroup
                                 title="Techniques"
+                                mark="Optional"
                                 defaultOpen={false}
                                 rootRef={techniquesRef}
                                 trail={techniqueIds.length ? String(techniqueIds.length) : null}
@@ -1789,6 +1791,7 @@ export default function WorldEditor({
                         {mechanics ? (
                             <StudioPanelGroup
                                 title="Items"
+                                mark="Optional"
                                 defaultOpen={false}
                                 rootRef={itemsRef}
                                 trail={itemIds.length ? String(itemIds.length) : null}
@@ -1854,6 +1857,7 @@ export default function WorldEditor({
                         ) : null}
                         <StudioPanelGroup
                             title="Tracks"
+                            mark="Optional"
                             defaultOpen={false}
                             rootRef={tracksSectionRef}
                             trail={trackIds.length ? String(trackIds.length) : null}
@@ -2026,7 +2030,7 @@ export default function WorldEditor({
                 <StudioPanelGroup title="World identity" flush>
                         {isNewWorld ? (
                             <label className="et-studio-field">
-                                <span className="et-studio-field__l">World id</span>
+                                <FieldLabel required>World id</FieldLabel>
                                 <input
                                     type="text"
                                     className="et-studio-input"
@@ -2057,7 +2061,7 @@ export default function WorldEditor({
                         />
 
                         <label className="et-studio-field">
-                            <span className="et-studio-field__l">Display name</span>
+                            <FieldLabel required>Display name</FieldLabel>
                             <input
                                 type="text"
                                 className="et-studio-input"
@@ -2083,6 +2087,7 @@ export default function WorldEditor({
                     }}
                 />
                 <WorldSimulationPanel
+                    apiBase={apiBase}
                     sim={simulation}
                     onChange={(next) => { setSimulation(next); onDirtyChange?.(true); }}
                     showMechanics={mechanics}

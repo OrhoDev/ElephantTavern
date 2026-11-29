@@ -231,6 +231,7 @@ export default function LocationsEditor({ locations, onChange }) {
     return (
         <StudioPanelGroup
             title="Locations"
+            mark="Optional"
             hint="Places and parent sites."
             defaultOpen={false}
             trail={locations?.length ? String(locations.length) : null}

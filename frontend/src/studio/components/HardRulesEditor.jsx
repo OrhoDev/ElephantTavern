@@ -95,6 +95,7 @@ export default function HardRulesEditor({ hardRules, onChange }) {
     return (
         <StudioPanelGroup
             title="Hard rules"
+            mark="Optional"
             hint="Rules the referee must not break. Not lore. Max 300 characters each."
             defaultOpen={false}
             trail={count ? String(count) : null}

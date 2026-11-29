@@ -47,6 +47,7 @@ export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {
     return (
         <StudioPanelGroup
             title="Character schema"
+            mark="Optional"
             hint="Extra fields on every character."
             defaultOpen={false}
             trail={rows.length ? String(rows.length) : null}

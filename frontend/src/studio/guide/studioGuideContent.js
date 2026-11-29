@@ -5,7 +5,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         id: 'overview',
         title: 'Overview',
         paragraphs: [
-            'Studio is where you create the content Play uses: characters, worlds, techniques, items, status effects, and music tracks. What you save here is what a session loads when someone deploys from Home.',
+            'Studio is where you create the content Play uses: characters, worlds, techniques, items, status effects, bars, and music tracks. What you save here is what a session loads when someone deploys from Home.',
             'Shared definitions live in the library (characters you can reuse, techniques, items, and so on). A world is a specific setting that links those definitions together, adds lore, and sets how the narrator should behave.',
             'When you edit a character, the Editing context control chooses whether you are changing the shared Global Template or a patch that only applies inside one world. Use Global Template for the shared card; use a world context when that cast member should differ only in that setting (gear, vitals, world-specific fields).',
             'For a full written guide (including wiki-to-content conversion rules), see docs/AUTHORING_GUIDE.md in the repo.',
@@ -31,6 +31,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         title: 'Characters and personas',
         paragraphs: [
             'Characters are cast members (NPCs or playable world characters). Personas are player identity shells you pick at Deploy as “you”. Personas stay in the library; they are not linked into a world’s cast list.',
+            'New character opens a short sheet: name, greeting, tagline, description, portrait, and named relationships. Name is required. Save writes the same character file. Talk opens that character. More opens the full editor.',
             'Name is required. Appearance describes how they look and what they wear; the narrator is told not to invent gear outside appearance and inventory. Personality shapes how they think and react. Speech style and example dialogue are the strongest levers for voice quality.',
             'First message is the default opening line when they start a chat. Starting scenarios are Deploy presets: each has a first message (shown to the player), context (narrator oil until history pushes it out), and optional location.',
             'Goals (agendas) are what they are trying to achieve in play; priority and optional blocking conditions travel into live session agendas. Relationships are named ties to other people. Secrets are private facts injected for NPC intent, not shown as open narration. Hard rules on a character are constraints the referee must not break for that person.',
@@ -41,6 +42,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         id: 'worlds',
         title: 'Worlds',
         paragraphs: [
+            'New world opens a short sheet: a name and one setting paragraph. Save creates the world. Deploy starts play. More opens the full editor.',
             'A world has a slug (folder id) and a display name. The cover image is also used as the Narrator avatar in omniscient world play, so prefer a clear square image.',
             'Layers control what systems run: Mechanics gates combat, techniques, and vitals. Lore retrieval pulls matching world text into the narrator when topics come up.',
             'Narrator orders tell the model what this setting is, what to track, and how to write. Forbidden words block phrases you do not want. Combat labels rename magic, energy, and ultimates for prompts. Opening line is optional session-start copy.',
@@ -70,8 +72,9 @@ export const STUDIO_GUIDE_SECTIONS = [
         id: 'statuses',
         title: 'Statuses',
         paragraphs: [
-            'Status effects are named conditions the engine and HUD can show (poisoned, shielded, and similar). Description and tags explain what the condition means. Optional mechanics can block techniques, tick over time, adjust stats, or expire after a duration.',
+            'Status effects are named conditions the engine and HUD can show (poisoned, shielded, and similar). Description and tags explain what the condition means. Optional mechanics can block techniques, tick over time, adjust stats, or expire after a duration. A tick or adjust can name HP, energy, or an attached bar.',
             'Upload an icon if you want a tile in the play HUD; otherwise initials are used. Statuses live in the library and are applied in play through narration, techniques, or slash commands such as /condition.',
+            'Bars are extra pools beside HP and energy. Each bar has a range, a color, and bands. A band is a span of the number, a caption under the meter, and an optional effect: block techniques, or change the bar each turn. Attach up to four on a world from Combat. The engine keeps the number and chooses the band.',
         ],
     },
     {
