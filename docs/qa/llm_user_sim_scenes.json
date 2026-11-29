@@ -1,42 +1,18 @@
 {
-  "recorded_at_utc": "2026-11-17T14:11:39.937871+00:00",
+  "recorded_at_utc": "2026-11-29T14:45:29.907722+00:00",
   "source": "scripts/llm_user_sim.py",
   "model": "deepseek-flash",
   "scenes": [
-    "gate",
-    "palace",
-    "streetcar",
     "apartment"
   ],
-  "usd_this_window": 0.05533128,
+  "usd_this_window": 0.01344062,
   "reports": [
-    {
-      "scene_id": "gate",
-      "fixture": "Ashfall / Jordan Reed / Guild Officer Kesh / Crossing Gate / memory on",
-      "beats_completed": 20,
-      "usd_this_window": 0.01332947,
-      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261117_140124_gate.jsonl"
-    },
-    {
-      "scene_id": "palace",
-      "fixture": "Scott world / Jack Doyle / Kim Pine / Lee's Palace / memory on",
-      "beats_completed": 20,
-      "usd_this_window": 0.01362508,
-      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261117_140124_palace.jsonl"
-    },
-    {
-      "scene_id": "streetcar",
-      "fixture": "Scott world / Jack Doyle / Ramona Flowers / Toronto Streetcar / memory on",
-      "beats_completed": 20,
-      "usd_this_window": 0.01411737,
-      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261117_140124_streetcar.jsonl"
-    },
     {
       "scene_id": "apartment",
       "fixture": "Talk / Jack Doyle / Kim Pine / Apartment / memory on",
       "beats_completed": 20,
-      "usd_this_window": 0.01425936,
-      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261117_140124_apartment.jsonl"
+      "usd_this_window": 0.01344062,
+      "jsonl": "D:\\OrhoRPEngine\\logs\\llm_user_sim_20261129_144318_apartment.jsonl"
     }
   ]
 }

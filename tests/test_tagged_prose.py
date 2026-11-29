@@ -127,7 +127,7 @@ def test_output_contract_requires_scene_update_when_unlocked():
     )
     assert "SITE MOVE" in block
     assert "<scene_update>" in block
-    assert "prose alone" in block.lower() or "Python commits" in block
+    assert "only place commit" in block.lower() or "does not move the scene" in block.lower()
 
 
 def test_output_contract_requires_present_with_offscene_speech_tags():
@@ -136,3 +136,5 @@ def test_output_contract_requires_present_with_offscene_speech_tags():
     )
     assert "<present>" in block
     assert "dialogue alone does not" in block.lower()
+    assert "do not invent them as missing" in block.lower()
+    assert "never list a person the player said left" in block.lower()

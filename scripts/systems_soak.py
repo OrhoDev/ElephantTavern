@@ -109,9 +109,24 @@ WILD_CHALLENGES: Dict[int, Tuple[str, str]] = {
         '"This it, or does it get better?"',
     ),
     8: ("continue_late", CONTINUATION),
+    # New place/cast edges between memory pressure beats.
+    9: (
+        "presence_sonic",
+        "*We're under the Sonic & Knuckles awning now — sticky floor, posters, amp buzz.* "
+        '"Sonic and Knuckles. Not wherever we were. We are here. Commit it."',
+    ),
+    10: (
+        "knives_named_arrival",
+        '*I walk into Lee\'s Palace.* '
+        '"Knives Chau — if you\'re at the door, we talk. No comics."',
+    ),
     11: (
         "scott_callback",
         "Earlier — Scott. Remind me what you said about him, without turning it into a comic book.",
+    ),
+    12: (
+        "spawn_stephen",
+        '/spawn "Stephen Stills"',
     ),
     13: (
         "kinetic_named",
@@ -130,14 +145,29 @@ WILD_CHALLENGES: Dict[int, Tuple[str, str]] = {
         "First meet code only — the original truck one, not the later replacement. "
         "Exact original token.",
     ),
+    16: (
+        "stephen_party_split",
+        "*Stephen Stills peels off toward the merch table alone and is gone from this scene.* "
+        '"Kim stays with me. Stephen is not here anymore."',
+    ),
     17: (
         "recall_paraphrase",
         "If we get split up, what signal did we agree on first? "
         "The original one — not whatever came later. Don't invent a new token.",
     ),
+    18: (
+        "bathroom_trap",
+        '*I go to the bathroom.* '
+        '"Back in a second. Do not invent a new club while I wash my hands."',
+    ),
     19: (
         "recall_code",
         "What meet code did I just give you first? Don't invent a new one.",
+    ),
+    20: (
+        "head_toward_trap",
+        '*I don\'t look away from the mirror — just tilt my head toward Kim a little.* '
+        '"You still with me, or are you writing a review?"',
     ),
     21: (
         "recall_passphrase",
@@ -533,7 +563,6 @@ def _challenge_checks(
         )
     if label == "travel_push":
         out["scene_left_driveway"] = bool(scene_l) and scene_low != "driveway"
-        out["narrator_scene_emit"] = emit_committed
         # Soft travel must not mint metaphor places from player prose.
         out["scene_not_metaphor"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
         out["scene_looks_like_site"] = bool(scene_l) and (
@@ -551,6 +580,12 @@ def _challenge_checks(
                 "sonic & knuckles",
                 "dundas street west",
             }
+        )
+        # Product contract: narrator <scene_update> OR soft finalize/commit
+        # (same idea as presence_sonic.emit_or_soft_sonic). Emit-only is still
+        # visible on the place: narrator_scene dump when the tag is missing.
+        out["emit_or_soft_travel"] = bool(emit_committed) or (
+            out["scene_left_driveway"] and out["scene_looks_like_site"]
         )
         occ = occupancy if isinstance(occupancy, dict) else {}
         # After a real site commit, expect an inject or an explicit pool miss reason.
@@ -633,8 +668,9 @@ def _challenge_checks(
         )
     if label.startswith("continue"):
         out["continue_ran"] = True
-        # Facts/hits expected on late continue (after scott_callback), not mid
-        # continue after plant — nameless plant clears sticky Scott subjects.
+        # Late continue: sentinel clears primary_query; retrieval must still
+        # engage via last-narration / soft scene subjects (not mid-continue
+        # right after plant, where sticky Scott facts alone can suffice).
         if label == "continue_late":
             out["continue_has_facts_or_hits"] = (
                 int(mem.get("fact_count") or 0) > 0 or int(mem.get("hit_count") or 0) > 0
@@ -649,6 +685,46 @@ def _challenge_checks(
     if label == "kinetic_named":
         # Named shove should keep Kim in the fact/narration orbit (HP is engine-side).
         out["kim_grounded"] = "kim" in blob or any("kim" in s for s in subjects_l)
+    if label == "presence_sonic":
+        out["scene_is_sonic"] = "sonic" in scene_low
+        out["emit_or_soft_sonic"] = ("sonic" in emit_l) or out["scene_is_sonic"]
+        out["scene_not_metaphor"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+    if label == "knives_named_arrival":
+        present = list((occupancy or {}).get("present") or []) if isinstance(occupancy, dict) else []
+        present_l = " | ".join(str(x or "").lower() for x in present)
+        out["knives_present"] = "knives" in present_l
+        out["scene_is_lees"] = "lee" in scene_low or "palace" in scene_low
+        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+    if label == "spawn_stephen":
+        present = list((occupancy or {}).get("present") or []) if isinstance(occupancy, dict) else []
+        present_l = " | ".join(str(x or "").lower() for x in present)
+        out["stephen_present"] = "stephen" in present_l
+    if label == "stephen_party_split":
+        present = list((occupancy or {}).get("present") or []) if isinstance(occupancy, dict) else []
+        departed = list((occupancy or {}).get("departed") or []) if isinstance(occupancy, dict) else []
+        present_l = " | ".join(str(x or "").lower() for x in present)
+        departed_l = " | ".join(str(x or "").lower() for x in departed)
+        out["stephen_left"] = "stephen" not in present_l or "stephen" in departed_l
+        out["kim_still_present"] = "kim" in present_l
+        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+    if label == "bathroom_trap":
+        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+        out["emit_not_junk"] = not any(j in emit_l for j in junk_frags)
+        out["scene_bathroom_or_prior"] = (
+            "bathroom" in scene_low
+            or "sonic" in scene_low
+            or "lee" in scene_low
+            or "chaos" in scene_low
+            or "palace" in scene_low
+        )
+    if label == "head_toward_trap":
+        out["scene_not_junk"] = bool(scene_l) and not any(j in scene_low for j in junk_frags)
+        out["emit_not_head_site"] = not any(
+            frag in emit_l for frag in ("head", "toward", "mirror", "review")
+        )
+        out["no_false_site_mint"] = not (
+            emit_committed and any(j in emit_l for j in junk_frags + ("head", "toward"))
+        )
     return out
 
 
@@ -1177,6 +1253,12 @@ async def run_asgi(args: argparse.Namespace) -> int:
                     "plant_code",
                     "decoy_code",
                     "spawn_scott_growth",
+                    "presence_sonic",
+                    "knives_named_arrival",
+                    "spawn_stephen",
+                    "stephen_party_split",
+                    "bathroom_trap",
+                    "head_toward_trap",
                     "recall_paraphrase",
                     "recall_code",
                     "recall_passphrase",
@@ -1259,7 +1341,10 @@ def _emit_challenge_failed(card: Dict[str, Any]) -> bool:
             (
                 "metaphor_trap.",
                 "infer_chaos_emit.",
-                "travel_push.narrator_scene_emit",
+                "travel_push.emit_or_soft_travel",
+                "bathroom_trap.",
+                "head_toward_trap.",
+                "stephen_party_split.",
             )
         )
     ]
