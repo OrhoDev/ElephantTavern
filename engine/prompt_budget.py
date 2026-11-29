@@ -55,6 +55,7 @@ _BLOCK_PRIORITY = {
     "<active_entities>": 0,
     "<logic_constraints>": 0,
     "<now>": 0,
+    "<live_roster>": 0,
     "<session_snapshot>": 3,
     "<memory_context>": 4,
     "<referenced_entities>": 4,
@@ -82,6 +83,7 @@ _BLOCK_MARKERS = (
     "<starting_scenario>",
     "<style_steering>",
     "<now>",
+    "<live_roster>",
     "<session_snapshot>",
     "<history>",
 )
@@ -348,10 +350,11 @@ def split_narrator_prompt_at_turn_frame(full: str) -> tuple[str, str, dict]:
     Split capped narrator user prompt into cacheable prefix and volatile tail.
 
     The tail starts at ``<history>`` when that block is present, so canon and
-    cast cards stay a reusable prefix while the transcript, clock, retrieval,
-    and ``<turn_frame>`` stay volatile. With no ``<history>``, the split falls
-    back to ``<turn_frame>``. If neither marker is present, the entire string
-    is volatile (prefix cache disabled).
+    identity-only cast cards stay a reusable prefix while the transcript,
+    live roster (vitals / combat flags), clock, retrieval, and ``<turn_frame>``
+    stay volatile. With no ``<history>``, the split falls back to
+    ``<turn_frame>``. If neither marker is present, the entire string is
+    volatile (prefix cache disabled).
     """
     return split_prompt_at_first_marker(
         full,

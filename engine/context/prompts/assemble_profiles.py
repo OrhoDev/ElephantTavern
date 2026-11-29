@@ -5,6 +5,7 @@ from typing import Any, Callable
 from engine.context.prompts.blocks import (
     _build_combat_status_block,
     _char_to_narrator_block,
+    build_live_roster_block,
 )
 from engine.context.roster_labels import (
     _defeated_npcs,
@@ -178,6 +179,7 @@ def assemble_profile_blocks(
                 force_pruned=force_pruned,
                 entity_attrs=char_attrs_by_eid.get(name_to_eid.get(c.get("name"))),
                 omit_voice_examples=_omit_voice_in_profiles,
+                omit_live_state=True,
             )
             for c in active_sorted
         ]
@@ -238,6 +240,9 @@ def assemble_profile_blocks(
         "npc_dialogue_rule": npc_dialogue_rule,
         "resolved_block": resolved_block,
         "combat_status_text": combat_status_text,
+        "live_roster_text": build_live_roster_block(
+            context, active_sorted, combat_status_text
+        ),
         "hard_rules_narrator_block": hard_rules_narrator_block,
         "pinned_text": pinned_text,
         "user_cn": user_cn,

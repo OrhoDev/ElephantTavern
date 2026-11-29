@@ -134,7 +134,7 @@ def execute_analyst_pipeline(
         resolve_entity_attributes_for_context,
         resolve_memory_event_id,
     )
-    from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
+    from engine.witness_utils import filter_extractions_by_witnesses, live_roster_witnesses
 
     session_id = resolve_memory_event_id(context)
     turn_number = context.get("turn_count", 0)
@@ -146,7 +146,7 @@ def execute_analyst_pipeline(
 
     scene = context.get("scene", "")
     chars = [c["name"] for c in context.get("characters", [])]
-    turn_witnesses = witnesses_from_context(context)
+    turn_witnesses = live_roster_witnesses(context)
     context["_turn_witnesses"] = turn_witnesses
 
     db_state = {}

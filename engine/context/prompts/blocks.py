@@ -95,6 +95,7 @@ def _char_to_narrator_block(
     force_pruned: bool = False,
     entity_attrs: dict | None = None,
     omit_voice_examples: bool = False,
+    omit_live_state: bool = False,
 ):
     """One <character name="..."> card so traits cannot smear onto the next person."""
     from engine.context.runtime import is_session_player, user_character_label_for_prompt
@@ -119,7 +120,11 @@ def _char_to_narrator_block(
 
     ctx = context or {}
     social_narrator = _narrator_social_scene(ctx)
-    vitals_line = format_vitals_line(character, ctx) if not social_narrator else ""
+    vitals_line = (
+        ""
+        if omit_live_state or social_narrator
+        else format_vitals_line(character, ctx)
+    )
     user = user_character_label_for_prompt(ctx)
     world = ""
     sm = ctx.get("state_manager")
@@ -188,7 +193,7 @@ def _char_to_narrator_block(
     speech = _expand_profile_text(character.get("speech_style") or "")
     if speech:
         lines.append(f"**Speech Style:** {speech}")
-    if not opening:
+    if not opening and not omit_live_state:
         stance = _character_scene_stance_line(character, ctx)
         if stance:
             lines.append(f"**Scene stance:** {stance}")
@@ -234,6 +239,42 @@ def _build_combat_status_block(context, characters=None):
     from engine.combat_state import build_combat_status_block
 
     return build_combat_status_block(context, characters)
+
+
+def build_live_roster_block(context, characters=None, combat_status_text: str = "") -> str:
+    """Per-turn vitals, stance, and combat flags — after <history> for prefix cache."""
+    from engine.combat_state import format_vitals_line
+    from engine.prompt_markup import prompt_xml_block
+
+    ctx = context or {}
+    social_narrator = _narrator_social_scene(ctx)
+    combat = str(combat_status_text or "").strip()
+    rows: list[str] = []
+    for character in characters or []:
+        if not isinstance(character, dict):
+            continue
+        name = str(character.get("name") or "").strip()
+        if not name:
+            continue
+        bits: list[str] = []
+        if not social_narrator and not combat:
+            vitals = format_vitals_line(character, ctx)
+            if vitals:
+                bits.append(vitals.strip())
+        stance = _character_scene_stance_line(character, ctx)
+        if stance:
+            bits.append(f"**Scene stance:** {stance}")
+        if bits:
+            rows.append(f"{name}: " + " ".join(bits))
+    parts: list[str] = []
+    if rows:
+        parts.append("\n".join(rows))
+    if combat:
+        parts.append(combat)
+    body = "\n".join(parts).strip()
+    if not body:
+        return ""
+    return prompt_xml_block("live_roster", body, trailing_newlines=1)
 
 
 def _names_match_fuzzy(a: str, b: str) -> bool:
@@ -904,6 +945,13 @@ def build_now_read(
         if open_lines:
             lines.append("Open:")
             lines.extend(open_lines)
+
+    from engine.resource_bars import resource_now_lines
+
+    bar_lines = resource_now_lines(ctx, roster)
+    if bar_lines:
+        lines.append("Bars:")
+        lines.extend(f"- {line}" for line in bar_lines)
 
     return "\n".join(lines).strip()
 

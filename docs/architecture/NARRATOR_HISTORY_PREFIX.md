@@ -41,5 +41,7 @@ Cache hits on the narrator should keep climbing through a normal
 scene. They should drop once in a while, then climb again — not sit
 at a tiny system-sized chunk after turn 10.
 
-A fight can still bust the prefix. Combat status still sits in the
-world head, in front of history. That is a separate problem.
+Live HP, combat flags, and scene stance sit in `<live_roster>` **after**
+`<history>`, not in prefix `<active_entities>`. Identity (name, appearance,
+personality, speech, goals, static combat lists) stays in the cache head.
+A fight can change vitals without invalidating the growing history prefix.

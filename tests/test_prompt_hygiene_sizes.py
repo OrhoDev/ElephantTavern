@@ -212,6 +212,18 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     )
     assert "ALLOWED TO ACT/SPEAK:" in prompt
     assert "<combat_status>" in prompt
+    hist_at = prompt.find("<history>")
+    live_at = prompt.find("<live_roster>")
+    combat_at = prompt.find("<combat_status>")
+    entities_end = prompt.find("</active_entities>")
+    assert hist_at >= 0 and live_at > hist_at
+    assert combat_at > live_at
+    assert entities_end >= 0 and combat_at > entities_end
+    mira_open = prompt.find('<character name="Mira Ashford">')
+    mira_close = prompt.find("</character>", mira_open)
+    mira_card = prompt[mira_open:mira_close]
+    assert "**Vitals:**" not in mira_card
+    assert "<combat_status>" not in mira_card
     assert "SCENE ROSTER (not a speaking checklist)" not in prompt
     assert "FORBIDDEN TO ACT/SPEAK:" in prompt
     assert "dodges it" in prompt

@@ -21,7 +21,7 @@ def join_and_cap_prompt(
     memory_block: str,
     recall_block: str,
     char_text: str,
-    combat_status_text: str,
+    live_roster_text: str,
     pinned_text: str,
     hist: str,
     now_text: str,
@@ -155,19 +155,19 @@ def join_and_cap_prompt(
     social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)
     canon_block = prompt_xml_block("canon", world_text, trailing_newlines=1)
     # World head stays in front so a prefix cache can reuse it. History is
-    # append-only. Retrieval, the clock, and the turn frame follow it because
-    # those bytes change when the transcript itself does not.
+    # append-only. Live vitals/combat sit after history so HP ticks do not
+    # bust that prefix. Retrieval, the clock, and the turn frame follow.
     assembled_prompt = f"""{canon_block}{offscene_block}{known_secrets_block}{private_knowledge_block}
 <active_entities>
 {char_text}
 
-{social_map_block}{combat_status_text}
+{social_map_block}
 </active_entities>
 {logic_constraints_block}{pinned_text}<history>
 {hist}
 </history>
 
-{now_block}{starting_scenario_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
+{live_roster_text}{now_block}{starting_scenario_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
 turn={turn_count}
 <user_action>
 {user_action_block}

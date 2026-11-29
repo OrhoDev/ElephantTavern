@@ -131,7 +131,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         memory_block=memory_block,
         recall_block=recall_block,
         char_text=prof["char_text"],
-        combat_status_text=prof["combat_status_text"],
+        live_roster_text=prof.get("live_roster_text") or "",
         pinned_text=prof["pinned_text"],
         hist=directives["hist"],
         now_text=directives["now_text"],
