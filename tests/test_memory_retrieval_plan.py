@@ -51,3 +51,29 @@ def test_history_window_turn_20_five_beats():
         hist.append(ingest_narrator_turn("y"))
     ctx = {"turn_count": 20, "max_his_size": 10, "history": hist}
     assert history_window_turn_numbers(ctx) == [16, 17, 18, 19, 20]
+
+
+def test_continuation_plan_keeps_memory_query_when_primary_empty():
+    """Sentinel must not blank the recent-prose window used on continue."""
+    from engine.continuation import CONTINUATION_SENTINEL
+
+    ctx = {
+        "scene": "Chaos Theatre",
+        "history": [
+            ingest_player_turn("This it?"),
+            ingest_narrator_turn("Kim watches the opening band miss the crash."),
+        ],
+        "_pending_turn": {
+            "narration": "Kim leans on the booth and keeps talking about the third song.",
+        },
+    }
+    plan = _build_turn_retrieval_plan(
+        ctx,
+        CONTINUATION_SENTINEL,
+        "",
+        [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+    )
+    assert plan["primary_query"] == ""
+    assert "third song" in plan["memory_query"].lower() or "kim" in plan["memory_query"].lower()
+    assert "kim pine" in plan["recall_query"].lower()
+    assert "chaos" in plan["recall_query"].lower()

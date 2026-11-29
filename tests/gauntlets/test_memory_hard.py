@@ -119,8 +119,9 @@ def test_competing_secrets_offline_rrf_rescues_needle(fresh_db):
     assert rrf_ids, "RRF returned no hits"
     assert rrf_ids[0] not in wrong_id_set
     assert needle_id not in hit_ids(legacy, 5)
-    assert hit_rank(rrf, needle_id) is not None
-    assert hit_rank(rrf, needle_id) <= 5
+    rank = hit_rank(rrf, needle_id)
+    assert rank is not None
+    assert rank <= 2, f"shortlist rerank should place needle in top-2, got {rank}"
 
 
 def test_ndcg_at_5_rrf_beats_legacy_on_paraphrase_quota(fresh_db):

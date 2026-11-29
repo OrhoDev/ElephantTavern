@@ -16,6 +16,7 @@ from engine.memory.campaign_facts import (
     clip_fact_text,
     facts_for_prompt,
     last_player_line as _last_player_line,
+    names_in_text,
     packet_subjects_for_turn,
     resolve_fact_subjects,
     roster_names,
@@ -76,6 +77,18 @@ def assemble_memory_recall(
         context.get("_named_packet_subjects"),
         continuation=_cont,
     )
+    # Continue with sticky cleared: soft-subjects from the beat we are
+    # extending. Prefer off-scene names (fact packets are off-scene only).
+    if _cont and not _fact_subjects and _fact_last_narr:
+        _roster = roster_names(getattr(state, "characters", None) or {})
+        _named_in_beat = names_in_text(_fact_last_narr, _roster)
+        _scene_l = {n.lower() for n in _fact_scene_names}
+        _offstage = [n for n in _named_in_beat if n.lower() not in _scene_l]
+        _fact_subjects = _offstage or [
+            n for n in _named_in_beat if n.lower() in _scene_l
+        ]
+        if _fact_subjects:
+            context["_named_packet_subjects"] = list(_fact_subjects)
     _subject_line = "" if _cont else user_input
     _subject_query = build_subject_query(_subject_line, _fact_subjects)
     _fact_rows = facts_for_prompt(context, _subject_query, _fact_subjects)
@@ -135,7 +148,15 @@ def assemble_memory_recall(
         _mem_total = max(_mem_k_i, 5)
         _primary = str(retrieval_plan.get("primary_query") or "").strip()
         _recent_q = str(_mem_query or "").strip()
+        _recall_plan_q = str(retrieval_plan.get("recall_query") or "").strip()
+        # Continuation strips the sentinel from primary; search recent prose /
+        # subject names so the beat is not a blank retrieval turn.
         _bm25_current = _primary or _subject_query
+        if _cont and not _bm25_current:
+            _bm25_current = _recent_q or _recall_plan_q
+        _semantic_current = _subject_query or _primary
+        if _cont and not _semantic_current:
+            _semantic_current = _subject_query or _recent_q or _recall_plan_q
 
         def _search_window(
             query: str,
@@ -166,13 +187,13 @@ def assemble_memory_recall(
         _current_dbg: dict = {}
         _recent_dbg: dict = {}
         _current_hits = _search_window(
-            _bm25_current or _subject_query or _primary,
+            _bm25_current,
             _current_dbg,
-            semantic_query=_subject_query or _primary,
+            semantic_query=_semantic_current or _bm25_current,
             allow_embed=True,
         )
         _recent_hits = []
-        if _recent_q and _recent_q != (_subject_query or _primary):
+        if _recent_q and _recent_q != _bm25_current:
             _recent_hits = _search_window(_recent_q, _recent_dbg, allow_embed=False)
 
         def _injectable_rows(hits: list) -> list:
@@ -203,7 +224,7 @@ def assemble_memory_recall(
             "current": len(_current_hits),
             "recent": len(_recent_hits),
             "merged": len(_mem_hits),
-            "current_query": _primary[:160],
+            "current_query": (_bm25_current or _primary)[:160],
             "recent_query": _recent_q[:160],
         }
 
@@ -212,29 +233,40 @@ def assemble_memory_recall(
             for row in _mem_hits
             if int(row.get("turn_number") or 0) > 0
         }
-        _used_query = _primary or _recent_q
-        if te.get("memory_broaden_once") and not _injectable:
+        _used_query = _bm25_current or _primary or _recent_q
+        _injectable = strip_injectable_history_overlap(_injectable, context)
+        # Continue often matches only the history window (then strips to empty).
+        # Broaden to roster/scene recall so older public turns can still inject.
+        _should_broaden = (not _injectable) and (
+            bool(te.get("memory_broaden_once")) or _cont
+        )
+        if _should_broaden:
             _broad_q = broaden_memory_query(retrieval_plan)
-            if _broad_q and _broad_q not in {_primary, _recent_q}:
+            if _cont and _recall_plan_q:
+                _broad_q = _broad_q or _recall_plan_q
+            if _broad_q and _broad_q not in {_primary, _recent_q, _bm25_current, _used_query}:
                 _hit_count_before = len(_mem_hits)
                 _second_dbg: dict = {}
                 _second = _search_window(_broad_q, _second_dbg)
                 _second_dbg["lineage_segments"] = len(_mem_scope)
                 _second_injectable = filter_episodic_hits_for_prompt(_second)
+                _second_injectable = strip_injectable_history_overlap(
+                    _second_injectable, context
+                )
                 _mem_broaden_dbg = {
                     "broadened": True,
-                    "broaden_reason": "empty_after_filter",
+                    "broaden_reason": (
+                        "continuation_empty" if _cont else "empty_after_filter"
+                    ),
                     "query_preview_before": _used_query[:160],
                     "query_preview_after": str(_broad_q or "")[:160],
                     "hit_count_before": _hit_count_before,
                 }
                 _used_query = str(_broad_q or "").strip()
                 if _second_injectable:
-                    _mem_hits = _second
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
-
-        _injectable = strip_injectable_history_overlap(_injectable, context)
+        _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
 
     if _injectable:
         try:
@@ -283,7 +315,12 @@ def assemble_memory_recall(
     mem_dbg = {
         "mode": _mem_lane_dbg.get("mode") or "rrf",
         "session_id": _mem_session,
-        "query_preview": str(_subject_query or retrieval_plan.get("primary_query") or "")[:160],
+        "query_preview": str(
+            _subject_query
+            or retrieval_plan.get("primary_query")
+            or retrieval_plan.get("memory_query")
+            or ""
+        )[:160],
         "fact_count": len(_fact_lines),
         "fact_subjects": list(_fact_subjects),
         "facts": [
@@ -350,9 +387,14 @@ def assemble_memory_recall(
 
         _recall_skip = set(_injectable.keys()) | set(_hist_exclude)
         _recall_dbg: dict = {}
+        _session_recall_q = (
+            str(retrieval_plan.get("primary_query") or "").strip()
+            or str(retrieval_plan.get("memory_query") or "").strip()
+            or str(retrieval_plan.get("recall_query") or "").strip()
+        )
         recall_hits = recall_hits_for_prompt(
             _mem_session,
-            retrieval_plan["primary_query"],
+            _session_recall_q,
             memory_session_id=_mem_sid_int,
             scene_names=_scene_names,
             session_scope=_mem_scope or None,
@@ -362,6 +404,8 @@ def assemble_memory_recall(
             out_debug=_recall_dbg,
         )
         user_needle = re.sub(r"\s+", " ", str(user_input or "")).strip().lower()
+        if is_continuation_turn(user_needle):
+            user_needle = ""
         filtered_hits = []
         for row in recall_hits:
             snippet = str(row.get("snippet") or "").replace("\n", " ").strip()
@@ -379,7 +423,7 @@ def assemble_memory_recall(
 
         context["_last_recall_debug"] = {
             "session_id": _mem_session,
-            "query_preview": str(retrieval_plan.get("primary_query") or "")[:160],
+            "query_preview": str(_session_recall_q or "")[:160],
             "hit_count": len(recall_hits),
             "hits": len(recall_hits),
             "witness_dropped": int(_recall_dbg.get("witness_dropped") or 0),
@@ -408,10 +452,32 @@ def assemble_memory_recall(
                     + "\n".join(recall_lines)
                     + "\n</recall_context>\n"
                 )
+            # Episodic may be empty after history strip; session recall still engaged.
+            _mem_dbg = context.get("_last_memory_retrieval_debug")
+            if isinstance(_mem_dbg, dict) and int(_mem_dbg.get("hit_count") or 0) < 1:
+                _mem_dbg["hit_count"] = len(recall_hits)
+                _mem_dbg["bm25_hits"] = len(recall_hits)
+                _mem_dbg["recall_fallback"] = True
+                _mem_dbg["hits"] = [
+                    {
+                        "turn_number": int(r.get("turn_no") or 0),
+                        "source": "session_recall",
+                        "snippet": str(r.get("snippet") or "")
+                        .strip()
+                        .replace("\n", " ")[:180],
+                    }
+                    for r in recall_hits[:12]
+                    if str(r.get("snippet") or "").strip()
+                ]
+                context["_last_memory_retrieval_debug"] = _mem_dbg
     else:
         context["_last_recall_debug"] = {
             "session_id": _mem_session,
-            "query_preview": str(retrieval_plan.get("primary_query") or "")[:160],
+            "query_preview": str(
+                retrieval_plan.get("primary_query")
+                or retrieval_plan.get("memory_query")
+                or ""
+            )[:160],
             "hit_count": 0,
             "hits": 0,
             "limit": recall_limit,

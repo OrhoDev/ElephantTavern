@@ -31,12 +31,10 @@ def normalize_witness_names(names: Optional[List[str]]) -> List[str]:
     return sorted(out, key=str.lower)
 
 
-def witnesses_from_context(context: Optional[dict]) -> List[str]:
+def live_roster_witnesses(context: Optional[dict]) -> List[str]:
+    """Names currently on the live cast — ignores any mid-turn witness pin."""
     if not isinstance(context, dict):
         return []
-    cached = context.get("_turn_witnesses")
-    if isinstance(cached, list) and cached:
-        return normalize_witness_names(cached)
     names: List[str] = []
     for char in context.get("characters") or []:
         if not isinstance(char, dict):
@@ -45,6 +43,20 @@ def witnesses_from_context(context: Optional[dict]) -> List[str]:
         if name:
             names.append(name)
     return normalize_witness_names(names)
+
+
+def witnesses_from_context(context: Optional[dict]) -> List[str]:
+    """Mid-turn witness pin when set; otherwise the live cast.
+
+    Persist / spawn / despawn must call ``live_roster_witnesses`` so a prior
+    turn's pin cannot latch onto every later row.
+    """
+    if not isinstance(context, dict):
+        return []
+    cached = context.get("_turn_witnesses")
+    if isinstance(cached, list) and cached:
+        return normalize_witness_names(cached)
+    return live_roster_witnesses(context)
 
 
 def _witness_set(witnesses: Optional[List[str]]) -> set[str]:

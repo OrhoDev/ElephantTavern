@@ -182,6 +182,13 @@ Keyword-only stays. Semantic-only gets **at most one** slot when BM25
 already has hits, so a vague vector cannot drown exact tokens. Default mode
 is `rrf`. `legacy_fill` is BM25-first and is not the live path.
 
+**Shortlist rerank.** Live RRF over-fetches into a shortlist
+(`shortlist_limit`) with the same one-slot semantic-only cap, then
+`rerank_episodic_shortlist` blends normalized `fusion_score`, semantic
+relevance, and query↔content token overlap and truncates to
+`total_limit`. This is prompt ranking only — not simulation truth.
+`legacy_fill` skips rerank so BM25-first baselines stay comparable.
+
 The small model is subsidized on purpose. Code holds exactness. The vector
 only covers paraphrase. They are not fighting.
 
@@ -320,7 +327,8 @@ The architecture already separates “what was said” from “what is true.”
 The card above is the object that can change across turns. What is still
 open:
 
-1. **The Analyst has to name it.** A narrated beat always extracts. An
+1. **The Analyst has to name it.** Classified material beats extract
+   (`stable_turn` skips the hop). An
    `inventory.<id>` the Analyst names becomes the pocket and the card in
    one apply. `label`, `material`, and `alias.<word>` update that card.
    A skipped extract is no longer the path that leaves T18 with only

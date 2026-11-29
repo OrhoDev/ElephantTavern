@@ -226,6 +226,11 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
     async def run(self):
         llm_debug.begin_turn_log()
         try:
+            # Prior-turn pin must not latch witnesses onto this beat's stamp.
+            self.tc.context.pop("_turn_witnesses", None)
+        except Exception:
+            pass
+        try:
             self.tc.context["_turn_user_input"] = str(
                 self.tc.raw_user_input or self.tc.user_input or ""
             )

@@ -15,6 +15,12 @@ def candidate_limit(*, limit_per_source: int, total_limit: int) -> int:
     return max(per * 2, total * 3, 12)
 
 
+def shortlist_limit(total_limit: int) -> int:
+    """Over-fetch size for RRF before local shortlist rerank."""
+    total = max(0, int(total_limit or 0))
+    return max(total * 3, 16)
+
+
 def _stable_id(value: Any) -> Optional[Any]:
     if value is None:
         return None
@@ -136,14 +142,16 @@ def fuse_episodic_hits(
     *,
     total_limit: int,
     k: int = DEFAULT_RRF_K,
+    semantic_only_cap: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """
     Merge BM25 and semantic rows on ``(session_id, turn_number)``.
 
     Pointer expansion must run first so a milestone BM25 hit and a sqlite-vec
     turn hit are the same document. ``source`` is ``fused`` when both lanes
-    listed that beat. At most one semantic-only row occupies the fused top-k
-    when BM25 already has candidates (paraphrase rescue without distractor flood).
+    listed that beat. Semantic-only rows are capped when BM25 already has
+    candidates (paraphrase rescue without distractor flood). Default cap is 1;
+    callers may override via ``semantic_only_cap``.
     """
     cap = max(0, int(total_limit or 0))
     if cap <= 0:
@@ -183,9 +191,14 @@ def fuse_episodic_hits(
             semantic_ids.append(key)
 
     fused = reciprocal_rank_fusion([bm25_ids, semantic_ids], k=k)
-    # One semantic-only slot is paraphrase rescue. Extra semantic-only rows that
-    # tie BM25 chatter would otherwise flood top-k with distractors.
-    semantic_only_cap = 1 if bm25_ids else cap
+    # Semantic-only slots are paraphrase rescue. Extra rows that tie BM25 chatter
+    # would otherwise flood top-k with distractors; shortlist rerank truncates later.
+    if semantic_only_cap is None:
+        only_cap = 1 if bm25_ids else cap
+    else:
+        only_cap = max(0, int(semantic_only_cap))
+        if not bm25_ids:
+            only_cap = cap
     semantic_only_kept = 0
     out: List[Dict[str, Any]] = []
     for key, score in fused:
@@ -203,13 +216,83 @@ def fuse_episodic_hits(
         else:
             row["source"] = "semantic"
         if row["source"] == "semantic":
-            if semantic_only_kept >= semantic_only_cap:
+            if semantic_only_kept >= only_cap:
                 continue
             semantic_only_kept += 1
         out.append(row)
         if len(out) >= cap:
             break
     return out
+
+
+_RERANK_FUSION_W = 0.45
+_RERANK_SEMANTIC_W = 0.35
+_RERANK_OVERLAP_W = 0.20
+
+
+def _query_content_overlap(query: str, content: str) -> float:
+    q = re.sub(r"\s+", " ", str(query or "").strip().lower())
+    c = re.sub(r"\s+", " ", str(content or "").strip().lower())
+    return _snippet_overlap(q, c)
+
+
+def rerank_episodic_shortlist(
+    query: str,
+    rows: Sequence[Dict[str, Any]] | None,
+    *,
+    total_limit: int,
+) -> List[Dict[str, Any]]:
+    """Blend fusion + semantic relevance + query overlap; cut to ``total_limit``.
+
+    Dependency-free local rerank on the RRF shortlist. Not simulation truth —
+    only prompt ranking. Empty / already-short lists pass through.
+    """
+    cap = max(0, int(total_limit or 0))
+    if cap <= 0:
+        return []
+    items = [dict(r) for r in (rows or []) if isinstance(r, dict)]
+    if not items:
+        return []
+    if len(items) <= cap:
+        # Still stamp scores for diagnostics when already within budget.
+        pass
+
+    from engine.memory.retrieval_semantic import semantic_relevance
+
+    fusion_vals: List[float] = []
+    for row in items:
+        try:
+            fusion_vals.append(float(row.get("fusion_score") or 0.0))
+        except (TypeError, ValueError):
+            fusion_vals.append(0.0)
+    f_min = min(fusion_vals) if fusion_vals else 0.0
+    f_max = max(fusion_vals) if fusion_vals else 0.0
+    f_span = f_max - f_min
+
+    scored: List[Tuple[float, int, Dict[str, Any]]] = []
+    for idx, row in enumerate(items):
+        if f_span > 1e-12:
+            fusion_n = (fusion_vals[idx] - f_min) / f_span
+        else:
+            fusion_n = 1.0 if fusion_vals else 0.0
+        rel = semantic_relevance(row)
+        semantic_n = float(rel) if rel is not None else 0.0
+        if semantic_n < 0.0:
+            semantic_n = 0.0
+        elif semantic_n > 1.0:
+            semantic_n = 1.0
+        overlap_n = _query_content_overlap(query, str(row.get("content") or ""))
+        score = (
+            _RERANK_FUSION_W * fusion_n
+            + _RERANK_SEMANTIC_W * semantic_n
+            + _RERANK_OVERLAP_W * overlap_n
+        )
+        out = dict(row)
+        out["rerank_score"] = score
+        scored.append((score, idx, out))
+
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    return [row for _, _, row in scored[:cap]]
 
 
 def _window_row_key(row: Dict[str, Any]) -> str:

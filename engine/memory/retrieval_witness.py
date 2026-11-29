@@ -9,6 +9,8 @@ from engine.memory.retrieval_fuse import (
     candidate_limit,
     fuse_episodic_hits,
     prepare_episodic_lane,
+    rerank_episodic_shortlist,
+    shortlist_limit,
     _episodic_fuse_id,
 )
 from engine.memory.retrieval_semantic import (
@@ -46,6 +48,9 @@ def _record_lane_debug(
     bm25_rows: list[dict],
     semantic_rows: list[dict],
     fused_rows: list[dict],
+    bm25_pre_filter: int | None = None,
+    semantic_pre_filter: int | None = None,
+    witness_dropped: int | None = None,
 ) -> None:
     if not isinstance(out_debug, dict):
         return
@@ -53,6 +58,12 @@ def _record_lane_debug(
     out_debug["bm25_candidates"] = len(bm25_rows or [])
     out_debug["semantic_candidates"] = len(semantic_rows or [])
     out_debug["fused_count"] = len(fused_rows or [])
+    if bm25_pre_filter is not None:
+        out_debug["bm25_pre_filter"] = int(bm25_pre_filter)
+    if semantic_pre_filter is not None:
+        out_debug["semantic_pre_filter"] = int(semantic_pre_filter)
+    if witness_dropped is not None:
+        out_debug["witness_dropped"] = int(witness_dropped)
 
 
 def _filter_witnessed_rows(
@@ -218,8 +229,14 @@ def retrieve_witnessed_episodic(
         ),
         witness_name,
     )
-    fused = fuse_episodic_hits(bm25, semantic, total_limit=limit)
+    fused = fuse_episodic_hits(
+        bm25,
+        semantic,
+        total_limit=shortlist_limit(limit),
+        semantic_only_cap=1,
+    )
     fused = cap_hits_to_current_turn(fused, current_turn)
+    fused = rerank_episodic_shortlist(query, fused, total_limit=limit)
     bm25 = cap_hits_to_current_turn(bm25, current_turn)
     semantic = cap_hits_to_current_turn(semantic, current_turn)
     _record_lane_debug(

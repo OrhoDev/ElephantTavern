@@ -101,7 +101,8 @@ def _kitchen_world():
         sid,
         5,
         PRIVATE_TURN,
-        witnesses=["Kim Pine", "Jack Doyle"],
+        # Solo Kim aside — must stay private when Scott (or Jack) is also on stage.
+        witnesses=["Kim Pine"],
     )
     _persist(
         save_id,
@@ -279,15 +280,16 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
     scott_quotes = " ".join(str(h.get("content") or "") for h in scott_scene)
     assert "eviction notice" not in scott_quotes
 
-    kim_only_scene = retrieve_memory_context(
+    # Kim alone on stage may recall her own aside; extras on stage keep it private.
+    kim_alone_scene = retrieve_memory_context(
         "eviction notice lease kitchen",
         session_id=sid,
         include_graph=False,
         total_limit=8,
         limit_per_source=8,
-        scene_names=["Kim Pine", "Jack Doyle"],
+        scene_names=["Kim Pine"],
     )
-    kim_inject = filter_episodic_hits_for_prompt(kim_only_scene)
+    kim_inject = filter_episodic_hits_for_prompt(kim_alone_scene)
     assert 5 in kim_inject
     assert "eviction notice" in kim_inject[5]["content"]
 

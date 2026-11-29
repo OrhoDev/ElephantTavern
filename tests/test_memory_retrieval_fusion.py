@@ -9,8 +9,10 @@ from engine.memory.retrieval import (
     candidate_limit,
     fuse_episodic_hits,
     reciprocal_rank_fusion,
+    rerank_episodic_shortlist,
     retrieve_memory_context,
     retrieve_witnessed_episodic,
+    shortlist_limit,
 )
 from engine.memory_store import log_event
 
@@ -58,6 +60,63 @@ def test_fuse_marks_overlap_as_fused():
     assert fused[0]["bm25_rank"] == 1
     assert fused[0]["semantic_rank"] == 1
     assert fused[0]["fusion_score"] > 0
+
+
+def test_shortlist_limit_overfetches():
+    assert shortlist_limit(5) == 16
+    assert shortlist_limit(8) == 24
+
+
+def test_rerank_promotes_high_score_semantic_over_bm25_chatter():
+    """Local shortlist rerank lifts a semantic needle above lexical chatter."""
+    # Equal fusion scores so semantic relevance decides (min-max becomes flat).
+    chatter = [
+        {
+            "id": i,
+            "content": f"weather market tavern ledger blotter chatter beat {i}",
+            "turn_number": i,
+            "type": "turn",
+            "fusion_score": 0.016,
+            "bm25_rank": i,
+            "semantic_rank": None,
+            "source": "bm25",
+        }
+        for i in range(1, 6)
+    ]
+    needle = {
+        "id": 99,
+        "content": "Jordan whispered that the watchword is cinder-nine at the inner wicket.",
+        "turn_number": 50,
+        "type": "turn",
+        "fusion_score": 0.016,
+        "bm25_rank": None,
+        "semantic_rank": 1,
+        "source": "semantic",
+        "score": 0.99,
+    }
+    shortlist = chatter + [needle]
+    query = "What passphrase did I give Ren at the gate?"
+    out = rerank_episodic_shortlist(query, shortlist, total_limit=5)
+    assert len(out) == 5
+    assert out[0]["id"] == 99
+    assert out[0].get("rerank_score", 0) >= out[1].get("rerank_score", 0)
+
+
+def test_fuse_semantic_only_cap_param():
+    noise = [
+        {"id": i, "content": f"chatter {i}", "turn_number": i, "type": "turn"}
+        for i in range(1, 8)
+    ]
+    needles = [
+        {"id": 100 + i, "content": f"secret {i}", "turn_number": 40 + i, "type": "turn"}
+        for i in range(3)
+    ]
+    capped1 = fuse_episodic_hits(noise, needles, total_limit=10)
+    capped2 = fuse_episodic_hits(noise, needles, total_limit=10, semantic_only_cap=2)
+    sem1 = [r for r in capped1 if r.get("source") == "semantic"]
+    sem2 = [r for r in capped2 if r.get("source") == "semantic"]
+    assert len(sem1) == 1
+    assert len(sem2) == 2
 
 
 def test_rrf_always_calls_semantic_when_available():

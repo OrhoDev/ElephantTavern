@@ -16,6 +16,8 @@ from engine.memory.retrieval_fuse import (
     candidate_limit,
     fuse_episodic_hits,
     prepare_episodic_lane,
+    rerank_episodic_shortlist,
+    shortlist_limit,
     _episodic_fuse_id,
 )
 from engine.memory.retrieval_graph import query_relations_recursive
@@ -358,22 +360,23 @@ def _retrieve_memory_context_legacy_fill(
     semantic: list[dict] = []
     bm25: list[dict] = []
 
+    bm25_pre = 0
+    semantic_pre = 0
     if _has_episodic_scope(session_id, session_scope):
         # Over-fetch before scene-public filter so later arrivals do not empty the pool.
         _pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
-        bm25 = _filter_scene_public_rows(
-            prepare_episodic_lane(
-                search_events_bm25(
-                    query,
-                    session_id,
-                    limit=_pool,
-                    current_turn=current_turn,
-                    decay_rate=decay_rate,
-                    session_scope=session_scope,
-                )
-            ),
-            scene_names,
-        )[:limit_per_source]
+        bm25_raw = prepare_episodic_lane(
+            search_events_bm25(
+                query,
+                session_id,
+                limit=_pool,
+                current_turn=current_turn,
+                decay_rate=decay_rate,
+                session_scope=session_scope,
+            )
+        )
+        bm25_pre = len(bm25_raw or [])
+        bm25 = _filter_scene_public_rows(bm25_raw, scene_names)[:limit_per_source]
         for r in bm25:
             key = _episodic_fuse_id(r)
             if key is None or key in seen_ids:
@@ -385,23 +388,24 @@ def _retrieve_memory_context_legacy_fill(
         results = cap_hits_to_current_turn(results, current_turn)
 
         if len(results) < total_limit:
-            semantic = _filter_scene_public_rows(
-                prepare_episodic_lane(
-                    _filter_semantic(
-                        _search_semantic_safe(
-                            semantic_text,
-                            session_id,
-                            limit=_pool,
-                            config=config,
-                            session_scope=session_scope,
-                            current_turn=current_turn,
-                            allow_embed=allow_embed,
-                        ),
-                        None,
-                    )
-                ),
-                scene_names,
-            )[:limit_per_source]
+            semantic_raw = prepare_episodic_lane(
+                _filter_semantic(
+                    _search_semantic_safe(
+                        semantic_text,
+                        session_id,
+                        limit=_pool,
+                        config=config,
+                        session_scope=session_scope,
+                        current_turn=current_turn,
+                        allow_embed=allow_embed,
+                    ),
+                    None,
+                )
+            )
+            semantic_pre = len(semantic_raw or [])
+            semantic = _filter_scene_public_rows(semantic_raw, scene_names)[
+                :limit_per_source
+            ]
             for r in semantic:
                 key = _episodic_fuse_id(r)
                 if key is None or key in seen_ids:
@@ -428,6 +432,9 @@ def _retrieve_memory_context_legacy_fill(
         bm25_rows=bm25,
         semantic_rows=semantic,
         fused_rows=episodic,
+        bm25_pre_filter=bm25_pre,
+        semantic_pre_filter=semantic_pre,
+        witness_dropped=max(0, (bm25_pre - len(bm25)) + (semantic_pre - len(semantic))),
     )
     results = exclude_turn_numbers(results, exclude_turn_nos)
     return results[:total_limit]
@@ -498,35 +505,43 @@ def retrieve_memory_context(
 
     semantic_text = str(semantic_query or "").strip() or str(query or "")
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
+    bm25_pre = 0
+    semantic_pre = 0
     if _has_episodic_scope(session_id, session_scope):
-        bm25 = _filter_scene_public_rows(
-            prepare_episodic_lane(
-                search_events_bm25(
-                    query,
-                    session_id,
-                    limit=pool,
+        bm25_raw = prepare_episodic_lane(
+            search_events_bm25(
+                query,
+                session_id,
+                limit=pool,
+                current_turn=current_turn,
+                decay_rate=decay_rate,
+                session_scope=session_scope,
+            )
+        )
+        bm25_pre = len(bm25_raw or [])
+        bm25 = _filter_scene_public_rows(bm25_raw, scene_names)
+        semantic_raw = prepare_episodic_lane(
+            _filter_semantic(
+                _search_semantic_safe(
+                    semantic_text, session_id, limit=pool, config=config, session_scope=session_scope,
                     current_turn=current_turn,
-                    decay_rate=decay_rate,
-                    session_scope=session_scope,
-                )
-            ),
-            scene_names,
+                    allow_embed=allow_embed,
+                ),
+                min_score,
+            )
         )
-        semantic = _filter_scene_public_rows(
-            prepare_episodic_lane(
-                _filter_semantic(
-                    _search_semantic_safe(
-                        semantic_text, session_id, limit=pool, config=config, session_scope=session_scope,
-                        current_turn=current_turn,
-                        allow_embed=allow_embed,
-                    ),
-                    min_score,
-                )
-            ),
-            scene_names,
+        semantic_pre = len(semantic_raw or [])
+        semantic = _filter_scene_public_rows(semantic_raw, scene_names)
+        # Cap stays 1 (distractor flood guard); shortlist over-fetch + rerank
+        # reorder paraphrase needles without admitting extra semantic-only wrongs.
+        results = fuse_episodic_hits(
+            bm25,
+            semantic,
+            total_limit=shortlist_limit(total_limit),
+            semantic_only_cap=1,
         )
-        results = fuse_episodic_hits(bm25, semantic, total_limit=total_limit)
         results = cap_hits_to_current_turn(results, current_turn)
+        results = rerank_episodic_shortlist(query, results, total_limit=total_limit)
         bm25 = cap_hits_to_current_turn(bm25, current_turn)
         semantic = cap_hits_to_current_turn(semantic, current_turn)
     else:
@@ -539,6 +554,9 @@ def retrieve_memory_context(
         bm25_rows=bm25,
         semantic_rows=semantic,
         fused_rows=results,
+        bm25_pre_filter=bm25_pre,
+        semantic_pre_filter=semantic_pre,
+        witness_dropped=max(0, (bm25_pre - len(bm25)) + (semantic_pre - len(semantic))),
     )
 
     if include_graph:

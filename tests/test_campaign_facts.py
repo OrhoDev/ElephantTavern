@@ -135,6 +135,23 @@ def test_sticky_subjects_clear_on_nameless_non_continue():
     assert packet_subjects_for_turn([], remembered, continuation=True) == ["Scott Pilgrim"]
 
 
+def test_continuation_soft_subjects_prefer_offstage_from_last_narration():
+    """When sticky was cleared, continue prefers off-scene names from the last beat."""
+    from engine.memory.campaign_facts import names_in_text, packet_subjects_for_turn
+
+    roster = ["Kim Pine", "Jack Doyle", "Scott Pilgrim"]
+    scene = ["Kim Pine", "Jack Doyle"]
+    last_narr = (
+        "Kim watches Scott on stage miss the crash while Jack stays quiet."
+    )
+    sticky = packet_subjects_for_turn([], [], continuation=True)
+    assert sticky == []
+    named = names_in_text(last_narr, roster)
+    scene_l = {n.lower() for n in scene}
+    offstage = [n for n in named if n.lower() not in scene_l]
+    assert offstage == ["Scott Pilgrim"]
+
+
 def test_wheel_wells_does_not_mean_wallace():
     roster = ["Wallace Wells", "Scott Pilgrim"]
     assert names_in_text(

@@ -12,7 +12,11 @@ from engine.memory.retrieval import (
     search_events_bm25_witnessed,
 )
 from engine.memory_store import create_entity, log_event, set_relation
-from engine.witness_utils import filter_extractions_by_witnesses, witnesses_from_context
+from engine.witness_utils import (
+    filter_extractions_by_witnesses,
+    live_roster_witnesses,
+    witnesses_from_context,
+)
 
 
 def test_log_event_persists_witnesses_json():
@@ -44,6 +48,31 @@ def test_witnesses_from_context():
         ],
     }
     assert witnesses_from_context(ctx) == ["Kim Pine", "Scott Pilgrim"]
+
+
+def test_live_roster_witnesses_ignores_stale_turn_pin():
+    """Prior-turn _turn_witnesses must not latch onto persist/spawn refresh."""
+    ctx = {
+        "characters": [
+            {"name": "Jack Doyle"},
+            {"name": "Kim Pine"},
+        ],
+        "_turn_witnesses": ["Jack Doyle", "Kim Pine"],
+    }
+    assert witnesses_from_context(ctx) == ["Jack Doyle", "Kim Pine"]
+    # Cast grows (spawn) then shrinks — live roster follows characters, not the pin.
+    ctx["characters"].append({"name": "Scott Pilgrim"})
+    assert live_roster_witnesses(ctx) == ["Jack Doyle", "Kim Pine", "Scott Pilgrim"]
+    assert witnesses_from_context(ctx) == ["Jack Doyle", "Kim Pine"]  # pin still stale
+    ctx["characters"] = [
+        {"name": "Jack Doyle"},
+        {"name": "Knives Chau"},
+        {"name": "Stephen Stills"},
+    ]
+    assert live_roster_witnesses(ctx) == ["Jack Doyle", "Knives Chau", "Stephen Stills"]
+    # Persist path refreshes the pin from live roster.
+    ctx["_turn_witnesses"] = live_roster_witnesses(ctx)
+    assert witnesses_from_context(ctx) == ["Jack Doyle", "Knives Chau", "Stephen Stills"]
 
 
 def test_witnessed_bm25_hides_events_from_non_witnesses():
@@ -381,6 +410,7 @@ def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
         "Kim muttered a private aside about the heater with nobody else listening.",
         witnesses=["Kim Pine"],
     )
+    debug = {}
     hits = retrieve_memory_context(
         "What meet code did I just give you? plum-wire",
         session_id=51,
@@ -390,6 +420,7 @@ def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
         config={"memory_retrieval_mode": "legacy_fill"},
         current_turn=20,
         scene_names=["Jack Doyle", "Kim Pine", "Scott Pilgrim"],
+        out_debug=debug,
     )
     turns = []
     blob = ""
@@ -402,6 +433,42 @@ def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
     assert 3 in turns
     assert 4 not in turns
     assert "plum-wire" in blob.lower()
+    # Pre-filter counts are recorded even when the kept pool is non-empty.
+    assert int(debug.get("bm25_pre_filter") or 0) >= 1
+    assert "witness_dropped" in debug
+
+
+def test_meet_code_plant_hidden_when_co_witness_absent_reports_witness_dropped():
+    """When Kim leaves, Jack+Kim plant is not Lane-B public; debug shows the filter."""
+    log_event(
+        52,
+        3,
+        "turn",
+        'Jack told Kim the meet code is plum-wire and the passphrase is zx9q-blade.',
+        witnesses=["Jack Doyle", "Kim Pine"],
+    )
+    debug = {}
+    hits = retrieve_memory_context(
+        "First meet code only — the original truck one plum-wire",
+        session_id=52,
+        limit_per_source=8,
+        total_limit=8,
+        include_graph=False,
+        config={"memory_retrieval_mode": "legacy_fill"},
+        current_turn=20,
+        scene_names=["Jack Doyle", "Knives Chau"],
+        out_debug=debug,
+    )
+    turns = [
+        int(row.get("turn_number") or 0)
+        for row in hits
+        if str(row.get("turn_number") or "").strip().isdigit()
+        or isinstance(row.get("turn_number"), int)
+    ]
+    assert 3 not in turns
+    assert int(debug.get("bm25_pre_filter") or 0) >= 1
+    assert int(debug.get("witness_dropped") or 0) >= 1
+    assert int(debug.get("bm25_candidates") or 0) == 0
 
 
 def test_empty_witness_plant_zeroed_for_narrator_lane(tmp_path, monkeypatch):
