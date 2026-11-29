@@ -324,14 +324,16 @@ def _should_skip_analyst(
     social_speech_only: bool = False,
     deferred: bool = False,
 ) -> tuple[bool, str]:
-    """A narrated beat always extracts unless a slash command skipped narration.
+    """Skip the extract LLM only when Python already classified a stable beat.
 
     ``systems.analyst`` off is a visible ledger freeze (``ledger_frozen``).
-    Strict mode extracts anyway. Continuation, cadence, and regex material
-    heuristics do not skip the analyst. ``same_turn_regen`` does not skip.
+    Strict mode extracts anyway. ``command_mode`` skips (no narration).
     ``social_speech_only`` remains the opt-in ``analyst_fast_path`` skip.
+    When ``material_change`` is False (``stable_turn``), skip the hop — deferred
+    or inline. Combat, material cues, place shifts, and other classifier hits
+    still extract. Continuation and regen are not skip reasons on their own.
     """
-    _ = fast_path_eligible, material_change, continuation_turn, same_turn_regen, deferred
+    _ = fast_path_eligible, continuation_turn, same_turn_regen, deferred
     if command_mode:
         return True, "command_mode"
     if (systems or {}).get("analyst_strict"):
@@ -340,6 +342,8 @@ def _should_skip_analyst(
         return True, "ledger_frozen"
     if social_speech_only and (systems or {}).get("analyst_fast_path"):
         return True, "social_take_speech"
+    if material_change is False:
+        return True, "stable_turn"
     return False, "analyst_enabled"
 
 

@@ -32,14 +32,14 @@ def test_opt_in_fast_path_does_not_skip():
     assert reason == "analyst_enabled"
 
 
-def test_stable_social_turn_still_runs_analyst():
+def test_stable_social_turn_skips_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         material_change=False,
         social_speech_only=True,
     )
-    assert skip is False
-    assert reason == "analyst_enabled"
+    assert skip is True
+    assert reason == "stable_turn"
 
 
 def test_opt_in_fast_path_skips_speech_only():
@@ -51,20 +51,30 @@ def test_opt_in_fast_path_skips_speech_only():
     assert reason == "social_take_speech"
 
 
-def test_empty_fast_path_line_still_runs_analyst():
+def test_empty_fast_path_line_skips_on_stable_turn():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         fast_path_eligible=True,
         material_change=False,
     )
-    assert skip is False
-    assert reason == "analyst_enabled"
+    assert skip is True
+    assert reason == "stable_turn"
 
 
 def test_continuation_turn_still_runs_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         continuation_turn=True,
+    )
+    assert skip is False
+    assert reason == "analyst_enabled"
+
+
+def test_material_cue_still_extracts():
+    skip, reason = _should_skip_analyst(
+        {"analyst": True},
+        material_change=True,
+        social_speech_only=False,
     )
     assert skip is False
     assert reason == "analyst_enabled"
@@ -271,14 +281,14 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
     assert "signpost" in prompt.lower()
 
 
-def test_deferred_stable_social_still_extracts():
+def test_deferred_stable_social_skips_analyst():
     skip, reason = _should_skip_analyst(
         {"analyst": True},
         material_change=False,
         deferred=True,
     )
-    assert skip is False
-    assert reason == "analyst_enabled"
+    assert skip is True
+    assert reason == "stable_turn"
 
 
 def test_deferred_strict_still_extracts_stable_turn():

@@ -342,7 +342,7 @@ def beat_analyst_gates() -> BeatResult:
     skip_travel, skip_travel_reason = _should_skip_analyst(
         _base_systems(), material_change=travel_hit, deferred=True
     )
-    if banter_hit or skip_banter:
+    if banter_hit or not skip_banter or skip_banter_reason != "stable_turn":
         return BeatResult(
             "analyst_skip_banter",
             False,

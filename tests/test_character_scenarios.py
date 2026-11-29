@@ -149,12 +149,12 @@ def test_explicit_analyst_off_is_a_visible_freeze():
     ) == (True, "ledger_frozen")
 
 
-def test_empty_line_still_runs_analyst():
+def test_empty_line_skips_analyst_on_stable_turn():
     assert _should_skip_analyst(
         {"analyst": True},
         fast_path_eligible=True,
         material_change=False,
-    ) == (False, "analyst_enabled")
+    ) == (True, "stable_turn")
     assert _should_skip_analyst(
         {"analyst": True},
         fast_path_eligible=True,
@@ -164,7 +164,7 @@ def test_empty_line_still_runs_analyst():
         {"analyst": True},
         fast_path_eligible=False,
         material_change=False,
-    ) == (False, "analyst_enabled")
+    ) == (True, "stable_turn")
 
 
 def test_analyst_strict_keeps_analyst_on_despite_fast_path():
