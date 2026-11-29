@@ -438,16 +438,19 @@ condition — and Python decides whether that resolves against authored content:
 
 ### Occupancy encounters
 
-Pre-narrator travel does not move the scene when the analyst will run.
-`run_travel_occupancy_cycle` commits a catalog place from the player line only
-when that stage will not run. After an analyst error or timeout, the same
-closed-form travel may commit. An empty or successful extract that omits
-location does not. Same-site exit prose does not despawn, and a player-exit
-verb does not wipe the cast. Occupancy drops non-travelers only after a
-committed site change. Arrivals spawn only from an analyst `location.current`
-of the live scene. Phrase time skips and verb-list item mints do not write
-facts; a numeric or counted clock, and a handed/picked-up object, are fallbacks
-only after an analyst error or a stage that never ran.
+Pre-narrator travel cues a named soft label (`_soft_travel_label`) and does not
+move the scene; narrator `<scene_update>` is the preferred place authority.
+When the narrator omits that tag for a pending named soft cue, post-sync closes
+the place on the **request path** via `close_pending_soft_travel_on_request_path`
+(`soft_travel_commit` + occupancy) so HUD/cast/receipts do not wait for the
+deferred analyst. The deferred worker still owns durable extract follow-up and
+skips a second commit when `scene_committed_this_turn` is already set. Same-site
+exit prose does not despawn, and a player-exit verb does not wipe the cast.
+Occupancy drops non-travelers only after a committed site change. Arrivals spawn
+only from an analyst `location.current` of the live scene. Phrase time skips and
+verb-list item mints do not write facts; a numeric or counted clock, and a
+handed/picked-up object, are fallbacks only after an analyst error or a stage
+that never ran.
 
 `engine/presence/` (barrel: `engine.presence`) decides who is present before the narrator writes anything.
 Occupancy fires when the session enters a new *site* — the root of the authored
@@ -468,7 +471,7 @@ wins when capped). Live `location.current` from analyst/memory marks belonging
 for chance/priority when off the scene roster. Rolls are keyed per regenerate
 draft take (`_regen_nonce` / draft index), not only per turn.
 
-On a site change, **occupancy-injected** locals of the *departed* site and characters added there by `/spawn` are removed unless the line or the extract brings them. People already traveling with the player stay. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Someone brought along is then treated as traveling with the player, and Python stamps their `location.current` to the new site. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place.
+On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line or this-turn extract explicitly brings them (`with X`, `bring X`, `I and X`, extract `location.current` to the destination, `spawn_entity` this turn). Session-origin companions (deploy/start cast, or someone already promoted after being brought) travel. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` does not summon an authored local of a *different* macro site unless the player named them this turn. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
 new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
@@ -508,7 +511,8 @@ without exposing the secret body to the shared combat-intent prompt. Analyst
 not unlock secret bodies. Legacy `knowledge.<secret_id>` extract rows normalize to
 `secret_discover` when the suffix matches an authored id.
 Empty new `witnesses_json` (`'[]'`) is nobody; NULL remains public for pre-migration
-rows.
+rows. Each turn's stamp comes from the live cast (`live_roster_witnesses`); a
+prior-turn `_turn_witnesses` pin must not latch onto later rows.
 
 A live relation carries the same kind of audience. `relations.visibility` is
 `public` (world; missing values stay public), `acknowledged` (subject and object

@@ -343,6 +343,8 @@ Prefer triples when you have context:
 
 `state.relationships` map form (`"Mika Tanaka": "Ally (cautious)"`) is also accepted. Use **display names** that match cast names players will see.
 
+A named relationship is `predicate`, `object`, and optional `context`. A `trusts` triple whose `object` is `{{user}}` and whose `strength` is between 0 and 1 is a starting attitude toward the player. Session start binds `{{user}}` to the deployed persona and writes that strength once. Later play owns the live relation. The card file keeps the token.
+
 ### Voice writing tips
 
 - `speech_style` + `mes_example` outweigh long personality essays.
@@ -517,13 +519,62 @@ Library file: `library/status.json`.
 | Mechanic | Meaning |
 |----------|---------|
 | `block_techniques` | Actor cannot use catalog techniques while active |
-| `tick` | `{ "mode": "lose"|"gain", "amount": n, "stat": "hp"|"energy" }` per turn |
+| `tick` | `{ "mode": "lose"|"gain", "amount": n, "stat": "hp"|"energy"|<bar key> }` per turn |
 | `duration_default` / `auto_expire` | Default lifetime in turns |
 | `adjust` | Optional stat adjust payload when used |
 
 Techniques can reference a status via `mechanics.applies_status`. Play can also apply via narration extraction or `/condition`-style commands.
 
 Write statuses as **named conditions the HUD and engine understand**, not as freeform wiki “status effects” essays.
+
+A tick or adjust `stat` may name an attached bar key (`corruption`, `ammo`). Unknown keys do nothing useful until that bar is on the world.
+
+---
+
+## 11b. Bars
+
+Library file: `library/bars.json`. HP and energy stay the two built-in stats. A bar is an extra pool (ammo, corruption, heat) with a number Python owns.
+
+New character and new world open a short sheet first. The character sheet asks for a name, a greeting, a tagline, a description, and named relationships. Name is required. Tagline and description are stored as `personality`. Greeting is `first_message`. Save writes the same character file or `POST /authoring/create-world`. **More** opens the full editor. **Talk** and **Deploy** use the records that sheet just saved.
+
+```json
+{
+  "corruption": {
+    "id": "corruption",
+    "name": "Corruption",
+    "description": "How far the rite has taken them.",
+    "tags": ["risk"],
+    "color": "#6b2d5b",
+    "minimum": 0,
+    "maximum": 100,
+    "start": 0,
+    "bands": [
+      {
+        "min": 0,
+        "max": 30,
+        "caption": "Steady",
+        "instruction": "They still choose their words.",
+        "block_techniques": false,
+        "tick": null
+      },
+      {
+        "min": 70,
+        "max": 100,
+        "caption": "Lost",
+        "instruction": "Speech slurs. They cannot shape a technique.",
+        "block_techniques": true,
+        "tick": { "mode": "lose", "amount": 1 }
+      }
+    ]
+  }
+}
+```
+
+Attach up to four bar ids on the world (`config.resource_bars`). Attach writes the HUD row (`ui_config.resources`: key, display, color, max key, bar id). Session start fills the current value and max only for bars that world attached.
+
+Each band is a range, a caption, and an optional effect already used by statuses: block techniques, or tick this bar. Python picks the band from the committed value. The caption is what the card shows under the bar. The instruction is one line in `<now>`. The narrator does not choose the caption.
+
+What moves the number: a status tick or adjust on that key, the band's own tick, an analyst delta `resources.<id>` (clamped to the bar's range; an unknown id is dropped), or a god-mode edit on the card. `vitals.*` stays rejected.
 
 ---
 

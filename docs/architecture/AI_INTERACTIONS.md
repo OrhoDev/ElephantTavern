@@ -218,9 +218,10 @@ commits, roster names already in the player line are attached the same way even 
 the narrator omitted `<present>`. Narrator `<scene_update>` may commit an acceptable macro site when the model
 infers a place change — travel extract / ``SITE MOVE`` cues are a prompt hammer
 and last-defense, not a commit gate. Waypoints, fixtures, and unacceptable
-labels still refuse; habitable interiors stay cue-gated. On a non-move beat,
+labels still refuse; habitable interiors stay cue-gated. On a non-move beat with party-split language (or an inferred remain list),
 `<present>` is a **remain** set: Python keeps those roster names and despawns
-other scene NPCs (party split). Compound labels that prefix a catalog site
+other scene NPCs. A same-site `<scene_update>` reaffirm without split language
+is additive only — omitting a companion from `<present>` does not despawn them. Compound labels that prefix a catalog site
 (e.g. `Chaos Theatre - back alley`) canonicalize to that site. `/location` and
 a locked scene stay command writers.
 **Unified resolve** (`engine/location/resolve.py::resolve_turn_scene_move`) picks one scene
@@ -381,7 +382,7 @@ The prompt includes:
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- One `<now>` block after `<history>`: place, clock, weather, who is here, statuses, and open agendas. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
+- One `<now>` block after `<history>`: place, clock, weather, who is here, statuses, open agendas, and one line per attached bar. That bar line is the committed value, the band caption, and the band instruction. Python selects the band from the number. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
 - Permission-gated techniques (omitted from the narrator user prompt on social
   DPR when combat is inactive; `physics_and_combat` world rules and combat
   vitals/technique lines on character cards are masked the same way).
@@ -444,10 +445,11 @@ system field.
 Character psychology, speech style, and goals stay in the **user** prompt under
 `<active_entities>` as one `<character name="…">` card each (and
 `<voice_reference>` when present). The name attribute is what keeps traits from
-smearing onto the next card. That is intentional:
-scene cast and vitals/inventory change turn-to-turn, while system text should stay
-prefix-cache stable. World narrator orders are session-stable, so they belong in
-system.
+smearing onto the next card. Prefix cards are **identity only**; per-turn HP,
+combat flags, and scene stance live in `<live_roster>` after `<history>` so a
+prefix cache can keep the growing transcript. Inventory on the card still
+changes when bags change. World narrator orders are session-stable, so they
+belong in system.
 
 The narrator is omniscient over the **scene** (who is present, deterministic
 state, relations, witnessed-public events). It does not receive authored secret
@@ -560,16 +562,20 @@ current turn. Combat, vitals, time skips, spawns, and itinerary stay in the
 archive with no Keep. Dismiss records a decision only. The bulk-validator LLM runs only when
 `systems.analyst_strict` is on. There is no pre-extract durable gate.
 
-Before extract, `_should_skip_analyst` skips only a slash command that never
+Before extract, `_should_skip_analyst` skips a slash command that never
 narrated (`command_mode`), an explicit Analyst-off freeze (`ledger_frozen`,
-which the play sheet names), or speech-only social beats when opt-in
-`systems.analyst_fast_path` is on (`social_take_speech`). All other narrated
-turns — including deferred social banter — always run the analyst so regex
-misses never drop state changes. Continuation is not a gate. A same-turn regenerate
+which the play sheet names), speech-only social beats when opt-in
+`systems.analyst_fast_path` is on (`social_take_speech`), or a classified
+stable beat (`material_change=False`, reason `stable_turn`). Combat,
+material cues, place shifts, turn events, and resolved NPC actions still
+extract. Deferred hops use the same gate — a stable social turn does not pay
+for an empty extract. `systems.analyst_strict` still extracts. Continuation is
+not a gate by itself. A same-turn regenerate
 clears `_analyst_last_turn` and extracts again. The stamp is written when the
 extract is launched, so a second send does not start another extract for the
-same in-flight turn. `_turn_has_material_state_signal` is kept as diagnostic
-telemetry (`analyst_material` `hit` / `reason`), not as a skip gate. Everyday
+same in-flight turn. `_turn_has_material_state_signal` feeds both diagnostics
+(`analyst_material` `hit` / `reason`) and the `stable_turn` skip.
+Everyday
 nouns that are the current venue or a room inside it (booth, diner, bathroom,
 door mentioned while already at the burger joint), eating collocations, and
 invitations are still marked non-material in diagnostics.
@@ -727,6 +733,9 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   on remove. `label`, `material`, and `alias.<word>` update that card.
   `knowledge.*` that names a card is routed onto the card. Manual `/take`
   applies the same stack rules.
+- `resources.<id>` sets an attached bar. The value is clamped into that bar's
+  minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
+  non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.
 - `technique.<catalog_id>.unlock` with true appends to `state.unlocked_techniques`
   when the id exists in `techniques_catalog` and `systems.techniques` is on.
   With false, Python removes the id from **unlocked_techniques** only (never
@@ -1072,7 +1081,8 @@ omitted characters, estimated final tokens, truncation strategy, and reason.
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
 `<history>` (or at `<turn_frame>` when that block is absent). The **stable prefix**
 is the world head: canon, relations, secrets, cast, logic constraints, and pins.
-The **volatile tail** is `<history>`, `<now>`, per-turn retrieval (referenced
+The **volatile tail** is `<history>`, `<live_roster>` (HP, combat flags, scene
+stance), `<now>`, per-turn retrieval (referenced
 entities, memory, recall, immediate lore, story objects, the starting-scenario
 oil while still active, style steering), and `<turn_frame>` (regen nonce,
 avoid-draft lines, current user action). Live `<history>` is append-only until an epoch compact
@@ -1080,8 +1090,8 @@ avoid-draft lines, current user action). Live `<history>` is append-only until a
 between those drops. Anthropic and Gemini still cache only the world head
 because those caches are whole blocks and the newest turn always changes the
 tail. See [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
-Combat status rendered inside `<active_entities>` still changes the head during
-a fight. The assembled string returned to callers is unchanged
+Live roster after history keeps a fight from invalidating that growing prefix.
+The assembled string returned to callers is unchanged
 (`stable + volatile`). Parts are stored on `context["_narrator_prompt_parts"]` for
 the router.
 
