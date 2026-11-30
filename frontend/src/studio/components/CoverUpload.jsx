@@ -1,14 +1,20 @@
 import { Icons } from '../../components/ui/Icons';
+import { useNotifications } from '../../context/NotificationContext';
+import { initialsFromLabel } from '../../utils/initials';
+import { clearWorldCoverAbsent, markWorldCoverAbsent } from '../../utils/portraitUrl';
 
 export default function CoverUpload({
     apiBase,
     worldId,
     coverUrl,
+    name = '',
     onCoverSaved,
-    notify,
+    notify: notifyProp,
     disabled = false,
     disabledHint = 'Save the world before uploading a cover.',
 }) {
+    const { notify: notifyHook } = useNotifications();
+    const notify = notifyProp || notifyHook;
     const base = apiBase.replace(/\/$/, '');
     const raw = String(coverUrl || '').trim();
     const src =
@@ -17,6 +23,7 @@ export default function CoverUpload({
             : raw
               ? `${base}${raw.startsWith('/') ? '' : '/'}${raw}`
               : '';
+    const initials = initialsFromLabel(name || worldId || 'World');
 
     const uploadCover = async (file) => {
         if (!file || !worldId || disabled) return;
@@ -40,12 +47,13 @@ export default function CoverUpload({
                 /* ignore */
             }
             if (d.cover_url) {
+                clearWorldCoverAbsent(worldId);
                 const busted = `${d.cover_url}${d.cover_url.includes('?') ? '&' : '?'}v=${Date.now()}`;
                 onCoverSaved?.(busted);
-                notify?.('Cover image saved', 'success');
+                notify?.('World image saved', 'success');
             }
         } catch (e) {
-            notify?.(String(e), 'error');
+            notify?.(String(e?.message || e), 'error');
         }
     };
 
@@ -61,18 +69,19 @@ export default function CoverUpload({
                 notify?.(txt || `Could not remove cover (${res.status})`, 'error');
                 return;
             }
+            markWorldCoverAbsent(worldId);
             onCoverSaved?.('');
-            notify?.('Cover removed', 'success');
+            notify?.('World image removed', 'success');
         } catch (e) {
-            notify?.(String(e), 'error');
+            notify?.(String(e?.message || e), 'error');
         }
     };
 
     return (
-        <div className="et-studio-portrait et-studio-portrait--world">
+        <div className="et-studio-portrait">
             <label
                 className={`et-studio-portrait__drop${disabled ? ' et-studio-portrait__drop--disabled' : ''}`}
-                title={disabled ? disabledHint : 'Upload world cover'}
+                title={disabled ? disabledHint : 'Upload world image'}
             >
                 {src ? (
                     <div className="et-studio-portrait__frame">
@@ -86,22 +95,20 @@ export default function CoverUpload({
                                     e.stopPropagation();
                                     void clearCover();
                                 }}
-                                title="Remove cover"
-                                aria-label="Remove cover image"
+                                title="Remove world image"
+                                aria-label="Remove world image"
                             >
                                 <Icons.X aria-hidden />
                             </button>
                         ) : null}
                     </div>
                 ) : (
-                    <div className="et-studio-portrait__placeholder">
-                        <span className="et-studio-portrait__initials">Cover</span>
-                    </div>
+                    <span className="et-studio-portrait__initials">{initials}</span>
                 )}
                 {!disabled ? (
                     <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        accept="image/png,image/jpeg,image/webp"
                         className="et-studio-portrait__input"
                         onChange={(e) => {
                             const f = e.target.files?.[0];
@@ -114,7 +121,9 @@ export default function CoverUpload({
             {disabled ? (
                 <span className="et-studio-portrait__hint">{disabledHint}</span>
             ) : (
-                <span className="et-studio-portrait__hint">Square image, at least 256×256.</span>
+                <span className="et-studio-portrait__hint">
+                    World image / narrator avatar. Square, at least 256×256.
+                </span>
             )}
         </div>
     );

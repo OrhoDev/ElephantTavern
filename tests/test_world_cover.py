@@ -75,11 +75,9 @@ def test_world_cover_upload_get_delete(cover_world):
     assert get.headers.get("content-type", "").startswith("image/")
     assert get.content == png
 
-    from engine.studio.media_manager import world_cover_dir
-
-    for old in world_cover_dir(wid).iterdir():
-        if old.is_file():
-            old.unlink()
+    deleted = client.delete(f"/api/studio/world/cover?world_id={wid}")
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json().get("removed") is True
     assert client.get(f"/api/studio/world/cover?world_id={wid}").status_code == 204
 
 

@@ -8,6 +8,11 @@ export function markWorldCoverAbsent(worldId) {
     if (w) _worldCoverAbsent.add(w);
 }
 
+export function clearWorldCoverAbsent(worldId) {
+    const w = String(worldId || '').trim().toLowerCase();
+    if (w) _worldCoverAbsent.delete(w);
+}
+
 export function isWorldCoverAbsent(worldId) {
     const w = String(worldId || '').trim().toLowerCase();
     return w ? _worldCoverAbsent.has(w) : false;

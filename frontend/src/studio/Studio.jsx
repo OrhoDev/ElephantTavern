@@ -53,6 +53,7 @@ function Studio({
     const [characterScope, setCharacterScope] = useState('all');
     const [characters, setCharacters] = useState(initialCharacters || []);
     const [worlds, setWorlds] = useState(initialWorlds || []);
+    const [worldEntries, setWorldEntries] = useState({});
     const [dirty, setDirty] = useState(false);
     const [focusTechniquesToken, _setFocusTechniquesToken] = useState(0);
     const [focusTracksToken, _setFocusTracksToken] = useState(0);
@@ -88,13 +89,25 @@ function Studio({
             const newChars = Array.isArray(cr) ? cr : [];
             let wl = Array.isArray(wr?.worlds) ? [...wr.worlds] : [];
             if (!wl.includes('standalone')) wl.unshift('standalone');
+            const entryMap = {};
+            for (const row of (Array.isArray(wr?.entries) ? wr.entries : [])) {
+                const id = String(row?.id || '').trim();
+                if (!id) continue;
+                entryMap[id] = {
+                    id,
+                    display_name: String(row?.display_name || id).trim() || id,
+                    cover_image: String(row?.cover_image || '').trim(),
+                };
+            }
             setCharacters(newChars);
             setWorlds(wl);
+            setWorldEntries(entryMap);
             setListsReady(true);
             onListsLoadedRef.current?.(newChars, wl);
         } catch {
             setCharacters([]);
             setWorlds([]);
+            setWorldEntries({});
             setListsReady(true);
         }
     }, [base]);
@@ -706,6 +719,7 @@ function Studio({
             {showList ? (
             <StudioSidebar
                 apiBase={apiBase}
+                worldEntries={worldEntries}
                 section={section}
                 onSection={(s) =>
                     void guard(() => {

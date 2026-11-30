@@ -781,6 +781,30 @@ def studio_get_world_cover(world_id: str, size: str = None):
     return FileResponse(out, media_type=media)
 
 
+@router.delete("/world/cover")
+def studio_delete_world_cover(world_id: str):
+    from engine.studio.media_manager import world_cover_dir
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
+
+    w = validate_world_slug(world_id)
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    wd = world_cover_dir(w)
+    removed = False
+    if wd.is_dir():
+        for old in list(wd.iterdir()):
+            if not old.is_file():
+                continue
+            try:
+                old.unlink()
+                removed = True
+            except OSError:
+                pass
+    if removed:
+        mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "ok", "removed": removed}
+
+
 @router.post("/world/config")
 def studio_world_config(body: StudioWorldConfigBody):
     from engine.studio.world_authoring import load_config, mark_studio_dirty_if_active, save_config, world_exists

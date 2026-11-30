@@ -452,8 +452,7 @@ def build_npc_voice_reference_block(
         return ""
     header = (
         "<voice_reference>\n"
-        "Optional cadence only. Write new lines. Do not copy wording or sentence shape.\n"
-        "The sample's topic is not this scene.\n\n"
+        "Cadence only. Write new lines. Do not copy these.\n\n"
     )
     return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
 
@@ -719,3 +718,40 @@ def list_world_ids(include_dm_sandboxes: bool = False) -> List[str]:
             continue
         out.append(p.name)
     return out
+
+
+def _world_display_name(world_id: str, cfg: Optional[Dict[str, Any]] = None) -> str:
+    wid = str(world_id or "").strip()
+    data = cfg if isinstance(cfg, dict) else {}
+    named = str(data.get("world_name") or "").strip()
+    if named:
+        return named
+    return wid.replace("_", " ").replace("-", " ").title() or wid
+
+
+def list_world_entries(include_dm_sandboxes: bool = False) -> List[Dict[str, Any]]:
+    """
+    Lightweight world catalog rows for Studio / API lists.
+    Keeps slug ids stable while exposing display_name + cover for UI.
+    """
+    from engine.studio.media_manager import world_cover_api_url
+
+    rows: List[Dict[str, Any]] = []
+    for wid in list_world_ids(include_dm_sandboxes=include_dm_sandboxes):
+        cfg: Dict[str, Any] = {}
+        cfg_path = WORLDS_DIR / wid / "config.json"
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+            if isinstance(raw, dict):
+                cfg = raw
+        except Exception:
+            cfg = {}
+        rows.append(
+            {
+                "id": wid,
+                "display_name": _world_display_name(wid, cfg),
+                "cover_image": world_cover_api_url(wid) or "",
+            }
+        )
+    return rows
