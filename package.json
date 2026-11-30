@@ -4,7 +4,7 @@
   "description": "ElephantTavern — rules-first RP engine (Python state kernel + LLM narrator, not a SillyTavern clone)",
   "main": "index.js",
   "scripts": {
-    "api": "python -X utf8 -m uvicorn api._app_main:app --port 8000 --reload --reload-dir api --reload-dir engine",
+    "api": "python -X utf8 scripts/dev_api.py",
     "ui": "npm run dev --prefix frontend",
     "start": "concurrently \"npm run api\" \"npm run ui\"",
     "setup": "npm install && npm install --prefix frontend",
