@@ -1658,13 +1658,7 @@
       animation: et-studio-pulse 1s ease-in-out infinite;
   }
 
-  .et-studio-portrait--world .et-studio-portrait__drop {
-      width: 100%;
-      max-width: 280px;
-      height: 140px;
-  }
-
-  .et-studio-portrait--world .et-studio-portrait__frame {
+  .et-studio-portrait__frame {
       position: relative;
       width: 100%;
       height: 100%;
@@ -2791,6 +2785,20 @@
       margin: 0;
       font-size: 0.8rem;
       color: #e24b4a;
+  }
+
+  .et-studio-import-receipt__h {
+      margin: 0.65rem 0 0.25rem;
+      font-size: 0.85rem;
+      font-weight: 650;
+  }
+
+  .et-studio-import-receipt__list {
+      margin: 0;
+      padding-left: 1.15rem;
+      font-size: 0.85rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
   }
 
   .et-st-ext-add-row {

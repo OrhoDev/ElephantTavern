@@ -21,7 +21,11 @@ router = APIRouter(tags=["catalog"])
 @router.get("/worlds")
 def list_worlds():
     """World folders that have a config.json (playable or authorable)."""
-    return {"worlds": world_authoring.list_world_ids()}
+    entries = world_authoring.list_world_entries()
+    return {
+        "worlds": [row["id"] for row in entries],
+        "entries": entries,
+    }
 
 @router.get("/home/catalog")
 def home_catalog():

@@ -2052,6 +2052,7 @@ export default function WorldEditor({
                             apiBase={apiBase}
                             worldId={worldId}
                             coverUrl={coverImage}
+                            name={displayName || worldId}
                             notify={notify}
                             disabled={isNewWorld || !worldId}
                             onCoverSaved={(url) => {

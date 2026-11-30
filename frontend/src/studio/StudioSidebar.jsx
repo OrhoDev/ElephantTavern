@@ -3,12 +3,13 @@ import { CaretRight, Plus } from '@phosphor-icons/react';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import CustomSelect from '../components/ui/CustomSelect';
 import StudioListSearch from './components/StudioListSearch';
-import { StudioCharacterLead } from './components/StudioCharacterRow';
+import { StudioCharacterLead, StudioWorldLead } from './components/StudioCharacterRow';
 import {
     characterScopeOptions,
     filterBySearch,
     filterStudioCharacters,
     groupStudioCharacters,
+    worldDisplayName,
 } from './utils/studioListFilter';
 
 function CharacterNavButton({
@@ -174,6 +175,7 @@ export default function StudioSidebar({
     onSection,
     characters,
     worlds,
+    worldEntries = {},
     characterScope,
     onCharacterScope,
     selectedKey,
@@ -193,25 +195,28 @@ export default function StudioSidebar({
     const [worldSearch, setWorldSearch] = useState('');
 
     const scopeOptions = useMemo(
-        () => characterScopeOptions(characters, worlds),
-        [characters, worlds],
+        () => characterScopeOptions(characters, worlds, worldEntries),
+        [characters, worlds, worldEntries],
     );
 
     const filteredWorlds = useMemo(() => {
         const list = (worlds || []).filter((w) => w !== 'standalone');
         return filterBySearch(
-            list.map((w) => ({ id: w, name: w })),
+            list.map((w) => ({
+                id: w,
+                name: worldDisplayName(w, worldEntries),
+            })),
             worldSearch,
             ['name', 'id'],
         ).map((row) => row.id);
-    }, [worlds, worldSearch]);
+    }, [worlds, worldEntries, worldSearch]);
 
     const showGroupedCharacters = characterScope === 'all' && !characterSearch.trim();
 
     const characterGroups = useMemo(() => {
         if (!showGroupedCharacters) return [];
-        return groupStudioCharacters(characters, worlds);
-    }, [showGroupedCharacters, characters, worlds]);
+        return groupStudioCharacters(characters, worlds, worldEntries);
+    }, [showGroupedCharacters, characters, worlds, worldEntries]);
 
     const flatCharacters = useMemo(() => {
         if (showGroupedCharacters) return [];
@@ -312,14 +317,25 @@ export default function StudioSidebar({
                         <ul className="et-studio-nav-list">
                             {filteredWorlds.map((w) => {
                                 const k = `w:${w}`;
+                                const label = worldDisplayName(w, worldEntries);
+                                const coverUrl = worldEntries?.[w]?.cover_image || '';
                                 return (
                                     <li key={k}>
                                         <button
                                             type="button"
                                             className={`et-studio-nav-item ${selectedKey === k ? 'active' : ''}`}
                                             onClick={() => onSelectWorld(w)}
+                                            title={label === w ? w : `${label} (${w})`}
                                         >
-                                            {w}
+                                            <StudioWorldLead
+                                                worldId={w}
+                                                name={label}
+                                                apiBase={apiBase}
+                                                coverUrl={coverUrl}
+                                            />
+                                            <span className="et-studio-nav-item__text">
+                                                <span className="et-studio-nav-item__label">{label}</span>
+                                            </span>
                                         </button>
                                     </li>
                                 );

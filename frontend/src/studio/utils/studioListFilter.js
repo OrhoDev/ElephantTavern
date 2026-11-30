@@ -45,7 +45,24 @@ export function filterStudioCharacters(characters, { scope = 'all', query = '' }
     return list.sort((a, b) => String(b.last_modified || '').localeCompare(String(a.last_modified || '')));
 }
 
-export function groupStudioCharacters(characters, worlds) {
+/** Resolve a world slug to its Studio/Home display label. */
+export function worldDisplayName(worldId, worldEntries = null) {
+    const id = String(worldId || '').trim();
+    if (!id) return '';
+    if (worldEntries && typeof worldEntries === 'object' && !Array.isArray(worldEntries)) {
+        const hit = worldEntries[id] || worldEntries[id.toLowerCase()];
+        const named = String(hit?.display_name || '').trim();
+        if (named) return named;
+    }
+    if (Array.isArray(worldEntries)) {
+        const hit = worldEntries.find((row) => String(row?.id || '').toLowerCase() === id.toLowerCase());
+        const named = String(hit?.display_name || '').trim();
+        if (named) return named;
+    }
+    return id;
+}
+
+export function groupStudioCharacters(characters, worlds, worldEntries = null) {
     const personas = [];
     const unlinked = [];
     const byWorld = new Map();
@@ -89,7 +106,9 @@ export function groupStudioCharacters(characters, worlds) {
     for (const w of (worlds || []).filter((id) => id && id !== 'standalone')) {
         const key = String(w).toLowerCase();
         const items = byWorld.get(key) || [];
-        if (items.length) groups.push({ id: key, label: w, items });
+        if (items.length) {
+            groups.push({ id: key, label: worldDisplayName(w, worldEntries), items });
+        }
     }
     if (unlinked.length) {
         groups.push({ id: '__library', label: 'Library (unlinked)', items: unlinked });
@@ -97,7 +116,7 @@ export function groupStudioCharacters(characters, worlds) {
     return groups;
 }
 
-export function characterScopeOptions(characters, worlds) {
+export function characterScopeOptions(characters, worlds, worldEntries = null) {
     const chars = characters || [];
     const countPersonas = chars.filter((c) => isPersona(c)).length;
     const countUnlinked = chars.filter((c) => {
@@ -117,7 +136,7 @@ export function characterScopeOptions(characters, worlds) {
             if (isPersona(c)) return personaLinkedToWorld(c, key);
             return (c.linked_worlds || []).some((lw) => String(lw).toLowerCase() === key);
         }).length;
-        opts.push({ value: w, label: `${w} (${count})` });
+        opts.push({ value: w, label: `${worldDisplayName(w, worldEntries)} (${count})` });
     }
     return opts;
 }
