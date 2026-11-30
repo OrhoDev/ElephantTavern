@@ -88,9 +88,16 @@
       },
       {
         "key": "energy",
-        "display": "Stamina",
+        "display": "Adrenaline",
         "color": "#8844ff",
         "max_key": "max_energy"
+      },
+      {
+        "key": "heat",
+        "display": "Heat",
+        "color": "#c4a35a",
+        "max_key": "max_heat",
+        "bar_id": "heat"
       }
     ],
     "show_cooldowns": true,
@@ -181,5 +188,8 @@
       "type": "text",
       "values": []
     }
+  ],
+  "resource_bars": [
+    "heat"
   ]
 }
