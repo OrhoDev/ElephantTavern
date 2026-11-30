@@ -422,7 +422,7 @@ def compile_system_prompt(
         prose_markers_fingerprint(markers),
         allow_scene_update,
         bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
-        29,  # bump when narration output contract / library.yaml revision changes
+        34,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 
@@ -455,7 +455,30 @@ def compile_system_prompt(
     return result
 
 
-_SOCIAL_OMIT_WORLD_RULE_KEYS = frozenset({"physics_and_combat"})
+# Fight procedure and body-mechanics sections. Social turns keep setting,
+# factions, and places. Any key that starts with "physics" is the same lane
+# (physics, physics_and_combat, physics_and_anatomy).
+_SOCIAL_OMIT_WORLD_RULE_KEYS = frozenset({
+    "physics",
+    "physics_and_combat",
+    "physics_and_anatomy",
+    "rules_of_the_underground",
+})
+
+
+def _norm_world_rule_key(key: str) -> str:
+    return str(key or "").strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def social_world_rule_omit_keys(rules) -> frozenset:
+    """World-rule keys a social narrator turn does not need in order to avoid lying."""
+    skip = set(_SOCIAL_OMIT_WORLD_RULE_KEYS)
+    if isinstance(rules, dict):
+        for key in rules:
+            norm = _norm_world_rule_key(key)
+            if norm.startswith("physics"):
+                skip.add(norm)
+    return frozenset(skip)
 
 
 def _baseline_world_rules_text(
@@ -471,7 +494,7 @@ def _baseline_world_rules_text(
     skip = omit_keys or frozenset()
     chunks = []
     for key in sorted(rules.keys()):
-        if str(key).strip().lower() in skip:
+        if _norm_world_rule_key(key) in skip:
             continue
         val = rules[key]
         if isinstance(val, str) and val.strip():

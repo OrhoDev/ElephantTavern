@@ -6,15 +6,16 @@ import re
 from engine.context.prompts.blocks import _narrator_social_scene
 from engine.context.prompts.system import (
     _baseline_world_rules_text,
-    _SOCIAL_OMIT_WORLD_RULE_KEYS,
     _last_narrator_narration_string,
+    social_world_rule_omit_keys,
 )
 
 
 def _narrator_world_rules_text(state, context) -> str:
-    if not getattr(state, "world_rules", None):
+    rules = getattr(state, "world_rules", None)
+    if not rules:
         return ""
-    omit = _SOCIAL_OMIT_WORLD_RULE_KEYS if _narrator_social_scene(context) else None
+    omit = social_world_rule_omit_keys(rules) if _narrator_social_scene(context) else None
     return _baseline_world_rules_text(state, omit_keys=omit)
 
 
