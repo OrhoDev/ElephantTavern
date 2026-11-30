@@ -298,9 +298,13 @@ Rewind deletes the forward rows and clears `superseded_by`.
 
 The holder is a `holds` relation. Inventory apply is the only writer: when
 it adds or removes a catalog id that already exists, it updates the pocket
-and sets `holds` strength to 1 or 0. A bare “take this” still does not mint
-a card. Releasing uses strength 0 on the same triple so the next write
-supersedes it. Readers ignore strength at or below 0.
+and the edge together. A gain sets this holder's strength to 1 and supersedes
+every other current `holds` row for that card. A loss supersedes that holder's
+row, so a release is the absence of a current edge. Readers also skip a
+`holds` row at strength 0 or below. An open promise is stored at strength 0
+on purpose and stays a current row. A bare “take this” still does not mint
+a card. The Analyst cannot commit a `holds` relation (`holds_is_pocket`);
+the pocket sync is the writer.
 
 The Analyst keeps the normal attribute op. Python accepts `label`,
 `material`, `catalog_id`, and `alias.<word>` only when the target is an

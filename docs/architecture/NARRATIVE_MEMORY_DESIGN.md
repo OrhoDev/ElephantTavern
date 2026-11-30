@@ -62,6 +62,7 @@ scripting are **out**.
 | Live relationship flavor | `relations.memo` | `impression.*` attributes |
 | Authored secret body | `secrets.json` / card `secrets` | `is_revealed` SQLite column |
 | Who learned it | `context["_secret_discoveries"]` | A second secrets table |
+| Session-invented secret | `context["_session_secrets"]` | Rewriting `secrets.json` |
 | Session document | `save_sessions` | Fat JSON clone in `sessions` |
 | Play deaths / unlocks | This save (character state, events) | `world_play_state` or `universe.json` |
 

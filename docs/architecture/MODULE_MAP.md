@@ -77,7 +77,7 @@ Do not put occupancy logic in `location/` or place-graph edits in `presence/`.
 
 | Concern | Package | Notes |
 |--------|---------|--------|
-| Who is on scene, arrivals, occupancy | `engine/presence/` | Cast / occupancy. Site travel drops non-travelers; `/remove` and God Mode despawn |
+| Who is on scene, arrivals, occupancy | `engine/presence/` | Cast / occupancy. Site travel drops non-travelers; `/remove` and God Mode despawn. `carried.py` keeps the pocket across leave/rejoin and heals pools over five turns |
 | Occupancy limits / cooldowns | `engine/presence/occupancy.py` | |
 | Arrival / commit / boundary | `arrival.py`, `commit.py`, `boundary.py`, `roster.py` | under `presence/`. No prose despawn or arrival-verb spawn |
 | Places, resolve, travel, scene snapshot text | `engine/location/` | Geography / place graph |
@@ -112,6 +112,8 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 |--------|------|--------|
 | **BARREL** | `engine/memory_store.py` | → `engine.memory`; prefer for imports |
 | Implementation package | `engine/memory/` | `schema`, `identity`, `attributes`, `events`, … |
+| Off-screen beats | `engine/world_events/` | Relation, place, stat, and live status blocks; witnessed sentence. Own `world_event` model (default temperature 1.1). No lore block. The beat does not write the relation. |
+| Relation label steps | `engine/relation_steps.py` | Analyst proposes the next word. A live row retires the old predicate and sits above the card triple. The hostile-to-neutral line is `session_prefs.relation_neutral_below` (default 0.35). |
 | Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/… |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
 | Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |
@@ -164,6 +166,7 @@ Do not merge these casually.
 |--------|------|--------|
 | Panels / stream / schemas / repair | `engine/narration_panels/` | Parse and structure |
 | Pacing / lint / quality / checks | `engine/narration_panels/pacing.py`, `prose_lint.py`, `quality.py`, `checks.py` | Canonical |
+| Same-turn regen beat | `engine/narration_panels/regen_variety.py` | Experiment: alternate beat after repeated regens; hotter temperature and a new seed |
 | **SHIM** pacing / lint / quality / checks | `engine/narration_pacing.py`, etc. | Kept import paths |
 | Legacy prose path | `engine/narration_panels/legacy_prose.py` | |
 | Player speech helpers | `engine/narration_panels/player_speech.py` | |

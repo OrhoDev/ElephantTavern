@@ -570,7 +570,7 @@ New character and new world open a short sheet first. The character sheet asks f
 }
 ```
 
-Attach up to four bar ids on the world (`config.resource_bars`). Attach writes the HUD row (`ui_config.resources`: key, display, color, max key, bar id). Session start fills the current value and max only for bars that world attached.
+Attach up to four bar ids on the world (`config.resource_bars`). Attach writes the HUD row (`ui_config.resources`: key, display, color, max key, bar id). Live sessions pick up newly attached bars on the next HUD sync (Chat focus, turn, or live poll) without a fresh Deploy. Values start at the bar's start and stay clamped to its range.
 
 Each band is a range, a caption, and an optional effect already used by statuses: block techniques, or tick this bar. Python picks the band from the committed value. The caption is what the card shows under the bar. The instruction is one line in `<now>`. The narrator does not choose the caption.
 

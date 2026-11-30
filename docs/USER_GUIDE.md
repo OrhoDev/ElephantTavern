@@ -25,14 +25,13 @@
 
 ## 1. Quick Start
 
-1. **Install and run** (see `README.md`). The backend starts on `http://localhost:8000`; the frontend on `http://localhost:5173`.
-2. Open the browser to the frontend URL.
-3. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first, then Story/Fast models, then where to go next (starter chats, Bring SillyTavern, Import a card, or Home). Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
-4. **Talk:** click a character card. If a persona or saved player name exists, chat starts immediately. If the name gate cannot be satisfied, Deploy opens so you can set a name.
-5. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play.
-6. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf. Deleting that demo does not bring it back. Talk is for a character you import or write.
-7. **Import:** The **+** in the top bar is Import (character card, chat export, SillyTavern folder, or Obsidian vault — the last two only on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup offers the same after models. A whole world file is imported from Studio, not from this menu.
-8. Type your action in the input box and press **Enter**.
+1. **Install** the desktop app (Windows setup or macOS disk image; see `README.md`). It opens on this computer. A source checkout (`venv`, npm, `.env`) is the developer path, not the usual way in.
+2. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first and applies Story/Fast defaults. The next screen is your name and a person — that starts **Talk**. Change models only if you want. Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
+3. **Talk:** from Setup, enter a name and pick a person. Later, a character card starts chat immediately when that name is saved. If the name is missing, Deploy opens so you can set one; **Talk now** is on that first step.
+4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play. Setup can also open **The Gate Gift**, the seeded Crossing Gate chat.
+5. **Demo chats:** Fresh installs show **Crossing Gate** (Play, Jordan Reed at the gate) under Latest / Recent. Ashfall remains a normal world on the Worlds shelf, and those people can be Talk targets once you have a name. Deleting that demo does not bring it back.
+6. **Import:** The **+** in the top bar is Import (character card, chat export, SillyTavern folder, or Obsidian vault — the last two only on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup can open the same import after your name. A SillyTavern folder import stays on a result that lists what came in and what stayed behind. A whole world file is imported from Studio, not from this menu.
+7. Type your action in the input box and press **Enter**.
 
 Full-engine play is one adaptive session: memory, analyst, and Lane R always run; lore and mechanics incur work when the turn needs them. World Deploy shows **Systems** (supplementals) on the last step; the same extras can be flipped mid-session under Look → Systems. Character Deploy keeps those extras under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
@@ -234,6 +233,8 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 | **Author's note** | A standing instruction for this session, set on Deploy or here. Empty means none. A one-turn `(OOC: …)` still overrides it for that message. |
 | **Chapter length** | How many turns before an auto-chapter-break. `/chapter 20` sets that length |
 | **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
+| **Off-screen beats** | People who are not with you can meet. A separate cheap model writes one or two sentences. You only hear it if you were there, or if someone who was there is with you. Look → Atmosphere turns it off and sets how often (default 12; more often than every 10 starts to feel like too much). The model is Settings → Models → Off-screen beats, not the story model. A higher temperature there is on purpose. |
+| **Relationship labels** | A hostile tie can be renamed neutral once its strength is under the number in Look → Atmosphere. The default is 0.35. Zero keeps enemies, rivals, hate, and fear as those words. One lets almost any strength become neutral. A crush becoming lovers is not limited by that number. The card stays as written. The session keeps the new word. |
 | **Day of week** | Starting day; `/day` cycles it |
 | **Weather** | Starting weather condition; `/weather` changes it mid-scene |
 | **Narration length** | Prose per turn: **Minimal → Brief → Normal → Rich → Vivid** (Customization → Presentation, or **Sampling** wing with −/+ steppers) |
@@ -255,7 +256,8 @@ These blocks are the engine’s standing instructions. They apply to every chat 
 - **World narrator orders** (Studio, the world directive) are added after the engine style block so they set voice for that world.
 - **Character** psychology, speech, and goals travel inside the turn, because the cast changes.
 - **Writing style** only sets how you mark action, speech, and thought.
-- **Talk** uses the character sandbox’s own directive and does not read this list.
+- **Talk** uses the character sandbox’s narrator line and does not read this list.
+  Isolation is the private folder and cast, not a ban on the character’s own card.
 
 A blank block is omitted. **Reset** restores the shipped text. On a small model, an unedited Style block is shortened. After you edit Style, your text is what gets sent.
 
@@ -337,7 +339,7 @@ Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON 
 
 Home and Studio share the same Import modal. The top-bar **+** is Import. Drop files on Home, or use **Import** on the Characters shelf.
 
-**SillyTavern folder (host):** Top-bar **+** → SillyTavern folder, Home → **Bring SillyTavern**, or Import → **SillyTavern folder**. Paste the SillyTavern install or `data\default-user` (or use Browse). Scan lists cards, chats, lore, and personas beside that folder. Imports go into the library. **Also add to a world** is optional (default **None**) and also links people into that world. SillyTavern **extensions** are parked (`ST_EXTENSION_HOST_ENABLED` in `frontend/src/utils/stExtensionHost.js`) — Settings → Extensions, Import → extension, and auto-load stay hidden until that flag is flipped. Generic ZIP is not a product path. The only archives Import chat reads are a **Character.AI GDPR ZIP** and a **Backyard `.byaf`**. Single-file drop still works for one card or chat.
+**SillyTavern folder (host):** Top-bar **+** → SillyTavern folder, Home → **Bring SillyTavern**, or Import → **SillyTavern folder**. Paste the SillyTavern install or `data\default-user` (or use Browse). Scan lists cards, chats, lore, and personas, and it lists what will stay behind before you confirm. After import, the same screen stays open: **Came in** (people, chats, lore books, personas) and **Stayed behind** (instruct presets, context presets, regex scripts, World Info scripts, swipe alternatives, extensions, and group chats, with a count when the folder has them). Those extras are not imported and do not run. Chat text stays in the log. It does not set inventory, health, or location. **Also add to a world** is optional (default **None**) and also links people into that world. SillyTavern **extensions** are parked (`ST_EXTENSION_HOST_ENABLED` in `frontend/src/utils/stExtensionHost.js`) — Settings → Extensions, Import → extension, and auto-load stay hidden until that flag is flipped. Generic ZIP is not a product path. The only archives Import chat reads are a **Character.AI GDPR ZIP** and a **Backyard `.byaf`**. Single-file drop still works for one card or chat, and that result says the same limit: the log is text, not inventory, health, or location. Swipes, regex, and scripts in a SillyTavern chat file stay behind.
 
 **Obsidian vault (host):** Top-bar **+** → Obsidian vault, or Import → **Obsidian vault**. Paste the vault folder and pick which world the notes belong to. Wikilinks, tags, and aliases are the search keys. Obsidian does not have to be open. The notes stay prompt material.
 
@@ -402,7 +404,7 @@ After any turn you can type `/good` or `/bad [note]`. Use `/good 12` (or `/good 
 - Ratings default to **this save**. Add `world` (`/good world`) to store a default shared by saves in that world.
 - After a few ratings (default three), a small background model writes a few style bullets (what to do or avoid). The narrator also sees one or two raw liked lines. Disliked narration text is not pasted verbatim, only fed into that summary step.
 - `/bad` is input to that summary only, so the summary does not copy patterns you disliked.
-- `/good refresh` forces a new summary. Look → Presentation can turn steering off or ignore world defaults.
+- `/good refresh` forces a new summary. Look → Presentation can turn steering off or ignore world defaults. The model is Settings → Models → Style notes.
 
 This is prompt steering, not model training.
 

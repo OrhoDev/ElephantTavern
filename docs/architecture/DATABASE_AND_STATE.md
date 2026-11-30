@@ -88,7 +88,7 @@ instead of migrating the 248 historical TEXT rows.
 `engine/context/session_persist.py` is the context-facing wrapper for save/load/list/
 export and for seeding roster `location.current` on a new play session.
 
-The live cast (`context["characters"]`) is a session projection of who is in the scene. When the session player commits to a new macro site, people already traveling with them stay. A missing `location.current` is not a departure. Python drops a companion only when the extract commits them somewhere else, or the player line names them as left behind. Occupancy locals and characters added by `/spawn` or an encounter inject stay at the site being left unless a co-travel phrase or a destination `location.current` brings them; once brought, they travel with the player and their `location.current` is stamped to the new site. Moves that stay on the same site (a kitchen and a living room under one apartment) do not clear the cast. Dropped NPCs get durable `location.current` set to an authored home or workplace that belongs at the site they left, or to that departed site itself, so they remain in the world graph for a later encounter. Agendas already advance in SQLite; there is no separate off-scene tick.
+The live cast (`context["characters"]`) is a session projection of who is in the scene. When the session player commits to a new macro site, people already traveling with them stay. A missing `location.current` is not a departure. Python drops a companion only when the extract commits them somewhere else, or the player line names them as left behind. Occupancy locals and characters added by `/spawn` or an encounter inject stay at the site being left unless a co-travel phrase or a destination `location.current` brings them; once brought, they travel with the player and their `location.current` is stamped to the new site. Moves that stay on the same site (a kitchen and a living room under one apartment) do not clear the cast. Dropped NPCs get durable `location.current` set to an authored home or workplace that belongs at the site they left, or to that departed site itself, so they remain in the world graph for a later encounter. The leaving body is also stored on `context["carried_sheets"]` (part of the session document and of `CHECKPOINT_STATE_KEYS`). The next arrival restores the pocket and unlocked techniques as they were. HP, energy, other resource pools, cooldowns, status effects, and conditions heal toward their ceilings by turns spent away and are fully recovered after five turns. A God-mode stat, cooldown, or pocket write replaces that stored sheet and restarts the five-turn clock. Agendas already advance in SQLite; there is no separate off-scene agenda tick.
 
 `engine/session_store.py:87-147` creates:
 
@@ -186,7 +186,11 @@ stays False). Two playthroughs of the same world therefore keep independent HP.
 `relations.visibility` is `public`, `acknowledged`, or `secret`. Rows from before
 that column read as `public`. `relations.source_turn` is the play turn that wrote
 the current row. A later write that omits it keeps the previous turn. Authored
-studio edges leave it empty.
+studio edges leave it empty. A session write with `replace_pair` also retires
+every other active predicate for the same subject, object, and session. The
+analyst sets that flag when a label step is accepted, and a god-mode relation
+edit does too. World-scoped studio rows stay. A promise or a `holds` edge
+does not replace the pair.
 
 Relation graph query helpers are not uniformly session-scoped. The live narrator
 avoids this leak by disabling graph retrieval and injecting an authoritative active
@@ -271,8 +275,8 @@ and the `ese_ledger` event share one `memory_transaction` (`BEGIN IMMEDIATE`). W
 accept `conn=` and do not commit when that connection is passed. Persist is write-only
 — it does not re-assign `combat_active` on the context it is given.
 
-Live roster, scene, combat flag, chronology (`chrono`), `_turn_witnesses`, and
-`_secret_discoveries` are published only after that
+Live roster, scene, combat flag, chronology (`chrono`), `_turn_witnesses`,
+`_secret_discoveries`, and `_session_secrets` are published only after that
 transaction commits (`merge_character_roster_from_snapshot` for the deferred worker;
 the same merge for inline `persist_changes=True`). If persist raises, live state is
 unchanged.
@@ -314,6 +318,7 @@ snapshots.
 `engine/memory/replay.py` checkpoints selected context keys:
 
 - Characters.
+- Carried sheets for people off the roster (`carried_sheets`).
 - Scene and combat state.
 - Chronology.
 - Global inventory.
@@ -343,7 +348,8 @@ re-verifies `analyst_generation`, `_regen_nonce`, `active_draft_index`, and
 worker calls `purge_session_memory_at_turn` so a regenerate draft **replaces**
 same-turn attributes/events/relations/checkpoints from a discarded draft rather
 than stacking them. After that transaction commits it re-checks identity, then
-merges roster/inventory/scene/`_turn_witnesses` and `_secret_discoveries`, and
+merges roster/inventory/scene/`_turn_witnesses`, `_secret_discoveries`, and
+`_session_secrets`, and
 stores the post-analyst context on `draft_contexts[active_draft_index]`.
 Draft select restores that context and replays the draft's `ese_ledger` (or purges
 turn-N rows if the draft's analyst is still pending).
@@ -391,8 +397,8 @@ Replay skips the ledger at or below the checkpoint turn, so a checkpoint is only
 correct once every writer for that turn has committed. `write_turn_checkpoint` runs
 inline when the turn had no deferred work, and from the deferred analyst worker
 otherwise. The worker returns before `execute_analyst_pipeline` if the live session
-already changed, and still re-checks before roster merge and checkpoint. `_pending_turn`
-and `_secret_discoveries` are part of `CHECKPOINT_STATE_KEYS`.
+already changed, and still re-checks before roster merge and checkpoint. `_pending_turn`,
+`_secret_discoveries`, and `_session_secrets` are part of `CHECKPOINT_STATE_KEYS`.
 
 The durable watermark is still a turn number rather than an ordered commit sequence;
 that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.

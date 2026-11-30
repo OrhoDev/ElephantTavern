@@ -76,7 +76,11 @@ DM analyst over the parked turn_log and persists ESE onto that session's private
 `memory_session_id`; it never writes shared world ESE. Live-roster merge uses an
 API-supplied `live_session_fn`. Studio dirty reload uses mutation-lock hooks
 installed from `api/state.py`. Relationship flavor is card JSON
-`relationship_triples` plus `relations.memo`.
+`relationship_triples` plus `relations.memo`. A session relation for a pair
+sits above that card triple. A new predicate retires the other session
+predicates for the same directed pair. A hostile label becomes neutral only
+when its strength is below the player's line (default 0.35,
+`session_prefs.relation_neutral_below`). The card file is not edited.
 
 **Host content stance:** ElephantTavern does not add a host-side NSFW classifier.
 Gemini’s SDK threshold is fixed least-restrictive (`engine/gemini_safety.py`,
@@ -108,16 +112,20 @@ narrator hop 0. Skip still means do not show the sheet again. Talk/demo CTAs and
 the Chat composer stay behind `/api/health` `has_any_backend`; session presence is
 not a substitute for a live backend. Phone first-run is host-only (keys stay
 localhost). Settings still holds the full key list. After a backend is ready,
-Setup still offers Story and Fast jobs as the two first-run model controls.
-Settings → Models holds local mode, per-job assignment, embeddings, and budget.
-The sheet then offers next verbs (Crossing Gate,
-Bring SillyTavern, Import a card, or Home) via `onAction` into
-`App` / Home import. The top-bar **+** is Import thereafter
+Save+Test applies Story and Fast defaults. Story/Fast pickers stay on the sheet
+behind **Change models**. Settings → Models holds local mode, per-job assignment,
+embeddings, and budget. The sheet then asks for a display name and lists up to
+six Talk targets (`pickTalkStarters`). A click calls `buildQuickTalkOverrides`
+and `performInit` (Character DM). Import a card from that step can open Talk
+once the card lands, because the name is already in `et_talk_prefs`. Crossing Gate,
+Bring SillyTavern, and Home stay as secondary actions via `onAction`.
+The top-bar **+** is Import thereafter
 (`frontend/src/components/nav/ImportMenu.jsx`). Settings → Models can clear
 tour flags (and optionally API keys) to reopen Setup for testing. A separate Chat layout tour (`et_chat_tour_v2`)
 runs once on first Chat after setup and from **?** on Chat. Worlds / Characters /
-Studio are not part of first-run setup. There is no installer wizard, name
-prompt, mascot chat, or bundled GGUF / llama.cpp.
+Studio are not part of first-run setup. There is no installer wizard, mascot
+chat, or bundled GGUF / llama.cpp. The display name lives on the Setup sheet,
+not in the installer.
 
 Fresh installs seed one authored chat via `engine/demo_session.py` at API startup: `demo_ashfall_crossing` (Jordan Reed at Crossing Gate, world Play). Deleting it writes `saves/.skip_demo_ashfall_crossing` so it is not recreated. Ashfall Crossing is a normal world pack, not a Home "Try demo" badge. The seed does not assign `GAME_SESSION`. Character Talk is not seeded.
 
@@ -352,6 +360,28 @@ RAG blob:
 - Episodic memory using BM25 + sqlite-vec fused with RRF.
 - Session-turn recall fallback (FTS over the current line only; recent history hits dropped).
 - Witness-scoped NPC memories (intent prompt, one block per acting NPC).
+- Off-screen beats (`engine/world_events/`): a check every N player turns
+  (default 12, editable in Look). The player can turn the check off. Off-screen
+  people step along the place tree. A pair who land on the same place can
+  store one sentence when a relation kind, a hurt or worn-out stat, or a live
+  status is true. Lovers, friends, rivals, family, and the other kinds each
+  keep their own fact. The lead condition always fires. Each extra condition
+  must clear a higher roll, so a stack usually keeps two or three facts. The
+  `world_event` model, not the narrator, writes what happened from those facts.
+  Its default temperature is 1.1, and the player chooses that model. A reply
+  that leaves the facts is dropped for a fallback script. A failed step does
+  not call the model.   A card relationship with a strength of at least 0.35
+  counts when the save has no row for that pair. The model also sees that
+  label, a clipped note, and the strength. A hostile kind at 0.6 or more can
+  be a clash. Below that, the tie has cooled. The note cannot authorize a
+  beat, and the check does not write a relation row. A later analyst
+  proposal can replace the label. Python retires the old session predicate
+  for that directed pair. A hostile label becomes neutral only when its
+  strength is below the player's line (default 0.35). The live row then hides the card triple.
+  The row is `events.type = world_event` with the people who were there, or
+  who were later told, in `witnesses_json`. It is not copied into the player
+  transcript. `[WITNESSED]` is added to `<memory_context>` only when one of
+  those people is on stage, and the line names who there may tell it. Talk does not run it.
 - Referenced/off-scene entity summaries.
 - Dialogue-bank examples.
 - Deterministic state; relations split by owner: `<scene_social_map>` carries every
@@ -471,7 +501,7 @@ wins when capped). Live `location.current` from analyst/memory marks belonging
 for chance/priority when off the scene roster. Rolls are keyed per regenerate
 draft take (`_regen_nonce` / draft index), not only per turn.
 
-On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line or this-turn extract explicitly brings them (`with X`, `bring X`, `I and X`, extract `location.current` to the destination, `spawn_entity` this turn). Session-origin companions (deploy/start cast, or someone already promoted after being brought) travel. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` does not summon an authored local of a *different* macro site unless the player named them this turn. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
+On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line or this-turn extract explicitly brings them (`with X`, `bring X`, `I and X`, extract `location.current` to the destination, `spawn_entity` this turn). Session-origin companions (deploy/start cast, or someone already promoted after being brought) travel. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` does not summon an authored local of a *different* macro site unless the player named them this turn. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Their pocket and unlocks are kept on `context["carried_sheets"]`; pools, cooldowns, statuses, and conditions recover over five turns away, and a God-mode write replaces that sheet. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
 new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
@@ -510,6 +540,17 @@ without exposing the secret body to the shared combat-intent prompt. Analyst
 `knowledge.<slug>` attributes are wide durable facts (narrator `[knowledge]`) and do
 not unlock secret bodies. Legacy `knowledge.<secret_id>` extract rows normalize to
 `secret_discover` when the suffix matches an authored id.
+
+A session-invented secret is not a rewrite of `secrets.json`. Analyst `secret_invent`
+proposes `{about, body, audiences}`; Python stores `{id, body, audiences, about}` on
+`context["_session_secrets"]` (checkpointed and merged like `_secret_discoveries`).
+`about` is `world` or an NPC on the roster, never the player, and a body that leads
+with the player is rejected. The id is minted `sess_` plus a hash so it cannot
+collide with an authored id. A chat keeps at most three. The shared narrator
+still gets only the hide-brief until the player is an audience (`audiences` named
+the player at propose time, intent `disclose`, or `secret_discover` on that id
+or its `sN` token). The committed extraction, play payload, and analyst debug
+preview drop the body. Narration text alone does not create one.
 Empty new `witnesses_json` (`'[]'`) is nobody; NULL remains public for pre-migration
 rows. Each turn's stamp comes from the live cast (`live_roster_witnesses`); a
 prior-turn `_turn_witnesses` pin must not latch onto later rows.

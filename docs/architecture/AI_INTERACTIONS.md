@@ -376,16 +376,22 @@ The prompt includes:
   the reply. Voice samples and dialogue-bank lines are rendered as `[Name] words`; history
   does not re-align to marker JSON. Models at about 24B and under
   (and any narrator whose context window already compacts the system prompt)
-  get a shorter format contract via `light_dialogue_contract`. The tagged
-  contract is format-only: no sample scene and no Strunk density rules.
+  get a shorter format contract via `light_dialogue_contract` (no sample
+  speech line, no shipped style block). The standing place law in
+  `<output_contract>` is a few lines (`<scene_update>`, `<present>`, party
+  split). The long required SITE MOVE hammer is only the turn-frame `0s`
+  line, and only when this beat actually relocates or splits the party.
   Marker settings still come from `GET/POST /api/settings/prose_markers`.
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- One `<now>` block after `<history>`: place, clock, weather, who is here, statuses, open agendas, and one line per attached bar. That bar line is the committed value, the band caption, and the band instruction. Python selects the band from the number. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
+- One `<now>` block after `<history>`: place, the current day and hour, weather, who is here, statuses, open agendas, and one line per attached bar. The clock line is the stored time. It does not forbid naming a weekday or an hour, and it does not change wording when the clock is still. That bar line is the committed value, the band caption, and the band instruction. Python selects the band from the number. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
 - Permission-gated techniques (omitted from the narrator user prompt on social
-  DPR when combat is inactive; `physics_and_combat` world rules and combat
-  vitals/technique lines on character cards are masked the same way).
+  DPR when combat is inactive). The same gate drops combat vitals and technique
+  lines on character cards, and drops fight-procedure world rules from `<canon>`:
+  any `physics*` section (`physics`, `physics_and_combat`, `physics_and_anatomy`)
+  and `rules_of_the_underground`. Setting, factions, and places stay. Combat
+  turns still receive those sections.
 - NCE lore.
 - Episodic memory and session recall.
 - Referenced/off-scene entity summaries.
@@ -543,11 +549,48 @@ Legacy prose/XML/beats parsing remains as compatibility fallback.
 
 ### 7. Post-turn and analyst
 
-After valid narration, the pipeline advances state and prepares analyst work.
-Default HTTP play queues a deferred payload: the API appends/autosaves the
-provisional turn and launches a daemon worker. `systems.analyst_strict` (Deploy:
-Strict state commit) instead runs the analyst inline before the turn returns.
-Extraction still happens after narration, not as a pre-apply schema loop.
+After valid narration, the pipeline peels a closed `<ledger>` tail from the
+narrator reply and applies lines that already pass the Analyst validators.
+The player, history, and the next narrator prompt see the prose only. A bad
+line is wiped: it is not applied, stored, or quoted back. Repair is mechanical
+(case, repeated spaces, wrapping quotes). Place, clock, techniques, and combat
+stay on `<scene_update>`, slash commands, and technique commit.
+
+A closed block commits on the request path. The Analyst still runs when a
+cue in the beat is not covered by a committed line. A `rel` covers a trust,
+fear, or debt cue only when its predicate is that cue. An `item` line covers
+a handoff. `none`, or a block whose lines were all refused, covers nothing:
+with no cue the Analyst stays off, and with a cue it runs. An unknown but
+well-formed item id is a refusal and does not by itself cover a handoff.
+A missing tag, an unclosed tail, or a closed block whose every line failed
+the grammar is a miss. No partial line is applied, and the deferred Analyst
+runs as before (unless the ledger is frozen or the turn was a command).
+The callback is told the ledger missed the uncovered part. It is not shown
+the wiped line. A trust, fear, or debt aimed at someone who is not in the
+scene is stored as `knowledge.<predicate>` on the subject. When the player
+names that party and the extraction does not, Python still writes the note.
+A bond aimed at the other person in the room is refused when the player
+named someone else.
+A spoken trust, fear, or debt is a material cue, so a missing ledger still
+calls the Analyst when the narration is long enough to ground the beat.
+`item`, `secret`, and `agenda` bind the entity to a roster display name, which
+may be several words. The id after that name is one token already in the prompt.
+A phrase is not an id. When the callback instead emits an attribute whose key
+is one predicate word and whose value is the other roster name, Python stores
+that row as a relation. An invented inventory slug stays dropped.
+Import memory scan has no tail, so the Analyst stays the witness there.
+A regenerate is a new completion. The existing purge drops the discarded
+take's rows before the replacement runs; the new tail is whatever that take
+emits, and a closed `none` leaves the ledger clear of the old take.
+
+Default HTTP play still queues a deferred payload when the callback runs:
+the API appends/autosaves the provisional turn and launches a daemon worker.
+`systems.analyst_strict` (Deploy: Strict state commit) instead runs the
+analyst inline before the turn returns. Extraction still happens after
+narration, not as a pre-apply schema loop. Turn diagnostics record
+`ledger_tail` (`applied`, `dropped`, `none`, `absent`) and
+`analyst_pipeline.reason` of `ledger_tail` versus `queued_background`.
+`rejected_form` is a count only.
 
 The extractor uses a mode-split JSON Schema with dynamic enums when roster and
 Known Schema exist. Python fills attribute baselines and commits rows
@@ -664,7 +707,7 @@ The analyst receives (ingest message, not the narrator prompt):
 | Signal | Narrator prompt | Analyst ingest |
 |--------|-----------------|----------------|
 | Turn history | `<history>` (large) | Tail `<recent_history>` (~3 turns) |
-| Location/time frame | `<now>` (place, clock, weather, bags, statuses) | `<canonical_frame>` (scene, chrono, roster `location.current`; omitted when session pins block auto writers) |
+| Location/time frame | `<now>` (place, clock, weather, bags, statuses). The clock is the stored day and hour, with no naming ban. | `<canonical_frame>` (scene, chrono, roster `location.current`; omitted when session pins block auto writers) |
 | Memory RRF | Full `<memory_context>` episodic block | Same rank-fused lane as narrator (`retrieve_memory_context`: BM25 + semantic RRF), assembled as `<analyst_episodic>` with canonical turn quotes — not narrator diagnostics echo. Omitted on non-material social turns (`analyst_material.hit` is false) so banter extract stays a short volatile tail. |
 | This turn | Full user frame | Player + Intent + Narrator lines |
 | Budget | ~24k user chars | Task ceiling 8000 (`fit_task_user_prompt`; frame + turn lines preserved) |
@@ -677,7 +720,9 @@ Also wired into extract (via roster/schema blocks, not duplicated narrator promp
 - Existing scoped database attributes.
 
 It proposes typed changes such as vitals (residual injury only), attributes,
-relations, milestones, `secret_discover` (authored secret audiences), `lore_invalidate`
+relations, milestones, `secret_discover` (authored or session-secret audiences),
+`secret_invent` (a session secret proposal; Python stores it; the body stays off
+the narrator, play payloads, and logs), `lore_invalidate`
 (NCE mute by catalog id), agenda completion when agendas exist, a one-bit
 `combat_state` (emit only when the beat clearly starts or ends a fight), and
 itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.
@@ -706,12 +751,18 @@ as narrator/intent. Schema-shaped JSON is still a **proposal**:
 semantic authority. JSON Schema validity is not domain validity. God Mode writes
 are a separate typed API (`POST /api/god/edit`). A mood edit is refused.
 
-The analyst is a judge and a witness, not an author. It uses the same model class
-as the narrator and still runs after narration is shown. Narrator and analyst
-calls send no completion cap unless that task's routing assignment, or
-`token_economy.narration_max_tokens` for the narrator, is a positive number.
-Anthropic's API requires the field, so an unset cap is sent as 32000 there;
-other providers omit it. Ollama uses its unlimited completion setting.
+The analyst is the callback when the narrator tail is missing or cut off. It uses the same model class
+as the narrator. Narrator calls send a completion cap from the Look prose tier
+(minimal 1536, brief 2048, normal 2560, rich 3072, vivid 4096, plus 256 tokens
+of ledger headroom). Combat and dramatic beats use at least the rich total.
+An explicit `token_economy.narration_max_tokens` still wins, including 0 for
+unlimited, and a positive routing assignment cap wins over the tier. The
+Analyst sends no completion cap unless its routing assignment is a positive
+number. Anthropic's API requires the field, so an unset Analyst cap is sent
+as 32000 there; other providers omit it. Ollama uses its unlimited completion
+setting. The grammar lives in the session-cached system `<output_contract>`
+and is not repeated in the turn frame. The peeled block is never written into
+history.
 Its remit is durable state (place, clock, relations, possession,
 knowledge, rare climactic milestones) plus residual vitals. Character mood
 is not stored. Turns stay verbatim in `events` (`type=turn`) and can be
@@ -724,18 +775,28 @@ party logistics, and mild social tension are
 trivial milestone prose (`milestone_scene_chatter`). Concretely:
 
 - `inventory.<item_id>` is applied by `add_item` / `remove_item` and, in the
-  same step, `sync_pocket_card` (pocket plus story card). A catalog id applies
+  same step, `sync_pocket_card` (pocket plus story card). A gain leaves that
+  character as the only current holder. A loss supersedes that holder's edge
+  instead of leaving a strength-0 row. An Analyst or ledger `holds` relation
+  is refused (`holds_is_pocket`). A catalog id applies
   with no regex. An unknown concrete id is registered as a `session-*` row when
   emergent inventory is on, then the card is created. `pay`, `take`, `key`,
-  `ring`, and `this` alone do not mint (`item_not_material`). There is no
-  player-line regex mint when the Analyst fails. A **loss** uses the same
+  `ring`, and `this` alone do not mint (`item_not_material`). When the
+  extractor returns no changes, a sentence that names who picks up a
+  multi-word object ("picks up the ancient iron key") becomes one inventory
+  gain and follows this same apply path. A bare word still does not. A **loss** uses the same
   `inventory.<item_id>` with `new_value` false/0 when the id resolves; no mint
-  on remove. `label`, `material`, and `alias.<word>` update that card.
+  on remove. A loss of a token that is not a catalog id still applies when
+  that exact `inventory.<token>` key is already an attribute on the entity.
+  That path writes the attribute and does not mint a card. `label`, `material`, and `alias.<word>` update that card.
   `knowledge.*` that names a card is routed onto the card. Manual `/take`
   applies the same stack rules.
 - `resources.<id>` sets an attached bar. The value is clamped into that bar's
   minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
   non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.
+  Attaching a bar on a world mid-session fills missing current/max on the live
+  roster and refreshes the HUD config on the next live sync; a new Deploy is not
+  required.
 - `technique.<catalog_id>.unlock` with true appends to `state.unlocked_techniques`
   when the id exists in `techniques_catalog` and `systems.techniques` is on.
   With false, Python removes the id from **unlocked_techniques** only (never
@@ -748,7 +809,10 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   unauthored effect is dropped and reported in `unapplied_kinds`. Soft
   `status.condition` / `status.conditions` use the same `status_is_known` gate.
   `status.mood` and `status.emotional_state` are not stored (`mood_not_stored`).
-  Tone stays in the turn text. Inventory, location, vitals, and mechanical
+  A spoken damage or healing number updates HP. Severity supplies the amount
+  only when the line gives no number. Energy changes only when the character
+  tracks energy. If the sheet has no HP stat and `vitals.hp` already exists,
+  that attribute is the pool. Tone stays in the turn text. Inventory, location, vitals, and mechanical
   `status.condition` still apply. Extractor prompts in `engine/prompts/library.yaml`
   tell the model not to emit mood.
 - `location.current` may be an authored catalog name **or** a short everyday *site*
@@ -926,9 +990,11 @@ narration is accepted (`commit_episodic_for_pending_turn` after
 embed is queued at the same moment. A fallback narrator route still enters
 `<history>` and does not get an episodic row or an embedding; a later primary
 take of that turn is what gets indexed. Episodic search is what was said. The
-now-read is what is true: place, clock, bags, and relationships win over a
-retrieved sentence that schedules a different day, states a dating, friend, or
-enemy bond the ledger does not hold, or arrives at another place. That scrub
+now-read is what is true: place, the stored clock, bags, and relationships win over a
+retrieved sentence that states a dating, friend, or enemy bond the ledger
+does not hold, or arrives at another place. Quote scrub can still drop a
+retrieved weekday that fights the chrono state. The `<now>` clock line does
+not tell the model to avoid naming a time. That scrub
 is prompt-only. The stored quote is left as written.
 
 `engine/memory/retrieval.py` (public barrel over fuse/BM25/semantic/witness/graph/prompt
@@ -967,6 +1033,58 @@ ledger line for the same pair replaces the card line. Secrets stay out.
 At most two named people are packed per turn. Fact lines are not fused
 into the turn RRF and do not become simulation truth. World lore still
 arrives only when its own key matches.
+
+**Off-screen beats.** A check runs every `offscreen_every_turns` player turns
+(default 12, set in Look → Atmosphere, kept between 1 and 100). The gap is
+there because a beat on every meeting feels like too much is happening.
+`session_prefs.offscreen_enabled` (default on) skips the place roll and the
+model call. The prose call is the `world_event` task, not the narrator: a
+cheap chain, default temperature 1.1, and the player picks the model and
+temperature under Settings → Models → Off-screen beats. The call does not
+override that temperature.
+On that turn, each person who is not in the room steps along the place
+tree: they may stay, enter a room of their site, or go to the parent site.
+They do not jump to another root site. A pair who land on the same place,
+and not the player's place, may store one beat when a relation kind is
+present, when one of them is hurt or worn out, or when one of them has a
+live status (`status_effects` or `conditions`). Relation kinds are separate:
+hate, enemy, rival, fear, ex, spouse, lover, family, mentor, friend, ally,
+trust, fond, crush, and debt, plus a generic hostile or close valence when
+no kind word matched. The lead kind is always included.
+Each further fulfilled condition must clear a higher roll (0.25, then 0.50,
+then 0.75, then 0.90), so four conditions usually leave two or three facts.
+A failed step stores nothing and does not call the model. The model is then
+given those facts as guidelines and writes one or two sentences about what
+the two people did. It must name them and the place, and it may not invent
+a relationship, a wound, or another person. A reply that only repeats the
+facts, adds someone else, or leaves them unnamed is dropped, and the
+fallback script is stored instead. Hate's fallback is an argument. Enemies
+still fight in that script, and rivals still compete. A card relationship
+with a strength of at least 0.35 can open a beat when the save has no row
+for that pair. The predicate words choose the kind. A short label, a clipped note, and the
+strength go to the model as color. Strength of at least 0.6 on a hostile kind
+is hostile heat and can be a clash. A lower strength cools that label, and the
+fallback then does not store a fight. A positive valence warms it. A negative
+valence on a kind that is not hostile can sour it. The note cannot authorize a
+beat, and the beat does not write the row. A later analyst proposal can replace
+the label. Python stores that word and retires the other session predicates
+for the same directed pair. A hostile label may become neutral only when its
+strength is below the player's line, `session_prefs.relation_neutral_below`
+(default 0.35, Look → Atmosphere). Any other existing tie may take the word the analyst
+proposes, such as crush becoming lover. The card file is not edited. Once a
+session row exists for the pair, that row is the relationship the narrator
+and the beat read, and the card triple for that pair stays hidden. A promise
+or a held item does not replace the pair. Other card lore cannot authorize a beat.
+The row is `events.type = world_event`, `is_milestone` false, witnesses the
+people who were there. The sentence is not appended to `history` or the event
+log. Someone told later is added to `witnesses_json`. The narrator sees at
+most two of those sentences under `[WITNESSED]` inside `<memory_context>`,
+and only when a witness is on stage. Each line names which person on stage
+may tell it. The same pair cannot fire again for eight turns, and the next
+check still waits out the player's gap. `_offscreen_checked_turn` is
+checkpointed with the turn. Character DM, combat, and slash commands do not
+run it. Hit points and relation rows are not changed by the beat. The rolled
+place is written to `location.current` for the people who stepped.
 
 **Short-term continuity (no session brief):** The narrator’s recent beats are the raw
 `<history>` block (player + narrator rows). `max_his_size = history_turns × 2` is a
