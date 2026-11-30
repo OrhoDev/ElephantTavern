@@ -62,7 +62,8 @@
   --font-chrono-digital: var(--font-mono);
   --font-chrono-label: var(--font-technical);
   
-  /* Typography: Inter (UI) + Arimo (narration prose) + mono (code/diagnostics) */
+  /* Typography: Inter (UI) + Arimo (narration prose) + mono (code/diagnostics).
+     Faces loaded in main.jsx via @fontsource/{inter,arimo}. */
   --font-technical: 'Inter', system-ui, sans-serif;
   --font-rp: 'Arimo', system-ui, sans-serif;
   --font-ui: var(--font-technical);
