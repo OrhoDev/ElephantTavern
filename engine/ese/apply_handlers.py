@@ -268,6 +268,7 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
                 "source_turn": turn_no,
                 "source": "analyst",
                 "session_id": session_id,
+                "replace_pair": bool(change.get("_replace_pair")),
             }
         )
         applied_ops.append(change)

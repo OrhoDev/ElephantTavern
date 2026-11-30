@@ -110,6 +110,7 @@ def persist_applied_ese_ops(
                         "source_turn": turn_no,
                         "source": "analyst",
                         "session_id": session_id,
+                        "replace_pair": bool(change.get("_replace_pair")),
                     }
                 )
             elif op_type == "milestone":

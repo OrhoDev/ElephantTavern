@@ -19,6 +19,33 @@ def _possession_target_qty(new_value: Any, current_qty: int) -> int:
         return max(current_qty, 1)
 
 
+def _existing_inventory_attribute(
+    change: Dict[str, Any],
+    context: Dict[str, Any],
+    attribute: str,
+) -> bool:
+    """True when this entity already has ``inventory.<token>`` stored.
+
+    A loss of that row is a real change. It is not a mint and it does not
+    require a catalog id.
+    """
+    from engine.memory.attributes import get_active_attributes
+    from engine.memory.identity import get_entity_id_by_name, world_id_from_context
+
+    eid = change.get("_entity_id") or change.get("entity_id")
+    if not eid:
+        try:
+            world_id = world_id_from_context(context)
+        except ValueError:
+            return False
+        eid = get_entity_id_by_name(str(change.get("entity") or ""), world_id=world_id)
+    if not eid:
+        return False
+    key = str(attribute or "").strip().lower()
+    attrs = get_active_attributes(int(eid))
+    return any(str(name).strip().lower() == key for name in attrs)
+
+
 def _apply_inventory_attribute(
     change: Dict[str, Any],
     attribute: str,
@@ -68,6 +95,8 @@ def _apply_inventory_attribute(
         if isinstance(base, dict) and resolve_catalog_item_key(base, token):
             item_id = resolve_catalog_item_key(base, token)
         elif wanted <= 0:
+            if _existing_inventory_attribute(change, context, attribute):
+                return True
             return False
         elif bare_mint_token(token) or not inventory_emergent_enabled(context):
             change["flag"] = "item_not_material"
