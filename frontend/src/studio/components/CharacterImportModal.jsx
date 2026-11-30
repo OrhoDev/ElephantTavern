@@ -23,6 +23,40 @@ function chatFormatLabel(fmt) {
 
 const MAX_CHAT_IMPORT = 40;
 
+function countPhrase(n, one, many) {
+    const v = Number(n) || 0;
+    if (!v) return '';
+    return `${v} ${v === 1 ? one : many}`;
+}
+
+function broughtLines(counts) {
+    const c = counts || {};
+    const lines = [
+        countPhrase(c.cards, 'person', 'people'),
+        countPhrase(c.chats, 'chat', 'chats'),
+        countPhrase(c.lorebooks, 'lore book', 'lore books'),
+        countPhrase(c.personas, 'persona', 'personas'),
+    ].filter(Boolean);
+    const skipped = Number(c.skipped) || 0;
+    if (skipped) lines.push(countPhrase(skipped, 'file skipped', 'files skipped'));
+    return lines;
+}
+
+function StayBehind({ heading, lines }) {
+    const rows = Array.isArray(lines) ? lines.filter(Boolean) : [];
+    if (!rows.length) return null;
+    return (
+        <div className="et-studio-import-receipt">
+            <h3 className="et-studio-import-receipt__h">{heading}</h3>
+            <ul className="et-studio-import-receipt__list">
+                {rows.map((line, i) => (
+                    <li key={`${i}-${line}`}>{line}</li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
 function worldIdOf(entry) {
     if (!entry) return '';
     if (typeof entry === 'string') return entry.trim();
@@ -48,6 +82,7 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
     const [collision, setCollision] = useState('rename');
     const [discovered, setDiscovered] = useState(null);
     const [extPaths, setExtPaths] = useState([]);
+    const [result, setResult] = useState(null);
 
     const scan = async (nextPath) => {
         const folder = String(nextPath || path || '').trim();
@@ -132,13 +167,14 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
             if (ST_EXTENSION_HOST_ENABLED && extPaths.length) {
                 const loaded = await adoptAndActivate(extPaths);
                 if (!loaded.ok) {
-                    setErr(loaded.error || 'Folder imported, but extensions did not load');
+                    setErr(loaded.error || 'Folder imported. Extensions did not load.');
+                    setResult(data);
                     onImportedFolder?.(data);
                     return;
                 }
             }
+            setResult(data);
             onImportedFolder?.(data);
-            onClose?.();
         } catch (e) {
             setErr(String(e.message || e));
         } finally {
@@ -147,6 +183,28 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
     };
 
     const counts = preview?.counts || {};
+    const behind = Array.isArray(preview?.left_behind) ? preview.left_behind : [];
+    if (result) {
+        const came = broughtLines(result.counts);
+        const stayed = Array.isArray(result.left_behind) && result.left_behind.length
+            ? result.left_behind
+            : (result.loss ? [result.loss] : behind);
+        return (
+            <div className="et-studio-import-body">
+                {err ? <p className="et-studio-import-err">{err}</p> : null}
+                <div className="et-studio-import-receipt">
+                    <h3 className="et-studio-import-receipt__h">Came in</h3>
+                    <ul className="et-studio-import-receipt__list">
+                        {(came.length ? came : ['Nothing new was copied.']).map((line) => (
+                            <li key={line}>{line}</li>
+                        ))}
+                    </ul>
+                </div>
+                <StayBehind heading="Stayed behind" lines={stayed} />
+                <PrimaryButton type="button" onClick={() => onClose?.()}>Done</PrimaryButton>
+            </div>
+        );
+    }
     return (
         <div className="et-studio-import-body">
             <div className="et-studio-import-folder-pick">
@@ -195,6 +253,7 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
                     />
                 </div>
             ) : null}
+            {behind.length ? <StayBehind heading="Stays behind" lines={behind} /> : null}
             {ST_EXTENSION_HOST_ENABLED ? (
                 <StExtensionTry
                     variant="scan"
@@ -418,6 +477,7 @@ export default function CharacterImportModal({
     const [chatFile, setChatFile] = useState(null);
     const [chatPreview, setChatPreview] = useState(null);
     const [chatErr, setChatErr] = useState('');
+    const [chatReceipt, setChatReceipt] = useState(null);
     const [chatSelected, setChatSelected] = useState([]);
     const [busy, setBusy] = useState(false);
     const [replaceExisting, setReplaceExisting] = useState(false);
@@ -643,8 +703,8 @@ export default function CharacterImportModal({
                 setBusy(false);
                 return;
             }
+            setChatReceipt(data);
             onImportedChat?.(data);
-            onClose?.();
         } catch (e) {
             setChatErr(String(e));
         } finally {
@@ -823,6 +883,31 @@ export default function CharacterImportModal({
                             {busy ? 'Importing…' : 'Import'}
                         </PrimaryButton>
                     </div>
+                ) : tab === 'chat' && chatReceipt ? (
+                    <div className="et-studio-import-body">
+                        <div className="et-studio-import-receipt">
+                            <h3 className="et-studio-import-receipt__h">Came in</h3>
+                            <ul className="et-studio-import-receipt__list">
+                                <li>
+                                    {countPhrase(Array.isArray(chatReceipt.sessions) ? chatReceipt.sessions.length : 0, 'chat', 'chats') || 'Nothing new was copied.'}
+                                </li>
+                            </ul>
+                        </div>
+                        <StayBehind
+                            heading="Stayed behind"
+                            lines={
+                                chatReceipt.format === 'st_jsonl'
+                                    ? [
+                                        'Swipes, regex, and scripts in this file stayed behind. They do not run.',
+                                        'Inventory, health, and location stay as they are. The log does not set them.',
+                                    ]
+                                    : [
+                                        'Inventory, health, and location stay as they are. The log does not set them.',
+                                    ]
+                            }
+                        />
+                        <PrimaryButton type="button" onClick={() => onClose?.()}>Done</PrimaryButton>
+                    </div>
                 ) : tab === 'chat' ? (
                     <div className="et-studio-import-body">
                         <label
@@ -856,6 +941,19 @@ export default function CharacterImportModal({
                                     <span className="et-studio-import-meta">Format</span>
                                     <span>{chatFormatLabel(chatPreview.format)}</span>
                                 </div>
+                                <StayBehind
+                                    heading="Stays behind"
+                                    lines={
+                                        chatPreview.format === 'st_jsonl'
+                                            ? [
+                                                'Swipes, regex, and scripts in this file stay behind. They do not run.',
+                                                'Inventory, health, and location stay as they are. The log does not set them.',
+                                            ]
+                                            : [
+                                                'Inventory, health, and location stay as they are. The log does not set them.',
+                                            ]
+                                    }
+                                />
                                 {chatPreview.needs_selection ? (
                                     <p className="et-studio-import-lbl">
                                         {chatPreview.archive_chat_count || chatRows.length} chats. Select up to {MAX_CHAT_IMPORT}.

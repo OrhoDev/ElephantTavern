@@ -21,6 +21,9 @@ def test_st_scan_fixture_tree_is_dry_run():
     assert preview["lorebooks"][0]["entry_count"] >= 1
     assert preview["personas"][0]["name"] == "Jordan Reed"
     assert preview["loss"] == LOSS_NOTES
+    assert preview["omitted"]["extensions"] >= 1
+    assert any("extension" in line.lower() for line in preview["left_behind"])
+    assert any("do not run here" in line for line in preview["left_behind"])
     plugin = FIXTURE / "extensions" / "st-memory-enhancement" / "index.js"
     assert plugin.is_file()
     blob = " ".join(
@@ -78,6 +81,8 @@ def test_st_import_fixture_isolated(tmp_path, monkeypatch):
     lore = worlds / "standalone" / "lorebooks"
     assert any(lore.glob("*.json"))
     assert out["loss"] == LOSS_NOTES
+    assert any("extension" in line.lower() for line in out["left_behind"])
+    assert any("inventory" in line for line in out["left_behind"])
     imported_text = lib.read_text(encoding="utf-8")
     assert "PLUGIN_SHOULD_NOT_IMPORT" not in imported_text
     assert "st-memory-enhancement" not in imported_text
@@ -176,6 +181,8 @@ def test_world_info_imports_and_card_regex_does_not_run(tmp_path, monkeypatch):
     assert preview["counts"]["lorebooks"] == 1
     assert preview["counts"]["chats"] == 0
     assert preview["cards"][0]["name"] == "Rex"
+    assert preview["omitted"]["regex_scripts"] >= 1
+    assert any("regex" in line.lower() for line in preview["left_behind"])
     lore_src = Path(preview["lorebooks"][0]["path"]).read_text(encoding="utf-8")
     assert _LORE_SENTENCE in lore_src
 
@@ -211,3 +218,72 @@ def test_world_info_imports_and_card_regex_does_not_run(tmp_path, monkeypatch):
         blob = json.dumps(raw)
         assert "regex_scripts" in blob
         assert _REGEX_REPLACE in blob
+
+
+def test_scan_counts_presets_scripts_and_swipes_without_applying(tmp_path):
+    root = tmp_path / "user"
+    (root / "chats" / "nyx").mkdir(parents=True)
+    (root / "worlds").mkdir()
+    (root / "instruct").mkdir()
+    (root / "context").mkdir()
+    (root / "groups").mkdir()
+    (root / "extensions" / "demo-plugin").mkdir(parents=True)
+    (root / "instruct" / "alpaca.json").write_text('{"name":"Alpaca"}', encoding="utf-8")
+    (root / "context" / "story.json").write_text('{"name":"Story"}', encoding="utf-8")
+    (root / "context" / "chat.json").write_text('{"name":"Chat"}', encoding="utf-8")
+    (root / "groups" / "party.json").write_text('{"name":"Party"}', encoding="utf-8")
+    (root / "settings.json").write_text(
+        json.dumps(
+            {
+                "extension_settings": {
+                    "regex": [
+                        {"scriptName": "swap", "findRegex": "FIND_ME", "replaceString": "NOPE"},
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "worlds" / "gate.json").write_text(
+        json.dumps(
+            {
+                "name": "Gate",
+                "entries": {
+                    "0": {
+                        "uid": 0,
+                        "key": ["gate"],
+                        "content": "A rumor.",
+                        "automationId": "do-not-run-this",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "chats" / "nyx" / "alley.jsonl").write_text(
+        "\n".join(
+            [
+                '{"user_name":"Sam","character_name":"Nyx"}',
+                '{"name":"Nyx","is_user":false,"mes":"Hi","swipes":["Hi","Hello","Hey"]}',
+            ]
+        ),
+        encoding="utf-8",
+    )
+    preview = scan_st_folder(str(root))
+    assert preview["omitted"]["instruct_presets"] == 1
+    assert preview["omitted"]["context_presets"] == 2
+    assert preview["omitted"]["regex_scripts"] == 1
+    assert preview["omitted"]["world_info_scripts"] == 1
+    assert preview["omitted"]["swipe_alternatives"] == 2
+    assert preview["omitted"]["extensions"] == 1
+    assert preview["omitted"]["groups"] == 1
+    text = "\n".join(preview["left_behind"])
+    assert "instruct preset" in text
+    assert "context preset" in text
+    assert "regex script" in text
+    assert "World Info script" in text
+    assert "swipe alternative" in text
+    assert "They do not run here." in text
+    assert "inventory" in text
+    assert "NOPE" not in text
+    assert not (tmp_path / "library").exists()

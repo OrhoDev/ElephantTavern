@@ -19,6 +19,9 @@ LOSS_NOTES = (
     "Extensions are not copied into the library."
 )
 
+# Inventory only. These counts never execute presets, regex, or scripts.
+_SCRIPT_KEYS = ("automationId", "automation_id", "script", "stscript")
+
 MAX_SCAN_FILES = 4000
 COLLISION_SKIP = "skip"
 COLLISION_RENAME = "rename"
@@ -110,13 +113,251 @@ def _looks_like_user_data(p: Path) -> bool:
     )
 
 
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def left_behind_lines(omitted: Dict[str, int], *, chat_count: int) -> List[str]:
+    """Plain sentences for the import screen. Counts are evidence; the last lines are the rule."""
+    lines: List[str] = []
+    n = int(omitted.get("instruct_presets") or 0)
+    if n:
+        lines.append(f"{_plural(n, 'instruct preset', 'instruct presets')} stayed in the folder. They do not run.")
+    n = int(omitted.get("context_presets") or 0)
+    if n:
+        lines.append(f"{_plural(n, 'context preset', 'context presets')} stayed in the folder. They do not run.")
+    n = int(omitted.get("regex_scripts") or 0)
+    if n:
+        lines.append(f"{_plural(n, 'regex script', 'regex scripts')} stayed behind. They do not run.")
+    n = int(omitted.get("world_info_scripts") or 0)
+    if n:
+        lines.append(
+            f"{_plural(n, 'World Info script', 'World Info scripts')} stayed behind. "
+            "Lore text can come across. The scripts do not run."
+        )
+    n = int(omitted.get("swipe_alternatives") or 0)
+    if n and chat_count:
+        lines.append(
+            f"{_plural(n, 'swipe alternative', 'swipe alternatives')} stayed in the chat files. "
+            "Only the shown line is imported."
+        )
+    elif n:
+        lines.append(
+            f"{_plural(n, 'swipe alternative', 'swipe alternatives')} stayed in the chat files."
+        )
+    n = int(omitted.get("extensions") or 0)
+    if n:
+        lines.append(
+            f"{_plural(n, 'extension', 'extensions')} stayed in the folder. "
+            "They are not copied and do not run."
+        )
+    n = int(omitted.get("groups") or 0)
+    if n:
+        lines.append(f"{_plural(n, 'group chat', 'group chats')} stayed behind.")
+    lines.append(
+        "Regex, instruct presets, context presets, World Info scripts, swipe history, and extensions "
+        "stay in SillyTavern. They do not run here."
+    )
+    if chat_count:
+        lines.append("Chat text stays in the log. It does not set inventory, health, or location.")
+    return lines
+
+
+def _count_preset_files(folder: Path) -> int:
+    if not folder.is_dir():
+        return 0
+    return sum(1 for path in folder.glob("*.json") if path.is_file())
+
+
+def _count_extension_dirs(root: Path) -> int:
+    folder = root / "extensions"
+    if not folder.is_dir():
+        return 0
+    n = 0
+    try:
+        children = list(folder.iterdir())
+    except OSError:
+        return 0
+    for path in children:
+        if path.is_dir() and path.name not in {"node_modules", ".git"}:
+            n += 1
+    return n
+
+
+def _count_group_files(root: Path) -> int:
+    folder = root / "groups"
+    if not folder.is_dir():
+        return 0
+    return sum(1 for path in folder.glob("*.json") if path.is_file())
+
+
+def _regex_script_count_in_obj(data: Any) -> int:
+    if not isinstance(data, dict):
+        return 0
+    blobs = [data]
+    inner = data.get("data")
+    if isinstance(inner, dict):
+        blobs.append(inner)
+    n = 0
+    for blob in blobs:
+        exts = blob.get("extensions")
+        if not isinstance(exts, dict):
+            continue
+        scripts = exts.get("regex_scripts")
+        if isinstance(scripts, list):
+            n += sum(1 for row in scripts if isinstance(row, dict))
+    return n
+
+
+def _regex_in_settings(path: Path) -> int:
+    if not path.is_file():
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return 0
+    if not isinstance(data, dict):
+        return 0
+    n = 0
+    buckets = []
+    ext = data.get("extension_settings")
+    if isinstance(ext, dict):
+        buckets.append(ext.get("regex"))
+        buckets.append(ext.get("regex_scripts"))
+    buckets.append(data.get("regex"))
+    buckets.append(data.get("regex_scripts"))
+    for rows in buckets:
+        if isinstance(rows, list):
+            n += sum(1 for row in rows if isinstance(row, dict))
+    return n
+
+
+def _count_regex_files(folder: Path) -> int:
+    if not folder.is_dir():
+        return 0
+    n = 0
+    for path in folder.glob("*.json"):
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            n += 1
+            continue
+        if isinstance(data, list):
+            n += sum(1 for row in data if isinstance(row, dict)) or 1
+            continue
+        if isinstance(data, dict):
+            counted = _regex_script_count_in_obj(data)
+            if counted:
+                n += counted
+                continue
+            rows = data.get("regex") if isinstance(data.get("regex"), list) else data.get("regex_scripts")
+            if isinstance(rows, list):
+                n += sum(1 for row in rows if isinstance(row, dict)) or 1
+                continue
+            if data.get("findRegex") or data.get("scriptName"):
+                n += 1
+                continue
+        n += 1
+    return n
+
+
+def _regex_on_card_path(path: Path) -> int:
+    if path.suffix.lower() == ".json":
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return 0
+        return _regex_script_count_in_obj(data)
+    if path.suffix.lower() != ".png":
+        return 0
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return 0
+    if not raw.startswith(PNG_SIGNATURE):
+        return 0
+    try:
+        from engine.studio.studio_character_import import extract_chara_from_png
+
+        data = extract_chara_from_png(raw)
+    except Exception:
+        return 0
+    return _regex_script_count_in_obj(data)
+
+
+def _entry_has_unimported_script(ent: Dict[str, Any]) -> bool:
+    for key in _SCRIPT_KEYS:
+        val = ent.get(key)
+        if isinstance(val, str) and val.strip():
+            return True
+    triggers = ent.get("triggers")
+    if isinstance(triggers, list) and any(triggers):
+        return True
+    exts = ent.get("extensions")
+    if isinstance(exts, dict):
+        for key in _SCRIPT_KEYS:
+            val = exts.get(key)
+            if isinstance(val, str) and val.strip():
+                return True
+        nested = exts.get("triggers")
+        if isinstance(nested, list) and any(nested):
+            return True
+    return False
+
+
+def _raw_wi_rows(data: Dict[str, Any]) -> List[Any]:
+    raw = data.get("entries")
+    if isinstance(raw, dict):
+        return list(raw.values())
+    if isinstance(raw, list):
+        return raw
+    return []
+
+
+def _wi_script_count(data: Dict[str, Any]) -> int:
+    return sum(1 for ent in _raw_wi_rows(data) if isinstance(ent, dict) and _entry_has_unimported_script(ent))
+
+
+def _swipe_extra(obj: Dict[str, Any]) -> int:
+    swipes = obj.get("swipes")
+    if isinstance(swipes, list) and len(swipes) > 1:
+        return len(swipes) - 1
+    return 0
+
+
+def _omitted_counts(
+    root: Path,
+    *,
+    card_regex: int,
+    swipe_alternatives: int,
+    world_info_scripts: int,
+) -> Dict[str, int]:
+    return {
+        "instruct_presets": _count_preset_files(root / "instruct"),
+        "context_presets": _count_preset_files(root / "context"),
+        "regex_scripts": int(card_regex) + _regex_in_settings(root / "settings.json") + _count_regex_files(root / "regex"),
+        "world_info_scripts": int(world_info_scripts),
+        "swipe_alternatives": int(swipe_alternatives),
+        "extensions": _count_extension_dirs(root),
+        "groups": _count_group_files(root),
+    }
+
+
 def scan_st_folder(path: str) -> Dict[str, Any]:
     """Dry-run inventory. Does not write library, sessions, or GAME_SESSION."""
     root = resolve_st_user_root(path)
-    cards = _scan_cards(root)
-    chats = _scan_chats(root)
-    lorebooks = _scan_worlds(root)
+    cards, card_regex = _scan_cards(root)
+    chats, swipe_n = _scan_chats(root)
+    lorebooks, wi_scripts = _scan_worlds(root)
     personas = _scan_personas(root)
+    omitted = _omitted_counts(
+        root,
+        card_regex=card_regex,
+        swipe_alternatives=swipe_n,
+        world_info_scripts=wi_scripts,
+    )
     return {
         "root": str(root),
         "cards": cards,
@@ -129,6 +370,8 @@ def scan_st_folder(path: str) -> Dict[str, Any]:
             "lorebooks": len(lorebooks),
             "personas": len(personas),
         },
+        "omitted": omitted,
+        "left_behind": left_behind_lines(omitted, chat_count=len(chats)),
         "loss": LOSS_NOTES,
     }
 
@@ -224,6 +467,11 @@ def import_st_folder(
         "personas": imported_personas,
         "skipped": skipped,
         "warnings": _unique(warnings),
+        "omitted": preview.get("omitted") or {},
+        "left_behind": left_behind_lines(
+            preview.get("omitted") or {},
+            chat_count=len(imported_chats) if include_chats else 0,
+        ),
         "loss": LOSS_NOTES,
         "counts": {
             "cards": len(imported_cards),
@@ -235,13 +483,15 @@ def import_st_folder(
     }
 
 
-def _scan_cards(root: Path) -> List[Dict[str, Any]]:
+def _scan_cards(root: Path) -> Tuple[List[Dict[str, Any]], int]:
     chars = root / "characters"
     if not chars.is_dir():
-        return []
+        return [], 0
     out: List[Dict[str, Any]] = []
+    regex_n = 0
     for path in _iter_files(chars, _CARD_SUFFIXES):
         name, kind = _card_label(path)
+        regex_n += _regex_on_card_path(path)
         out.append(
             {
                 "path": str(path),
@@ -252,17 +502,19 @@ def _scan_cards(root: Path) -> List[Dict[str, Any]]:
         )
         if len(out) >= MAX_SCAN_FILES:
             break
-    return out
+    return out, regex_n
 
 
-def _scan_chats(root: Path) -> List[Dict[str, Any]]:
+def _scan_chats(root: Path) -> Tuple[List[Dict[str, Any]], int]:
     chats_dir = root / "chats"
     if not chats_dir.is_dir():
-        return []
+        return [], 0
     out: List[Dict[str, Any]] = []
+    swipes = 0
     for path in _iter_files(chats_dir, {".jsonl"}):
         folder = path.parent.name if path.parent != chats_dir else ""
-        title, n_msg = _jsonl_preview(path)
+        title, n_msg, swipe_n = _jsonl_preview(path)
+        swipes += swipe_n
         out.append(
             {
                 "path": str(path),
@@ -273,18 +525,20 @@ def _scan_chats(root: Path) -> List[Dict[str, Any]]:
         )
         if len(out) >= MAX_SCAN_FILES:
             break
-    return out
+    return out, swipes
 
 
-def _scan_worlds(root: Path) -> List[Dict[str, Any]]:
+def _scan_worlds(root: Path) -> Tuple[List[Dict[str, Any]], int]:
     worlds = root / "worlds"
     extra = root / "worldInfo"
     out: List[Dict[str, Any]] = []
+    scripts = 0
     for base in (worlds, extra):
         if not base.is_dir():
             continue
         for path in _iter_files(base, {".json"}):
-            label, n = _wi_preview(path)
+            label, n, script_n = _wi_preview(path)
+            scripts += script_n
             if n <= 0:
                 continue
             out.append(
@@ -295,8 +549,8 @@ def _scan_worlds(root: Path) -> List[Dict[str, Any]]:
                 }
             )
             if len(out) >= MAX_SCAN_FILES:
-                return out
-    return out
+                return out, scripts
+    return out, scripts
 
 
 def _scan_personas(root: Path) -> List[Dict[str, Any]]:
@@ -392,41 +646,55 @@ def _json_name(path: Path) -> str:
     return str((inner or {}).get("name") or data.get("name") or "").strip()
 
 
-def _jsonl_preview(path: Path) -> Tuple[str, int]:
+def _jsonl_preview(path: Path) -> Tuple[str, int, int]:
     title = path.stem
     n_msg = 0
+    swipes = 0
     try:
         with path.open("r", encoding="utf-8-sig", errors="replace") as f:
             first = f.readline()
             rest = 0
-            for _ in f:
+            capped = False
+            for line in f:
                 rest += 1
                 if rest > 20000:
+                    capped = True
                     break
+                try:
+                    obj = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    swipes += _swipe_extra(obj)
+            if capped:
+                rest = 20000
         n_msg = rest
         try:
             header = json.loads(first)
             if isinstance(header, dict):
-                title = str(header.get("character_name") or header.get("chat_metadata", {}).get("note") or title)
+                meta = header.get("chat_metadata")
+                note = meta.get("note") if isinstance(meta, dict) else ""
+                title = str(header.get("character_name") or note or title)
         except json.JSONDecodeError:
             n_msg = rest + (1 if first.strip() else 0)
     except OSError:
         pass
-    return title, n_msg
+    return title, n_msg, swipes
 
 
-def _wi_preview(path: Path) -> Tuple[str, int]:
+def _wi_preview(path: Path) -> Tuple[str, int, int]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return "", 0
+        return "", 0, 0
     if not isinstance(data, dict):
-        return "", 0
+        return "", 0, 0
+    scripts = _wi_script_count(data)
     if data.get("first_mes") or data.get("spec") in {"chara_card_v2", "chara_card_v3"}:
-        return "", 0
+        return "", 0, scripts
     entries = _wi_entries(data)
     name = str(data.get("name") or data.get("description") or path.stem).strip()
-    return name, len(entries)
+    return name, len(entries), scripts
 
 
 def _wi_entries(data: Dict[str, Any]) -> List[Dict[str, Any]]:
