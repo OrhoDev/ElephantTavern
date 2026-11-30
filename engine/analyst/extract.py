@@ -34,6 +34,64 @@ ANALYST_ATTRIBUTE_KEYS = (
 )
 
 
+_BOND_KEY = re.compile(r"^[A-Za-z0-9_-]+$")
+_NOT_A_BOND = frozenset({
+    "label", "material", "alias", "name", "status", "mood", "form",
+    "condition", "conditions", "location", "inventory", "knowledge",
+    "resources", "note", "notes", "description", "text", "value",
+})
+
+
+def _known_display_name(raw: Any, known_display: Dict[str, str]) -> Optional[str]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    return known_display.get(text.lower())
+
+
+def _relation_from_bond_attribute(
+    row: Dict[str, Any],
+    known_display: Dict[str, str],
+) -> Optional[Dict[str, Any]]:
+    """A disallowed attribute that names two roster people is a relation.
+
+    The key is the predicate. ``new_value`` is the other person. A phrase,
+    a boolean, or an invented inventory slug stays dropped.
+    """
+    key = str(row.get("attribute") or "").strip()
+    predicate = ""
+    lower = key.lower()
+    if _BOND_KEY.match(key):
+        predicate = key
+    else:
+        for prefix in ("relationship.", "relation."):
+            if lower.startswith(prefix):
+                rest = key[len(prefix):]
+                if rest and _BOND_KEY.match(rest):
+                    predicate = rest
+                break
+    if not predicate or predicate.lower() in _NOT_A_BOND:
+        return None
+    subject = _known_display_name(row.get("entity"), known_display)
+    other = row.get("new_value")
+    if not isinstance(other, str):
+        return None
+    obj = _known_display_name(other, known_display)
+    if not subject or not obj or subject.lower() == obj.lower():
+        return None
+    try:
+        confidence = float(row.get("confidence") if row.get("confidence") is not None else 1.0)
+    except (TypeError, ValueError):
+        confidence = 1.0
+    return {
+        "type": "relation",
+        "subject": subject,
+        "predicate": predicate,
+        "object": obj,
+        "confidence": confidence,
+    }
+
+
 def parse_analyst_extraction(
     response: str,
     known_entities: Optional[List[str]] = None,
@@ -78,9 +136,12 @@ def parse_analyst_extraction(
     if not isinstance(changes, list):
         return _empty()
 
-    known = frozenset(
-        str(n).strip().lower() for n in (known_entities or []) if str(n or "").strip()
-    )
+    known_display: Dict[str, str] = {}
+    for raw_name in known_entities or []:
+        text = str(raw_name or "").strip()
+        if text:
+            known_display.setdefault(text.lower(), text)
+    known = frozenset(known_display)
 
     parsed: List[Dict[str, Any]] = []
     for item in changes:
@@ -127,6 +188,15 @@ def parse_analyst_extraction(
         ):
             _drop("placeholder_entity", norm)
             continue
+        if norm.get("type") == "secret_invent":
+            about = str(norm.get("about") or "").strip()
+            audience_names = norm.get("audiences") if isinstance(norm.get("audiences"), list) else []
+            if about.lower() != "world" and _contains_placeholder_entity(about, known=known):
+                _drop("placeholder_entity", norm)
+                continue
+            if _contains_placeholder_entity(*audience_names, known=known):
+                _drop("placeholder_entity", norm)
+                continue
         validated = _validate_change_item(norm)
         if validated is None:
             _drop("validate_failed", norm)
@@ -149,6 +219,12 @@ def parse_analyst_extraction(
                 _drop("social_player_mood", row)
                 continue
             if not is_allowed_analyst_attribute(attr_key):
+                relation = _relation_from_bond_attribute(row, known_display)
+                if relation is not None:
+                    rel_val = _validate_change_item(relation)
+                    if rel_val is not None:
+                        parsed.append(rel_val.model_dump())
+                        continue
                 _drop("disallowed_attribute", row)
                 continue
             if attr_key.lower().startswith("knowledge.") and context:
@@ -298,6 +374,46 @@ def material_empty_retry_feedback(material: Optional[Dict[str, Any]]) -> str:
         "(inventory change, new/moved relation, "
         "location.current for a macro-site move, or time_skip with band). "
         "No milestones for arrivals, parties, or mild tension."
+    )
+
+
+def _relation_step_rule(extract_context: Optional[Dict[str, Any]]) -> str:
+    from engine.relation_steps import quiet_below_from_context
+
+    line = quiet_below_from_context(extract_context)
+    return (
+        "RELATION STEPS: if a pair already has a tie, a different predicate replaces it. "
+        "A hostile tie (hate, enemy, rival, or fear) may become neutral only when its strength "
+        f"is below {line:.2f}. "
+        "Until then, keep that hostile word and lower the strength if it cooled. "
+        "Any other existing tie may take the new word you propose. "
+        "Do not invent a long-term bond for a pair with no tie.\n"
+    )
+
+
+def _witnessed_prompt_block(extract_context: Optional[Dict[str, Any]]) -> str:
+    """Recent off-screen beats. The model may propose a new label. Python checks it."""
+    if not isinstance(extract_context, dict):
+        return ""
+    try:
+        from engine.memory.identity import resolve_memory_event_id
+        from engine.world_events.recall import recent_world_events
+
+        session_id = resolve_memory_event_id(extract_context)
+        rows = recent_world_events(int(session_id), limit=2) if session_id else []
+    except Exception:
+        return ""
+    lines: List[str] = []
+    for row in rows or []:
+        content = " ".join(str((row or {}).get("content") or "").split())
+        if content:
+            lines.append(f"- {content}")
+    if not lines:
+        return ""
+    return (
+        "WITNESSED BEATS (a proposal may rename an existing tie; do not add a person or a wound):\n"
+        + "\n".join(lines)
+        + "\n"
     )
 
 
@@ -487,10 +603,21 @@ def build_extractor_prompt(
             mood_rule = f"{mood_rule}\n{addon.strip()}"
         example_note = ""
 
+    ledger_hint = ""
+    if isinstance(extract_context, dict) and str(extract_context.get("_ledger_callback") or "").strip():
+        ledger_hint = (
+            "\nNARRATOR LEDGER missed part of this turn. "
+            "A spoken bond between two roster names is a relation: subject, one predicate word, object. "
+            "If the named party is not on the roster, emit knowledge.<predicate> on the subject "
+            "with that party as the value. Do not point the bond at someone else in the scene. "
+            "Do not invent inventory.<id> from a phrase.\n"
+        )
+
     relations_block = _active_relations_prompt_block(extract_context)
     from engine.story_objects import analyst_card_hint
 
-    relations_block = relations_block + analyst_card_hint(extract_context)
+    relations_block = relations_block + _relation_step_rule(extract_context) + analyst_card_hint(extract_context)
+    witnessed_hint = _witnessed_prompt_block(extract_context)
     travel_hint = _travel_already_applied_hint(extract_context)
     vitals_hint = ""
     committed = (
@@ -515,7 +642,7 @@ Names from the roster or this turn. Never TargetNPC or Player. Empty when nothin
 Known Schema:
 {schema_info}
 Message: {message}
-{travel_hint}{vitals_hint}{intent_block}{retry_block}
+{ledger_hint}{witnessed_hint}{travel_hint}{vitals_hint}{intent_block}{retry_block}
 {example_note}"""
 
     from engine.model_context import fit_task_user_prompt
@@ -627,7 +754,9 @@ def run_extractor(
         except Exception:
             pass
         if str(os.environ.get("ANALYST_LOG_RAW") or "").strip() in ("1", "true", "yes"):
-            raw = str(response or "")
+            from engine.secrets import redact_invent_bodies_in_text
+
+            raw = redact_invent_bodies_in_text(str(response or ""))
             extract_debug["raw_response_preview"] = raw[:8000]
     if not parsed:
         if parse_kind == "invalid_json":

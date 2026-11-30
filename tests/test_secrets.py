@@ -13,10 +13,13 @@ from engine.memory.replay import (
 )
 from engine.secrets import (
     SECRET_DISCOVERIES_KEY,
+    SESSION_SECRETS_KEY,
     discoveries_from_context,
     intent_secret_lines_for_npc,
     narrator_secret_lines,
     record_discovery,
+    session_secrets,
+    store_invented_secret,
     visible_secrets_for_client,
 )
 from engine.state_manager import StateManager
@@ -303,3 +306,330 @@ def test_save_and_load_world_secrets(tmp_path, monkeypatch):
     loaded = load_secrets(world_id)
     assert loaded[0]["body"] == KITCHEN_BODY
     assert (world_dir / "secrets.json").is_file()
+
+
+INVENTED_BODY = "KIM_PAWNED_THE_BASS_FOR_RENT_MONEY"
+
+
+def _empty_sm():
+    return type(
+        "SM",
+        (),
+        {
+            "secrets": [],
+            "characters": {},
+            "world_name": "standalone",
+            "config": {},
+            "items_catalog": {},
+            "techniques": {},
+            "world_rules": {},
+        },
+    )()
+
+
+def _run_analyst(ctx, payload, monkeypatch, message="Kim keeps something back."):
+    from engine.analyst import execute_analyst_pipeline
+
+    ctx["memory_session_id"] = "test_session_secrets"
+    ctx["_dpr_mode"] = "social"
+
+    def ask_fn(prompt, system="", **kw):
+        if "durable world-state" in prompt or "Extract durable" in prompt:
+            return payload, 0, 0, ""
+        return '{"validations":[]}', 0, 0, ""
+
+    def _fake_eid(name, world_id=None):
+        low = str(name or "").strip().lower()
+        if low == "joh":
+            return 9
+        if low == "kim pine":
+            return 11
+        if low == "garage":
+            return 10
+        return None
+
+    monkeypatch.setattr("engine.memory_store.get_entity_id_by_name", _fake_eid)
+    monkeypatch.setenv("ANALYST_LOG_RAW", "1")
+    return execute_analyst_pipeline(message, ctx, ask_fn, persist_changes=False)
+
+
+def test_session_secret_stays_hidden_until_discover(monkeypatch):
+    sm = _sm_with_secret(["Kim Pine"])
+    ctx, kim, _maki, joh = _cast(sm)
+    authored_before = list(sm.secrets)
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "secret_invent",
+                    "about": "Kim Pine",
+                    "body": INVENTED_BODY,
+                    "audiences": ["Kim Pine"],
+                    "confidence": 0.91,
+                }
+            ]
+        }
+    )
+    out = _run_analyst(ctx, payload, monkeypatch)
+    assert out.get("status") == "success"
+    committed = [e for e in out.get("extractions") or [] if e.get("committed")]
+    invented = next(e for e in committed if e.get("type") == "secret_invent")
+    sid = str(invented.get("secret_id") or "")
+    assert sid.startswith("sess_")
+    assert sid != "kitchen"
+    assert "body" not in invented
+    blob = json.dumps(out)
+    assert INVENTED_BODY not in blob
+    assert sm.secrets == authored_before
+
+    stored = session_secrets(ctx)
+    assert len(stored) == 1
+    assert stored[0]["id"] == sid
+    assert stored[0]["about"] == "Kim Pine"
+    assert stored[0]["audiences"] == ["Kim Pine"]
+    assert stored[0]["body"] == INVENTED_BODY
+
+    hidden = narrator_secret_lines(ctx)
+    assert INVENTED_BODY not in hidden
+    assert KITCHEN_BODY not in hidden
+    assert "Kim Pine knows a private fact" in hidden
+    assert INVENTED_BODY in intent_secret_lines_for_npc(ctx, kim)
+    assert INVENTED_BODY not in intent_secret_lines_for_npc(ctx, _maki)
+    assert visible_secrets_for_client(ctx, joh) == []
+    assert visible_secrets_for_client(ctx, kim) == []
+
+    from engine.systems_view import project_play_systems
+
+    projection = str(project_play_systems(ctx, {}))
+    assert INVENTED_BODY not in projection
+
+    from api.play_runtime import public_turn_payload
+
+    payload_out = public_turn_payload(
+        {
+            "diagnostics": {"analyst_pipeline": out, "narration_prompt": f"leak {INVENTED_BODY}"},
+            "narration_prompt": INVENTED_BODY,
+        }
+    )
+    assert INVENTED_BODY not in json.dumps(payload_out)
+
+    from engine.analyst.epistemic_context import (
+        authored_secret_catalog,
+        build_secrets_prompt_block,
+    )
+
+    catalog = authored_secret_catalog(ctx)
+    assert all(INVENTED_BODY not in json.dumps(row) for row in catalog)
+    token = next(row["token"] for row in catalog if row["id"] == sid)
+    assert token == "s2"
+    block = build_secrets_prompt_block(ctx)
+    assert INVENTED_BODY not in block
+    assert sid not in block
+
+    revealed = _run_analyst(
+        ctx,
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_discover",
+                        "entity": "Joh",
+                        "secret_id": token,
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        monkeypatch,
+        message="Kim tells Joh the thing she had been keeping.",
+    )
+    assert revealed.get("status") == "success"
+    assert "Joh" in discoveries_from_context(ctx).get(sid, [])
+    shown = narrator_secret_lines(ctx)
+    assert INVENTED_BODY in shown
+    assert KITCHEN_BODY not in shown
+    visible = visible_secrets_for_client(ctx, joh)
+    assert any(row["body"] == INVENTED_BODY for row in visible)
+
+
+def test_narration_alone_does_not_invent_a_secret(monkeypatch):
+    sm = _empty_sm()
+    ctx, *_ = _cast(sm)
+    out = _run_analyst(
+        ctx,
+        '{"changes":[]}',
+        monkeypatch,
+        message=f"The narration says {INVENTED_BODY} in passing.",
+    )
+    assert out.get("status") == "skipped"
+    assert session_secrets(ctx) == []
+    assert SESSION_SECRETS_KEY not in ctx
+
+
+def test_player_backstory_is_not_a_session_secret(monkeypatch):
+    sm = _empty_sm()
+    ctx, *_ = _cast(sm)
+    out = _run_analyst(
+        ctx,
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "Joh",
+                        "body": "Joh used to fence stolen basses at the docks",
+                        "audiences": ["Joh"],
+                        "confidence": 0.95,
+                    }
+                ]
+            }
+        ),
+        monkeypatch,
+    )
+    rows = out.get("extractions") or []
+    assert rows and rows[0].get("committed") is False
+    assert rows[0].get("flag") == "player_subject"
+    assert INVENTED_BODY not in json.dumps(out)
+    assert "fence stolen basses" not in json.dumps(out)
+    assert session_secrets(ctx) == []
+
+    rejected = store_invented_secret(
+        ctx,
+        body="Joh used to fence stolen basses at the docks",
+        about="Kim Pine",
+        audiences=["Kim Pine"],
+    )
+    assert rejected["ok"] is False
+    assert rejected["flag"] == "player_subject"
+
+
+def test_session_secret_cap_and_disclose_reveal():
+    sm = _empty_sm()
+    ctx, kim, _maki, _joh = _cast(sm)
+    bodies = [
+        "The garage safe code is north wall",
+        "Kim keeps a second snare under the amp",
+        "The landlord changed the lock last Tuesday",
+    ]
+    for body in bodies:
+        stored = store_invented_secret(ctx, body=body, about="Kim Pine", audiences=["Kim Pine"])
+        assert stored["ok"] is True
+        assert str(stored["id"]).startswith("sess_")
+    fourth = store_invented_secret(
+        ctx,
+        body="A fourth fact about the alley behind the garage",
+        about="world",
+        audiences=["Kim Pine"],
+    )
+    assert fourth == {"ok": False, "flag": "session_secret_cap"}
+    assert len(session_secrets(ctx)) == 3
+    assert "fourth fact" not in narrator_secret_lines(ctx)
+
+    from engine.analyst.epistemic_context import authored_secret_catalog
+    from engine.secrets import apply_intent_discloses
+
+    first_id = session_secrets(ctx)[0]["id"]
+    token = next(row["token"] for row in authored_secret_catalog(ctx) if row["id"] == first_id)
+    assert token == "s1"
+    assert "north wall" not in narrator_secret_lines(ctx)
+    unlocked = apply_intent_discloses(
+        ctx,
+        {
+            "actions": [
+                {
+                    "actor_id": "kim",
+                    "actor_name": "Kim Pine",
+                    "action": "leans in",
+                    "beat": "tells him",
+                    "disclose": token,
+                }
+            ]
+        },
+    )
+    assert unlocked == [first_id]
+    assert "north wall" in narrator_secret_lines(ctx)
+    assert "north wall" not in intent_secret_lines_for_npc(ctx, _maki)
+
+
+def test_rewind_drops_and_restores_session_secrets():
+    sm = _empty_sm()
+    ctx, *_ = _cast(sm)
+    before = materialize_checkpoint_state(ctx)
+    stored = store_invented_secret(
+        ctx,
+        body=INVENTED_BODY,
+        about="Kim Pine",
+        audiences=["Kim Pine"],
+    )
+    assert stored["ok"] is True
+    after = materialize_checkpoint_state(ctx)
+    record_discovery(ctx, stored["id"], "Joh")
+    assert "Joh" in discoveries_from_context(ctx)[stored["id"]]
+    load_checkpoint_into_context(after, ctx)
+    assert session_secrets(ctx)[0]["body"] == INVENTED_BODY
+    assert discoveries_from_context(ctx).get(stored["id"]) in (None, [])
+    assert INVENTED_BODY not in narrator_secret_lines(ctx)
+    load_checkpoint_into_context(before, ctx)
+    assert SESSION_SECRETS_KEY not in ctx
+    assert session_secrets(ctx) == []
+
+
+def test_roster_merge_publishes_session_secrets():
+    from engine.roster_merge import merge_character_roster_from_snapshot
+
+    sm = _empty_sm()
+    live, kim, _maki, joh = _cast(sm)
+    snap = {
+        "characters": [joh, kim],
+        SESSION_SECRETS_KEY: [
+            {
+                "id": "sess_mergecase01",
+                "body": INVENTED_BODY,
+                "audiences": ["Kim Pine"],
+                "about": "Kim Pine",
+            }
+        ],
+    }
+    assert merge_character_roster_from_snapshot(live, snap) is True
+    assert session_secrets(live)[0]["id"] == "sess_mergecase01"
+    assert INVENTED_BODY not in narrator_secret_lines(live)
+
+
+def test_narrator_prompt_hides_session_secret_body():
+    sm = _empty_sm()
+    real_sm = StateManager(world_name="standalone")
+    real_sm.secrets = []
+    player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
+    npc = {
+        "name": "Kim Pine",
+        "example_dialogue": "Whatever.",
+        "speech_style": "Dry.",
+        "personality": "Dry.",
+        "goals": [],
+        "enemies": [],
+        "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
+    }
+    play = create_context(
+        state_manager=real_sm,
+        characters=[player, npc],
+        user_character="joh",
+        scene="Garage",
+        mode="api",
+    )
+    play["chat_mode"] = "character_dm"
+    play["characters"] = [player, npc]
+    stored = store_invented_secret(
+        play,
+        body=INVENTED_BODY,
+        about="Kim Pine",
+        audiences=["Kim Pine"],
+    )
+    assert stored["created"] is True
+    prompt = build_prompt(play, "Hey Kim", npc_decisions="- Kim Pine: DO nods | BEAT dry | AT Joh")
+    assert INVENTED_BODY not in prompt
+    assert "Guarded secrets" in prompt
+    assert "Kim Pine knows a private fact" in prompt
+    from engine.private_knowledge import holder_private_text, narrator_private_knowledge
+
+    assert INVENTED_BODY in holder_private_text(play, npc)
+    assert INVENTED_BODY not in narrator_private_knowledge(play)

@@ -24,6 +24,7 @@ OP_MILESTONE = "milestone"
 OP_ITINERARY = "itinerary"
 OP_COMPLETE_AGENDA = "complete_agenda"
 OP_SECRET_DISCOVER = "secret_discover"
+OP_SECRET_INVENT = "secret_invent"
 OP_LORE_INVALIDATE = "lore_invalidate"
 OP_VITALS_DELTA = "vitals_delta"
 OP_COMBAT_STATE = "combat_state"
@@ -42,6 +43,7 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         OP_ITINERARY,
         OP_COMPLETE_AGENDA,
         OP_SECRET_DISCOVER,
+        OP_SECRET_INVENT,
         OP_LORE_INVALIDATE,
         OP_VITALS_DELTA,
         OP_COMBAT_STATE,
@@ -57,6 +59,7 @@ NON_LLM_VALIDATED_OP_TYPES: frozenset[str] = frozenset(
         OP_MILESTONE,
         OP_COMPLETE_AGENDA,
         OP_SECRET_DISCOVER,
+        OP_SECRET_INVENT,
         OP_LORE_INVALIDATE,
         OP_COMBAT_STATE,
         OP_SPAWN_ENTITY,

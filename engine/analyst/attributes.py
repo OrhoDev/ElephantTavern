@@ -104,6 +104,7 @@ MAX_ATTRIBUTE_CHANGES_PER_TURN = 4
 MAX_RELATION_CHANGES_PER_TURN = 2
 MAX_MILESTONE_CHANGES_PER_TURN = 1
 MAX_SECRET_DISCOVER_CHANGES_PER_TURN = 1
+MAX_SECRET_INVENT_CHANGES_PER_TURN = 1
 MAX_COMPLETE_AGENDA_CHANGES_PER_TURN = 2
 MAX_ITINERARY_CHANGES_PER_TURN = 2
 MAX_VITALS_DELTAS_PER_TURN = 2
@@ -465,6 +466,7 @@ def split_capped_extractions(
         ([c for c in changes if c.get("type") == "itinerary"], MAX_ITINERARY_CHANGES_PER_TURN),
         ([c for c in changes if c.get("type") == "milestone"], MAX_MILESTONE_CHANGES_PER_TURN),
         ([c for c in changes if c.get("type") == "secret_discover"], MAX_SECRET_DISCOVER_CHANGES_PER_TURN),
+        ([c for c in changes if c.get("type") == "secret_invent"], MAX_SECRET_INVENT_CHANGES_PER_TURN),
         ([c for c in changes if c.get("type") == "lore_invalidate"], MAX_MILESTONE_CHANGES_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "vitals_delta"]), MAX_VITALS_DELTAS_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "relation"]), MAX_RELATION_CHANGES_PER_TURN),

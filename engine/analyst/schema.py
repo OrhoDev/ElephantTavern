@@ -36,6 +36,7 @@ _CHANGE_TYPES: List[str] = [
     "milestone",
     "complete_agenda",
     "secret_discover",
+    "secret_invent",
     "lore_invalidate",
     "vitals_delta",
     "combat_state",
@@ -113,6 +114,19 @@ _SECRET_DISCOVER_CHANGE: Dict[str, Any] = {
         "confidence": {"type": "number"},
     },
     "required": ["type", "entity", "secret_id", "confidence"],
+    "additionalProperties": False,
+}
+
+_SECRET_INVENT_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "secret_invent"},
+        "about": {"type": "string"},
+        "body": {"type": "string"},
+        "audiences": {"type": "array", "items": {"type": "string"}},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "about", "body", "confidence"],
     "additionalProperties": False,
 }
 
@@ -201,6 +215,7 @@ def _register_change_fragments() -> None:
         "milestone": _MILESTONE_CHANGE,
         "complete_agenda": _COMPLETE_AGENDA_CHANGE,
         "secret_discover": _SECRET_DISCOVER_CHANGE,
+        "secret_invent": _SECRET_INVENT_CHANGE,
         "lore_invalidate": _LORE_INVALIDATE_CHANGE,
         "vitals_delta": _VITALS_DELTA_CHANGE,
         "combat_state": _COMBAT_STATE_CHANGE,

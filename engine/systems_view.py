@@ -91,7 +91,7 @@ def _stage(ctx: dict, diag: dict) -> Dict[str, Any]:
 def _secrets_firewall(ctx: dict) -> List[Dict[str, Any]]:
     from engine.context.runtime import is_session_player
     from engine.secrets import (
-        authored_secrets,
+        live_secrets,
         character_is_audience,
         discoveries_from_context,
         effective_audiences,
@@ -102,7 +102,7 @@ def _secrets_firewall(ctx: dict) -> List[Dict[str, Any]]:
     player = session_player_character(ctx)
     discoveries = discoveries_from_context(ctx)
     out: List[Dict[str, Any]] = []
-    for secret in authored_secrets(ctx):
+    for secret in live_secrets(ctx):
         sid = str(secret.get("id") or "").strip()
         if not sid:
             continue

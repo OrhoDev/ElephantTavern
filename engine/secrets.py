@@ -2,14 +2,24 @@
 
 Witnesses mean who was on the roster. Secrets mean who is allowed to know a body
 of text. Session discoveries are a small ledger on context and rewind with checkpoints.
+
+Session-invented secrets live on ``context["_session_secrets"]``. They are not
+written back to ``worlds/<id>/secrets.json``. The same audience firewall applies:
+the shared narrator gets a hide-brief until the player is an audience.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any, Dict, Iterable, List, Optional
 
 SECRET_DISCOVERIES_KEY = "_secret_discoveries"
+SESSION_SECRETS_KEY = "_session_secrets"
+SESSION_SECRET_PREFIX = "sess_"
+MAX_LIVE_SESSION_SECRETS = 3
+_SESSION_BODY_MIN = 12
+_SESSION_BODY_MAX = 280
 WORLD_AUDIENCE = "world"
 
 
@@ -237,6 +247,251 @@ def authored_secrets(context: Optional[dict]) -> List[Dict[str, Any]]:
     return rows
 
 
+def session_secrets(context: Optional[dict]) -> List[Dict[str, Any]]:
+    """Invented secrets stored on this chat. Authored ids are ignored."""
+    if not isinstance(context, dict):
+        return []
+    raw = context.get(SESSION_SECRETS_KEY)
+    if not isinstance(raw, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in raw:
+        secret = normalize_secret(row)
+        if not secret:
+            continue
+        sid = str(secret.get("id") or "")
+        if not sid.lower().startswith(SESSION_SECRET_PREFIX):
+            continue
+        key = sid.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        about = str((row or {}).get("about") or "").strip() if isinstance(row, dict) else ""
+        if about:
+            secret["about"] = about
+        secret.pop("reveal", None)
+        out.append(secret)
+        if len(out) >= MAX_LIVE_SESSION_SECRETS:
+            break
+    return out
+
+
+def set_session_secrets(context: dict, rows: List[Dict[str, Any]]) -> None:
+    context[SESSION_SECRETS_KEY] = session_secrets({SESSION_SECRETS_KEY: list(rows or [])})
+
+
+def live_secrets(context: Optional[dict]) -> List[Dict[str, Any]]:
+    """Authored secrets plus this chat's invented ones. Authored ids win."""
+    rows = authored_secrets(context)
+    seen = {str(secret.get("id") or "").lower() for secret in rows}
+    for secret in session_secrets(context):
+        key = str(secret.get("id") or "").lower()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        rows.append(secret)
+    return rows
+
+
+def _clean_secret_body(raw: Any) -> str:
+    return " ".join(str(raw or "").split())
+
+
+def _is_player_character(context: dict, char: Optional[dict]) -> bool:
+    if not isinstance(char, dict):
+        return False
+    from engine.context.runtime import is_session_player
+
+    return bool(is_session_player(char, context))
+
+
+def _character_for_token(context: dict, token: str) -> Optional[dict]:
+    for char in context.get("characters") or []:
+        if isinstance(char, dict) and token_matches_character(token, char):
+            return char
+    return None
+
+
+def _is_player_token(context: dict, token: str) -> bool:
+    raw = normalize_audience_token(token)
+    if not raw:
+        return False
+    if raw.lower() in {"player", "user", "pc"}:
+        return True
+    if token_matches_character(raw, session_player_character(context)):
+        return True
+    found = _character_for_token(context, raw)
+    return bool(found and _is_player_character(context, found))
+
+
+def _body_rewrites_player(body: str, context: dict) -> bool:
+    """True when the fact leads with the player — backstory or motive, not a world fact."""
+    player = session_player_character(context)
+    low = body.casefold()
+    for token in _character_tokens(player):
+        name = token.casefold()
+        if len(name) < 2:
+            continue
+        if low.startswith(name + " ") or low.startswith(name + "'") or low.startswith(name + "’"):
+            return True
+    return False
+
+
+def _mint_session_secret_id(body: str, about: str, taken: set[str]) -> str:
+    digest = hashlib.sha256(f"{about.casefold()}\n{body.casefold()}".encode("utf-8")).hexdigest()[:10]
+    base = f"{SESSION_SECRET_PREFIX}{digest}"
+    sid = base
+    n = 2
+    while sid.casefold() in taken:
+        sid = f"{base}_{n}"
+        n += 1
+    return sid
+
+
+def store_invented_secret(
+    context: dict,
+    *,
+    body: Any,
+    about: Any,
+    audiences: Any = None,
+) -> Dict[str, Any]:
+    """Store one Analyst proposal. Rejects player backstory and growth past the cap.
+
+    The player is never a stored audience. Naming them records a discovery
+    (they were told). Otherwise the fact stays on its NPC holders.
+    """
+    if not isinstance(context, dict):
+        return {"ok": False, "flag": "no_context"}
+    text = _clean_secret_body(body)
+    if len(text) < _SESSION_BODY_MIN:
+        return {"ok": False, "flag": "body_too_short"}
+    if len(text) > _SESSION_BODY_MAX:
+        return {"ok": False, "flag": "body_too_long"}
+    if _body_rewrites_player(text, context):
+        return {"ok": False, "flag": "player_subject"}
+
+    raw_about = str(about or "").strip()
+    about_char: Optional[dict] = None
+    if not raw_about:
+        return {"ok": False, "flag": "unknown_subject"}
+    if raw_about.casefold() == WORLD_AUDIENCE:
+        about_canon = WORLD_AUDIENCE
+    elif _is_player_token(context, raw_about):
+        return {"ok": False, "flag": "player_subject"}
+    else:
+        about_char = _character_for_token(context, raw_about)
+        if about_char is None or _is_player_character(context, about_char):
+            return {"ok": False, "flag": "unknown_subject" if about_char is None else "player_subject"}
+        about_canon = str(about_char.get("name") or "").strip()
+        if not about_canon:
+            return {"ok": False, "flag": "unknown_subject"}
+
+    for secret in authored_secrets(context):
+        if str(secret.get("body") or "").casefold() == text.casefold():
+            return {"ok": False, "flag": "already_authored"}
+
+    reveal_player = False
+    holders: List[str] = []
+    seen_holders: set[str] = set()
+    for token in normalize_audiences(audiences):
+        if token.casefold() == WORLD_AUDIENCE:
+            continue
+        if _is_player_token(context, token):
+            reveal_player = True
+            continue
+        char = _character_for_token(context, token)
+        if char is None:
+            continue
+        if _is_player_character(context, char):
+            reveal_player = True
+            continue
+        name = str(char.get("name") or "").strip()
+        if not name or name.casefold() in seen_holders:
+            continue
+        seen_holders.add(name.casefold())
+        holders.append(name)
+    if not holders and about_char is not None:
+        holders.append(about_canon)
+    if not holders and not reveal_player:
+        return {"ok": False, "flag": "no_holder"}
+
+    existing = next(
+        (row for row in session_secrets(context) if str(row.get("body") or "").casefold() == text.casefold()),
+        None,
+    )
+    if existing is not None:
+        sid = str(existing.get("id") or "")
+        if reveal_player:
+            player_name = str((session_player_character(context) or {}).get("name") or "").strip()
+            if player_name:
+                record_discovery(context, sid, player_name)
+        return {"ok": True, "id": sid, "created": False}
+
+    if len(session_secrets(context)) >= MAX_LIVE_SESSION_SECRETS:
+        return {"ok": False, "flag": "session_secret_cap"}
+
+    taken = {str(row.get("id") or "").casefold() for row in authored_secrets(context)}
+    taken.update(str(row.get("id") or "").casefold() for row in session_secrets(context))
+    sid = _mint_session_secret_id(text, about_canon, taken)
+    stored = {
+        "id": sid,
+        "body": text,
+        "audiences": list(holders),
+        "about": about_canon,
+    }
+    set_session_secrets(context, session_secrets(context) + [stored])
+    if reveal_player:
+        player_name = str((session_player_character(context) or {}).get("name") or "").strip()
+        if player_name:
+            record_discovery(context, sid, player_name)
+    return {"ok": True, "id": sid, "created": True}
+
+
+def scrub_invented_secret_extraction(ext: Any) -> None:
+    """Drop invented-secret prose from an extraction row before it is logged or returned."""
+    if not isinstance(ext, dict):
+        return
+    if str(ext.get("type") or "").strip().lower() != "secret_invent":
+        return
+    for key in ("body", "text", "content", "secret", "about", "audiences", "audience"):
+        ext.pop(key, None)
+
+
+_JSON_BODY_FIELD = re.compile(r'("body"\s*:\s*")((?:\\.|[^"\\])*)(")')
+
+
+def redact_invent_bodies_in_text(text: str) -> str:
+    """Blank JSON ``body`` fields in an analyst debug preview."""
+    return _JSON_BODY_FIELD.sub(r"\1\3", str(text or ""))
+
+
+def seal_invented_secret_leaks(
+    context: Optional[dict],
+    results: Optional[List[Any]] = None,
+    debug: Optional[dict] = None,
+) -> None:
+    """Strip invented bodies from pipeline rows and analyst debug text."""
+    batches: List[List[Any]] = []
+    if isinstance(results, list):
+        batches.append(results)
+    if isinstance(context, dict):
+        last = context.get("_last_analyst_extractions")
+        if isinstance(last, list):
+            batches.append(last)
+    if isinstance(debug, dict):
+        overflow = debug.get("archive_overflow")
+        if isinstance(overflow, list):
+            batches.append(overflow)
+        for key in ("raw_response_preview", "raw_response_preview_before_retry"):
+            raw = debug.get(key)
+            if isinstance(raw, str) and raw:
+                debug[key] = redact_invent_bodies_in_text(raw)
+    for batch in batches:
+        for row in batch:
+            scrub_invented_secret_extraction(row)
+
+
 def secrets_for_character(
     context: Optional[dict],
     character: Optional[dict],
@@ -244,7 +499,7 @@ def secrets_for_character(
     discoveries = discoveries_from_context(context)
     return [
         secret
-        for secret in authored_secrets(context)
+        for secret in live_secrets(context)
         if character_is_audience(secret, character, discoveries=discoveries)
     ]
 
@@ -273,7 +528,7 @@ def redact_secret_bodies(text: str, context: Optional[dict]) -> str:
     if not raw or not isinstance(context, dict):
         return raw
     out = raw
-    for secret in authored_secrets(context):
+    for secret in live_secrets(context):
         body = str(secret.get("body") or "").strip()
         if len(body) < _REDACT_MIN_BODY:
             continue
@@ -351,7 +606,7 @@ def narrator_secret_lines(context: dict) -> str:
     known: List[Dict[str, Any]] = []
     # One brief per in-scene holder set (several secrets, same people → one line).
     holder_groups: Dict[frozenset, List[str]] = {}
-    for secret in authored_secrets(context):
+    for secret in live_secrets(context):
         audiences = effective_audiences(secret, discoveries)
         player_knows = is_world_audience(audiences) or character_is_audience(
             secret, player, discoveries=discoveries
@@ -408,7 +663,7 @@ def scene_has_unrevealed_holder_secret(context: Optional[dict]) -> bool:
 
     player = session_player_character(context)
     discoveries = discoveries_from_context(context)
-    for secret in authored_secrets(context):
+    for secret in live_secrets(context):
         audiences = effective_audiences(secret, discoveries)
         player_knows = is_world_audience(audiences) or character_is_audience(
             secret, player, discoveries=discoveries
@@ -459,7 +714,7 @@ def apply_intent_discloses(context: dict, parsed: Optional[dict]) -> List[str]:
         if actor is None:
             continue
         secret = next(
-            (row for row in authored_secrets(context) if str(row.get("id") or "") == canon),
+            (row for row in live_secrets(context) if str(row.get("id") or "") == canon),
             None,
         )
         if not secret:
@@ -495,7 +750,7 @@ def visible_secrets_for_client(context: Optional[dict], character: Optional[dict
     discoveries = discoveries_from_context(context)
     player_sheet = any(token_matches_character(tok, character) for tok in _character_tokens(player))
     out: List[Dict[str, str]] = []
-    for secret in authored_secrets(context):
+    for secret in live_secrets(context):
         if not character_is_audience(secret, player, discoveries=discoveries):
             continue
         audiences = effective_audiences(secret, discoveries)
@@ -587,7 +842,7 @@ def tick_secret_reveals(context: dict) -> List[str]:
     if not player_name:
         return []
     unlocked: List[str] = []
-    for secret in authored_secrets(context):
+    for secret in live_secrets(context):
         if not _reveal_conditions_met(secret, context):
             continue
         if record_discovery(context, secret["id"], player_name):

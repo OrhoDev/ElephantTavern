@@ -293,7 +293,10 @@ def execute_analyst_pipeline(
             extract_debug["parse"] = "error"
     context["_analyst_extract_ran"] = True
     extractions = filter_extractions_by_witnesses(
-        extractions, turn_witnesses, exempt_entities=scene_objects
+        extractions,
+        turn_witnesses,
+        exempt_entities=scene_objects,
+        context=context,
     )
     prepare_time_skip_gate_for_analyst_phase(context)
     extract_failed = str(extract_debug.get("parse") or "") in {"error", "invalid_json"}
@@ -311,6 +314,12 @@ def execute_analyst_pipeline(
     from engine.presence.arrival import maybe_inject_scene_arrival
 
     extractions = maybe_inject_scene_arrival(message, extractions, context)
+    if not extractions and str(extract_debug.get("parse") or "") == "empty":
+        from engine.session_items import explicit_pickup_extraction
+
+        pickup = explicit_pickup_extraction(str(message or ""), chars)
+        if pickup:
+            extractions = [pickup]
     context["_last_analyst_extractions"] = list(extractions or [])
     # Keep at most one combat_state; prefer highest confidence.
     combat_states = [e for e in extractions if e.get("type") == OP_COMBAT_STATE]
@@ -346,6 +355,17 @@ def execute_analyst_pipeline(
             return {
                 "status": "skipped",
                 "reason": reason,
+                "classification": classification,
+                "extract_debug": extract_debug,
+            }
+        from engine.analyst.validate_ops import sheet_contradiction_notes
+
+        notes = sheet_contradiction_notes(str(message or ""), db_state)
+        if notes:
+            return {
+                "status": "success",
+                "extractions": notes,
+                "persist_changes": bool(persist_changes),
                 "classification": classification,
                 "extract_debug": extract_debug,
             }
@@ -448,6 +468,80 @@ def execute_analyst_pipeline(
 
     social_mode = str(context.get("_dpr_mode") or "combat").strip().lower() == "social"
     committed_ops = [ext for ext in results if ext.get("committed")]
+    from engine.analyst.validate_ops import outsider_bond_notes
+
+    def _covers(stem: str) -> bool:
+        for row in committed_ops:
+            if not isinstance(row, dict):
+                continue
+            pred = str(row.get("predicate") or "").strip().lower()
+            attr = str(row.get("attribute") or "").strip().lower()
+            if pred.startswith(stem) or attr == f"knowledge.{stem}":
+                return True
+        return False
+
+    player_name = ""
+    for char in context.get("characters") or []:
+        if isinstance(char, dict) and (char.get("is_player") or str(char.get("type") or "") == "persona"):
+            player_name = str(char.get("name") or "").strip()
+            break
+    if player_name:
+        for stem, party in outsider_bond_notes(
+            str(context.get("_turn_user_input") or ""),
+            list(char_entities.values()),
+        ):
+            if _covers(stem):
+                continue
+            note = {
+                "type": "attribute",
+                "entity": player_name,
+                "attribute": f"knowledge.{stem}",
+                "new_value": party,
+                "confidence": 1.0,
+            }
+            dispatch_validate(
+                ValidateCtx(
+                    ext=note,
+                    idx=len(results),
+                    results=results,
+                    context=context,
+                    persist_changes=persist_changes,
+                    dm_firewall=dm_firewall,
+                    world_id=world_id,
+                    agenda_allowlist=agenda_allowlist,
+                    char_entities=char_entities,
+                    session_id=session_id,
+                    turn_number=turn_number,
+                    turn_witnesses=turn_witnesses,
+                    validation_status_for=validation_status_for,
+                    message=message,
+                    target_entities=target_entities,
+                    db_state=db_state,
+                    place_names=place_names,
+                    resolve_offcast_arrival_location=_resolve_offcast_arrival_location,
+                ),
+                "attribute",
+            )
+            if note.get("committed"):
+                committed_ops.append(note)
+    from engine.analyst.validate_ops import sheet_contradiction_notes
+
+    for contradiction in sheet_contradiction_notes(str(message or ""), db_state):
+        attr = str(contradiction.get("attribute") or "")
+        who = str(contradiction.get("entity") or "")
+        if attr.lower().startswith("inventory."):
+            for row in results:
+                if (
+                    row.get("committed")
+                    and str(row.get("attribute") or "") == attr
+                    and str(row.get("entity") or "") == who
+                ):
+                    row["committed"] = False
+                    row["flag"] = "contradiction"
+        results.append(contradiction)
+    committed_ops = [row for row in results if row.get("committed")]
+    if isinstance(context, dict):
+        context["_analyst_message"] = str(message or "")
     ese_out = apply_ese_ops(
         committed_ops,
         context,
@@ -460,6 +554,9 @@ def execute_analyst_pipeline(
         social_mode=social_mode,
     )
     archive_overflow = list(extract_debug.get("archive_overflow") or [])
+    from engine.secrets import seal_invented_secret_leaks
+
+    seal_invented_secret_leaks(context, results, extract_debug)
     if isinstance(ese_out, dict):
         ese_out["archive_overflow"] = archive_overflow
     if persist_changes and session_id and isinstance(ese_out, dict):

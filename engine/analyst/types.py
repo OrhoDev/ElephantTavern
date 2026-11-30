@@ -71,6 +71,9 @@ _TYPE_ALIASES = {
     "secret_discover": "secret_discover",
     "secret discover": "secret_discover",
     "discover_secret": "secret_discover",
+    "secret_invent": "secret_invent",
+    "secret invent": "secret_invent",
+    "invent_secret": "secret_invent",
     "vitals_delta": "vitals_delta",
     "vitals": "vitals_delta",
     "vitals delta": "vitals_delta",
@@ -99,6 +102,8 @@ def _infer_change_type(item: dict) -> Optional[str]:
         return _TYPE_ALIASES[raw_type]
     if item.get("secret_id") and (item.get("entity") or item.get("entity_name")):
         return "secret_discover"
+    if str(item.get("about") or "").strip() and str(item.get("body") or item.get("secret") or "").strip():
+        return "secret_invent"
     if item.get("agenda_key") and (item.get("entity") or item.get("entity_name")):
         return "complete_agenda"
     if item.get("content") or item.get("description") or item.get("milestone"):
@@ -156,6 +161,27 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
         norm["subject"] = norm.get("subject") or norm.get("entity") or norm.get("from")
         norm["predicate"] = norm.get("predicate") or norm.get("relation") or norm.get("relationship")
         norm["object"] = norm.get("object") or norm.get("target") or norm.get("to")
+        raw_strength = norm.get("strength")
+        if raw_strength is not None:
+            try:
+                norm["strength"] = float(raw_strength)
+            except (TypeError, ValueError):
+                norm.pop("strength", None)
+        raw_valence = norm.get("valence")
+        if isinstance(raw_valence, str):
+            norm["valence"] = raw_valence.strip() or "neutral"
+        elif raw_valence is not None:
+            try:
+                score = float(raw_valence)
+            except (TypeError, ValueError):
+                norm.pop("valence", None)
+            else:
+                if score > 0.5:
+                    norm["valence"] = "friendly"
+                elif score < -0.5:
+                    norm["valence"] = "hostile"
+                else:
+                    norm["valence"] = "neutral"
     elif canonical == "milestone":
         norm["content"] = (
             norm.get("content")
@@ -169,6 +195,18 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
     elif canonical == "secret_discover":
         norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
         norm["secret_id"] = str(norm.get("secret_id") or norm.get("id") or "").strip()
+    elif canonical == "secret_invent":
+        norm["about"] = str(norm.get("about") or norm.get("subject") or "").strip()
+        norm["body"] = str(norm.get("body") or norm.get("secret") or norm.get("text") or "").strip()
+        audiences = norm.get("audiences")
+        if audiences is None:
+            audiences = norm.get("audience")
+        if isinstance(audiences, str):
+            norm["audiences"] = [part.strip() for part in audiences.replace(";", ",").split(",") if part.strip()]
+        elif isinstance(audiences, (list, tuple)):
+            norm["audiences"] = [str(part).strip() for part in audiences if str(part).strip()]
+        else:
+            norm["audiences"] = []
     elif canonical == "lore_invalidate":
         mentions = norm.get("mentions")
         if isinstance(mentions, str):
@@ -290,6 +328,14 @@ class SecretDiscoverChange(BaseModel):
     confidence: float
 
 
+class SecretInventChange(BaseModel):
+    type: Literal['secret_invent']
+    about: str
+    body: str
+    audiences: List[str] = Field(default_factory=list)
+    confidence: float
+
+
 class VitalsDeltaChange(BaseModel):
     type: Literal['vitals_delta']
     entity: str
@@ -346,6 +392,7 @@ ExtractionChange = Union[
     CompleteAgendaChange,
     LoreInvalidateChange,
     SecretDiscoverChange,
+    SecretInventChange,
     VitalsDeltaChange,
     CombatStateChange,
     SpawnEntityChange,
@@ -384,6 +431,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return LoreInvalidateChange.model_validate(norm)
         if norm.get("type") == "secret_discover":
             return SecretDiscoverChange.model_validate(norm)
+        if norm.get("type") == "secret_invent":
+            return SecretInventChange.model_validate(norm)
     except ValidationError:
         return None
     return None

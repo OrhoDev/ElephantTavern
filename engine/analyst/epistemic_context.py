@@ -16,15 +16,24 @@ def _state_manager_nce(context: Optional[Dict[str, Any]]):
 
 
 def authored_secret_catalog(context: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
-    from engine.secrets import authored_secrets
+    from engine.secrets import authored_secrets, session_secrets
 
     out: List[Dict[str, str]] = []
-    for row in authored_secrets(context) if isinstance(context, dict) else []:
-        sid = str(row.get("id") or "").strip()
-        if not sid:
-            continue
-        # Opaque token for the model. Chatty authored ids stay off the prompt.
+    seen: set[str] = set()
+
+    def _add(sid: str) -> None:
+        key = sid.casefold()
+        if not sid or key in seen:
+            return
+        seen.add(key)
+        # Opaque token for the model. Ids and bodies stay off the prompt.
         out.append({"id": sid, "token": f"s{len(out) + 1}"})
+
+    if isinstance(context, dict):
+        for row in authored_secrets(context):
+            _add(str(row.get("id") or "").strip())
+        for row in session_secrets(context):
+            _add(str(row.get("id") or "").strip())
     return out
 
 
@@ -63,12 +72,15 @@ def nce_enabled_entry_id_set(context: Optional[Dict[str, Any]]) -> Set[str]:
 
 
 def build_secrets_prompt_block(context: Optional[Dict[str, Any]]) -> str:
-    rows = authored_secret_catalog(context)
-    if not rows:
+    if not isinstance(context, dict):
         return ""
+    rows = authored_secret_catalog(context)
     lines = [
         "\nAUTHORED SECRETS (use secret_discover when prose clearly reveals one; "
-        "secret_id is the token below, not a name):\n"
+        "secret_id is the token below, not a name).",
+        "secret_invent: a new fact about the world or an NPC "
+        "(about is world or that NPC's name; audiences are who already know it). "
+        "Never the player character's backstory or motives.",
     ]
     for row in rows[:120]:
         lines.append(f"- {row['token']}")
