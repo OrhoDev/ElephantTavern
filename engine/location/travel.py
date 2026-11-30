@@ -190,9 +190,14 @@ def extract_explicit_location_label(
     return None
 
 
+def _article_free_place_key(value: Any) -> str:
+    text = re.sub(r"(?i)^the\s+", "", str(value or "").strip())
+    return loose_location_key(text)
+
+
 def same_location_label(a: Any, b: Any) -> bool:
-    ka = loose_location_key(a)
-    kb = loose_location_key(b)
+    ka = _article_free_place_key(a)
+    kb = _article_free_place_key(b)
     return bool(ka) and ka == kb
 
 

@@ -107,10 +107,16 @@ _MULTI_PLACE_HEADS = (
 def _normalize_travel_label(raw: str) -> str:
     s = re.sub(r"\s+", " ", str(raw or "")).strip(" \t\"'`")
     s = re.split(
-        r"\b(?:because|so that|and then|while|without|before|after)\b",
+        r"\b(?:because|so that|and then|while|without|before|after|then)\b",
         s,
         maxsplit=1,
     )[0].strip()
+    head, sep, tail = s.partition(" and ")
+    if sep and not re.search(
+        r"(?i)\b(?:walk|head|go|run|trek|make|start|sprint|flee)\b",
+        tail,
+    ) and not re.match(r"[A-Z]", tail):
+        s = head.strip()
     return s.strip(" .,-")
 
 
