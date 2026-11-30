@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import EntityCombobox from '../../components/ui/EntityCombobox';
 import GhostButton from '../../components/ui/GhostButton';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
@@ -9,6 +9,18 @@ import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
 import { jsonEditorValue, joinNarratorBrief, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
+
+function barLabel(id, catalog) {
+    const key = String(id || '').trim();
+    if (!key) return '';
+    const named = String(catalog?.[key]?.name || '').trim();
+    if (named) return named;
+    return key
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(' ') || key;
+}
 
 export function formatForbiddenWords(words) {
     if (!Array.isArray(words)) return '';
@@ -165,6 +177,33 @@ export default function WorldSimulationPanel({
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
     const [jsonErr, setJsonErr] = useState('');
+    const [barCatalog, setBarCatalog] = useState({});
+
+    useEffect(() => {
+        const base = String(apiBase || '').replace(/\/$/, '');
+        if (!base || !showMechanics) return undefined;
+        let cancelled = false;
+        (async () => {
+            try {
+                const r = await fetch(`${base}/api/library/bars`);
+                if (!r.ok) return;
+                const rows = await r.json();
+                if (cancelled || !Array.isArray(rows)) return;
+                const next = {};
+                for (const row of rows) {
+                    const id = String(row?.id || '').trim();
+                    if (!id) continue;
+                    next[id] = row;
+                }
+                setBarCatalog(next);
+            } catch {
+                /* keep last catalog */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [apiBase, showMechanics]);
 
     const set = (patch) => onChange({ ...sim, ...patch });
     const setTerm = (key, val) => set({ terminology: { ...sim.terminology, [key]: val } });
@@ -301,28 +340,31 @@ export default function WorldSimulationPanel({
                     <div className="et-studio-field">
                         <span className="et-studio-field__l">Bars</span>
                         <EtRowList>
-                            {(sim.resourceBars || []).map((id) => (
-                                <EtRowItem key={id}>
-                                    <EtRow
-                                        size="sm"
-                                        actions={(
-                                            <GhostButton
-                                                type="button"
-                                                className="et-icon-action et-icon-action--remove"
-                                                title="Detach bar"
-                                                aria-label={`Detach ${id}`}
-                                                onClick={() => set({
-                                                    resourceBars: (sim.resourceBars || []).filter((row) => row !== id),
-                                                })}
-                                            >
-                                                <Icons.Trash aria-hidden />
-                                            </GhostButton>
-                                        )}
-                                    >
-                                        <span className="et-row__title">{id}</span>
-                                    </EtRow>
-                                </EtRowItem>
-                            ))}
+                            {(sim.resourceBars || []).map((id) => {
+                                const label = barLabel(id, barCatalog);
+                                return (
+                                    <EtRowItem key={id}>
+                                        <EtRow
+                                            size="sm"
+                                            actions={(
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-icon-action et-icon-action--remove"
+                                                    title="Detach bar"
+                                                    aria-label={`Detach ${label}`}
+                                                    onClick={() => set({
+                                                        resourceBars: (sim.resourceBars || []).filter((row) => row !== id),
+                                                    })}
+                                                >
+                                                    <Icons.Trash aria-hidden />
+                                                </GhostButton>
+                                            )}
+                                        >
+                                            <span className="et-row__title">{label}</span>
+                                        </EtRow>
+                                    </EtRowItem>
+                                );
+                            })}
                         </EtRowList>
                         {(sim.resourceBars || []).length < 4 ? (
                             <EntityCombobox
@@ -337,6 +379,9 @@ export default function WorldSimulationPanel({
                                     if (!id) return;
                                     const current = sim.resourceBars || [];
                                     if (current.includes(id) || current.length >= 4) return;
+                                    if (row && typeof row === 'object') {
+                                        setBarCatalog((prev) => ({ ...prev, [id]: row }));
+                                    }
                                     set({ resourceBars: [...current, id] });
                                 }}
                             />

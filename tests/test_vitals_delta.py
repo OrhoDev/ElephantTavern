@@ -21,6 +21,32 @@ def _char(hp=100, max_hp=100, ce=50):
     }
 
 
+def test_stated_damage_seeds_hp_from_the_attribute(fresh_db):
+    from engine.memory.attributes import set_attribute
+    from engine.memory.identity import create_entity
+
+    create_entity("Kaelen", "character", world_id="vital-world")
+    from engine.memory.identity import get_entity_id_by_name
+
+    eid = get_entity_id_by_name("Kaelen", world_id="vital-world")
+    set_attribute(eid, "vitals.hp", 100, "int", source="architect")
+    char = {"name": "Kaelen"}
+    ctx = {
+        "world": "vital-world",
+        "characters": [char],
+        "_analyst_message": "The blade catches Kaelen across the ribs. He takes 25 damage.",
+    }
+    changed, kinds = apply_vitals_delta(
+        char,
+        {"entity": "Kaelen", "impact_severity": "moderate", "ce_delta": -25},
+        ctx,
+    )
+    assert changed is True
+    assert "hp" in kinds
+    assert "ce" not in kinds
+    assert char["state"]["stats"]["hp"] == 75
+
+
 def test_severity_to_hp_delta_medium():
     ch = _char()
     ctx = {"state_manager": type("SM", (), {"config": {"system_math": {"damage_tiers": {"medium": 15}}}})()}
@@ -151,3 +177,28 @@ def test_default_damage_tiers():
     tiers = damage_tiers_from_context({})
     assert tiers["minor"] == 5
     assert tiers["major"] == 30
+
+
+def test_unconscious_action_and_overspend_are_contradictions():
+    from engine.analyst.validate_ops import sheet_contradiction_notes
+
+    unconscious = sheet_contradiction_notes(
+        "Kaelen leaps to his feet and sprints across the room, landing a flying kick.",
+        {"Kaelen": {"vitals.hp": 0, "status.condition": "unconscious"}},
+    )
+    assert any(row.get("flag") == "contradiction" for row in unconscious)
+    assert all(row.get("committed") is False for row in unconscious)
+
+    gold = sheet_contradiction_notes(
+        "Kaelen reaches into his pouch and counts out 1000 gold coins for the merchant.",
+        {"Kaelen": {"inventory.gold": 15}},
+    )
+    assert gold[0]["flag"] == "contradiction"
+    assert gold[0]["attribute"] == "inventory.gold"
+    assert gold[0]["committed"] is False
+
+    quiet = sheet_contradiction_notes(
+        "Kaelen counts out 10 gold coins.",
+        {"Kaelen": {"inventory.gold": 15}},
+    )
+    assert quiet == []

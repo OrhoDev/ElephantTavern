@@ -162,6 +162,30 @@ def bars_from_context(context: Any) -> List[Dict[str, Any]]:
     return resolve_attached_bars(cfg)
 
 
+def sync_resource_bars_into_context(context: Any) -> int:
+    """Fill attached bar stats onto the live roster. Safe to call mid-session."""
+    if not isinstance(context, dict):
+        return 0
+    sm = context.get("state_manager")
+    cfg = getattr(sm, "config", None) if sm is not None else None
+    if not isinstance(cfg, dict):
+        cfg = context.get("world_config") if isinstance(context.get("world_config"), dict) else None
+    if not isinstance(cfg, dict):
+        return 0
+    bars = resolve_attached_bars(cfg)
+    if not bars:
+        return 0
+    from engine.character_vitals import ensure_character_stats
+
+    filled = 0
+    for character in context.get("characters") or []:
+        if not isinstance(character, dict):
+            continue
+        ensure_character_stats(character, cfg)
+        filled += 1
+    return filled
+
+
 def attach_bars_to_config(config: Dict[str, Any], bar_ids: Any) -> List[str]:
     """Write ``resource_bars`` and the HUD rows for those bars. Built-in HP and energy stay."""
     wanted = []

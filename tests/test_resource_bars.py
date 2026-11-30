@@ -6,6 +6,7 @@ from engine.resource_bars import (
     apply_resource_attribute,
     clamp_resource_value,
     select_band,
+    sync_resource_bars_into_context,
 )
 
 
@@ -56,3 +57,28 @@ def test_clamp_and_unknown_key(monkeypatch):
     text = {"entity": "Ren", "new_value": "later"}
     assert apply_resource_attribute(text, "resources.corruption", ctx) is False
     assert text["flag"] == "resource_not_numeric"
+
+
+def test_sync_resource_bars_fills_live_roster(monkeypatch):
+    monkeypatch.setattr(
+        "engine.library.bars.get_bar",
+        lambda bar_id: CORRUPTION if bar_id == "corruption" else None,
+    )
+    character = {
+        "name": "Ren",
+        "state": {"stats": {"hp": 40, "max_hp": 40, "energy": 20, "max_energy": 20}},
+    }
+    ctx = {
+        "characters": [character],
+        "state_manager": SimpleNamespace(
+            config={
+                "resource_bars": ["corruption"],
+                "system_math": {"health_stat": "HP", "energy_stat": "Energy"},
+            }
+        ),
+    }
+    assert sync_resource_bars_into_context(ctx) == 1
+    stats = character["state"]["stats"]
+    assert stats["corruption"] == 0
+    assert stats["max_corruption"] == 100
+    assert character["state"]["resource_captions"]["corruption"] == "Steady"

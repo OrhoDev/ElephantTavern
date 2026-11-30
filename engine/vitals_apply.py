@@ -1,6 +1,7 @@
 """Deterministic HP/CE/condition application from analyst vitals_delta extractions."""
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from engine.combat_state import sync_incapacitation_from_hp
@@ -40,6 +41,56 @@ def damage_tiers_from_context(context: Optional[dict]) -> Dict[str, Optional[int
                 except (TypeError, ValueError):
                     pass
     return out
+
+
+_STATED_HP_LOSS_RE = re.compile(r"(?i)\b(\d+)\s+(?:points?\s+of\s+)?damage\b")
+_STATED_HP_GAIN_RE = re.compile(
+    r"(?i)\b(\d+)\s+(?:points?\s+of\s+)?healing\b|\bheal(?:s|ed|ing)?\s+(\d+)\b"
+)
+
+
+def stated_hp_delta(context: Optional[dict]) -> Optional[int]:
+    """A number the line states as damage or healing, or None when it states none.
+
+    Severity supplies the amount only when this returns None.
+    """
+    if not isinstance(context, dict):
+        return None
+    text = str(context.get("_analyst_message") or "").strip()
+    if not text:
+        text = f"{context.get('_turn_user_input') or ''}\n{context.get('_turn_narration') or ''}"
+    loss = _STATED_HP_LOSS_RE.search(text)
+    if loss:
+        return -int(loss.group(1))
+    gain = _STATED_HP_GAIN_RE.search(text)
+    if gain:
+        raw = gain.group(1) or gain.group(2)
+        return int(raw)
+    return None
+
+
+def _seed_hp_from_attribute(character: dict, context: Optional[dict]) -> Optional[int]:
+    """The stored ``vitals.hp`` value when the live sheet has no HP stat."""
+    from engine.memory.attributes import get_active_attributes
+    from engine.memory.identity import get_entity_id_by_name, world_id_from_context
+
+    name = str(character.get("name") or "").strip()
+    if not name or not isinstance(context, dict):
+        return None
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        return None
+    eid = get_entity_id_by_name(name, world_id=world_id)
+    if not eid:
+        return None
+    raw = get_active_attributes(int(eid)).get("vitals.hp")
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        return int(float(raw))
+    except (TypeError, ValueError):
+        return None
 
 
 def severity_to_hp_delta(severity: str, character: dict, context: Optional[dict]) -> int:
@@ -87,7 +138,15 @@ def apply_vitals_delta(
     name = str(character.get("name") or delta.get("entity") or "")
 
     severity = str(delta.get("impact_severity") or "none").strip().lower()
-    hp_delta = severity_to_hp_delta(severity, character, context)
+    stated = stated_hp_delta(context)
+    if stated is not None:
+        hp_delta = stated
+    else:
+        hp_delta = severity_to_hp_delta(severity, character, context)
+    if hp_delta != 0 and "hp" not in stats:
+        seeded = _seed_hp_from_attribute(character, context)
+        if seeded is not None:
+            stats["hp"] = seeded
 
     try:
         ce_delta = int(delta.get("ce_delta") or 0)
