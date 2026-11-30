@@ -4,6 +4,7 @@ import PrimaryButton from '../components/ui/PrimaryButton';
 import CustomSelect from '../components/ui/CustomSelect';
 import SimpleModelPickers from '../components/SimpleModelPickers';
 import { markTourDone } from './tourSteps';
+import { isValidPlayerLabel, saveTalkPrefs } from '../utils/talkPrefs';
 import './setupSheet.css';
 
 const OTHER_KEYS = [
@@ -49,6 +50,7 @@ export default function SetupSheet({
     onClose,
     onReady,
     onAction,
+    talkCharacters = [],
 }) {
     const base = (apiBase || '').replace(/\/$/, '');
     const [step, setStep] = useState('pick');
@@ -61,6 +63,7 @@ export default function SetupSheet({
     const [smokeSlow, setSmokeSlow] = useState(false);
     const [customUrl, setCustomUrl] = useState('');
     const [runtime, setRuntime] = useState(null);
+    const [playerName, setPlayerName] = useState('');
 
     const finish = useCallback((ready, action = null) => {
         if (persistDone) markTourDone();
@@ -89,6 +92,7 @@ export default function SetupSheet({
         setBusy(false);
         setSmoke(null);
         setSmokeSlow(false);
+        setPlayerName('');
         const onKey = (e) => {
             if (e.key === 'Escape') finish(false);
         };
@@ -113,7 +117,7 @@ export default function SetupSheet({
                 throw new Error(test.error || 'That key did not work.');
             }
             await applyReady(base, provider);
-            setStep('models');
+            setStep('talk');
             onReady?.();
         } catch (e) {
             setErr(e.message || 'Could not save that key.');
@@ -252,7 +256,7 @@ export default function SetupSheet({
                 structured,
                 smoke,
             });
-            setStep('next');
+            setStep('talk');
             onReady?.();
         } catch (e) {
             setErr(e.message || 'Could not use that model.');
@@ -275,6 +279,33 @@ export default function SetupSheet({
     };
 
     const other = OTHER_KEYS.find((row) => row.provider === otherProvider) || OTHER_KEYS[0];
+    const people = Array.isArray(talkCharacters) ? talkCharacters : [];
+
+    const rememberName = () => {
+        const name = playerName.trim();
+        if (!isValidPlayerLabel(name)) return false;
+        saveTalkPrefs({ playerName: name, personaId: '' });
+        return true;
+    };
+
+    const leaveWithName = (action) => {
+        if (action === 'import-card' && !rememberName()) {
+            setErr(playerName.trim() ? 'Use a name other than You or Player.' : 'Enter your name first.');
+            return;
+        }
+        rememberName();
+        finish(true, action);
+    };
+
+    const startTalk = (persona) => {
+        const name = playerName.trim();
+        if (!isValidPlayerLabel(name)) {
+            setErr(name ? 'Use a name other than You or Player.' : 'Enter your name first.');
+            return;
+        }
+        saveTalkPrefs({ playerName: name, personaId: '' });
+        finish(true, { kind: 'talk', persona });
+    };
 
     return (
         <div className="et-setup-sheet" role="dialog" aria-modal="true" aria-labelledby="et-setup-title">
@@ -450,34 +481,62 @@ export default function SetupSheet({
                         </p>
                         <SimpleModelPickers apiBase={base} compact showFreeTier />
                         <div className="et-setup-sheet__actions">
-                            <GhostButton type="button" onClick={() => setStep('next')}>Skip</GhostButton>
-                            <PrimaryButton type="button" onClick={() => setStep('next')}>Continue</PrimaryButton>
+                            <GhostButton type="button" onClick={() => setStep('talk')}>Back</GhostButton>
+                            <PrimaryButton type="button" onClick={() => setStep('talk')}>Use these</PrimaryButton>
                         </div>
                     </>
                 ) : null}
 
-                {step === 'next' ? (
+                {step === 'talk' ? (
                     <>
-                        <h2 id="et-setup-title" className="et-setup-sheet__title">You are set</h2>
+                        <h2 id="et-setup-title" className="et-setup-sheet__title">Talk</h2>
                         <p className="et-setup-sheet__lead">
-                            Pick where to go. You can always come back to Home.
+                            Your name, then a person. That opens a one-character chat.
                         </p>
-                        <div className="et-setup-sheet__tiles">
-                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" onClick={() => finish(true, 'demo-crossing')}>
-                                <span className="et-setup-sheet__tile-title">The Gate Gift</span>
-                                <span className="et-setup-sheet__tile-hint">Crossing Gate. A cord, a metal, and who was not in the room.</span>
-                            </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => finish(true, 'import-st')}>
-                                <span className="et-setup-sheet__tile-title">Import a library</span>
-                                <span className="et-setup-sheet__tile-hint">After the gate scene. Cards and chats from a SillyTavern folder.</span>
-                            </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => finish(true, 'import-card')}>
-                                <span className="et-setup-sheet__tile-title">Import a card</span>
-                                <span className="et-setup-sheet__tile-hint">One PNG or JSON character file.</span>
-                            </button>
+                        <label className="et-setup-sheet__field">
+                            <span>Your name</span>
+                            <input
+                                className="et-setup-sheet__input"
+                                type="text"
+                                autoComplete="nickname"
+                                autoFocus
+                                value={playerName}
+                                onChange={(e) => setPlayerName(e.target.value)}
+                                placeholder="How should they address you?"
+                            />
+                        </label>
+                        {err ? <p className="et-setup-sheet__err">{err}</p> : null}
+                        {people.length ? (
+                            <div className="et-setup-sheet__tiles">
+                                {people.map((persona) => (
+                                    <button
+                                        key={`${persona.world_id}:${persona.char_key}`}
+                                        type="button"
+                                        className="et-setup-sheet__tile"
+                                        onClick={() => startTalk(persona)}
+                                    >
+                                        <span className="et-setup-sheet__tile-title">{persona.name}</span>
+                                        {persona.world_label ? (
+                                            <span className="et-setup-sheet__tile-hint">{persona.world_label}</span>
+                                        ) : null}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="et-setup-sheet__note">No one in the library yet.</p>
+                        )}
+                        <div className="et-setup-sheet__actions">
+                            {people.length ? (
+                                <GhostButton type="button" onClick={() => leaveWithName('import-card')}>Import a card</GhostButton>
+                            ) : (
+                                <PrimaryButton type="button" onClick={() => leaveWithName('import-card')}>Import a card</PrimaryButton>
+                            )}
+                            <GhostButton type="button" onClick={() => leaveWithName('import-st')}>Import a library</GhostButton>
+                            <GhostButton type="button" onClick={() => setStep('models')}>Change models</GhostButton>
                         </div>
                         <div className="et-setup-sheet__actions">
-                            <GhostButton type="button" onClick={() => finish(true, 'home')}>Go to Home</GhostButton>
+                            <GhostButton type="button" onClick={() => leaveWithName('demo-crossing')}>The Gate Gift</GhostButton>
+                            <GhostButton type="button" onClick={() => leaveWithName('home')}>Home</GhostButton>
                         </div>
                     </>
                 ) : null}

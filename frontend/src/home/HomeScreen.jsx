@@ -349,6 +349,8 @@ function HomeScreen({
     onPendingWorldDeployHandled,
     pendingImportTab = null,
     onPendingImportHandled,
+    talkAfterCardImport = false,
+    onTalkAfterCardImportHandled,
     hasAnyBackend = true,
     onNeedBackend,
 }) {
@@ -652,8 +654,24 @@ function HomeScreen({
     };
 
     const afterCardImported = async (info) => {
+        const launchNow = Boolean(talkAfterCardImport);
+        onTalkAfterCardImportHandled?.();
         await fetchCatalog();
         const name = info?.name ? String(info.name) : 'Character';
+        const persona = {
+            world_id: info?.worldId || 'standalone',
+            char_key: info?.charId,
+            name,
+        };
+        const overrides = launchNow && info?.charId
+            ? buildQuickTalkOverrides({ persona, catalog })
+            : null;
+        if (overrides) {
+            notify(`${name} is ready.`, 'success');
+            persistTalkLaunch(overrides);
+            void Promise.resolve(launchFromHome(overrides));
+            return;
+        }
         notify(
             info?.reviewRequired
                 ? `${name} added to the library. Open Studio if you want to fill empty ElephantTavern fields.`
@@ -1487,6 +1505,7 @@ function HomeScreen({
                 onClose={() => {
                     setImportOpen(false);
                     setImportFile(null);
+                    onTalkAfterCardImportHandled?.();
                 }}
                 defaultWorldId="standalone"
                 worlds={catalog.worlds}
@@ -1499,7 +1518,7 @@ function HomeScreen({
                     const nCards = data?.counts?.cards || 0;
                     const nChats = data?.counts?.chats || 0;
                     notify(
-                        `Brought ${nCards} ${nCards === 1 ? 'person' : 'people'} and ${nChats} ${nChats === 1 ? 'chat' : 'chats'} from SillyTavern.`,
+                        `Brought ${nCards} ${nCards === 1 ? 'person' : 'people'} and ${nChats} ${nChats === 1 ? 'chat' : 'chats'}. The import screen lists what stayed behind.`,
                         'success',
                     );
                     const sessions = Array.isArray(data?.chats) ? data.chats : [];

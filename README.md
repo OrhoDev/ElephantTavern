@@ -20,11 +20,11 @@ You can open a **character DM** for a one-character story with the same memory e
 - **Worlds and character DMs.** Run a campaign pack with locations, cast, and abilities, or Talk with one character in a private world that still remembers.
 - **Dynamic pacing.** Light social turns stay lean. When fights and rules matter, the engine applies costs, cooldowns, and checks.
 - **Bring your own models.** OpenAI, Anthropic, Gemini, Groq, OpenRouter, or private offline play with Ollama.
-- **SillyTavern compatible.** Import PNG/JSON cards, or scan a SillyTavern `data/<user>/` folder on the host (cards, chats, standalone lore, personas).
+- **SillyTavern library.** Import PNG/JSON cards, or a SillyTavern `data/<user>/` folder (people, chats, lore text, personas). Regex, instruct and context presets, World Info scripts, swipe history, and extensions stay behind and do not run.
 - **Continuation.** Keep the scene moving without typing filler.
 - **Edit in-app.** Worlds and characters are ordinary files you can change in the app or on disk.
 
-A sample world ships with the app, so once a key is in you can try a demo chat from Home right away.
+A sample world ships with the app. After a key, Setup asks for your name and opens Talk with someone on the shelf. Crossing Gate remains a world chat you can open from the same sheet.
 
 ## Get started
 
@@ -32,7 +32,7 @@ A sample world ships with the app, so once a key is in you can try a demo chat f
 
 ### Installer (Windows / macOS)
 
-Download the latest release from the [Releases page](https://github.com/OrhoDev/OrhoRPEngine/releases) (`ElephantTavern-Setup-x64.exe` or the matching macOS `.dmg`). Install the app. A Setup sheet asks for an OpenRouter key (recommended), another key, or Ollama on this PC. More detail is in [docs/INSTALLER.md](docs/INSTALLER.md).
+Download the latest release from the [Releases page](https://github.com/OrhoDev/OrhoRPEngine/releases) (`ElephantTavern-Setup-x64.exe` or the matching macOS `.dmg`). Install the app. A Setup sheet asks for an OpenRouter key (recommended), another key, or Ollama on this PC, then your name and a person so Talk can start. More detail is in [docs/INSTALLER.md](docs/INSTALLER.md).
 
 ### Run from source
 

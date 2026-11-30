@@ -17,6 +17,7 @@ import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 
+import { useSession } from '../context/SessionProvider';
 import { API_BASE } from '../utils/apiBase';
 import { describeApiError, errorFromResponseBody, isUserAbortError, shouldRetryRegenAsJson } from '../utils/apiError';
 import {
@@ -49,6 +50,7 @@ export function useChatState({
     setInput: controlledSetInput,
     storyChoices = false,
 } = {}) {
+    const { setWorldConfig } = useSession();
     const [turns, setTurns] = useState([]);
     const [characters, setCharacters] = useState([]);
     const [scene, setScene] = useState('');
@@ -174,6 +176,7 @@ export function useChatState({
         applyPlayProjections,
         bumpPlayRailHints,
         setCharacters,
+        setWorldConfig,
         setScene,
         setSceneDisplay,
         setGlobalInventory,
@@ -219,6 +222,7 @@ export function useChatState({
         // math + draft slot). Apply them even while the analyst is deferred — otherwise
         // regen keeps the previous draft's HP while combat diagnostics flip immediately.
         if (normalized.characters) setCharacters(normalized.characters);
+        if (normalized.config && typeof normalized.config === 'object') setWorldConfig?.(normalized.config);
         if (normalized.scene) applySceneFromPayload(normalized, setScene, setSceneDisplay);
         if (normalized.turn_count !== undefined) setTurnCount(normalized.turn_count);
         if (normalized.session_id) setSessionId(normalized.session_id);
@@ -255,6 +259,7 @@ export function useChatState({
         setInput,
         inputRef,
         setCharacters,
+        setWorldConfig,
         setTargetCharacterId,
         setScene,
         setSceneDisplay,
@@ -440,6 +445,10 @@ export function useChatState({
                     const live = await fetch(`${API_BASE}/api/session/live`);
                     if (live.ok) {
                         const liveData = await live.json();
+                        if (Array.isArray(liveData.characters)) setCharacters(liveData.characters);
+                        if (liveData.config && typeof liveData.config === 'object') {
+                            setWorldConfig?.(liveData.config);
+                        }
                         applyPlayProjections(liveData);
                     }
                 } catch { /* HUD snapshot is optional after load */ }
@@ -673,7 +682,14 @@ export function useChatState({
                 applyPlayProjections(d);
                 try {
                     const live = await fetch(`${API_BASE}/api/session/live`);
-                    if (live.ok) applyPlayProjections(await live.json());
+                    if (live.ok) {
+                        const liveData = await live.json();
+                        if (Array.isArray(liveData.characters)) setCharacters(liveData.characters);
+                        if (liveData.config && typeof liveData.config === 'object') {
+                            setWorldConfig?.(liveData.config);
+                        }
+                        applyPlayProjections(liveData);
+                    }
                 } catch { /* HUD snapshot is optional after init */ }
                 entered = true;
             } else {
@@ -1332,6 +1348,7 @@ export function useChatState({
             if (!res.ok) return;
             const data = await res.json();
             if (Array.isArray(data.characters)) setCharacters(data.characters);
+            if (data.config && typeof data.config === 'object') setWorldConfig?.(data.config);
             if (typeof data.scene === 'string' && data.scene.trim()) {
                 applySceneFromPayload(data, setScene, setSceneDisplay);
             }
@@ -1349,7 +1366,7 @@ export function useChatState({
         } catch {
             /* HUD refresh is best-effort after Undo */
         }
-    }, [applyPlayProjections, mirrorLiveOntoActiveDraft]);
+    }, [applyPlayProjections, mirrorLiveOntoActiveDraft, setWorldConfig]);
 
 
     const {

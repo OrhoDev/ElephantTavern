@@ -26,6 +26,8 @@ import {
 import GlobalNavbar from './components/nav/GlobalNavbar';
 import ProductTour from './onboarding/ProductTour';
 import SetupSheet from './onboarding/SetupSheet';
+import { pickTalkStarters } from './onboarding/talkStarters';
+import { buildQuickTalkOverrides } from './utils/playLaunch';
 import {
     CHAT_GUIDE_STEPS,
     HOME_GUIDE_STEPS,
@@ -191,6 +193,7 @@ function AppContent() {
     const [setupOpen, setSetupOpen] = useState(false);
     /** @type {[null | 'card' | 'chat' | 'st', function]} */
     const [pendingImportTab, setPendingImportTab] = useState(null);
+    const [talkAfterCardImport, setTalkAfterCardImport] = useState(false);
     const [studioGuideOpen, setStudioGuideOpen] = useState(false);
     const [isImportMenuOpen, setIsImportMenuOpen] = useState(false);
     const [studioCreationType, setStudioCreationType] = useState(null);
@@ -198,6 +201,7 @@ function AppContent() {
     const [pendingWorldDeployId, setPendingWorldDeployId] = useState(null);
 
     const [cachedCatalog, setCachedCatalog] = useState({ worlds: [], personas: [], library_personas: [], resume: null });
+    const talkCharacters = useMemo(() => pickTalkStarters(cachedCatalog), [cachedCatalog]);
     const [catalogHydrated, setCatalogHydrated] = useState(false);
     /** Boot splash gate — true after the first catalog attempt finishes (ok or fail). */
     const [catalogBootSettled, setCatalogBootSettled] = useState(false);
@@ -976,6 +980,9 @@ function AppContent() {
                 ? `/play?session=${encodeURIComponent(sessionId)}`
                 : '/play';
             navigate(target);
+            if (isSetup) {
+                void refreshLiveHudAfterRevert?.();
+            }
             return;
         }
         if (view === 'STUDIO') {
@@ -1007,7 +1014,23 @@ function AppContent() {
     };
 
     const handleSetupAction = useCallback((action) => {
+        if (action && typeof action === 'object' && action.kind === 'talk') {
+            setTalkAfterCardImport(false);
+            const overrides = buildQuickTalkOverrides({
+                persona: action.persona,
+                catalog: cachedCatalog,
+            });
+            if (overrides) {
+                void performInit(null, overrides);
+                return;
+            }
+            if (navActiveView !== 'HOME') {
+                void navigateView('HOME');
+            }
+            return;
+        }
         const key = String(action || '').trim();
+        setTalkAfterCardImport(key === 'import-card');
         if (key === 'demo-crossing') {
             void loadSession('demo_ashfall_crossing');
             return;
@@ -1022,7 +1045,7 @@ function AppContent() {
         if (navActiveView !== 'HOME') {
             void navigateView('HOME');
         }
-    }, [loadSession, navigateView, navActiveView]);
+    }, [cachedCatalog, loadSession, navigateView, navActiveView, performInit]);
 
     const startProductTour = () => {
         setTourPack({ steps: HOME_GUIDE_STEPS, persist: false });
@@ -1309,6 +1332,8 @@ function AppContent() {
             onPendingWorldDeployHandled={() => setPendingWorldDeployId(null)}
             pendingImportTab={pendingImportTab}
             onPendingImportHandled={() => setPendingImportTab(null)}
+            talkAfterCardImport={talkAfterCardImport}
+            onTalkAfterCardImportHandled={() => setTalkAfterCardImport(false)}
         />
     );
 
@@ -1319,9 +1344,11 @@ function AppContent() {
                     <div className="setup-card et-server-down__panel">
                         <h1 className="setup-screen-title">Backend isn&apos;t running</h1>
                         <p>
-                            Start the backend from the project folder, then retry. In a terminal at{' '}
-                            <code className="et-backend-gate__code">ElephantTavern</code>, run:{' '}
-                            <code className="et-backend-gate__code">npm start</code>
+                            Open ElephantTavern again on this computer. Chat needs the app that holds your keys.
+                        </p>
+                        <p>
+                            A source checkout is the developer path. From that project folder, run{' '}
+                            <code className="et-backend-gate__code">npm start</code>.
                         </p>
                         <p>
                             On a phone, start the engine on the PC first, then open Settings → Phone
@@ -1415,6 +1442,7 @@ function AppContent() {
                         onClose={() => setSetupOpen(false)}
                         onReady={() => { void loadHealth(); }}
                         onAction={handleSetupAction}
+                        talkCharacters={talkCharacters}
                     />
                 ) : null}
                 {tourPack ? (
@@ -1689,6 +1717,7 @@ function AppContent() {
                     onClose={() => setSetupOpen(false)}
                     onReady={() => { void loadHealth(); }}
                     onAction={handleSetupAction}
+                    talkCharacters={talkCharacters}
                 />
             ) : null}
             {tourPack ? (
