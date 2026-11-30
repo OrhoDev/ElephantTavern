@@ -22,6 +22,7 @@ _CHAT = (
     "narrator",
     "architect",
     "style_steering",
+    "world_event",
 )
 _UTILITY = (
     "classifier",
@@ -30,6 +31,7 @@ _UTILITY = (
     "analyst",
     "architect",
     "style_steering",
+    "world_event",
 )
 
 

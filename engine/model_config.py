@@ -49,6 +49,7 @@ TASKS = Literal[
     "narrator",     # main creative narration
     "architect",    # seed-to-character/world extraction
     "style_steering",  # positive-only style summary from /good /bad
+    "world_event",  # cheap off-screen beat; hotter than the story model
     "embedder",     # vector embeddings (Ollama / OpenAI / Gemini via engine.embedding)
 ]
 
@@ -232,6 +233,12 @@ DEFAULT_ROUTING: dict[str, FallbackChain] = {
         ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=384, temperature=0.2),
     ]),
 
+    "world_event": FallbackChain([
+        ModelAssignment("ollama", "llama3.2:3b", max_tokens=160, temperature=1.1),
+        ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=160, temperature=1.1),
+        ModelAssignment("anthropic", "claude-haiku-4-5-20251001", max_tokens=160, temperature=1.1),
+    ]),
+
     "embedder": FallbackChain([
         # Display/settings only; runtime embeds use engine.embedding (auto + runtime fallback).
         ModelAssignment("openai", "text-embedding-3-small", max_tokens=0, temperature=0.0),
@@ -353,6 +360,9 @@ def _routing_from_priority(
     memo = _chain_assignments(
         model_map=story_map, max_tokens=400, temperature=0.3, priority=json_priority,
     )
+    offscreen = _chain_assignments(
+        model_map=fast_map, max_tokens=160, temperature=1.1, priority=json_priority,
+    )
     intent = _chain_assignments(
         model_map=fast_map, max_tokens=300, temperature=0.2, priority=json_priority,
     )
@@ -364,6 +374,7 @@ def _routing_from_priority(
         "narrator": FallbackChain(creative),
         "architect": FallbackChain(memo),
         "style_steering": FallbackChain(utility[:6] or utility),
+        "world_event": FallbackChain(offscreen[:6] or offscreen),
         "embedder": DEFAULT_ROUTING["embedder"],
     }
 
@@ -482,7 +493,15 @@ def apply_simple_role(role: str, provider: str, model: str) -> list[str]:
     if kind == "story":
         tasks = ("narrator",)
     else:
-        tasks = ("classifier", "referee", "intent", "analyst", "architect", "style_steering")
+        tasks = (
+            "classifier",
+            "referee",
+            "intent",
+            "analyst",
+            "architect",
+            "style_steering",
+            "world_event",
+        )
     stored = get_stored_routing_config()
     updated: list[str] = []
     for task in tasks:
@@ -544,6 +563,9 @@ def build_local_routing() -> dict[str, FallbackChain]:
         "architect": memo,
         "style_steering": FallbackChain([
             ModelAssignment("ollama", LOCAL_UTILITY_MODEL, max_tokens=384, temperature=0.2),
+        ]),
+        "world_event": FallbackChain([
+            ModelAssignment("ollama", LOCAL_UTILITY_MODEL, max_tokens=160, temperature=1.1),
         ]),
         "embedder": FallbackChain([
             ModelAssignment("ollama", LOCAL_EMBED_MODEL, max_tokens=0, temperature=0.0),

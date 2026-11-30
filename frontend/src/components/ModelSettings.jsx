@@ -12,6 +12,7 @@ import { isHostBrowser } from '../utils/pairToken';
 import { ST_EXTENSION_HOST_ENABLED } from '../utils/stExtensionHost';
 import {
     providerOptions,
+    taskGuide,
 } from '../utils/modelGuide';
 import {
     useProviderModelCatalog,
@@ -56,9 +57,14 @@ const TASK_TOKENS = {
     classifier: { input: 200,  output: 30  },
     analyst:    { input: 600,  output: 150 },
     architect:  { input: 600,  output: 200 },
+    world_event: { input: 200, output: 80 },
+    style_steering: { input: 600, output: 150 },
 };
 
-const VISIBLE_TASKS = ['narrator', 'intent', 'referee', 'classifier', 'analyst', 'architect'];
+const VISIBLE_TASKS = [
+    'narrator', 'intent', 'referee', 'classifier', 'analyst', 'architect',
+    'world_event', 'style_steering',
+];
 
 const TASK_LABELS = {
     narrator: 'Narrator',
@@ -67,6 +73,8 @@ const TASK_LABELS = {
     classifier: 'Classifier',
     analyst: 'Analyst',
     architect: 'Generate with AI',
+    world_event: 'Off-screen beats',
+    style_steering: 'Style notes',
 };
 
 const ALLOWED_PROVIDERS = [
@@ -816,6 +824,9 @@ function TaskRow({
             </button>
             {open ? (
             <div className="et-ms-task-editor">
+                {taskGuide(task)?.user ? (
+                    <p className="et-ms-msg">{taskGuide(task).user}</p>
+                ) : null}
                 <div className="et-ms-assign-head" aria-hidden>
                     <span />
                     <span>Provider</span>

@@ -302,6 +302,12 @@ def assemble_memory_recall(
         )
     if _epi_lines:
         _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_lines))
+    if _mem_session:
+        from engine.world_events.recall import witnessed_section
+
+        _witness_block = witnessed_section(context, _fact_scene_names)
+        if _witness_block:
+            _memory_parts.append(_witness_block)
     if _memory_parts:
         memory_block = "<memory_context>\n" + "\n".join(_memory_parts) + "\n</memory_context>\n"
     else:

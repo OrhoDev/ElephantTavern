@@ -70,6 +70,20 @@ export const TASK_GUIDE = {
             'Authoring and import flows in Studio; not used during live chat turns.',
         when: 'World/character import in Studio only.',
     },
+    world_event: {
+        label: 'Off-screen beats',
+        user: 'A cheap model writes one or two sentences about people who are not with you. It is not the story model. A higher temperature is normal, because the lines should vary.',
+        technical:
+            'Task world_event. Default temperature 1.1, short completion cap. Look → Atmosphere turns it off or sets the gap. The sentence is stored for witnesses, not copied into the player transcript.',
+        when: 'Every N player turns in Play, when the switch is on and a pair meets away from the player.',
+    },
+    style_steering: {
+        label: 'Style notes',
+        user: 'A small background model turns /good and /bad ratings into a few style notes for the narrator.',
+        technical:
+            'Task style_steering. Temperature stays low (default 0.2). Look → Presentation can turn it off.',
+        when: 'After a few ratings, in the background.',
+    },
     embedder: {
         label: 'Embedder',
         user: 'Semantic search over lore and memory.',
