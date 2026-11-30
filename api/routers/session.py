@@ -226,6 +226,12 @@ def session_live() -> Dict[str, Any]:
     analyst_info = analyst_live_summary(analyst_pipeline, diagnostics=turn_diagnostics)
     worker_busy = analyst_pending_for_live()
     play_world = _play_world_id(ctx)
+    try:
+        from engine.resource_bars import sync_resource_bars_into_context
+
+        sync_resource_bars_into_context(ctx)
+    except Exception:
+        pass
     client_chars = sanitize_characters_for_client(
         ctx.get("characters") or [],
         play_world,
@@ -234,8 +240,22 @@ def session_live() -> Dict[str, Any]:
         memory_isolated=bool(ctx.get("memory_isolated")),
         play_context=ctx,
     )
+    live_config = {}
+    sm = ctx.get("state_manager")
+    cfg = getattr(sm, "config", None) if sm is not None else None
+    if isinstance(cfg, dict):
+        live_config = cfg
+    else:
+        try:
+            from engine.studio.world_authoring import load_config
+
+            if play_world:
+                live_config = load_config(play_world) or {}
+        except Exception:
+            live_config = {}
     return {
         "characters": client_chars,
+        "config": live_config,
         "scene": str(hud_ctx.get("scene") or ""),
         "scene_display": _scene_display(hud_ctx),
         "global_inventory": ctx.get("global_inventory") or [],

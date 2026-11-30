@@ -420,6 +420,12 @@ def enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> D
     except Exception:
         payload["scene_display"] = payload.get("scene") or ""
     payload["turn_count"] = ctx.get("turn_count", payload.get("turn", 0))
+    try:
+        from engine.resource_bars import sync_resource_bars_into_context
+
+        sync_resource_bars_into_context(ctx)
+    except Exception:
+        pass
     if "characters" in payload:
         payload["characters"] = sanitize_characters_for_client(
             payload.get("characters") or [],
@@ -429,6 +435,10 @@ def enrich_turn_payload(payload: Dict[str, Any], sid: Optional[str] = None) -> D
             memory_isolated=bool(ctx.get("memory_isolated")),
             play_context=ctx,
         )
+    sm = ctx.get("state_manager")
+    cfg = getattr(sm, "config", None) if sm is not None else None
+    if isinstance(cfg, dict):
+        payload["config"] = cfg
     if sid:
         payload["session_id"] = sid
     try:

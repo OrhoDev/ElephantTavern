@@ -203,6 +203,12 @@ def reload_game_session_state_from_disk(game_session: Dict[str, Any]) -> None:
     reloader = getattr(sm, "reload_from_disk", None)
     if callable(reloader):
         reloader()
+    try:
+        from engine.resource_bars import sync_resource_bars_into_context
+
+        sync_resource_bars_into_context(ctx)
+    except Exception as ex:
+        logger.warning("Resource bar sync after reload failed for %s: %s", w, ex)
     game_session.pop("studio_dirty", None)
 
 def load_config(world_id: str) -> Dict[str, Any]:
