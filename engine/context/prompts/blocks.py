@@ -19,6 +19,7 @@ from engine.relationship_context import (
     format_edge_with_backstory,
     resolve_relationship_backstory,
 )
+from engine.relation_steps import pair_covered
 from engine.relation_visibility import shared_prompt_relations
 from engine.context.prompts.system import _clamp_plain_text, _truncate_at_word_boundary
 
@@ -384,7 +385,8 @@ def _build_scene_social_map(context: dict) -> str:
     """
     Social edges among everyone in the scene (PC + NPCs), from card relationships,
     enemies lists, and cross-references. Used by NPC intent and narrator prompts.
-    Live ``relations.memo`` wins over static card labels when both exist.
+    A live session row for the pair is the relationship. The card label, note,
+    and enemy list stay only while the save has no row for that pair.
     """
     from engine.context.runtime import character_matches_user_token, get_active_character
     scene_chars = [c for c in (context.get("characters") or []) if isinstance(c, dict)]
@@ -406,6 +408,19 @@ def _build_scene_social_map(context: dict) -> str:
         cname = str(char.get("name") or "Unknown").strip()
         bits: list[str] = []
         covered: set[str] = set()
+        shown_live: set[tuple[str, str]] = set()
+
+        def _mark_shown_live(subject: str, obj_name: str) -> None:
+            for row in live_rels:
+                if not isinstance(row, dict):
+                    continue
+                if not _names_match_fuzzy(subject, str(row.get("subject") or "")):
+                    continue
+                if not _names_match_fuzzy(obj_name, str(row.get("object") or "")):
+                    continue
+                pred = str(row.get("predicate") or "").strip().lower()
+                shown_live.add((str(obj_name).strip().lower(), pred))
+                return
 
         for target, rel in (char.get("state") or {}).get("relationships", {}).items():
             t = str(target or "").strip()
@@ -414,9 +429,11 @@ def _build_scene_social_map(context: dict) -> str:
             if not _character_present_in_scene(t, scene_chars):
                 continue
             covered.add(t.lower())
-            memo = _live_relation_for_pair(live_rels, cname, t)
-            if memo:
-                bits.append(f"{t} — {memo}")
+            if pair_covered(live_rels, cname, t):
+                memo = _live_relation_for_pair(live_rels, cname, t)
+                if memo:
+                    bits.append(f"{t} — {memo}")
+                    _mark_shown_live(cname, t)
             else:
                 backstory = resolve_relationship_backstory(char, t, world_id=world_id)
                 bits.append(
@@ -427,7 +444,7 @@ def _build_scene_social_map(context: dict) -> str:
 
         for enemy in char.get("enemies") or []:
             en = str(enemy or "").strip()
-            if not en:
+            if not en or pair_covered(live_rels, cname, en):
                 continue
             if _character_present_in_scene(en, scene_chars):
                 bits.append(f"{en} (declared enemy)")
@@ -438,13 +455,16 @@ def _build_scene_social_map(context: dict) -> str:
         if pc and not character_matches_user_token(char, ut):
             pc_name = str(pc.get("name") or "Player")
             for enemy in pc.get("enemies") or []:
+                if pair_covered(live_rels, pc_name, cname):
+                    continue
                 if _names_match_fuzzy(enemy, cname):
                     bits.append(f"toward {pc_name}: enemy (player declared)")
             for target, rel in (pc.get("state") or {}).get("relationships", {}).items():
                 if _names_match_fuzzy(target, cname):
-                    memo = _live_relation_for_pair(live_rels, pc_name, cname)
-                    if memo:
-                        bits.append(f"toward {pc_name} — {memo}")
+                    if pair_covered(live_rels, pc_name, cname):
+                        memo = _live_relation_for_pair(live_rels, pc_name, cname)
+                        if memo:
+                            bits.append(f"toward {pc_name} — {memo}")
                     else:
                         backstory = resolve_relationship_backstory(pc, cname, world_id=world_id)
                         bits.append(
@@ -465,9 +485,11 @@ def _build_scene_social_map(context: dict) -> str:
             obj = str(row.get("object") or "").strip()
             if not obj or not _character_present_in_scene(obj, scene_chars):
                 continue
-            if obj.lower() in covered:
+            pred = str(row.get("predicate") or "").strip().lower()
+            live_key = (obj.lower(), pred)
+            if live_key in shown_live:
                 continue
-            covered.add(obj.lower())
+            shown_live.add(live_key)
             bits.append(f"{obj} — {memo}")
 
         if bits:
@@ -500,17 +522,31 @@ def _character_scene_stance_line(character: dict, context: dict) -> str:
         return ""
     ut = context.get("user_character") or ""
     pc = get_active_character(context, ut)
+    live_rels = shared_prompt_relations(
+        get_active_relations(context.get("memory_session_id"), context) or [],
+        context,
+    )
     bits: list[str] = []
     for target, rel in (character.get("state") or {}).get("relationships", {}).items():
-        if _character_present_in_scene(target, scene_chars):
+        if not _character_present_in_scene(target, scene_chars):
+            continue
+        if pair_covered(live_rels, name, str(target)):
+            label = _live_relation_for_pair(live_rels, name, str(target))
+            if label:
+                bits.append(f"{target} ({label})")
+        else:
             bits.append(f"{target} ({rel})")
     for enemy in character.get("enemies") or []:
+        if pair_covered(live_rels, name, str(enemy)):
+            continue
         if _character_present_in_scene(enemy, scene_chars):
             bits.append(f"{enemy} (enemy)")
         elif pc and _names_match_fuzzy(enemy, str(pc.get("name") or "")):
             bits.append(f"{pc.get('name')} (enemy)")
     if pc and not character_matches_user_token(character, ut):
         for enemy in pc.get("enemies") or []:
+            if pair_covered(live_rels, str(pc.get("name") or ""), name):
+                continue
             if _names_match_fuzzy(enemy, name):
                 bits.append(f"player {pc.get('name')} is hostile")
     return "; ".join(bits[:4])
@@ -791,41 +827,29 @@ def _status_phrase(character: dict) -> str:
     return ", ".join(bits)
 
 
-_NO_CLOCK_LINE = (
-    "Time: no in-world clock is advancing. "
-    "Do not name a weekday or a clock time."
-)
 _RECORD_WINS_LINE = (
     "Place, clock, and who is here in this block are the record. "
     "Remembered dialogue does not change them."
 )
 
 
-def _clock_is_frozen(ch: dict) -> bool:
-    if not ch or ch.get("enabled", False) is False:
-        return True
-    if "minutes_per_turn" not in ch:
-        return False
-    try:
-        return int(ch.get("minutes_per_turn") or 0) <= 0
-    except (TypeError, ValueError):
-        return True
-
-
-def _clock_line(context: dict) -> str:
-    ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
-    if _clock_is_frozen(ch):
-        return _NO_CLOCK_LINE
+def _time_line(context: dict) -> str:
+    """Day and hour as a fact. No ban, and no separate wording when the clock is still."""
+    ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else None
+    if not ch:
+        return ""
     from engine.chrono.display import _DOW_NAMES, format_clock, get_fuzzy_time_string
 
-    day = max(1, int(ch.get("day", 1) or 1))
-    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))
-    start_weekday = int(ch.get("start_weekday", 0) or 0) % 7
+    try:
+        day = max(1, int(ch.get("day", 1) or 1))
+        minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))
+        start_weekday = int(ch.get("start_weekday", 0) or 0) % 7
+    except (TypeError, ValueError):
+        return ""
     dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
     return (
         f"Time: Day {day} ({dow}), {get_fuzzy_time_string(minutes)} "
-        f"(about {format_clock(minutes)}). "
-        f"This is the in-world calendar. Do not name a different weekday or time of day."
+        f"(about {format_clock(minutes)})."
     )
 
 
@@ -847,7 +871,7 @@ def build_now_read(
     place = str(place_text or "").strip()
     if place:
         lines.append(place)
-    clock = _clock_line(ctx)
+    clock = _time_line(ctx)
     if clock:
         lines.append(clock)
     lines.extend(session_prefs_atmosphere_lines(ctx))

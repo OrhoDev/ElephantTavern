@@ -83,10 +83,42 @@ _WITNESS_EXEMPT_TYPES = frozenset({
 })
 
 
+def _relation_changes_existing_tie(ext: Dict[str, Any], context: Optional[dict]) -> bool:
+    """A label step on a tie that already exists does not need this turn's witnesses."""
+    if not isinstance(context, dict):
+        return False
+    subject = str(ext.get("subject") or "").strip()
+    obj = str(ext.get("object") or "").strip()
+    predicate = str(ext.get("predicate") or "").strip()
+    if not subject or not obj or not predicate:
+        return False
+    try:
+        from engine.memory.identity import resolve_memory_event_id
+        from engine.memory_store import get_active_relations
+        from engine.relation_steps import (
+            judge_label_step,
+            quiet_below_from_context,
+            roster_cards,
+            ties_for_pair,
+        )
+
+        session_id = resolve_memory_event_id(context)
+        live = get_active_relations(session_id, context) if session_id else []
+    except Exception:
+        return False
+    decision = judge_label_step(
+        ties_for_pair(live or [], roster_cards(context), subject, obj),
+        predicate,
+        quiet_below=quiet_below_from_context(context),
+    )
+    return decision != "none"
+
+
 def filter_extractions_by_witnesses(
     extractions: List[Dict[str, Any]],
     witnesses: Optional[List[str]],
     exempt_entities: Optional[Iterable[str]] = None,
+    context: Optional[dict] = None,
 ) -> List[Dict[str, Any]]:
     """
     Drop or flag extractions that would update off-screen characters' state.
@@ -122,7 +154,7 @@ def filter_extractions_by_witnesses(
         elif ext_type == "relation":
             subject = str(ext.get("subject") or "").strip()
             if subject and not _entity_in_witnesses(subject, wset):
-                blocked = True
+                blocked = not _relation_changes_existing_tie(ext, context)
 
         if blocked:
             flagged = dict(ext)

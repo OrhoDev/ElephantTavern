@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set
 
@@ -24,6 +25,7 @@ from engine.analyst.op_dispatch import (
     OP_MILESTONE,
     OP_RELATION,
     OP_SECRET_DISCOVER,
+    OP_SECRET_INVENT,
     OP_SPAWN_ENTITY,
     OP_TIME_SKIP,
     OP_VITALS_DELTA,
@@ -291,6 +293,34 @@ def _validate_secret_discover(ctx: ValidateCtx) -> None:
     ctx.results.append(ext)
 
 
+@VALIDATE_REGISTRY.register(OP_SECRET_INVENT)
+def _validate_secret_invent(ctx: ValidateCtx) -> None:
+    from engine.secrets import scrub_invented_secret_extraction, store_invented_secret
+
+    ext = ctx.ext
+    try:
+        if _confidence(ctx) < 0.65:
+            ext["committed"] = False
+            ext["flag"] = "uncertain"
+            return
+        result = store_invented_secret(
+            ctx.context,
+            body=ext.get("body"),
+            about=ext.get("about"),
+            audiences=ext.get("audiences"),
+        )
+        if not result.get("ok"):
+            ext["committed"] = False
+            ext["flag"] = str(result.get("flag") or "rejected")
+            return
+        ext["secret_id"] = str(result.get("id") or "")
+        ext["committed"] = True
+        _sandbox_if_needed(ctx)
+    finally:
+        scrub_invented_secret_extraction(ext)
+        ctx.results.append(ext)
+
+
 @VALIDATE_REGISTRY.register(OP_LORE_INVALIDATE)
 def _validate_lore_invalidate(ctx: ValidateCtx) -> None:
     from engine.analyst.epistemic_context import nce_enabled_entry_id_set
@@ -360,6 +390,136 @@ def _validate_lore_invalidate(ctx: ValidateCtx) -> None:
     ctx.results.append(ext)
 
 
+_BOND_PRONOUNS = frozenset({
+    "her", "him", "them", "you", "me", "us", "it",
+    "someone", "somebody", "myself", "herself", "himself",
+})
+_BOND_PARTY_RES = {
+    "fear": re.compile(
+        r"(?i)\b(?:afraid\s+of|fear(?:s|ed|ing)?)\s+((?:the\s+)?[A-Za-z][\w'’-]+)"
+    ),
+    "owe": re.compile(r"(?i)\bowe(?:s|d)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
+    "trust": re.compile(r"(?i)\btrust(?:s|ed|ing)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
+}
+
+
+def _bond_stem(predicate: str) -> str:
+    word = str(predicate or "").strip().lower()
+    if word == "afraid" or word.startswith("fear"):
+        return "fear"
+    if word.startswith("trust"):
+        return "trust"
+    if word.startswith("owe"):
+        return "owe"
+    return ""
+
+
+def _same_party(left: str, right: str) -> bool:
+    a = str(left or "").strip().lower()
+    b = str(right or "").strip().lower()
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def outsider_bond_notes(user_text: str, roster_names: List[str]) -> List[tuple]:
+    """Bonds the player stated toward someone who is not on the roster.
+
+    One note per stem. Pronouns and roster names are not notes.
+    """
+    notes: List[tuple] = []
+    seen: set = set()
+    roster = [str(name or "").strip() for name in roster_names or [] if str(name or "").strip()]
+    for stem, pattern in _BOND_PARTY_RES.items():
+        if stem in seen:
+            continue
+        for match in pattern.finditer(str(user_text or "")):
+            name = str(match.group(1) or "").strip()
+            token = name.lower()
+            if not name or token in _BOND_PRONOUNS or token.removeprefix("the ").strip() in _BOND_PRONOUNS:
+                continue
+            if any(_same_party(name, roster_name) for roster_name in roster):
+                continue
+            notes.append((stem, name))
+            seen.add(stem)
+            break
+    return notes
+
+
+def _player_named_someone_else(ctx: ValidateCtx, stem: str, object_name: str) -> bool:
+    """True when the beat names a party who is not this relation's object."""
+    pattern = _BOND_PARTY_RES.get(stem)
+    if pattern is None:
+        return False
+    user = ""
+    if isinstance(ctx.context, dict):
+        user = str(ctx.context.get("_turn_user_input") or "")
+    text = f"{user}\n{ctx.message or ''}"
+    for match in pattern.finditer(text):
+        name = str(match.group(1) or "").strip()
+        if not name or name.lower() in _BOND_PRONOUNS:
+            continue
+        if _same_party(name, object_name):
+            continue
+        return True
+    return False
+
+
+def _store_outsider_bond(ctx: ValidateCtx, subject_name: str, stem: str, object_name: str) -> None:
+    """A trust, fear, or debt toward someone off the roster is a note on the subject."""
+    ext = ctx.ext
+    ext["type"] = OP_ATTRIBUTE
+    ext["entity"] = subject_name
+    ext["attribute"] = f"knowledge.{stem}"
+    ext["new_value"] = str(object_name or "").strip()
+    ext["confidence"] = 1.0
+    _validate_attribute(ctx)
+
+
+def _existing_ties(ctx: ValidateCtx, subject_name: str, object_name: str) -> list:
+    from engine.memory_store import get_active_relations
+    from engine.relation_steps import roster_cards, ties_for_pair
+
+    try:
+        live = get_active_relations(
+            ctx.session_id,
+            ctx.context if isinstance(ctx.context, dict) else None,
+        )
+    except Exception:
+        live = []
+    return ties_for_pair(
+        live or [],
+        roster_cards(ctx.context if isinstance(ctx.context, dict) else None),
+        subject_name,
+        object_name,
+    )
+
+
+def _roster_entity_id(ctx: ValidateCtx, name: str) -> Optional[int]:
+    """A roster character who is off stage can still carry a changed tie."""
+    from engine.memory_store import create_entity
+    from engine.relation_steps import roster_cards
+
+    folded = str(name or "").strip().casefold()
+    if not folded:
+        return None
+    display = ""
+    for card in roster_cards(ctx.context if isinstance(ctx.context, dict) else None):
+        label = str(card.get("name") or "").strip()
+        if label.casefold() == folded:
+            display = label
+            break
+    if not display:
+        return None
+    found = get_entity_id_by_name(display, world_id=ctx.world_id)
+    if found:
+        return int(found)
+    try:
+        return int(create_entity(display, "character", world_id=ctx.world_id))
+    except Exception:
+        return None
+
+
 @VALIDATE_REGISTRY.register(OP_RELATION)
 def _validate_relation(ctx: ValidateCtx) -> None:
     from engine.director.stage import ILLEGAL_MARKS
@@ -373,13 +533,33 @@ def _validate_relation(ctx: ValidateCtx) -> None:
         return
 
     pred_key = str(predicate or "").strip().lower()
+    if pred_key == "holds":
+        ext["committed"] = False
+        ext["flag"] = "holds_is_pocket"
+        ctx.results.append(ext)
+        return
+
     _LONG_TERM = frozenset({
         "dating", "date", "dates", "boyfriend", "girlfriend", "lover",
         "spouse", "married", "marriage", "partner", "together",
         "friend", "friends", "friendship",
         "enemy", "enemies", "rival",
     })
-    if pred_key in _LONG_TERM or pred_key in {m.lower() for m in ILLEGAL_MARKS}:
+    from engine.relation_steps import judge_label_step, quiet_below_from_context, replaces_pair
+
+    decision = judge_label_step(
+        _existing_ties(ctx, str(subject_name), str(object_name)),
+        predicate,
+        quiet_below=quiet_below_from_context(ctx.context if isinstance(ctx.context, dict) else None),
+    )
+    if decision in {"heat", "step"}:
+        ext["committed"] = False
+        ext["flag"] = "relation_heat" if decision == "heat" else "relation_step"
+        ctx.results.append(ext)
+        return
+    if decision == "none" and (
+        pred_key in _LONG_TERM or pred_key in {m.lower() for m in ILLEGAL_MARKS}
+    ):
         ext["committed"] = False
         ext["flag"] = "social_stage_veto"
         ctx.results.append(ext)
@@ -387,6 +567,11 @@ def _validate_relation(ctx: ValidateCtx) -> None:
 
     subj_id = resolve_entity(subject_name, ctx.char_entities)
     obj_id = resolve_entity(object_name, ctx.char_entities)
+    if decision in {"same", "recast", "quiet", "proposed"}:
+        subj_id = subj_id or _roster_entity_id(ctx, str(subject_name))
+        obj_id = obj_id or _roster_entity_id(ctx, str(object_name))
+    if replaces_pair(decision):
+        ext["_replace_pair"] = True
 
     if ctx.dm_firewall is not None and (
         _firewall_blocks_extra_character(subject_name, ctx.dm_firewall, place_names=ctx.place_names)
@@ -394,6 +579,17 @@ def _validate_relation(ctx: ValidateCtx) -> None:
     ):
         ext["committed"] = False
         ext["flag"] = "firewalled"
+        ctx.results.append(ext)
+        return
+
+    stem = _bond_stem(pred_key)
+    if subj_id and not obj_id and stem:
+        _store_outsider_bond(ctx, str(subject_name), stem, str(object_name))
+        return
+
+    if subj_id and obj_id and stem and _player_named_someone_else(ctx, stem, str(object_name)):
+        ext["committed"] = False
+        ext["flag"] = "relation_retarget"
         ctx.results.append(ext)
         return
 
@@ -693,6 +889,85 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
     ctx.results.append(ext)
 
 
+_PHYSICAL_ACT_RE = re.compile(
+    r"(?i)\b(?:leap(?:s|ed|ing)?|sprint(?:s|ed|ing)?|kick(?:s|ed|ing)?|attack(?:s|ed|ing)?)\b"
+)
+
+
+def _sheet_number(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _character_incapacitated(state: Dict[str, Any]) -> bool:
+    hp = _sheet_number(state.get("vitals.hp"))
+    if hp is not None and hp <= 0:
+        return True
+    condition = str(state.get("status.condition") or state.get("status.conditions") or "").lower()
+    return "unconscious" in condition
+
+
+def _name_in_line(name: str, text: str) -> bool:
+    token = str(name or "").strip()
+    if not token:
+        return False
+    return re.search(rf"(?i)\b{re.escape(token)}\b", text) is not None
+
+
+def sheet_contradiction_notes(message: str, db_state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Facts the sheet already proves the line cannot do.
+
+    The notes are not committed. They do not change the stored value.
+    """
+    text = str(message or "")
+    notes: List[Dict[str, Any]] = []
+    for name, state in (db_state or {}).items():
+        if not isinstance(state, dict) or not _name_in_line(str(name), text):
+            continue
+        who = str(name).strip()
+        if _character_incapacitated(state) and _PHYSICAL_ACT_RE.search(text):
+            notes.append({
+                "type": "attribute",
+                "entity": who,
+                "attribute": "status.condition",
+                "committed": False,
+                "flag": "contradiction",
+                "contradiction_reason": f"{who} is incapacitated and cannot act",
+            })
+        for key, value in state.items():
+            attr = str(key or "")
+            if not attr.lower().startswith("inventory."):
+                continue
+            have = _sheet_number(value)
+            if have is None:
+                continue
+            noun = attr.split(".", 1)[1].replace("_", " ").strip()
+            if not noun:
+                continue
+            pattern = re.compile(
+                rf"(?i)\b(\d+)\s+(?:[\w']+\s+){{0,3}}{re.escape(noun)}\b"
+            )
+            for match in pattern.finditer(text):
+                asked = int(match.group(1))
+                if asked > have:
+                    notes.append({
+                        "type": "attribute",
+                        "entity": who,
+                        "attribute": attr,
+                        "committed": False,
+                        "flag": "contradiction",
+                        "contradiction_reason": (
+                            f"{who} cannot spend {asked:g} {noun}; the sheet has {have:g}"
+                        ),
+                    })
+                    break
+    return notes
+
+
 def dispatch_validate(ctx: ValidateCtx, ext_type: str) -> None:
     handler = VALIDATE_REGISTRY.get(ext_type)
     if handler is not None:
@@ -704,4 +979,5 @@ __all__ = [
     "VALIDATE_REGISTRY",
     "ValidateCtx",
     "dispatch_validate",
+    "sheet_contradiction_notes",
 ]

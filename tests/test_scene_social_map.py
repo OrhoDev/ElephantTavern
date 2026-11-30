@@ -51,6 +51,44 @@ def test_decision_prompt_includes_social_map_block():
     assert "Enemies / <social_map>" in prompt
 
 
+def test_scene_map_shows_a_second_live_predicate(monkeypatch):
+    monkeypatch.setattr(
+        "engine.context.prompts.blocks.get_active_relations",
+        lambda *args, **kwargs: [
+            {
+                "subject": "Kim Pine",
+                "object": "Jack Doyle",
+                "predicate": "wary",
+                "valence": "neutral",
+                "visibility": "public",
+            },
+            {
+                "subject": "Kim Pine",
+                "object": "Jack Doyle",
+                "predicate": "trusts",
+                "valence": "friendly",
+                "visibility": "public",
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        "engine.context.prompts.blocks.world_id_from_context",
+        lambda ctx: "standalone",
+    )
+    ctx = {
+        "characters": [
+            {"name": "Jack Doyle", "is_player": True, "type": "persona", "state": {}},
+            {"name": "Kim Pine", "state": {}},
+        ],
+        "user_character": "jack",
+        "memory_session_id": "map",
+        "scene": "Apartment",
+    }
+    smap = _build_scene_social_map(ctx)
+    assert "wary" in smap
+    assert "trusts" in smap
+
+
 def test_decision_prompt_omits_empty_social_map():
     chars = [
         {"name": "Ryomen Sukuna", "character_id": "sukuna", "state": {}},

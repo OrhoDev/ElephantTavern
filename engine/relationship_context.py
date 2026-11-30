@@ -92,11 +92,15 @@ def relationship_bridge_suffix(
     *,
     max_backstory: int = 160,
     world_id: Optional[str] = None,
+    live_rows: Optional[List[dict]] = None,
 ) -> str:
     """
     Lane R: when an off-scene character is mentioned, append in-scene stance or backstory.
-    Prefers authored backstory over flat relationship labels.
+    A live session row for the pair is the stance. The card label and note stay
+    only while the save has no row.
     """
+    from engine.relation_steps import pair_covered
+
     fallback_speaker = ""
     fallback_rel = ""
     for char in scene_chars:
@@ -108,6 +112,21 @@ def relationship_bridge_suffix(
             continue
         for rel_target, rel_label in rels.items():
             if not names_match_fuzzy(rel_target, target_name):
+                continue
+            if pair_covered(live_rows or [], speaker, target_name):
+                directed = ""
+                for row in live_rows or []:
+                    if not isinstance(row, dict):
+                        continue
+                    if not names_match_fuzzy(str(row.get("subject") or ""), speaker):
+                        continue
+                    if not names_match_fuzzy(str(row.get("object") or ""), target_name):
+                        continue
+                    directed = str(row.get("predicate") or "").strip()
+                    if directed:
+                        break
+                if directed:
+                    return f" ({speaker}'s view: {directed})"
                 continue
             backstory = resolve_relationship_backstory(char, target_name, world_id=world_id)
             if backstory:

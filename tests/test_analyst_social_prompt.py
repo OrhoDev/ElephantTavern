@@ -67,6 +67,20 @@ def test_social_prompt_lists_active_relations(monkeypatch):
     assert "omit unchanged" in prompt.lower()
 
 
+def test_ledger_miss_hint_is_after_the_message():
+    _system, prompt, _fit = build_extractor_prompt(
+        "Jack says he trusts Kim.",
+        "{}",
+        roster=["Jack Doyle", "Kim Pine"],
+        extraction_mode="social",
+        extract_context={"_ledger_callback": "rejected"},
+    )
+    assert prompt.find("Message:") < prompt.find("NARRATOR LEDGER missed")
+    assert "one predicate word" in prompt
+    assert "not on the roster" in prompt
+    assert "apartment" not in prompt
+
+
 def test_material_turn_forbids_empty_extract():
     _system, prompt, _fit = build_extractor_prompt(
         "Ren snaps.",

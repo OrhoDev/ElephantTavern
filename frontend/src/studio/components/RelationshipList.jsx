@@ -20,19 +20,24 @@ export default function RelationshipList({
     simple = false,
 }) {
     const scrollRef = useRef(null);
-    const lastCount = useRef(triples.length);
+    const scrollOnGrow = useRef(false);
 
     useEffect(() => {
-        if (triples.length > lastCount.current && scrollRef.current) {
-            scrollRef.current.scrollTo({
-                top: scrollRef.current.scrollHeight,
-                behavior: 'smooth',
-            });
+        if (!scrollOnGrow.current || !scrollRef.current) {
+            scrollOnGrow.current = false;
+            return;
         }
-        lastCount.current = triples.length;
+        scrollOnGrow.current = false;
+        scrollRef.current.scrollTo({
+            top: scrollRef.current.scrollHeight,
+            behavior: 'smooth',
+        });
     }, [triples.length]);
 
-    const addRow = () => onChange([...triples, { predicate: '', object: '', context: '' }]);
+    const addRow = () => {
+        scrollOnGrow.current = true;
+        onChange([...triples, { predicate: '', object: '', context: '' }]);
+    };
     const update = (i, field, v) => {
         const next = triples.map((r, j) => (j === i ? { ...r, [field]: v } : r));
         onChange(next);
@@ -56,7 +61,10 @@ export default function RelationshipList({
                             <GhostButton
                                 type="button"
                                 className="et-studio-chip__btn et-btn--icon"
-                                onClick={() => onAddSuggestion(s)}
+                                onClick={() => {
+                                    scrollOnGrow.current = true;
+                                    onAddSuggestion(s);
+                                }}
                                 title="Add relationship"
                                 aria-label="Add relationship"
                             >

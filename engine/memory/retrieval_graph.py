@@ -25,7 +25,10 @@ def query_relations_graph(
         query_relations_graph(object_name="player", valence="negative")
         query_relations_graph(predicate="knows_about", object_name="ledger")
     """
-    conditions = ["r.superseded_by IS NULL"]
+    conditions = [
+        "r.superseded_by IS NULL",
+        "NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)",
+    ]
     params: list = []
 
     if subject_name:
@@ -109,7 +112,8 @@ def query_relations_recursive(
                 JOIN entities o ON r.object_id = o.id
                 WHERE s.name = ?
                   AND r.superseded_by IS NULL
-                  
+                  AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
+
                 UNION ALL
                 
                 SELECT
@@ -126,6 +130,7 @@ def query_relations_recursive(
                 JOIN entities o ON r.object_id = o.id
                 WHERE o.name = ?
                   AND r.superseded_by IS NULL
+                  AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
 
                 UNION ALL
 
@@ -144,6 +149,7 @@ def query_relations_recursive(
                 FROM chain c
                 JOIN entities mid ON mid.name = c.end_name
                 JOIN relations r ON r.subject_id = mid.id AND r.superseded_by IS NULL
+                  AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
                 JOIN entities o ON r.object_id = o.id
                 WHERE c.depth < ?
                   AND instr(c.visited, '|' || o.name || '|') = 0
@@ -165,6 +171,7 @@ def query_relations_recursive(
                 FROM chain c
                 JOIN entities mid ON mid.name = c.end_name
                 JOIN relations r ON r.object_id = mid.id AND r.superseded_by IS NULL
+                  AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
                 JOIN entities s ON r.subject_id = s.id
                 WHERE c.depth < ?
                   AND instr(c.visited, '|' || s.name || '|') = 0

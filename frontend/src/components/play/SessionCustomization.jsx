@@ -77,6 +77,8 @@ export default function SessionCustomization({
     const [chapterNameDraft, setChapterNameDraft] = useState('');
     const [weatherDraft, setWeatherDraft] = useState('');
     const [tempDraft, setTempDraft] = useState('');
+    const [offscreenTurns, setOffscreenTurns] = useState('12');
+    const [neutralBelow, setNeutralBelow] = useState('0.35');
     const [hpColorDraft, setHpColorDraft] = useState('#e05252');
     const [energyColorDraft, setEnergyColorDraft] = useState('#5b8af5');
     const debounceRef = useRef(null);
@@ -116,6 +118,8 @@ export default function SessionCustomization({
                     const mode = timeModeFromPrefs(d.prefs);
                     setTimeMode(mode);
                     if (mode === 'custom') setCustomMinutes(String(d.prefs.minutes_per_turn ?? 0));
+                    setOffscreenTurns(String(d.prefs.offscreen_every_turns ?? 12));
+                    setNeutralBelow(String(d.prefs.relation_neutral_below ?? 0.35));
                     onSceneChangeRef.current?.(d.prefs.scene || '');
                     onSceneDisplayChangeRef.current?.(
                         d.prefs.scene_display || d.prefs.scene || '',
@@ -355,6 +359,66 @@ export default function SessionCustomization({
                     ) : null}
                 </section>
                 <section className="wing-custom-section">
+                    <div className="hud-audio-label">Off-screen beats</div>
+                    <p className="wing-custom-hint">
+                        People who are not with you can meet. A separate cheap model
+                        writes one or two sentences about what they did. You only hear
+                        it if you were there, or if someone who was there is with you.
+                        That model is Settings → Models → Off-screen beats, not the
+                        story model. A higher temperature there is on purpose, so the
+                        lines vary. The default is every 12 of your turns. More often
+                        than every 10 starts to feel like too much is happening.
+                    </p>
+                    <label className="wing-custom-check">
+                        <input
+                            type="checkbox"
+                            checked={p.offscreen_enabled !== false}
+                            onChange={(e) => pushPatch({ offscreen_enabled: e.target.checked })}
+                        />
+                        <span>Enabled</span>
+                    </label>
+                    <input
+                        type="number"
+                        min={1}
+                        max={100}
+                        className="wing-search wing-custom-input wing-custom-input--narrow"
+                        value={offscreenTurns}
+                        onChange={(e) => {
+                            const v = e.target.value;
+                            setOffscreenTurns(v);
+                            const n = parseInt(v, 10);
+                            if (Number.isFinite(n)) pushPatch({ offscreen_every_turns: n });
+                        }}
+                        aria-label="Turns between off-screen beats"
+                    />
+                </section>
+                <section className="wing-custom-section">
+                    <div className="hud-audio-label">Relationship labels</div>
+                    <p className="wing-custom-hint">
+                        A hostile tie, such as enemies or rivals, can be renamed
+                        neutral once its strength is under this number. The default
+                        is 0.35. Zero keeps those labels. One lets almost any
+                        strength become neutral. A crush becoming lovers is not
+                        limited by this number. The card you wrote stays as it was.
+                        The session remembers the new word.
+                    </p>
+                    <input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        className="wing-search wing-custom-input wing-custom-input--narrow"
+                        value={neutralBelow}
+                        onChange={(e) => {
+                            const v = e.target.value;
+                            setNeutralBelow(v);
+                            const n = parseFloat(v);
+                            if (Number.isFinite(n)) pushPatch({ relation_neutral_below: n });
+                        }}
+                        aria-label="Strength under which a hostile tie can become neutral"
+                    />
+                </section>
+                <section className="wing-custom-section">
                     <div className="hud-audio-label">Weather</div>
                     <div className="wing-custom-row wing-custom-row--stack">
                         <input
@@ -518,6 +582,68 @@ export default function SessionCustomization({
             </section>
 
             <section className="wing-custom-section">
+                <div className="hud-audio-label">Off-screen beats</div>
+                <p className="wing-custom-hint">
+                    People who are not with you can meet. A separate cheap model
+                    writes one or two sentences about what they did. You only hear
+                    it if you were there, or if someone who was there is with you.
+                    That model is Settings → Models → Off-screen beats, not the
+                    story model. A higher temperature there is on purpose, so the
+                    lines vary. The default is every 12 of your turns. More often
+                    than every 10 starts to feel like too much is happening.
+                </p>
+                <label className="wing-custom-check">
+                    <input
+                        type="checkbox"
+                        checked={p.offscreen_enabled !== false}
+                        onChange={(e) => pushPatch({ offscreen_enabled: e.target.checked })}
+                    />
+                    <span>Enabled</span>
+                </label>
+                <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    className="wing-search wing-custom-input wing-custom-input--narrow"
+                    value={offscreenTurns}
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        setOffscreenTurns(v);
+                        const n = parseInt(v, 10);
+                        if (Number.isFinite(n)) pushPatch({ offscreen_every_turns: n });
+                    }}
+                    aria-label="Turns between off-screen beats"
+                />
+            </section>
+
+            <section className="wing-custom-section">
+                <div className="hud-audio-label">Relationship labels</div>
+                <p className="wing-custom-hint">
+                    A hostile tie, such as enemies or rivals, can be renamed
+                    neutral once its strength is under this number. The default
+                    is 0.35. Zero keeps those labels. One lets almost any
+                    strength become neutral. A crush becoming lovers is not
+                    limited by this number. The card you wrote stays as it was.
+                    The session remembers the new word.
+                </p>
+                <input
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    className="wing-search wing-custom-input wing-custom-input--narrow"
+                    value={neutralBelow}
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        setNeutralBelow(v);
+                        const n = parseFloat(v);
+                        if (Number.isFinite(n)) pushPatch({ relation_neutral_below: n });
+                    }}
+                    aria-label="Strength under which a hostile tie can become neutral"
+                />
+            </section>
+
+            <section className="wing-custom-section">
                 <div className="hud-audio-label">Weather</div>
                 <div className="wing-custom-row wing-custom-row--stack">
                     <input
@@ -646,6 +772,11 @@ export default function SessionCustomization({
 
             <section className="wing-custom-section">
                 <div className="hud-audio-label">Style steering</div>
+                <p className="wing-custom-hint">
+                    After a few /good or /bad ratings, a small background model
+                    writes style notes for the narrator. Turn this off to stop that.
+                    The model is Settings → Models → Style notes.
+                </p>
                 <label className="wing-custom-check">
                     <input
                         type="checkbox"

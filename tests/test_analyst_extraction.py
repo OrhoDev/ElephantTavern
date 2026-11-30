@@ -26,6 +26,93 @@ def test_normalizes_state_change_alias_to_attribute():
     assert parsed == []
 
 
+def test_bond_attribute_between_roster_names_becomes_a_relation():
+    raw = """{
+      "changes": [
+        {
+          "type": "attribute",
+          "entity": "Jack Doyle",
+          "attribute": "trusts",
+          "new_value": "Kim Pine",
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(
+        raw, known_entities=["Jack Doyle", "Kim Pine"]
+    )
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "relation"
+    assert parsed[0]["subject"] == "Jack Doyle"
+    assert parsed[0]["object"] == "Kim Pine"
+    assert parsed[0]["predicate"] == "trusts"
+
+
+def test_invented_inventory_phrase_stays_dropped():
+    raw = """{
+      "changes": [
+        {
+          "type": "attribute",
+          "entity": "Kim Pine",
+          "attribute": "inventory.apartment key",
+          "new_value": true,
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    drops = []
+    parsed = parse_analyst_extraction(
+        raw,
+        known_entities=["Jack Doyle", "Kim Pine"],
+        drop_reasons_out=drops,
+    )
+    assert parsed == []
+    assert any(d.get("reason") == "disallowed_attribute" for d in drops)
+
+
+def test_relation_numeric_valence_becomes_a_label():
+    raw = """{
+      "changes": [
+        {
+          "type": "relation",
+          "subject": "Jack Doyle",
+          "predicate": "trusts",
+          "object": "Kim Pine",
+          "strength": 0.6,
+          "valence": 0.7,
+          "visibility": "acknowledged",
+          "confidence": 1.0
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw, known_entities=["Jack Doyle", "Kim Pine"])
+    assert len(parsed) == 1
+    assert parsed[0]["predicate"] == "trusts"
+    assert parsed[0]["strength"] == 0.6
+    assert parsed[0]["valence"] == "friendly"
+    assert parsed[0]["visibility"] == "acknowledged"
+
+
+def test_relation_with_word_strength_survives():
+    raw = """{
+      "changes": [
+        {
+          "type": "relation",
+          "subject": "Jack Doyle",
+          "predicate": "trusts",
+          "object": "Kim Pine",
+          "strength": "high",
+          "confidence": 0.9
+        }
+      ]
+    }"""
+    parsed = parse_analyst_extraction(raw, known_entities=["Jack Doyle", "Kim Pine"])
+    assert len(parsed) == 1
+    assert parsed[0]["type"] == "relation"
+    assert parsed[0]["predicate"] == "trusts"
+    assert parsed[0]["strength"] == 0.5
+
+
 def test_normalizes_relationship_change_alias_to_relation():
     raw = """{
       "changes": [

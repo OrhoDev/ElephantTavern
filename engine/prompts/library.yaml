@@ -140,7 +140,8 @@ analyst_mood_base:
   content: |
     Tone stays in the turn text. Do not emit status.mood or emotional_state.
     RELATIONS: only a new edge, or one whose strength or valence moves by at least 0.1. visibility is public, acknowledged, or secret.
-    INVENTORY: inventory.<slug> true on a clear gain, false or 0 on a loss. Do not invent technique names; unlock only a catalog id the turn names.
+    A spoken bond (trusts, likes, fears, owes) is that relation: subject, one predicate word, object = the other roster name. Do not store the bond as an attribute.
+    INVENTORY: inventory.<catalog_id> true on a clear gain, false or 0 on a loss, and only when that id is already listed. Do not invent a slug from a phrase. Do not invent technique names; unlock only a catalog id the turn names.
     LOCATION: location.current only for a macro-site move. Not rooms, doors, bathrooms, signposts, or places only passed.
     combat_state only when this beat clearly starts or ends a fight; otherwise omit.
     ITINERARY: set_stops when they agree on next places; complete_stop only when a stop finishes on screen; clear when they cancel.

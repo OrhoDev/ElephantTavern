@@ -42,6 +42,9 @@ def _default_session_prefs() -> Dict[str, Any]:
         "inherit_world_style_steering": True,
         "style_steering_refresh_threshold": 3,
         "author_note": "",
+        "offscreen_every_turns": 12,
+        "offscreen_enabled": True,
+        "relation_neutral_below": 0.35,
     }
 
 
@@ -64,6 +67,9 @@ SESSION_SCOPED_PREF_KEYS = frozenset({
     "inherit_world_style_steering",
     "style_steering_refresh_threshold",
     "author_note",
+    "offscreen_every_turns",
+    "offscreen_enabled",
+    "relation_neutral_below",
 })
 
 
@@ -149,10 +155,21 @@ class SessionPlayPrefsBody(BaseModel):
     inherit_world_style_steering: Optional[bool] = None
     style_steering_refresh_threshold: Optional[int] = None
     author_note: Optional[str] = None
+    offscreen_every_turns: Optional[int] = None
+    offscreen_enabled: Optional[bool] = None
+    relation_neutral_below: Optional[float] = None
     advance_chrono_phase: Optional[bool] = None
     token_economy_preset: Optional[str] = None  # ignored; kept so old clients do not 422
     # Supplemental systems only; cores are forced on server-side.
     systems: Optional[Dict[str, Any]] = None
+
+
+def _relation_neutral_below(sp: Dict[str, Any]) -> float:
+    from engine.relation_steps import clamp_quiet_below
+
+    if not isinstance(sp, dict) or "relation_neutral_below" not in sp:
+        return 0.35
+    return clamp_quiet_below(sp.get("relation_neutral_below"))
 
 
 def _style_pending(ctx: Dict[str, Any]) -> int:
@@ -218,6 +235,9 @@ def _play_prefs_from_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
         "inherit_world_style_steering": sp.get("inherit_world_style_steering", True) is not False,
         "style_steering_refresh_threshold": max(1, min(10, int(sp.get("style_steering_refresh_threshold") or 3))),
         "author_note": str(sp.get("author_note") or ""),
+        "offscreen_every_turns": max(1, min(100, int(sp.get("offscreen_every_turns") or 12))),
+        "offscreen_enabled": sp.get("offscreen_enabled", True) is not False,
+        "relation_neutral_below": _relation_neutral_below(sp),
         "style_steering_pending": _style_pending(ctx),
         "style_steering_refreshed_at": _style_refreshed_at(ctx),
         "character_dm": _is_character_dm_context(ctx),
@@ -295,6 +315,14 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         from engine.ooc import normalize_author_note
 
         sp["author_note"] = normalize_author_note(body.author_note)
+    if body.offscreen_every_turns is not None:
+        sp["offscreen_every_turns"] = max(1, min(100, int(body.offscreen_every_turns)))
+    if body.offscreen_enabled is not None:
+        sp["offscreen_enabled"] = bool(body.offscreen_enabled)
+    if body.relation_neutral_below is not None:
+        from engine.relation_steps import clamp_quiet_below
+
+        sp["relation_neutral_below"] = clamp_quiet_below(body.relation_neutral_below)
     if body.style_steering_refresh_threshold is not None:
         sp["style_steering_refresh_threshold"] = max(
             1, min(10, int(body.style_steering_refresh_threshold))

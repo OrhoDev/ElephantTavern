@@ -273,7 +273,29 @@ def _kept_relation_fields(db: sqlite3.Connection, old_rel: Optional[sqlite3.Row]
     return prev["visibility"], prev["source_turn"]
 
 
-def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None, visibility: Optional[str] = None, source_turn: Optional[int] = None):
+def _supersede_other_pair_predicates(
+    conn: sqlite3.Connection,
+    subject_id: int,
+    object_id: int,
+    session_id: Optional[int],
+    keep_id: Optional[int],
+) -> None:
+    """Retire every other active predicate for this directed session pair."""
+    if session_id is None or keep_id is None:
+        return
+    conn.execute(
+        """
+        UPDATE relations
+        SET superseded_by = ?
+        WHERE subject_id = ? AND object_id = ? AND session_id = ?
+          AND superseded_by IS NULL AND id != ?
+          AND lower(predicate) NOT IN ('promised', 'holds')
+        """,
+        (int(keep_id), int(subject_id), int(object_id), session_id, int(keep_id)),
+    )
+
+
+def set_relation(subject_id: int, predicate: str, object_id: int, strength: float = 0.5, valence: str = 'neutral', memo: Optional[str] = None, source: str = 'analyst', session_id: Optional[int] = None, visibility: Optional[str] = None, source_turn: Optional[int] = None, replace_pair: bool = False):
     from engine.relation_visibility import normalize_visibility
 
     session_id = coerce_scoped_session_id(session_id)
@@ -298,6 +320,8 @@ def set_relation(subject_id: int, predicate: str, object_id: int, strength: floa
                 "UPDATE relations SET superseded_by = ? WHERE id = ?",
                 (new_id, old_rel["id"]),
             )
+        if replace_pair:
+            _supersede_other_pair_predicates(conn, subject_id, object_id, session_id, new_id)
         conn.commit()
     except Exception:
         conn.rollback()
@@ -873,7 +897,8 @@ def get_active_relations(session_id: Optional[Any] = None, context: Optional[dic
                    FROM relations r 
                    JOIN entities s ON r.subject_id = s.id 
                    JOIN entities o ON r.object_id = o.id 
-                   WHERE r.superseded_by IS NULL"""
+                   WHERE r.superseded_by IS NULL
+                     AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)"""
         params: tuple = ()
         if session_id is not None and str(session_id).strip():
             sid = normalize_memory_event_id(session_id, context)
@@ -957,6 +982,10 @@ def bulk_set_relations(changes: List[Dict[str, Any]], conn: Optional[sqlite3.Con
                 db.execute(
                     "UPDATE relations SET superseded_by = ? WHERE id = ?",
                     (new_id, old_rel['id'])
+                )
+            if row.get("replace_pair"):
+                _supersede_other_pair_predicates(
+                    db, subject_id, object_id, session_id, new_id
                 )
 
 def get_active_attributes_bulk(entity_ids: List[int]) -> Dict[int, Dict[str, Any]]:

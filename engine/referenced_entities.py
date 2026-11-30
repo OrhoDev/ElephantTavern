@@ -345,19 +345,33 @@ def _in_active_scene(entry: dict, scene_chars: list) -> bool:
     return False
 
 
-def _relationship_bridge(target_name: str, scene_chars: list) -> str:
-    return relationship_bridge_suffix(target_name, scene_chars)
+def _shared_live_relations(context: dict) -> list:
+    try:
+        from engine.memory_store import get_active_relations
+        from engine.relation_visibility import shared_prompt_relations
+
+        return shared_prompt_relations(
+            get_active_relations(context.get("memory_session_id"), context) or [],
+            context,
+        )
+    except Exception:
+        return []
+
+
+def _relationship_bridge(target_name: str, scene_chars: list, live_rows=None) -> str:
+    return relationship_bridge_suffix(target_name, scene_chars, live_rows=live_rows)
 
 
 def _off_scene_character_line(
     ent: dict,
     scene_chars: list,
     roster_locations: Optional[Dict[str, str]] = None,
+    live_rows=None,
 ) -> str:
     name = ent["names"][0]
     loc = lookup_roster_location(name, roster_locations or {})
     line = f"{name} - {ent['blurb']}{off_scene_location_clause(loc)}"
-    return line + _relationship_bridge(name, scene_chars)
+    return line + _relationship_bridge(name, scene_chars, live_rows)
 
 
 def _lexical_match(
@@ -365,6 +379,7 @@ def _lexical_match(
     index: ReferencedEntityIndex,
     scene_chars: list,
     roster_locations: Optional[Dict[str, str]] = None,
+    live_rows=None,
 ) -> List[Dict[str, Any]]:
     hits: List[Dict[str, Any]] = []
     seen: Set[str] = set()
@@ -393,7 +408,7 @@ def _lexical_match(
         seen.add(key)
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = _off_scene_character_line(ent, scene_chars, roster_locations)
+            line = _off_scene_character_line(ent, scene_chars, roster_locations, live_rows)
         hits.append(
             {
                 "kind": ent["kind"],
@@ -469,6 +484,7 @@ def _semantic_hits(
     max_hits: int,
     config: Optional[dict],
     roster_locations: Optional[Dict[str, str]] = None,
+    live_rows=None,
 ) -> List[Dict[str, Any]]:
     if len((scan or "").strip()) < MIN_SEMANTIC_SCAN_CHARS:
         return []
@@ -496,7 +512,7 @@ def _semantic_hits(
     for score, ent in ranked[:max_hits]:
         line = ent["blurb"]
         if ent["kind"] == "character":
-            line = _off_scene_character_line(ent, scene_chars, roster_locations)
+            line = _off_scene_character_line(ent, scene_chars, roster_locations, live_rows)
         hits.append(
             {
                 "kind": ent["kind"],
@@ -574,7 +590,8 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
         for t in (c.get("state") or {}).get("unlocked_techniques") or []:
             scene_techniques.add(str(t))
 
-    lexical = _lexical_match(scan, index, scene_chars, roster_locations)
+    live_rows = _shared_live_relations(context)
+    lexical = _lexical_match(scan, index, scene_chars, roster_locations, live_rows)
     fts = _fts_catalog_hits(state, scan, scene_techniques, top_k=3)
 
     merged: List[Dict[str, Any]] = []
@@ -599,7 +616,7 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
             schedule_referenced_entity_embedding_warm(state)
         else:
             semantic = _semantic_hits(
-                index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config, roster_locations
+                index, scan, scene_chars, seen, SEMANTIC_MAX_HITS, embed_config, roster_locations, live_rows
             )
             if semantic:
                 semantic_used = True
