@@ -10,27 +10,31 @@ from engine.context.session_lifecycle import (
 from engine.memory.quote_scrub import scrub_retrieved_quote
 
 
-def test_clock_line_when_chrono_is_off():
-    text = build_now_read({"chrono": {"enabled": False}}, place_text="Place: Home")
-    assert "no in-world clock is advancing" in text
-    assert "Do not name a weekday or a clock time." in text
-    assert "Remembered dialogue does not change them." in text
-
-
-def test_clock_line_when_minutes_per_turn_is_zero():
-    text = build_now_read(
+def test_now_read_states_the_clock_without_a_ban():
+    still = build_now_read(
+        {"chrono": {"enabled": False, "day": 1, "minutes": 9 * 60, "start_weekday": 0, "minutes_per_turn": 0}},
+        place_text="Place: Home",
+    )
+    moving = build_now_read(
         {
             "chrono": {
                 "enabled": True,
                 "day": 2,
                 "minutes": 90,
                 "start_weekday": 0,
-                "minutes_per_turn": 0,
+                "minutes_per_turn": 15,
             }
         }
     )
-    assert "no in-world clock is advancing" in text
-    assert "Day 2" not in text
+    for text in (still, moving):
+        assert "Time:" in text
+        assert "do not name" not in text.lower()
+        assert "no in-world clock" not in text
+        assert "in-world calendar" not in text
+    assert "Day 1" in still
+    assert "Day 2" in moving
+    assert "Monday" in moving
+    assert "Place, clock, and who is here in this block are the record." in still
 
 
 def test_fallback_take_is_not_indexed(monkeypatch):

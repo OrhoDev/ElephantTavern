@@ -229,6 +229,99 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     assert "dodges it" in prompt
 
 
+_FIGHT_PHYSICS = (
+    "The Hanma Demon Back multiplies kinetic power. "
+    "The 0.5-Second Rule makes strikes unblockable."
+)
+_FIGHT_RULES = "Absolute Freedom: biting and eye-gouging are legal in the pit."
+_SETTING = "Ashfall Crossing is a fortified caravan hub."
+_FACTIONS = "Ash Guild runs the tolls."
+
+
+def _install_fight_canon(ctx):
+    ctx["state_manager"].world_rules = {
+        "setting": _SETTING,
+        "factions": _FACTIONS,
+        "physics_and_anatomy": _FIGHT_PHYSICS,
+        "physics-and-combat": "Punches spray coins.",
+        "rules_of_the_underground": _FIGHT_RULES,
+    }
+    return ctx
+
+
+def _canon_body(prompt: str) -> str:
+    start = prompt.find("<canon>")
+    end = prompt.find("</canon>")
+    assert start >= 0 and end > start
+    return prompt[start:end]
+
+
+def test_social_turn_drops_fight_canon_and_keeps_scene_facts():
+    """A social beat does not carry fight-procedure world text or the old contract essay.
+
+    Combat still sees physiology, underground rules, and combat status.
+    Who is here, the clock, and the player-autonomy line stay on the social turn.
+    Live roster and the clock stay after history.
+    """
+    from engine.context import compile_system_prompt
+    from engine.context.roster_labels import user_character_label_for_prompt
+
+    social_ctx = _install_fight_canon(_ashfallish_ctx(combat=False))
+    social = build_prompt(social_ctx, "I ask Mira about the toll argument.")
+    combat_ctx = _install_fight_canon(_ashfallish_ctx(combat=True))
+    combat = build_prompt(
+        combat_ctx,
+        "I hold the runner.",
+        npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
+    )
+
+    social_canon = _canon_body(social)
+    combat_canon = _canon_body(combat)
+    assert _SETTING in social_canon
+    assert _FACTIONS in social_canon
+    assert _FIGHT_PHYSICS not in social_canon
+    assert "Punches spray coins." not in social_canon
+    assert _FIGHT_RULES not in social_canon
+    assert _FIGHT_PHYSICS in combat_canon
+    assert "Punches spray coins." in combat_canon
+    assert _FIGHT_RULES in combat_canon
+    assert len(social_canon) < len(combat_canon)
+
+    assert "<logic_constraints>" not in social
+    assert "<combat_status>" not in social
+    assert "**Base Techniques:**" not in social
+    assert "**Combat behavior:**" not in social
+    assert "no equal airtime" not in social
+    assert "The sample's topic is not this scene." not in social
+    assert "0s. SITE MOVE" not in social
+    assert "<combat_status>" in combat
+    assert "**Base Techniques:**" in combat or "ember-lance" in combat
+
+    assert "FORBIDDEN TO ACT/SPEAK: Jordan Reed" in social
+    assert "<now>" in social
+    assert "Time:" in social
+    assert "do not name a weekday" not in social.lower()
+    assert "Mira Ashford" in social
+    hist = social.find("<history>")
+    entities_end = social.find("</active_entities>")
+    now = social.find("<now>")
+    assert entities_end >= 0 and hist > entities_end and now > hist
+    if "<live_roster>" in social:
+        assert social.find("<live_roster>") > hist
+
+    label = user_character_label_for_prompt(social_ctx)
+    system = compile_system_prompt(
+        "tier3", label, social_ctx, social_ctx.get("token_economy") or {}
+    )
+    assert "PLAYER AUTONOMY" in system
+    assert "<ledger>" in system
+    assert "<scene_update>" in system
+    assert "The radiator just kicked the pipe" not in system
+    assert "Cameron House, Ember Market, Chaos Theatre" not in system
+    assert "Never a bartender" not in system
+    assert "Pass the tape." in system
+
+
 def test_social_turn_frame_shorter_than_combat_with_intent():
     social = build_prompt(_ashfallish_ctx(combat=False), "I ask Mira about the toll argument.")
     combat = build_prompt(

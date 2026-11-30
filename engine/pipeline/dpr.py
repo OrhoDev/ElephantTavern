@@ -41,13 +41,15 @@ _MATERIAL_STATE_RE = re.compile(
     r"head(?:s|ed|ing)?\s+(?:into|to|for|out)|go(?:es)?\s+into|went\s+into|step(?:s|ped)?\s+into|"
     r"trek(?:s|ed|ing)?\s+(?:to|for|toward|towards)|leave(?:s|ing)?\s+for|left\s+for|"
     r"handed|picked\s+up|pocket(?:s|ed|ing)?|packed|unpacked|grabbed|"
+    r"afraid|"
     r"took\s+(?:out|the|his|her|their|my)|"
     r"taken\s+(?:the|his|her|their|my|from)|"
-    r"gave\s+(?:him|her|them|you|me)\s+(?:the|his|her|their)|"
+    r"(?:give|gave)\s+(?:him|her|them|you|me|(?-i:[A-Z][\w'’-]+))\s+(?:the|his|her|their|my|a|an)\s+(?!look\b|glance\b)|"
     r"drew|sheathed|holstered|equipped|unequipped|"
     r"punch(?:es|ed)?|kick(?:s|ed)?|stab(?:s|bed)?|shoot(?:s)?|shot|slash(?:es|ed)?|"
     r"bled|bleeding|wounded|collapsed|dodged|blocked|"
     r"threatened|confessed|betrayed|"
+    r"trust(?:s|ed|ing)?|fear(?:s|ed|ing)?|owe(?:s|d)?|"
     r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
     # Elapsed time passage only — invitations ("next week?") are not material.
     r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month)|"
@@ -62,6 +64,7 @@ _MATERIAL_STATE_RE = re.compile(
     r"wake(?:s|d)?\s+up|slept|sleep(?:s|ing)?\s+(?:in|through|until)|"
     r"the\s+week\s+(?:passes|passed|goes\s+by|drags|melts|blurs)"
     r")\b"
+    r"|hand(?:s|ing)?\s+(?:him|her|them|me|you|(?-i:[A-Z][\w'’-]+))"
     r"|/(?:damage|heal|spawn|pass)\b"
     r")"
 )
@@ -156,6 +159,51 @@ def _turn_has_material_state_signal(
         if et in ("impact", "spawn", "combat_impact"):
             return True, f"turn_event:{et}"
     return False, "stable_turn"
+
+
+_CUE_CLASS_RES = (
+    ("trust", re.compile(r"(?i)\btrust(?:s|ed|ing)?\b")),
+    ("fear", re.compile(r"(?i)\bfear(?:s|ed|ing)?\b|\bafraid\b")),
+    ("owe", re.compile(r"(?i)\bowe(?:s|d)?\b")),
+    (
+        "item",
+        re.compile(
+            r"(?i:\bhanded\b|"
+            r"\bpicked\s+up\b|\bgrabbed\b|"
+            r"\btook\s+(?:out|the|his|her|their|my)\b|"
+            r"(?:give|gave)\s+(?:him|her|them|me|you|(?-i:[A-Z][\w'’-]+))\s+(?:the|his|her|their|my|a|an)\s+(?!look\b|glance\b))"
+            r"|\bhand(?:s|ing)?\s+(?:him|her|them|me|you|(?-i:[A-Z][\w'’-]+))"
+        ),
+    ),
+)
+
+
+def turn_cue_classes(
+    *,
+    user_input: str = "",
+    narration: str = "",
+    context: Optional[Dict[str, Any]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
+) -> set:
+    """Cue classes on a beat the Analyst is allowed to treat as material.
+
+    ``trust``, ``fear``, ``owe``, and ``item`` can be covered by a ledger
+    line. Anything else material is ``other`` and is never covered by a
+    bond or an item line. An uncorroborated player-only cue returns empty.
+    """
+    hit, _reason = _turn_has_material_state_signal(
+        user_input=user_input,
+        narration=narration,
+        context=context,
+        diagnostics=diagnostics,
+    )
+    if not hit:
+        return set()
+    blob = f"{user_input or ''}\n{narration or ''}"
+    found = {name for name, pattern in _CUE_CLASS_RES if pattern.search(blob)}
+    if not found:
+        found.add("other")
+    return found
 
 
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:

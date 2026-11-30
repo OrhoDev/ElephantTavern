@@ -146,6 +146,10 @@ class NarrationStages:
 
         tc = self.tc
         text = self._harvest_social_take(str(raw or "").strip())
+        from engine.narration_panels.ledger_tail import peel_ledger_tail
+
+        text, ledger = peel_ledger_tail(text, roster=tc.context.get("characters"))
+        tc.context["_narrator_ledger"] = ledger
         if not text:
             return
         active_roster = tc.context.get("characters") or []

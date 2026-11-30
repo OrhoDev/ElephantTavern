@@ -119,6 +119,7 @@ def test_output_contract_lists_roster_tags():
     assert "</>" in block
     assert "Jack Doyle" in block
     assert "roster element tags" in block
+    assert "whole reply" not in block
 
 
 def test_output_contract_requires_scene_update_when_unlocked():
@@ -128,6 +129,24 @@ def test_output_contract_requires_scene_update_when_unlocked():
     assert "SITE MOVE" in block
     assert "<scene_update>" in block
     assert "only place commit" in block.lower() or "does not move the scene" in block.lower()
+
+
+def test_stray_close_tag_is_not_stored_as_narration():
+    raw = (
+        "Kim Pine turns the key over.\n"
+        "<Kim Pine>You know I'm gonna use this to steal your good headphones, right.</>\n"
+        "</>"
+    )
+    segments, _diag = tagged_prose_to_segments(raw, active_roster=ROSTER)
+    texts = [str(seg.get("text") or "") for seg in segments]
+    assert "</>" not in texts
+    assert any(seg.get("speaker") == "Kim Pine" for seg in segments)
+    from engine.narration_panels.tagged_prose import format_segments_as_tagged_text
+
+    stored = format_segments_as_tagged_text(segments)
+    assert stored.strip().endswith("</>")
+    assert "\n</>" not in stored
+    assert stored.count("</>") == 1
 
 
 def test_output_contract_requires_present_with_offscene_speech_tags():

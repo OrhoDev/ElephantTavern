@@ -1,0 +1,313 @@
+"""Narrator <ledger> tail: peel, apply, and Analyst callback gate."""
+
+from engine.narration_panels.ledger_commit import commit_narrator_ledger
+from engine.narration_panels.ledger_tail import (
+    ledger_analyst_gate,
+    ledger_needs_analyst,
+    peel_ledger_tail,
+)
+from engine.pipeline.narration import _strip_auxiliary_narrator_tags
+
+
+def _quiet_memory(monkeypatch):
+    monkeypatch.setattr("engine.memory_store.world_id_from_context", lambda ctx: "test-world")
+    monkeypatch.setattr(
+        "engine.memory_store.get_entity_id_by_name",
+        lambda name, **k: {"Mara": 1, "Jon": 2}.get(name),
+    )
+    monkeypatch.setattr("engine.memory_store.get_non_character_entities", lambda **k: {})
+    monkeypatch.setattr(
+        "engine.memory_store.resolve_entity_attributes_for_context",
+        lambda ids, ctx: {},
+    )
+    monkeypatch.setattr("engine.memory_store.get_active_relations", lambda *a, **k: [])
+
+
+def _cast():
+    return {"characters": [{"name": "Mara"}, {"name": "Jon"}], "turn_count": 4}
+
+
+_ROSTER = [{"name": "Jack Doyle"}, {"name": "Kim Pine"}]
+
+
+def test_rel_matches_roster_names_and_drops_trailing_words():
+    raw = (
+        "She nods.\n"
+        "<ledger>\n"
+        "rel Jack Doyle Kim Pine trusts with apartment key\n"
+        "</ledger>"
+    )
+    prose, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert prose == "She nods."
+    assert ledger["closed"] is True
+    assert ledger["rejected_form"] == 0
+    assert ledger["rows"] == [{
+        "kind": "rel",
+        "subject": "Jack Doyle",
+        "object": "Kim Pine",
+        "predicate": "trusts",
+    }]
+    assert "apartment" not in str(ledger)
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_item_matches_roster_name_and_one_catalog_token():
+    raw = "<ledger>\nitem Kim Pine lantern take\n</ledger>"
+    _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert ledger["closed"] is True
+    assert ledger["rejected_form"] == 0
+    assert ledger["rows"] == [{
+        "kind": "item",
+        "entity": "Kim Pine",
+        "item_id": "lantern",
+        "op": "take",
+    }]
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_item_phrase_is_not_a_catalog_id():
+    raw = "<ledger>\nitem Kim Pine apartment key take\n</ledger>"
+    _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert ledger["closed"] is False
+    assert ledger["force_callback"] is True
+    assert ledger["rows"] == []
+    assert ledger["rejected_form"] == 1
+    assert "apartment" not in str(ledger)
+
+
+def test_rel_without_roster_names_stays_illegal():
+    raw = "<ledger>\nrel Jack Doyle Kim Pine trusts with apartment key\n</ledger>"
+    _, ledger = peel_ledger_tail(raw, roster=[{"name": "Mara"}])
+    assert ledger["closed"] is False
+    assert ledger["force_callback"] is True
+    assert ledger["rows"] == []
+    assert "apartment" not in str(ledger)
+
+
+def test_peel_parses_grammar_and_hides_the_block():
+    raw = (
+        'She sets it down.\n'
+        '<ledger>\n'
+        'REL  "Mara"   Jon   trusts\n'
+        'item Mara lantern take\n'
+        '</ledger>'
+    )
+    prose, ledger = peel_ledger_tail(raw)
+    assert "<ledger" not in prose.lower()
+    assert "trusts" not in prose
+    assert "lantern" not in prose
+    assert ledger["closed"] is True
+    assert ledger["rows"][0] == {
+        "kind": "rel",
+        "subject": "Mara",
+        "object": "Jon",
+        "predicate": "trusts",
+    }
+    assert ledger["rows"][1]["op"] == "take"
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+    visible = _strip_auxiliary_narrator_tags(raw)
+    assert "<ledger" not in visible.lower()
+    assert "trusts" not in visible
+
+
+def test_malformed_line_is_wiped_and_mixed_block_keeps_legal_rows():
+    raw = (
+        "She nods.\n"
+        "<ledger>\n"
+        "They became friends forever.\n"
+        "rel Mara Jon trusts\n"
+        "</ledger>"
+    )
+    prose, ledger = peel_ledger_tail(raw)
+    assert prose == "She nods."
+    assert "became" not in prose
+    assert "friends" not in prose
+    assert ledger["rejected_form"] == 1
+    assert ledger["closed"] is True
+    assert "They became" not in str(ledger)
+    assert ledger_analyst_gate(ledger, "stable_turn") == "suppress"
+
+
+def test_bad_block_forces_callback_and_missing_block_keeps_today():
+    prose, bad = peel_ledger_tail("She nods.\n<ledger>\nThey became friends.\n</ledger>")
+    assert prose == "She nods."
+    assert "became" not in prose
+    assert bad["closed"] is False
+    assert bad["force_callback"] is True
+    assert bad["rows"] == []
+    assert ledger_analyst_gate(bad, "stable_turn") == "force"
+    assert ledger_analyst_gate(bad, "ledger_frozen") == "keep"
+    assert ledger_analyst_gate(bad, "command_mode") == "keep"
+
+    prose, missing = peel_ledger_tail("She nods.")
+    assert prose == "She nods."
+    assert missing["closed"] is False
+    assert missing["force_callback"] is False
+    assert ledger_analyst_gate(missing, "stable_turn") == "keep"
+
+    _, cut = peel_ledger_tail("She nods.\n<ledger>\nrel Mara Jon trusts")
+    assert cut["force_callback"] is True
+    assert cut["rows"] == []
+    assert "trusts" not in peel_ledger_tail("She nods.\n<ledger>\nrel Mara Jon trusts")[0]
+
+
+def test_empty_and_none_are_closed():
+    _, empty = peel_ledger_tail("She nods.\n<ledger>\n</ledger>")
+    assert empty["closed"] is True
+    assert empty["explicit_none"] is True
+    assert ledger_analyst_gate(empty, "") == "suppress"
+    _, none = peel_ledger_tail("<ledger>\nnone\n</ledger>")
+    assert none["explicit_none"] is True
+    assert ledger_analyst_gate(none, "") == "suppress"
+
+
+def test_legal_rel_applies_and_does_not_ask_for_analyst(monkeypatch):
+    _quiet_memory(monkeypatch)
+    applied = {}
+
+    def fake_apply(changes, context, **kwargs):
+        applied["changes"] = changes
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, ledger = peel_ledger_tail("She nods.\n<ledger>\nrel Mara Jon trusts\n</ledger>")
+    summary = commit_narrator_ledger(_cast(), ledger)
+    assert summary["status"] == "applied"
+    assert applied["changes"][0]["type"] == "relation"
+    assert applied["changes"][0]["predicate"] == "trusts"
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_unknown_item_is_dropped_without_analyst(monkeypatch):
+    _quiet_memory(monkeypatch)
+    called = {"n": 0}
+
+    def fake_apply(*args, **kwargs):
+        called["n"] += 1
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, ledger = peel_ledger_tail(
+        "<ledger>\nitem Mara not_a_real_item take\n</ledger>"
+    )
+    summary = commit_narrator_ledger(_cast(), ledger)
+    assert ledger["closed"] is True
+    assert summary["status"] == "dropped"
+    assert summary["refused"] >= 1
+    assert called["n"] == 0
+    assert "not_a_real_item" not in str(summary)
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_regen_take_replaces_the_previous_tail(monkeypatch):
+    _quiet_memory(monkeypatch)
+    calls = []
+
+    def fake_apply(changes, context, **kwargs):
+        calls.append([dict(row) for row in changes])
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, first = peel_ledger_tail("<ledger>\nrel Mara Jon trusts\n</ledger>")
+    assert commit_narrator_ledger(_cast(), first)["status"] == "applied"
+    # A regenerate seeds from the pre-turn context after the old take is purged.
+    # The new completion's tail is the only proposal.
+    _, second = peel_ledger_tail("<ledger>\nnone\n</ledger>")
+    summary = commit_narrator_ledger(_cast(), second)
+    assert summary["status"] == "none"
+    assert len(calls) == 1
+    assert calls[0][0]["predicate"] == "trusts"
+
+
+def test_repeated_bond_plus_a_trust_cue_calls_the_analyst():
+    ledger = {"closed": True, "rows": [{"kind": "rel", "predicate": "wary"}]}
+    summary = {
+        "status": "applied",
+        "committed": [{"type": "relation", "predicate": "wary"}],
+    }
+    assert ledger_needs_analyst(ledger, summary, {"trust"}) is True
+
+
+def test_none_without_a_cue_does_not_call_the_analyst():
+    ledger = {"closed": True, "explicit_none": True, "rows": []}
+    summary = {"status": "none", "committed": []}
+    assert ledger_needs_analyst(ledger, summary, set()) is False
+
+
+def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
+    from engine.analyst.validate_ops import ValidateCtx, _validate_relation
+
+    def _ctx(ext, user=""):
+        return ValidateCtx(
+            ext=ext,
+            idx=0,
+            results=[],
+            context={"_turn_user_input": user},
+            persist_changes=False,
+            dm_firewall=None,
+            world_id="w",
+            agenda_allowlist=set(),
+            char_entities={1: "Jack Doyle", 2: "Kim Pine"},
+            session_id=None,
+            turn_number=1,
+            turn_witnesses=[],
+            validation_status_for=lambda _idx, _ext: "clean",
+            message="",
+            target_entities={1: "Jack Doyle", 2: "Kim Pine"},
+            db_state={"Jack Doyle": {}},
+            place_names=set(),
+            resolve_offcast_arrival_location=lambda *args, **kwargs: None,
+        )
+
+    outsider = {
+        "type": "relation",
+        "subject": "Jack Doyle",
+        "predicate": "fears",
+        "object": "landlord",
+        "confidence": 0.9,
+    }
+    ctx = _ctx(outsider)
+    _validate_relation(ctx)
+    assert outsider["attribute"] == "knowledge.fear"
+    assert outsider["new_value"] == "landlord"
+    assert outsider["committed"] is True
+
+    retarget = {
+        "type": "relation",
+        "subject": "Jack Doyle",
+        "predicate": "fears",
+        "object": "Kim Pine",
+        "confidence": 0.9,
+    }
+    refused = _ctx(retarget, user="I am afraid of the landlord, not of her.")
+    _validate_relation(refused)
+    assert retarget["committed"] is False
+    assert retarget["flag"] == "relation_retarget"
+    from engine.analyst.validate_ops import outsider_bond_notes
+
+    assert outsider_bond_notes(
+        "I am afraid of the landlord, not of her.",
+        ["Jack Doyle", "Kim Pine"],
+    ) == [("fear", "the landlord")]
+
+    held = {
+        "type": "relation",
+        "subject": "Kim Pine",
+        "predicate": "holds",
+        "object": "Jack Doyle",
+        "confidence": 0.9,
+    }
+    pocket = _ctx(held)
+    _validate_relation(pocket)
+    assert held["committed"] is False
+    assert held["flag"] == "holds_is_pocket"
+
+
+def test_committed_trust_covers_a_trust_cue_and_not_an_item():
+    ledger = {"closed": True}
+    summary = {
+        "status": "applied",
+        "committed": [{"type": "relation", "predicate": "trusts"}],
+    }
+    assert ledger_needs_analyst(ledger, summary, {"trust"}) is False
+    assert ledger_needs_analyst(ledger, summary, {"trust", "item"}) is True

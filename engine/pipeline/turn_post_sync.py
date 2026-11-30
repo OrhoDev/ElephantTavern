@@ -361,6 +361,87 @@ class PostSyncStages:
             and not skip_analyst
             and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
         )
+        ledger = tc.context.get("_narrator_ledger")
+        if not isinstance(ledger, dict):
+            ledger = {}
+        from engine.narration_panels.ledger_tail import ledger_analyst_gate, ledger_needs_analyst
+
+        gate = ledger_analyst_gate(ledger, analyst_reason)
+        if gate == "force":
+            tc.context["_ledger_callback"] = (
+                "rejected" if int(ledger.get("rejected_form") or 0) else "cut"
+            )
+        elif gate != "suppress":
+            tc.context["_ledger_callback"] = "absent"
+        if gate == "suppress":
+            from engine.narration_panels.ledger_commit import commit_narrator_ledger
+            from engine.pipeline.dpr import turn_cue_classes
+
+            try:
+                ledger_summary = commit_narrator_ledger(tc.context, ledger)
+            except Exception as ex:
+                ledger_summary = {
+                    "status": "dropped",
+                    "applied": 0,
+                    "refused": 0,
+                    "rejected_form": int(ledger.get("rejected_form") or 0),
+                    "error": type(ex).__name__,
+                    "committed": [],
+                }
+            cues = turn_cue_classes(
+                user_input=tc.user_input,
+                narration=tc.final_output,
+                context=tc.context,
+                diagnostics=tc.diagnostics,
+            )
+            hold_analyst = analyst_reason in {"ledger_frozen", "command_mode"}
+            needs_analyst = (not hold_analyst) and ledger_needs_analyst(
+                ledger, ledger_summary, cues
+            )
+            ledger_summary = dict(ledger_summary)
+            ledger_summary["cues"] = sorted(cues)
+            ledger_summary["callback"] = needs_analyst
+            tc.diagnostics["ledger_tail"] = ledger_summary
+            if needs_analyst:
+                tc.context["_ledger_callback"] = "partial"
+                analyst_runnable = bool(
+                    execute_analyst_pipeline
+                    and memory_enabled
+                    and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
+                )
+                tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
+                if analyst_runnable:
+                    tc.diagnostics["analyst_skip"] = {
+                        "skipped": False,
+                        "reason": "ledger_callback",
+                    }
+            else:
+                tc.context.pop("_ledger_callback", None)
+                analyst_runnable = False
+                tc.diagnostics["analyst_pipeline"] = {
+                    "deferred": False,
+                    "reason": "ledger_tail",
+                    "status": ledger_summary.get("status"),
+                }
+                tc.diagnostics["llm_stages"]["analyst"] = False
+        elif gate == "force":
+            tc.diagnostics["ledger_tail"] = {
+                "status": "absent",
+                "rejected_form": int(ledger.get("rejected_form") or 0),
+            }
+            analyst_runnable = bool(
+                execute_analyst_pipeline
+                and memory_enabled
+                and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
+            )
+            tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
+            if analyst_runnable:
+                tc.diagnostics["analyst_skip"] = {"skipped": False, "reason": "ledger_callback"}
+        else:
+            tc.diagnostics["ledger_tail"] = {
+                "status": "dropped" if ledger.get("closed") else "absent",
+                "rejected_form": int(ledger.get("rejected_form") or 0),
+            }
         try:
             launch_turn = int(tc.context.get("turn_count") or 0)
         except (TypeError, ValueError):
@@ -635,6 +716,16 @@ class PostSyncStages:
             hh = int((after_time or {}).get("minutes", 0)) // 60
             mm = int((after_time or {}).get("minutes", 0)) % 60
             tc.turn_events.append({"type": "system", "text": f"Clock: Day {(after_time or {}).get('day', 1)}, {hh:02d}:{mm:02d}"})
+
+        try:
+            from engine.world_events import run_offscreen_events
+
+            tc.diagnostics["world_event"] = run_offscreen_events(
+                tc.context,
+                user_input=tc.user_input,
+            )
+        except Exception:
+            logger.exception("off-screen event failed")
 
         from engine.pipeline.turn import derive_music_mood
 

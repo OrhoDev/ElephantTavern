@@ -19,6 +19,7 @@ _AUX_NARRATOR_TAG_NAMES = (
     "turn_frame",
     "social_take",
     "social_stage",
+    "ledger",
 )
 
 
@@ -32,6 +33,12 @@ def _strip_auxiliary_narrator_tags(text: str) -> str:
             out,
             flags=re.DOTALL | re.IGNORECASE,
         )
+    out = re.sub(
+        r"<\s*ledger\b[^>]*>.*",
+        "",
+        out,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
     return out.strip()
 
 

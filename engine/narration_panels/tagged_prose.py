@@ -26,6 +26,7 @@ _RESERVED_TAG_NAMES = frozenset({
     "output_contract",
     "social_take",
     "social_stage",
+    "ledger",
 })
 
 
@@ -157,6 +158,14 @@ def tagged_prose_to_segments(
 
     def push_narration(chunk: str) -> None:
         text = str(chunk or "").strip()
+        if not text:
+            return
+        kept = [
+            line
+            for line in text.splitlines()
+            if not re.fullmatch(r"\s*</>\s*", line)
+        ]
+        text = "\n".join(kept).strip()
         if text:
             segments.append({"type": "narration", "text": text})
 
@@ -187,6 +196,22 @@ def tagged_prose_to_segments(
     return segments, diag
 
 
+# Standing place/cast law. The long "this turn relocates" hammer stays in the
+# turn frame, and only when this beat actually moves or splits the party.
+_SCENE_COMMIT_LAW = (
+    "SITE MOVE: when the macro site changes, end with "
+    "<scene_update>Exact site name</scene_update>. "
+    "That tag is the only place commit — prose does not move the scene. "
+    "A bare kind (cafe, road) names that kind. Omit when the site is unchanged.\n"
+    "<present>Roster Name</present> once per roster person actually here. "
+    "If you open a speech tag for someone not already in the scene, "
+    "dialogue alone does not put them there. "
+    "If the player named them, do not invent them as missing. "
+    "Party split: omit scene_update and list only who stays. "
+    "Never list a person the player said left.\n"
+)
+
+
 def compose_tagged_prose_output_contract(
     active_roster: Sequence[dict],
     *,
@@ -203,35 +228,29 @@ def compose_tagged_prose_output_contract(
         if player
         else " Spoken lines are for NPCs in <active_entities>."
     )
-    scene_line = ""
-    if allow_scene_update:
-        scene_line = (
-            "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
-            "append on its own line <scene_update>Site name</scene_update>. "
-            "That tag is the only place commit — describing the venue, saying you arrived, "
-            "or having a character confirm it does not move the scene. "
-            "Prefer a named place (Cameron House, Ember Market, Chaos Theatre). "
-            "A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. "
-            "Omit only when the macro site is unchanged.\n"
-            "When a set character is actually there, append one tag per person, roster name only: "
-            "<present>Scott Pilgrim</present>. Never a bartender, a bouncer, or some guy.\n"
-            "If the player named a roster character for this place or beat, emit <present> "
-            "for that exact name — do not invent them as missing or already gone.\n"
-            "If you open a roster speech tag for someone who is not already in the active "
-            "scene cast, you MUST also emit <present> for that exact roster name on this turn — "
-            "dialogue alone does not put them in the scene.\n"
-            "Party split (player stays, others leave): omit scene_update. Emit <present> "
-            "only for who remains with the player; listing someone keeps them, omitting "
-            "them removes them. Never list a person the player said left.\n"
-        )
+    # One short tag so the shape is visible. A full sample beat gets copied.
+    # Light compiles (small models) drop even that line.
+    example = "" if light else f"<{example_name}>Pass the tape.</>\n"
+    scene_line = _SCENE_COMMIT_LAW if allow_scene_update else ""
     return f"""<output_contract>
 Write the scene in reading order as plain prose. Wrap NPC speech in roster element tags.
 Open with the exact roster display name and close with </> only. Do not repeat the name in the close.
-<{example_name}>The radiator just kicked the pipe. I'm not getting up. Pass me the tape before it rolls under the couch.</>
-One tag holds one uninterrupted turn: every sentence that NPC says back-to-back
+{example}One tag holds one uninterrupted turn: every sentence that NPC says back-to-back
 stays inside the same open and close. After narration, or when someone else speaks, open a new tag.
 Write prose with those tags inline. Spoken words sit inside the tags.
-{scene_line}The scene is the whole reply.{player_rule}
+{scene_line}{player_rule.strip()}
+After the prose, one <ledger> of at most four lines, or a ledger whose only line is none.
+A line is only for a change this beat. A bond already on the scene map is not a line.
+A spoken bond is rel, then the two roster names, then one predicate word. Words after that word are ignored.
+item, secret, and agenda use one id token already written in this prompt. A phrase is not an id. If there is no such id, omit that line.
+<ledger>
+rel Subject Object predicate
+item Entity catalogId take
+item Entity catalogId drop
+secret Entity secretId
+agenda Entity agendaKey
+</ledger>
+Names and ids must already be in the prompt. Do not explain the block.
 </output_contract>"""
 
 
