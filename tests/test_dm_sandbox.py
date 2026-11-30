@@ -97,6 +97,11 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
     cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
     assert cfg["mechanics"] is False
     assert cfg["lore"] is True
+    assert not str(cfg.get("system_directive") or "").strip()
+    assert cfg["narrator_style"] == (
+        "Clear, character-focused narrator. "
+        "Stay grounded in what has happened in this chat."
+    )
 
     world = json.loads((root / "world.json").read_text(encoding="utf-8"))
     assert world == {"setting": "", "sections": {}}

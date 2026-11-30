@@ -156,11 +156,14 @@ def _sandbox_config(
         "techniques": list(technique_ids or []),
         "items": list(item_ids or []),
         "world_name": f"DM: {label}",
-        "system_directive": (
-            "Private one-on-one chat. The world emerges from the conversation; "
-            "do not invoke external lore or other characters as canon."
+        # Isolation is the sandbox folder, one forked card, encounters off, and
+        # sandbox-only analyst writes. A prompt line that bans "external lore"
+        # would also push the model off the card and lorebook this chat owns.
+        "system_directive": "",
+        "narrator_style": (
+            "Clear, character-focused narrator. "
+            "Stay grounded in what has happened in this chat."
         ),
-        "narrator_style": "Clear, character-focused narrator. Stay grounded in what has happened in this chat.",
         "mechanics": False,
         "lore": True,
         "forbidden_words": [],
