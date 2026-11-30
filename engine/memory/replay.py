@@ -91,7 +91,10 @@ CHECKPOINT_STATE_KEYS = (
     "event_log",
     "_pending_turn",
     "_secret_discoveries",
+    "_session_secrets",
     "session_items",
+    "_offscreen_checked_turn",
+    "carried_sheets",
 )
 
 
@@ -123,7 +126,13 @@ def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any])
                 context.pop("_pending_turn", None)
             else:
                 context[key] = value
-        elif key in ("_pending_turn", "_secret_discoveries", "session_items"):
+        elif key in (
+            "_pending_turn",
+            "_secret_discoveries",
+            "_session_secrets",
+            "session_items",
+            "carried_sheets",
+        ):
             context.pop(key, None)
 
 

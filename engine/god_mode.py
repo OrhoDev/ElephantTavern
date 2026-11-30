@@ -220,7 +220,15 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
     if not eid:
         return False, f"no entity {entity}"
     key_l = key.lower()
+    parked = None
     # Live pocket / status first — same paths analyst ESE uses — then durable attr.
+    if key_l.startswith("inventory.") and char is None:
+        from engine.presence.carried import park_absent_for_edit
+
+        parked = park_absent_for_edit(context, entity)
+        if parked is None:
+            return False, f"not in scene: {entity}"
+        char = parked
     if key_l.startswith("inventory."):
         from engine.ese.attributes import _apply_inventory_attribute
 
@@ -232,6 +240,8 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
             turn_events=None,
             turn_number=int(context.get("turn_count") or 0),
         ):
+            if parked is not None:
+                _drop_parked(context, parked)
             return False, str(change.get("flag") or f"inventory rejected: {key}")
         if change.get("item_id"):
             key = f"inventory.{change['item_id']}"
@@ -287,7 +297,26 @@ def _apply_attribute(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool,
             )
         except Exception:
             pass
+    if parked is not None:
+        from engine.presence.carried import unpark_absent
+
+        unpark_absent(context, parked)
+    elif char and (
+        key_l.startswith("inventory.")
+        or key_l.startswith("status.")
+        or key_l.startswith("vitals.")
+        or key_l.startswith("technique.")
+    ):
+        from engine.presence.carried import note_present_sheet
+
+        note_present_sheet(context, char)
     return True, key
+
+
+def _drop_parked(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    roster = context.get("characters")
+    if isinstance(roster, list):
+        context["characters"] = [row for row in roster if row is not character]
 
 
 def _apply_relation(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
@@ -321,6 +350,7 @@ def _apply_relation(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
         session_id=_session_event_id(context),
         visibility=str(visibility).strip() if visibility else None,
         source_turn=context.get("turn_count"),
+        replace_pair=True,
     )
     _set_live_relation(context, subject, predicate, obj)
     return True, predicate
@@ -425,6 +455,9 @@ def _apply_despawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, s
         return False, "despawn name required"
     char = _char_by_name(context, name)
     if char and char.get("session_staged"):
+        from engine.presence.carried import remember_departure
+
+        remember_departure(context, char)
         context["characters"] = [
             c for c in (context.get("characters") or [])
             if not (isinstance(c, dict) and str(c.get("name") or "").strip().lower() == name.lower())
@@ -528,19 +561,27 @@ def _apply_agenda(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, st
 def _apply_vitals(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
     name = str(op.get("name") or op.get("entity") or "").strip()
     char = _char_by_name(context, name)
-    if not char:
-        return False, f"not in scene: {name}"
-    st = char.setdefault("state", {})
-    stats = st.setdefault("stats", {})
+    updates = {}
     for field in ("hp", "max_hp", "energy", "max_energy"):
         if field in op and op[field] is not None:
             try:
-                stats[field] = int(op[field])
+                updates[field] = int(op[field])
             except (TypeError, ValueError):
                 continue
+    if not char:
+        from engine.presence.carried import overwrite_absent_stats
+
+        if overwrite_absent_stats(context, name, updates):
+            return True, name
+        return False, f"not in scene: {name}"
+    st = char.setdefault("state", {})
+    stats = st.setdefault("stats", {})
+    stats.update(updates)
     from engine.combat_state import sync_incapacitation_from_hp
+    from engine.presence.carried import note_present_sheet
 
     sync_incapacitation_from_hp(char)
+    note_present_sheet(context, char)
     try:
         push_state_to_db(
             char,
@@ -557,10 +598,26 @@ def _apply_cooldown(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
     name = str(op.get("name") or op.get("entity") or "").strip()
     tech = str(op.get("technique") or op.get("key") or op.get("id") or "").strip()
     char = _char_by_name(context, name)
-    if not char:
-        return False, f"not in scene: {name}"
     if not tech:
         return False, "cooldown needs technique"
+    if not char:
+        clear = bool(op.get("clear")) or str(op.get("value") or "").strip().lower() in {
+            "clear", "0", "none", "false",
+        }
+        if clear:
+            turns_left = None
+        else:
+            try:
+                turns_left = int(op.get("turns") if op.get("turns") is not None else op.get("value") or 1)
+            except (TypeError, ValueError):
+                turns_left = 1
+        from engine.presence.carried import overwrite_absent_cooldown
+
+        if overwrite_absent_cooldown(
+            context, name, tech, turns=turns_left, clear=clear
+        ):
+            return True, tech
+        return False, f"not in scene: {name}"
     st = char.setdefault("state", {})
     cds = st.setdefault("cooldowns", {})
     if not isinstance(cds, dict):
@@ -577,6 +634,9 @@ def _apply_cooldown(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, 
         except (TypeError, ValueError):
             turns = 1
         cds[tech] = max(0, turns)
+    from engine.presence.carried import note_present_sheet
+
+    note_present_sheet(context, char)
     try:
         push_state_to_db(
             char,

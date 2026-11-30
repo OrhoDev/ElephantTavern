@@ -281,6 +281,10 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
             )
         if idx_live is not None:
             removed = context["characters"].pop(idx_live)
+            from engine.presence.carried import remember_departure
+
+            if isinstance(removed, dict):
+                remember_departure(context, removed)
     else:
         removed = {"name": removed_name}
     if removed:

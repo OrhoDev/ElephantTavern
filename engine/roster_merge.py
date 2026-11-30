@@ -81,6 +81,12 @@ def merge_character_roster_from_snapshot(
         if is_session_player(lc, live_ctx):
             new_roster.append(lc)
         else:
+            from engine.presence.carried import has_away_sheet, remember_departure
+
+            # A snapshot that already stored the leaving body wins over the
+            # older live row. A drop that never stored one is captured here.
+            if not has_away_sheet(snapshot_ctx, lc):
+                remember_departure(snapshot_ctx, lc)
             changed = True
 
     live_keys = {_roster_key(c) for c in live_chars if isinstance(c, dict) and _roster_key(c)}
@@ -116,6 +122,15 @@ def merge_character_roster_from_snapshot(
         changed = True
     if "_secret_discoveries" in snapshot_ctx:
         live_ctx["_secret_discoveries"] = copy.deepcopy(snapshot_ctx.get("_secret_discoveries"))
+        changed = True
+    if "_session_secrets" in snapshot_ctx:
+        live_ctx["_session_secrets"] = copy.deepcopy(snapshot_ctx.get("_session_secrets"))
+        changed = True
+    from engine.presence.carried import CARRIED_SHEETS_KEY
+
+    snap_sheets = snapshot_ctx.get(CARRIED_SHEETS_KEY)
+    if isinstance(snap_sheets, dict) and snap_sheets != live_ctx.get(CARRIED_SHEETS_KEY):
+        live_ctx[CARRIED_SHEETS_KEY] = copy.deepcopy(snap_sheets)
         changed = True
     return changed
 

@@ -74,6 +74,9 @@ def add_entity_to_active_scene(
     row = copy.deepcopy(char)
     if origin:
         row["_presence_origin"] = str(origin)
+    from engine.presence.carried import apply_carried_sheet
+
+    apply_carried_sheet(context, row)
     context.setdefault("characters", []).append(row)
     return True, str(char.get("name") or key)
 
@@ -101,4 +104,7 @@ def remove_entity_from_active_scene(
     if idx is None:
         return False, None
     removed = roster.pop(idx)
+    from engine.presence.carried import remember_departure
+
+    remember_departure(context, removed)
     return True, str(removed.get("name") or entity_ref)
