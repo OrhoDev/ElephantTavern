@@ -14,12 +14,64 @@ _CLOSED_TRANSFER_OBJECT_RE = re.compile(
     r"|\bpicked\s+up\s+the\s+([A-Za-z][\w'’-]{1,48})"
 )
 
+# A named object leaving the floor. One bare word (key, ring, pay) is not an object.
+_EXPLICIT_PICKUP_RE = re.compile(
+    r"(?ix)\b(?:picks?\s+up|picked\s+up)\s+(?:the|a|an)\s+"
+    r"("
+    r"[A-Za-z][\w'’-]{1,40}"
+    r"(?:\s+(?!from\b|into\b|and\b|off\b|onto\b|then\b)[A-Za-z][\w'’-]{1,40}){0,5}"
+    r")"
+    r"(?=\s+(?:from|into|and|off|onto|then)\b|[.!,]|$)"
+)
+
 
 def inventory_emergent_enabled(context: Optional[Dict[str, Any]]) -> bool:
     systems = (context or {}).get("systems") or {}
     if not systems.get("inventory", True):
         return False
     return bool(systems.get("inventory_emergent", True))
+
+
+def explicit_pickup_extraction(
+    message: str,
+    names: Optional[List[str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """One inventory gain when a sentence names who picks up a multi-word object.
+
+    Used only after the extractor returns no changes. A single bare word
+    (``key``, ``ring``, ``pay``) is not an object and returns nothing.
+    """
+    text = str(message or "").strip()
+    match = _EXPLICIT_PICKUP_RE.search(text)
+    if not match:
+        return None
+    words = [w.strip(".,") for w in match.group(1).split() if w.strip(".,")]
+    if not words:
+        return None
+    if len(words) == 1:
+        from engine.story_objects import bare_mint_token
+
+        if bare_mint_token(words[0]):
+            return None
+    token = "_".join(w.lower() for w in words)
+    roster = [str(n).strip() for n in (names or []) if str(n).strip()]
+    head = text[: match.start()]
+    subject = ""
+    for name in roster:
+        if re.search(rf"(?i)\b{re.escape(name)}\b", head):
+            subject = name
+            break
+    if not subject and len(roster) == 1:
+        subject = roster[0]
+    if not subject:
+        return None
+    return {
+        "type": "attribute",
+        "entity": subject,
+        "attribute": f"inventory.{token}",
+        "new_value": True,
+        "confidence": 1.0,
+    }
 
 
 def maybe_mint_player_line_transfer(

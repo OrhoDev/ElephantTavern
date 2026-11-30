@@ -149,6 +149,103 @@ def test_inventory_add_writes_holds_and_the_pocket(fresh_db):
     assert float(row["strength"]) == 1.0
 
 
+def test_a_new_holder_replaces_the_old_one_and_a_drop_clears_the_edge(fresh_db):
+    ctx = _ctx("save-transfer", names=["Jack", "Kim"])
+    assert _apply_inventory_attribute(
+        {"entity": "Jack", "attribute": "inventory.necklace", "new_value": 1},
+        "inventory.necklace",
+        ctx,
+        [],
+        turn_number=1,
+    )
+    assert _apply_inventory_attribute(
+        {"entity": "Kim", "attribute": "inventory.necklace", "new_value": 1},
+        "inventory.necklace",
+        ctx,
+        [],
+        turn_number=2,
+    )
+    from engine.memory.attributes import get_active_relations, set_relation
+    from engine.story_objects import _holder_entity
+
+    def _holders() -> list[str]:
+        return [
+            str(row.get("subject") or "")
+            for row in get_active_relations(ctx["memory_session_id"], ctx)
+            if str(row.get("predicate") or "") == "holds"
+        ]
+
+    assert _holders() == ["Kim"]
+    set_relation(
+        _holder_entity(ctx, {"name": "Jack"}),
+        "promised",
+        _holder_entity(ctx, {"name": "Kim"}),
+        strength=0.0,
+        valence="neutral",
+        memo="open promise: rent",
+        source="social_stage",
+        session_id=_sid(ctx),
+    )
+    assert _apply_inventory_attribute(
+        {"entity": "Kim", "attribute": "inventory.necklace", "new_value": 0},
+        "inventory.necklace",
+        ctx,
+        [],
+        turn_number=3,
+    )
+    rels = get_active_relations(ctx["memory_session_id"], ctx)
+    assert _holders() == []
+    assert any(
+        str(row.get("predicate") or "") == "promised" and float(row.get("strength") or 0) == 0.0
+        for row in rels
+    )
+
+
+def test_loss_of_a_stored_attribute_does_not_need_a_catalog_id(fresh_db):
+    ctx = _ctx("save-drop-attr", names=["Kaelen"])
+    from engine.ese.apply import apply_ese_ops
+    from engine.memory.attributes import get_active_attributes, set_attribute
+    from engine.memory.identity import create_entity, world_id_from_context
+
+    eid = create_entity("Kaelen", "character", world_id=world_id_from_context(ctx))
+    set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
+    change = {
+        "type": "attribute",
+        "entity": "Kaelen",
+        "attribute": "inventory.golden_artifact",
+        "new_value": False,
+        "committed": True,
+        "confidence": 1.0,
+        "_entity_id": eid,
+    }
+    apply_ese_ops(
+        [change],
+        ctx,
+        session_id=_sid(ctx),
+        turn_number=2,
+        persist_changes=True,
+    )
+    assert change.get("flag") != "item_not_in_catalog"
+    assert get_active_attributes(eid).get("inventory.golden_artifact") is False
+    missing = {
+        "type": "attribute",
+        "entity": "Kaelen",
+        "attribute": "inventory.not_a_real_thing",
+        "new_value": False,
+        "committed": True,
+        "_entity_id": eid,
+    }
+    apply_ese_ops(
+        [missing],
+        ctx,
+        session_id=_sid(ctx),
+        turn_number=3,
+        persist_changes=True,
+    )
+    assert missing.get("flag") == "item_not_in_catalog"
+    assert "inventory.not_a_real_thing" not in get_active_attributes(eid)
+
+
 def test_unknown_item_does_not_mint_a_card(fresh_db):
     ctx = _ctx("save-bare")
     change = {

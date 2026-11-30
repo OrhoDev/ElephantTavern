@@ -1,7 +1,11 @@
 import unittest
 
 from engine.context.session_persist import _context_for_persistence
-from engine.session_items import maybe_mint_player_line_transfer, register_session_item
+from engine.session_items import (
+    explicit_pickup_extraction,
+    maybe_mint_player_line_transfer,
+    register_session_item,
+)
 
 
 class TestSessionItems(unittest.TestCase):
@@ -32,6 +36,50 @@ class TestSessionItems(unittest.TestCase):
         self.assertTrue(minted and minted.get("session_minted"))
         inv = ctx["characters"][0]["state"]["inventory"]
         self.assertTrue(any(str(row.get("id") or "").startswith("session-") for row in inv))
+
+    def test_named_pickup_is_an_inventory_gain_and_a_bare_key_is_not(self):
+        row = explicit_pickup_extraction(
+            "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
+            ["Kaelen"],
+        )
+        self.assertEqual(row["attribute"], "inventory.ancient_iron_key")
+        self.assertEqual(row["entity"], "Kaelen")
+        self.assertTrue(row["new_value"])
+        other = explicit_pickup_extraction(
+            "Player picks up a heavy iron key from the stone floor.",
+            ["Player"],
+        )
+        self.assertEqual(other["attribute"], "inventory.heavy_iron_key")
+        self.assertIsNone(
+            explicit_pickup_extraction("Kaelen picks up the key from the floor.", ["Kaelen"])
+        )
+        self.assertIsNone(explicit_pickup_extraction("I pay for the drink.", ["Kaelen"]))
+
+
+def test_empty_extract_still_records_a_named_pickup(fresh_db):
+    from engine.analyst import execute_analyst_pipeline
+    from engine.memory_store import create_entity, get_active_attributes, get_entity_id_by_name
+
+    create_entity("Kaelen", "character", world_id="pickup-world")
+    ctx = {
+        "memory_session_id": "pickup-empty",
+        "characters": [{"name": "Kaelen", "state": {"inventory": []}}],
+        "scene": "A dark stone chamber.",
+        "world": "pickup-world",
+    }
+
+    def _ask(prompt, system, temperature=0.2, max_tokens=512, **kw):
+        return '{"changes":[]}', 0, 0, None
+
+    res = execute_analyst_pipeline(
+        "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
+        ctx,
+        _ask,
+    )
+    assert res["status"] == "success"
+    eid = get_entity_id_by_name("Kaelen", world_id="pickup-world")
+    attrs = get_active_attributes(eid)
+    assert any("key" in k and "true" in str(v).lower() for k, v in attrs.items())
 
 
 if __name__ == "__main__":

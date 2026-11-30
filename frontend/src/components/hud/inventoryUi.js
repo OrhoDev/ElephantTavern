@@ -60,6 +60,8 @@ export function inventoryItemImageUrl(it) {
     if (!id) return null;
     const slug = id.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
     if (!slug) return null;
+    // Session cards are minted at play time and have no library file.
+    if (slug.startsWith('session-')) return null;
     return resolveMediaUrl(`/api/library/items/${encodeURIComponent(slug)}/icon`, API_BASE);
 }
 

@@ -3,7 +3,7 @@
 One prop is one ``item`` entity (a promise is a ``concept``). Display name,
 material, and aliases are session-scoped attributes. ``set_attribute`` keeps
 the previous value. The pocket list stays on the character; inventory apply
-writes the ``holds`` relation in the same step.
+writes the ``holds`` relation in the same step. One card has one holder.
 
 Entity names are ``s{session}:{slug}`` because ``entities`` names are unique
 per world. Two saves must not share one necklace.
@@ -367,6 +367,65 @@ def retarget_knowledge_to_card(
     }
 
 
+def _close_holds(
+    session_id: int,
+    object_id: int,
+    *,
+    subject_id: Optional[int] = None,
+    keep_subject: Optional[int] = None,
+) -> None:
+    """Supersede current ``holds`` rows so a release is not a live edge.
+
+    The closing row points at itself. Rewind deletes that row and restores
+    the previous holder. An open promise stays untouched: this only closes
+    ``holds``.
+    """
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        sql = """
+            SELECT id, subject_id FROM relations
+            WHERE session_id = ? AND predicate = ? AND object_id = ?
+              AND superseded_by IS NULL
+        """
+        params: List[Any] = [int(session_id), HOLDS, int(object_id)]
+        if subject_id is not None:
+            sql += " AND subject_id = ?"
+            params.append(int(subject_id))
+        if keep_subject is not None:
+            sql += " AND subject_id != ?"
+            params.append(int(keep_subject))
+        rows = conn.execute(sql, params).fetchall()
+        from datetime import datetime
+
+        now = int(datetime.now().timestamp())
+        for row in rows:
+            cur = conn.execute(
+                """
+                INSERT INTO relations (
+                    subject_id, predicate, object_id, strength, valence,
+                    visibility, source, session_id, created_at
+                ) VALUES (?, ?, ?, 0, 'neutral', 'public', 'system', ?, ?)
+                """,
+                (int(row["subject_id"]), HOLDS, int(object_id), int(session_id), now),
+            )
+            closing = int(cur.lastrowid)
+            conn.execute(
+                "UPDATE relations SET superseded_by = ? WHERE id = ?",
+                (closing, int(row["id"])),
+            )
+            conn.execute(
+                "UPDATE relations SET superseded_by = ? WHERE id = ?",
+                (closing, closing),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
 def sync_pocket_card(
     context: dict,
     *,
@@ -380,7 +439,8 @@ def sync_pocket_card(
 
     Creates this session's card for a catalog or session id that does not
     have one yet. Does not invent an id from a phrase; the caller already
-    resolved ``catalog_id``.
+    resolved ``catalog_id``. A gain is the only current holder. A loss
+    removes that holder's edge.
     """
     try:
         sid = _session_id(context)
@@ -396,17 +456,21 @@ def sync_pocket_card(
         subject = _holder_entity(context, holder)
         if not eid or not subject:
             return
-        from engine.memory.attributes import set_relation
+        if held:
+            from engine.memory.attributes import set_relation
 
-        set_relation(
-            subject,
-            HOLDS,
-            eid,
-            strength=1.0 if held else 0.0,
-            valence="neutral",
-            source="system",
-            session_id=sid,
-        )
+            set_relation(
+                subject,
+                HOLDS,
+                eid,
+                strength=1.0,
+                valence="neutral",
+                source="system",
+                session_id=sid,
+            )
+            _close_holds(sid, eid, keep_subject=subject)
+        else:
+            _close_holds(sid, eid, subject_id=subject)
     except Exception as ex:
         logger.warning("story-object pocket sync skipped: %s", ex)
 
