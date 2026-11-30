@@ -120,7 +120,7 @@ export default function CharacterEditor({
     const base = apiBase.replace(/\/$/, '');
     const { notify, confirm: modalConfirm } = useNotifications();
     const techScrollRef = useRef(null);
-    const lastTechCount = useRef(0);
+    const scrollTech = useRef(false);
     const invScrollRef = useRef(null);
     const statusScrollRef = useRef(null);
     const [adHocItem, setAdHocItem] = useState('');
@@ -557,14 +557,15 @@ export default function CharacterEditor({
     };
 
     useEffect(() => {
-        const count = (char.base_techniques || []).length;
-        if (count > lastTechCount.current && techScrollRef.current) {
-            techScrollRef.current.scrollTo({
-                top: techScrollRef.current.scrollHeight,
-                behavior: 'smooth'
-            });
+        if (!scrollTech.current || !techScrollRef.current) {
+            scrollTech.current = false;
+            return;
         }
-        lastTechCount.current = count;
+        scrollTech.current = false;
+        techScrollRef.current.scrollTo({
+            top: techScrollRef.current.scrollHeight,
+            behavior: 'smooth',
+        });
     }, [char.base_techniques?.length]);
 
     const handleDeleteCharacter = async () => {
@@ -895,6 +896,7 @@ export default function CharacterEditor({
                                 upwards
                                 onSelect={(t) => {
                                     if (!char.base_techniques?.includes(t.id)) {
+                                        scrollTech.current = true;
                                         setChar((c) => ({ ...c, base_techniques: [...(c.base_techniques || []), t.id] }));
                                     }
                                 }}
@@ -1337,7 +1339,7 @@ export default function CharacterEditor({
                 <StudioPanelGroup title="Appearance" mark="Optional" defaultOpen={false}>
                         <label className="et-studio-field">
                             <span className="et-studio-field__head">
-                                <FieldLabel>Appearance</FieldLabel>
+                                <span className="et-studio-field__l">Appearance</span>
                                 <span className="et-studio-field__meta">
                                     Recommended: {(char.appearance || '').length}/280 chars
                                 </span>
@@ -1355,7 +1357,7 @@ export default function CharacterEditor({
                 <StudioPanelGroup title="Voice & dialogue" mark="Optional" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <FieldLabel>Personality</FieldLabel>
+                        <span className="et-studio-field__l">Personality</span>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.personality || '').length}/400 chars
                         </span>
@@ -1369,7 +1371,7 @@ export default function CharacterEditor({
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <FieldLabel>Speaking style</FieldLabel>
+                        <span className="et-studio-field__l">Speaking style</span>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.speech_style || '').length}/200 chars
                         </span>
@@ -1382,7 +1384,7 @@ export default function CharacterEditor({
                     />
                 </label>
                 <label className="et-studio-field">
-                    <FieldLabel>First message</FieldLabel>
+                    <span className="et-studio-field__l">First message</span>
                     <textarea
                         className="et-studio-textarea"
                         rows={3}
@@ -1392,7 +1394,7 @@ export default function CharacterEditor({
                 </label>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <FieldLabel>Example dialogue</FieldLabel>
+                        <span className="et-studio-field__l">Example dialogue</span>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.mes_example || '').length}/400 chars
                         </span>
@@ -1410,7 +1412,7 @@ export default function CharacterEditor({
                 <StudioPanelGroup title="Background" mark="Optional" defaultOpen={false}>
                 <label className="et-studio-field">
                     <span className="et-studio-field__head">
-                        <FieldLabel>Background</FieldLabel>
+                        <span className="et-studio-field__l">Background</span>
                         <span className="et-studio-field__meta">
                             Recommended: {(char.background || '').length}/400 chars
                         </span>

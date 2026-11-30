@@ -40,21 +40,25 @@ function slugifyGoalKey(text, index, rows) {
 
 export default function AgendaList({ agendas, onChange }) {
     const scrollRef = useRef(null);
-    const lastCount = useRef((agendas || []).length);
+    const scrollOnGrow = useRef(false);
 
     useEffect(() => {
-        const count = (agendas || []).length;
-        if (count > lastCount.current && scrollRef.current) {
-            scrollRef.current.scrollTo({
-                top: scrollRef.current.scrollHeight,
-                behavior: 'smooth',
-            });
+        if (!scrollOnGrow.current || !scrollRef.current) {
+            scrollOnGrow.current = false;
+            return;
         }
-        lastCount.current = count;
+        scrollOnGrow.current = false;
+        scrollRef.current.scrollTo({
+            top: scrollRef.current.scrollHeight,
+            behavior: 'smooth',
+        });
     }, [agendas?.length]);
 
     const rows = Array.isArray(agendas) ? agendas : [];
-    const addRow = () => onChange([...rows, { ...EMPTY_ROW }]);
+    const addRow = () => {
+        scrollOnGrow.current = true;
+        onChange([...rows, { ...EMPTY_ROW }]);
+    };
     const update = (i, field, v) => {
         const next = rows.map((r, j) => {
             if (j !== i) return r;
