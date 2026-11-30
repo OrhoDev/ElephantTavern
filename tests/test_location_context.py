@@ -14,6 +14,7 @@ from engine.location import (
     collect_scene_character_locations,
     commit_scene_move,
     extract_explicit_location_label,
+    same_location_label,
     format_location_display,
     location_index_from_context,
     off_scene_location_clause,
@@ -573,6 +574,16 @@ def test_head_in_idiom_does_not_change_scene():
     ) is None
     assert extract_explicit_location_label("I go to Costco.") == "Costco"
     assert extract_explicit_location_label("I walk into the hospital.") == "Hospital"
+    vault = extract_explicit_location_label(
+        "Elara walks into The Vault and seals the heavy door behind her."
+    )
+    assert vault == "Vault"
+    assert same_location_label(vault, "The Vault")
+    assert extract_explicit_location_label("The Vault is cold tonight.") is None
+    assert (
+        extract_explicit_location_label("I walk to Jack and Kim's apartment.")
+        == "Jack and Kim's apartment"
+    )
 
 
 def test_tilt_head_toward_her_is_not_a_place():

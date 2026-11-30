@@ -98,6 +98,7 @@ def test_now_read_hides_stowed_bags_on_a_social_turn():
     assert "The stall" in text
     assert "Day 2" in text
     assert "Monday" in text
+    assert "do not name" not in text.lower()
     assert "Weather: Rain" in text
     assert "splintered" not in text.lower()
     assert "ember salt" not in text.lower()

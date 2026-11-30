@@ -138,7 +138,7 @@ class TestSceneUpdateCanonicalization(unittest.TestCase):
         }
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_invented_scene_update_is_ignored_when_locations_exist(self, mock_llm_ask):
+    def test_named_scene_update_commits_when_locations_exist(self, mock_llm_ask):
         from tests.narrator_stub import stub_narrator_body
 
         self.sm.locations = [
@@ -147,7 +147,7 @@ class TestSceneUpdateCanonicalization(unittest.TestCase):
         body = stub_narrator_body("They walk on.", scene_update="The Moon Palace")
         mock_llm_ask.return_value = (body, 100, 20, "ok")
         process_turn("walk north", self.context)
-        self.assertEqual(self.context["scene"], "Testing grounds")
+        self.assertEqual(self.context["scene"], "The Moon Palace")
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_authored_scene_update_is_canonicalized(self, mock_llm_ask):

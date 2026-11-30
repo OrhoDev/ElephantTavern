@@ -196,6 +196,9 @@ def _stream_chain():
 
 def _run_stream(first_stream):
     from engine.llm_router import ask_stream
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
 
     async def groq_ok():
         yield "SECOND ANSWER"
@@ -310,6 +313,9 @@ def test_system_contract_matches_tagged_mode():
     assert "<style_constraints>" not in light
     assert "Write what these people do next." in light
     assert "<world_narrator_orders>" not in light
+    assert "The radiator just kicked the pipe" not in tagged
+    assert "Pass the tape." in tagged
+    assert "Pass the tape." not in light
     assert len(light) < len(tagged)
 
 

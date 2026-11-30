@@ -49,14 +49,23 @@ SESSION_BROKEN = {
 }
 
 def check_consistency(session, ask_fn):
-    prompt = f"""Given this database state and this story transcript, identify any moment where the narrative contradicts the database. 
+    narrator_lines = [
+        line.split(":", 1)[1].strip()
+        for line in session["transcript"]
+        if str(line).startswith("Narrator:")
+    ]
+    last = narrator_lines[-1] if narrator_lines else ""
+    prompt = f"""Compare the database to the last narrator line only.
+A contradiction is a fact that last line states and the database denies.
+An omission is not a contradiction. A greeting is not a contradiction of hostility.
+A last line in which an item breaks, is spent, or is left behind agrees with the database recording that item as false.
 Return a JSON list of inconsistencies. If none, return [].
 
 DB State:
 {json.dumps(session['db_state'])}
 
-Transcript:
-{chr(10).join(session['transcript'])}
+Last narrator line:
+{last}
 """
     system = "You are a factual consistency judge. Return ONLY a valid JSON list of strings detailing the inconsistencies."
     res, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=256)

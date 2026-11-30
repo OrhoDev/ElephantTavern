@@ -47,11 +47,12 @@ def test_narrator_turn_zero_starting_scenario_no_empty_pairs():
     assert_no_empty_xml_pairs(prompt, label="narrator_t0")
 
 
-def test_narrator_turn_five_no_starting_scenario_tag():
+def test_narrator_turn_five_keeps_active_starting_scenario():
     ctx = _ashfallish_ctx(combat=False)
     ctx["turn_count"] = 5
     prompt = build_prompt(ctx, "I step toward the gate.")
-    assert "<starting_scenario>" not in prompt
+    assert "<starting_scenario>" in prompt
+    assert "Toll argument" in prompt or "Ash drifts" in prompt
     assert_no_empty_xml_pairs(prompt, label="narrator_t5")
 
 

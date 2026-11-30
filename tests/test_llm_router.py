@@ -33,7 +33,10 @@ def test_split_stream_chunk_strips_error_suffix():
 
 
 def test_ask_stream_silent_fallback_on_provider_error_chunk():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
     from engine.model_config import FallbackChain, ModelAssignment
+
+    clear_provider_cooldown()
 
     chain = {
         "narrator": FallbackChain(
