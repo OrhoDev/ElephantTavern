@@ -26,8 +26,9 @@ def client():
 
 def test_regen_temperature_can_sit_above_a_normal_turn():
     assert clamp_narration_temperature(1.0) == 0.85
-    assert clamp_regen_narration_temperature(1.0) == 1.0
-    assert clamp_regen_narration_temperature(1.4) == 1.1
+    assert clamp_regen_narration_temperature(0.9) == 0.9
+    assert clamp_regen_narration_temperature(1.4) == 0.9
+    assert clamp_regen_narration_temperature(0.88) > clamp_narration_temperature(1.0)
 
 
 def test_resolve_prose_tier_expanded():

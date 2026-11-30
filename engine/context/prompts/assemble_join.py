@@ -80,16 +80,22 @@ def join_and_cap_prompt(
 
     from engine.secrets import narrator_secret_lines
 
-    _regen_active = regen_nonce is not None and str(regen_nonce).strip()
+    # Nonce is a sampling key (see regen_directive on the long frame).
+    # Compact social turns do not print it, so a wording swipe keeps one instruction.
+    _ = regen_nonce
+    # Early swipes are the same instruction with a new draw. The beat line,
+    # when one is due, is the only extra sentence.
     _compact_social_turn_frame = (
         dpr_mode == "social"
         and not context.get("combat_active")
         and not _use_dramatic_protocol(context)
         and not solo_scene
         and not is_continuation_turn(context)
-        and not _regen_active
         and not (npc_decisions or "").strip()
     )
+    from engine.narration_panels.regen_variety import regen_beat_for_context
+
+    _wording_beat = regen_beat_for_context(context) if _compact_social_turn_frame else ""
     if _compact_social_turn_frame:
         turn_frame_header = (
             f"{act_speak_line}\n"
@@ -101,6 +107,7 @@ def join_and_cap_prompt(
             f"1. Honor{(' <scene_social_map> and' if str(scene_social_map or '').strip() else '')} <user_action>.\n"
             f"2. {length_hint}\n"
             f"3. {compact_cast_line_fn(context)}\n"
+            f"{_wording_beat}"
         )
     else:
         turn_frame_header = (

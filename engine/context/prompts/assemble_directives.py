@@ -108,6 +108,13 @@ def assemble_directives_and_state(
         # Nonce only: pasting a prior take (or listing what not to copy) makes
         # weak models echo it. Variety comes from seed / sampling, not negation.
         regen_directive = f"0b. REGENERATION nonce={regen_nonce}.\n"
+    # Same-turn regen experiment. The line is part of regen_directive, which
+    # join places inside <turn_frame> after </history> (volatile tail).
+    from engine.narration_panels.regen_variety import regen_beat_for_context
+
+    _regen_beat = regen_beat_for_context(context)
+    if _regen_beat:
+        regen_directive = f"{regen_directive}{_regen_beat}"
 
     from engine.continuation import (
         continuation_directive_block,

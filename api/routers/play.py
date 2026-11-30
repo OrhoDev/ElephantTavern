@@ -262,50 +262,60 @@ def patch_character_state(body: CharacterPatchBody):
             raise HTTPException(status_code=400, detail="Character name required")
 
         if body.present is False:
-            ctx["characters"] = [c for c in ctx["characters"] if c.get("name", "").lower() != key.lower()]
+            from engine.presence import remove_entity_from_active_scene
+
+            remove_entity_from_active_scene(key, ctx)
         elif body.present is True:
             if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
-                ch = sm.get_character(key)
-                if ch:
-                    ctx["characters"].append(ch)
+                from engine.presence import add_entity_to_active_scene
+
+                add_entity_to_active_scene(key, ctx)
         else:
             target = get_active_character(ctx, key)
-            if not target:
-                raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
-            st = target.setdefault("state", {})
-            stats = st.setdefault("stats", {})
+            updates = {}
             if body.hp is not None:
-                stats["hp"] = int(body.hp)
+                updates["hp"] = int(body.hp)
             if body.max_hp is not None:
-                stats["max_hp"] = int(body.max_hp)
+                updates["max_hp"] = int(body.max_hp)
             if body.energy is not None:
-                stats["energy"] = int(body.energy)
+                updates["energy"] = int(body.energy)
             if body.max_energy is not None:
-                stats["max_energy"] = int(body.max_energy)
+                updates["max_energy"] = int(body.max_energy)
             if body.stats_patch:
                 for raw_k, raw_v in body.stats_patch.items():
-                    k = str(raw_k).strip()
-                    if not k:
+                    stat_key = str(raw_k).strip()
+                    if not stat_key:
                         continue
                     try:
-                        stats[k] = int(raw_v)
+                        updates[stat_key] = int(raw_v)
                     except (TypeError, ValueError):
                         continue
-            from engine.combat_state import sync_incapacitation_from_hp
-            from engine.memory_store import push_state_to_db, world_id_from_context
-            from engine.resource_bars import bars_from_context, refresh_resource_captions
+            if not target:
+                from engine.presence.carried import overwrite_absent_stats
 
-            sync_incapacitation_from_hp(target)
-            refresh_resource_captions(target, bars_from_context(ctx))
-            try:
-                push_state_to_db(
-                    target,
-                    session_id=ctx.get("memory_session_id"),
-                    turn_number=ctx.get("turn_count"),
-                    world_id=world_id_from_context(ctx),
-                )
-            except Exception as ex:
-                print(f"[API] patch_character push_state_to_db: {ex}")
+                if not overwrite_absent_stats(ctx, key, updates):
+                    raise HTTPException(status_code=404, detail=f"Character not in scene: {key}")
+            else:
+                st = target.setdefault("state", {})
+                stats = st.setdefault("stats", {})
+                stats.update(updates)
+                from engine.combat_state import sync_incapacitation_from_hp
+                from engine.memory_store import push_state_to_db, world_id_from_context
+                from engine.presence.carried import note_present_sheet
+                from engine.resource_bars import bars_from_context, refresh_resource_captions
+
+                sync_incapacitation_from_hp(target)
+                refresh_resource_captions(target, bars_from_context(ctx))
+                note_present_sheet(ctx, target)
+                try:
+                    push_state_to_db(
+                        target,
+                        session_id=ctx.get("memory_session_id"),
+                        turn_number=ctx.get("turn_count"),
+                        world_id=world_id_from_context(ctx),
+                    )
+                except Exception as ex:
+                    print(f"[API] patch_character push_state_to_db: {ex}")
 
         try:
             store_live_on_active_draft(ctx, autosave=False)
@@ -691,15 +701,29 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     except (TypeError, ValueError):
         top_p_f = None
 
-    regen_seed = random.randint(1, 2_147_483_647)
+    regen_base_seed = random.randint(1, 2_147_483_647)
     regen_attempt = int(runtime.get("regen_attempt") or 0) + 1
     runtime["regen_attempt"] = regen_attempt
-    # The prompt text is the same on every swipe. A new seed under the normal
-    # temperature ceiling collapses to one line. Regen draws run hotter, and
-    # the penalty / top-k fields below have to be forwarded to the provider.
+    # The first three Regenerate clicks share the narrator instruction.
+    # They run a little warmer, on a new seed, so the wording can change and the
+    # result can stay. The fourth click is the first different beat.
+    # REGEN_BEAT_EXPERIMENT = False keeps this random bump and no beat line.
     from engine.narration_pacing import clamp_regen_narration_temperature
+    from engine.narration_panels.regen_variety import apply_regen_draw, experiment_enabled
 
-    nar_temp = clamp_regen_narration_temperature(base_nar + random.uniform(0.1, 0.4))
+    if experiment_enabled(base_ctx):
+        _draw = apply_regen_draw(
+            base_ctx,
+            base_temperature=base_nar,
+            base_seed=regen_base_seed,
+            regen_index=regen_attempt,
+        )
+        regen_seed = int(_draw["seed"])
+        nar_temp = float(_draw["temperature"])
+    else:
+        regen_seed = regen_base_seed
+        nar_temp = clamp_regen_narration_temperature(base_nar + random.uniform(0.1, 0.4))
+        base_ctx.pop("_regen_index", None)
     dec_temp = min(0.55, max(0.22, base_dec + random.uniform(0.04, 0.12)))
     fail_temp = min(0.85, max(0.35, base_fail + random.uniform(0.05, 0.14)))
     if top_p_f is not None:

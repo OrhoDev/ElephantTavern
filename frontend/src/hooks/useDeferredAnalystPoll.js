@@ -30,6 +30,7 @@ export function useDeferredAnalystPoll({
     applyPlayProjections,
     bumpPlayRailHints,
     setCharacters,
+    setWorldConfig,
     setScene,
     setSceneDisplay,
     setGlobalInventory,
@@ -96,6 +97,7 @@ export function useDeferredAnalystPoll({
 
         const applyLiveHud = (data, td) => {
             if (Array.isArray(data.characters)) setCharacters(data.characters);
+            if (data.config && typeof data.config === 'object') setWorldConfig?.(data.config);
             if (typeof data.scene === 'string' && data.scene.trim()) {
                 applySceneFromPayload(data, setScene, setSceneDisplay);
             }
@@ -265,6 +267,7 @@ export function useDeferredAnalystPoll({
         clearAnalystPoll,
         onNotify,
         setCharacters,
+        setWorldConfig,
         setScene,
         setSceneDisplay,
         setGlobalInventory,

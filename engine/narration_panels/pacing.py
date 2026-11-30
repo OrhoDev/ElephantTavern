@@ -9,9 +9,11 @@ CAST_TIERS = frozenset({"minimal", "focused", "social", "ensemble"})
 
 NARRATION_TEMP_DEFAULT = 0.75
 NARRATION_TEMP_CEILING = 0.85
-# Regenerates are a fresh draw of the same prompt. The normal ceiling pins
-# every swipe at the same temperature, so a regen may sit higher.
-NARRATION_REGEN_TEMP_CEILING = 1.1
+# A regen may sit a little above a normal turn so a new seed is not the
+# only difference. The band stays under 1.0, where prose and the ledger fray.
+NARRATION_REGEN_TEMP_CEILING = 0.9
+# Added once per regen index before that ceiling. Index 0 is unraised.
+REGEN_TEMP_STEP = 0.04
 
 
 def clamp_narration_temperature(
@@ -38,6 +40,31 @@ def clamp_regen_narration_temperature(raw: Any, *, default: float = 0.95) -> flo
         ceiling=NARRATION_REGEN_TEMP_CEILING,
     )
 
+
+def raised_regen_narration_temperature(
+    raw: Any,
+    regen_index: int,
+    *,
+    default: float = NARRATION_TEMP_DEFAULT,
+) -> float:
+    """Narration temperature for this regen index.
+
+    Index 0 keeps the normal clamp. Each later index adds ``REGEN_TEMP_STEP``
+    and then the regen ceiling, so a swipe is a little warmer and still
+    inside the regen band.
+    """
+    idx = max(0, int(regen_index or 0))
+    try:
+        base = float(raw)
+    except (TypeError, ValueError):
+        base = float(default)
+    if base <= 0:
+        base = float(default)
+    if idx <= 0:
+        return clamp_narration_temperature(base)
+    return clamp_regen_narration_temperature(base + REGEN_TEMP_STEP * idx)
+
+
 _PROSE_MIN_CHARS: Dict[str, int] = {
     "minimal": 80,
     "brief": 120,
@@ -54,13 +81,17 @@ _PROSE_MAX_CHARS: Dict[str, int] = {
     "vivid": 2800,
 }
 
+# Completion budgets for the narrator. High enough that a long beat still
+# finishes, plus ``LEDGER_TOKEN_RESERVE`` so a <ledger> tail is not the first
+# thing a cap cuts. Look prose tier selects the row.
 _PROSE_MAX_COMPLETION_TOKENS: Dict[str, int] = {
-    "minimal": 384,
-    "brief": 512,
-    "normal": 1024,
-    "rich": 1536,
-    "vivid": 2048,
+    "minimal": 1536,
+    "brief": 2048,
+    "normal": 2560,
+    "rich": 3072,
+    "vivid": 4096,
 }
+LEDGER_TOKEN_RESERVE = 256
 
 _CAST_DIALOGUE_MAX_ITEMS: Dict[str, int] = {
     "minimal": 2,
@@ -174,9 +205,26 @@ def narration_max_chars(context: Optional[dict] = None) -> int:
     return int(_PROSE_MAX_CHARS.get(tier, 1200))
 
 
+def _beat_needs_rich_floor(context: Optional[dict]) -> bool:
+    """Combat and dramatic beats keep at least the rich completion budget."""
+    ctx = context if isinstance(context, dict) else {}
+    if ctx.get("combat_active"):
+        return True
+    if str(ctx.get("_dpr_mode") or "").strip().lower() == "combat":
+        return True
+    systems = ctx.get("systems") if isinstance(ctx.get("systems"), dict) else {}
+    if systems.get("techniques") is False and systems.get("inventory") is False:
+        return True
+    return False
+
+
 def narration_max_completion_tokens(context: Optional[dict] = None) -> int:
+    """Prose-tier completion cap, plus a reserve for the ledger tail."""
     tier = resolve_prose_tier(context)
-    return int(_PROSE_MAX_COMPLETION_TOKENS.get(tier, 1024))
+    base = int(_PROSE_MAX_COMPLETION_TOKENS.get(tier, _PROSE_MAX_COMPLETION_TOKENS["normal"]))
+    if _beat_needs_rich_floor(context):
+        base = max(base, int(_PROSE_MAX_COMPLETION_TOKENS["rich"]))
+    return base + LEDGER_TOKEN_RESERVE
 
 
 def narration_max_dialogue_rows(context: Optional[dict] = None) -> int:
@@ -218,9 +266,13 @@ def narration_cast_directives(context: Optional[dict] = None) -> Tuple[str, str]
 
 
 def compact_cast_line(context: Optional[dict] = None) -> str:
-    """One-line cast hint for compact social turn frames."""
-    act, variety = narration_cast_directives(context)
-    return f"Cast: {act} {variety}"
+    """Who may speak on a compact social turn.
+
+    The social protocol already says turns are uneven. Restating that here
+    only adds instructions around the beat.
+    """
+    act, _variety = narration_cast_directives(context)
+    return f"Cast: {act}"
 
 
 def prose_variety_cast_rule(context: Optional[dict] = None) -> str:
@@ -240,8 +292,10 @@ def resolve_narrator_max_tokens(
 ) -> int:
     """Narrator completion cap. ``0`` means do not send one.
 
-    A positive ``token_economy.narration_max_tokens`` wins. Otherwise a positive
-    routing assignment cap is used. The prose tier does not add a cap.
+    A positive ``token_economy.narration_max_tokens`` wins, and an explicit 0
+    stays unlimited. Otherwise a positive routing assignment cap is used.
+    When both are unset, the prose tier supplies the cap (combat and dramatic
+    beats use at least the rich tier) plus ledger headroom.
     """
     ctx = context if isinstance(context, dict) else {}
     te = ctx.get("token_economy") if isinstance(ctx.get("token_economy"), dict) else {}
@@ -257,5 +311,7 @@ def resolve_narrator_max_tokens(
             routed = int(assignment_max)
         except (TypeError, ValueError):
             routed = 0
-    return routed if routed > 0 else 0
+    if routed > 0:
+        return routed
+    return narration_max_completion_tokens(ctx)
 

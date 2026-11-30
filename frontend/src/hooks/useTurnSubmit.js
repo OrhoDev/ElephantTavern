@@ -75,6 +75,7 @@ export function useTurnSubmit({
     setInput,
     inputRef,
     setCharacters,
+    setWorldConfig,
     setTargetCharacterId,
     setScene,
     setSceneDisplay,
@@ -223,6 +224,7 @@ export function useTurnSubmit({
                 });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
                 if (data.characters) setCharacters(data.characters);
+                if (data.config && typeof data.config === 'object') setWorldConfig?.(data.config);
                 if (data.metadata?.target_character_id) {
                     setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
                 }
@@ -299,6 +301,7 @@ export function useTurnSubmit({
             if (Array.isArray(data.characters)) {
                 setCharacters(data.characters);
             }
+            if (data.config && typeof data.config === 'object') setWorldConfig?.(data.config);
             if (data.metadata?.target_character_id) {
                 setTargetCharacterId(String(data.metadata.target_character_id).trim().toLowerCase());
             }
@@ -531,6 +534,7 @@ export function useTurnSubmit({
         setInput,
         inputRef,
         setCharacters,
+        setWorldConfig,
         setTargetCharacterId,
         setScene,
         setSceneDisplay,

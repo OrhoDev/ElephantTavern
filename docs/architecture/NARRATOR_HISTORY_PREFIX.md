@@ -45,3 +45,18 @@ Live HP, combat flags, and scene stance sit in `<live_roster>` **after**
 `<history>`, not in prefix `<active_entities>`. Identity (name, appearance,
 personality, speech, goals, static combat lists) stays in the cache head.
 A fight can change vitals without invalidating the growing history prefix.
+
+## Same-turn regen beat
+
+Regenerating one turn does not rewrite the cacheable prefix. The first
+three Regenerate clicks keep the same narrator instruction, including
+the compact social frame. Temperature steps up inside the regen ceiling
+(`raised_regen_narration_temperature` in
+`engine/narration_panels/pacing.py`) and the seed changes with the regen
+index. The nonce stays on context for sampling and occupancy; a social
+turn does not print it. On the fourth click (`REGEN_BEAT_THRESHOLD` in
+`engine/narration_panels/regen_variety.py`) a short alternate beat is
+appended inside `<turn_frame>`, after `</history>`. Later clicks rotate
+the other beats. Combat and other long frames still print the nonce
+line in that same tail. `REGEN_BEAT_EXPERIMENT = False`, or context
+`_regen_beat_experiment: false`, turns the beat off.
