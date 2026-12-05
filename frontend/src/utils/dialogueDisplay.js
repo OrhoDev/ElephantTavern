@@ -116,7 +116,7 @@ export function isEchoedPlayerDialogue(panelText, userInput, { speaker = '', use
 
     const spoken = normalizeDialogueCompare(userInput);
     if (!spoken && !quotedPlayerLines(userInput).length) return false;
-    // User typed dialogue like "Kim?" — compare against panel body.
+    // User typed dialogue like "Ren?" — compare against panel body.
     const panel = normalizeDialogueCompare(panelText);
     if (panel && panel === spoken) return true;
     if (panel && quotedPlayerLines(userInput).includes(panel)) return true;

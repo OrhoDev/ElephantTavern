@@ -94,7 +94,7 @@ export function getMangaRawPanelsCached(turn, characters = []) {
     return value;
 }
 
-/** Live narrator wire tags: ``<Kim Pine>…</>`` (also ``&</>`` / named closes). */
+/** Live narrator wire tags: ``<Ren Carver>…</>`` (also ``&</>`` / named closes). */
 const TAGGED_SPEECH_RE = /<\s*([^<>/][^<>]{0,80}?)\s*>([\s\S]*?)&?\s*<\/\s*(?:\1)?\s*>/gi;
 
 function looksLikeTaggedSpeech(raw) {

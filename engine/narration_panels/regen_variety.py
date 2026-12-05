@@ -30,9 +30,9 @@ REGEN_BEAT_THRESHOLD = 4
 
 # Positive instructions. Each one changes what happens or how, not the wording.
 REGEN_BEAT_ALTERNATES: tuple[str, ...] = (
-    "0r. BEAT: Do not land the obvious success. A concrete complication blocks it; show that new obstacle.",
-    "0r. BEAT: The addressed NPC refuses the request and does not do it. They hold the refusal.",
-    "0r. BEAT: The NPC tries a different tactic — a new action, not another wording of the same result.",
+    "Alternate beat: introduce a concrete complication or obstacle that interrupts the expected outcome.",
+    "Alternate beat: the addressed NPC refuses the request and holds their ground.",
+    "Alternate beat: the NPC takes a different tactic and acts in a fresh way.",
 )
 
 _SEED_MOD = 2_147_483_647

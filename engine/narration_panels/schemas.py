@@ -82,7 +82,7 @@ def build_narration_schema(
                 "maxLength": int(max_len),
                 "description": (
                     "Descriptive prose only. Where an NPC speaks, insert [[Dn:Speaker]] "
-                    "in place of the line. Never use Kim Pine: \"…\" screenplay lines or "
+                    "in place of the line. Never use Name: \"…\" screenplay lines or "
                     "bare quoted/unquoted speech in this field."
                 ),
             },
@@ -142,7 +142,7 @@ def resolve_roster_speaker(
 ) -> Optional[str]:
     """Return the canonical roster name, or None if the speaker is not on the roster.
 
-    ``fuzzy`` also accepts a partial name ("Julie" -> "Julie Powers") when exactly one
+    ``fuzzy`` also accepts a partial name ("Ren" -> "Ren Carver") when exactly one
     roster name shares a name token with it.
     """
     raw = str(name or "").strip()

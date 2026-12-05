@@ -1,6 +1,7 @@
 """Legacy ``[[Name]] words`` speech lines (no closing tag).
 
-Live play stores and teaches ``<Name>words</>``. These helpers only accept leftover
+Live play stores ``<Name>words</>``. The narrator prompt shows ``<Name>words</Name>``.
+These helpers only accept leftover
 bracket beats from older history or a model that copied them.
 """
 

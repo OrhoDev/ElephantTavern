@@ -46,7 +46,7 @@ def _tokens(line: str) -> List[str]:
 
 
 def _roster_names(roster: Optional[List[Any]]) -> List[str]:
-    """Longest display names first so 'Jack Doyle' wins over 'Jack'."""
+    """Longest display names first so 'Jordan Reed' wins over 'Jordan'."""
     found: List[str] = []
     for row in roster or []:
         if isinstance(row, dict):

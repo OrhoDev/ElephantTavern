@@ -1201,6 +1201,17 @@ export default function RegularTurn({
                                 <div className="et-msg-pencil et-msg-pencil--ai">
                                     {messageEdit?.draftControls && (
                                         <div className="et-draft-bar et-draft-bar--inline" aria-label="Draft controls">
+                                            {messageEdit.draftControls.onFirst ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-draft-btn et-draft-btn--icon"
+                                                onClick={messageEdit.draftControls.onFirst}
+                                                disabled={messageEdit.busy || messageEdit.draftControls.current <= 0}
+                                                aria-label="First draft"
+                                            >
+                                                <Icons.ChevronsLeft className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                            ) : null}
                                             {messageEdit.draftControls.onPrev ? (
                                             <GhostButton
                                                 type="button"
@@ -1232,6 +1243,20 @@ export default function RegularTurn({
                                                 aria-label={messageEdit.draftControls.nextGenerates ? 'New take' : 'Next draft'}
                                             >
                                                 <Icons.ChevronRight className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                            ) : null}
+                                            {messageEdit.draftControls.onLast ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-draft-btn et-draft-btn--icon"
+                                                onClick={messageEdit.draftControls.onLast}
+                                                disabled={
+                                                    messageEdit.busy
+                                                    || messageEdit.draftControls.current >= messageEdit.draftControls.total - 1
+                                                }
+                                                aria-label="Last draft"
+                                            >
+                                                <Icons.ChevronsRight className="et-draft-icon" aria-hidden />
                                             </GhostButton>
                                             ) : null}
                                             <GhostButton

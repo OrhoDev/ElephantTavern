@@ -6,21 +6,21 @@ from engine.narration_panels.tagged_prose_repair import (
     segments_have_leaked_roster_tags,
 )
 
-_ROSTER = [{"name": "Kim Pine", "char_key": "kim_pine"}]
+_ROSTER = [{"name": "Ren Carver", "char_key": "ren_carver"}]
 
 
 def test_screenplay_line_to_tags():
-    raw = 'Kim Pine: "You smell like radiator dust."\nShe folds her arms.'
+    raw = 'Ren Carver: "You smell like radiator dust."\nShe folds her arms.'
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("screenplay_converted") == 1
-    assert "<Kim Pine>" in fixed
+    assert "<Ren Carver>" in fixed
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
     assert any(s.get("type") == "dialogue" for s in segs)
     assert not segments_have_leaked_roster_tags(segs, _ROSTER)
 
 
 def test_escaped_close_tag_is_a_real_close():
-    raw = "<Kim Pine>Yeah. He's got an ex.&lt;/Kim Pine&gt;"
+    raw = "<Ren Carver>Yeah. He's got an ex.&lt;/Ren Carver&gt;"
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert "</>" in fixed
     assert fixed.count("</>") == 1
@@ -34,8 +34,8 @@ def test_escaped_close_tag_is_a_real_close():
 
 def test_amp_before_bare_close_still_parses():
     raw = (
-        "Kim watched the sign.\n"
-        "<Kim Pine>Anyway. You asked, that's all.&</>\n"
+        "Ren watched the sign.\n"
+        "<Ren Carver>Anyway. You asked, that's all.&</>\n"
         "She killed the heat."
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
@@ -44,7 +44,7 @@ def test_amp_before_bare_close_still_parses():
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
     assert [s["type"] for s in segs] == ["narration", "dialogue", "narration"]
     assert segs[1]["text"] == "Anyway. You asked, that's all."
-    raw = "<Kim Pine>Line one without close\nMore narration."
+    raw = "<Ren Carver>Line one without close\nMore narration."
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("orphan_tags_closed", 0) >= 1
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
@@ -52,22 +52,22 @@ def test_amp_before_bare_close_still_parses():
 
 
 def test_leak_detected_without_repair():
-    raw = "<Kim Pine>still open\nNarration."
+    raw = "<Ren Carver>still open\nNarration."
     segs, _ = tagged_prose_to_segments(raw, active_roster=_ROSTER)
     assert segments_have_leaked_roster_tags(segs, _ROSTER)
 
 
 def test_merge_glued_same_speaker_tags_and_empty_tag():
     raw = (
-        "<Kim Pine>Hey.</Kim Pine><Kim Pine>Second line.</Kim Pine>\n"
-        "<Kim Pine>Line.</Kim Pine><Kim Pine>She flicks her phone and sighs.</Kim Pine>"
+        "<Ren Carver>Hey.</Ren Carver><Ren Carver>Second line.</Ren Carver>\n"
+        "<Ren Carver>Line.</Ren Carver><Ren Carver>She flicks her phone and sighs.</Ren Carver>"
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("same_speaker_tags_merged", 0) >= 1
     assert diag.get("empty_tags_removed", 0) >= 0
-    assert "</Kim Pine><Kim Pine>" not in fixed.replace(" ", "")
+    assert "</Ren Carver><Ren Carver>" not in fixed.replace(" ", "")
     assert "Hey. Second line." in fixed
-    assert "</Kim Pine><Kim Pine>" not in fixed.replace(" ", "")
+    assert "</Ren Carver><Ren Carver>" not in fixed.replace(" ", "")
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
     dialogue = [s for s in segs if s.get("type") == "dialogue"]
     assert len(dialogue) == 1
@@ -84,7 +84,7 @@ def test_loose_quote_after_she_mutters_becomes_her_tag():
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
     dialogue = [s for s in segs if s.get("type") == "dialogue"]
     assert len(dialogue) == 1
-    assert dialogue[0]["speaker"] == "Kim Pine"
+    assert dialogue[0]["speaker"] == "Ren Carver"
     assert "Friday" in dialogue[0]["text"]
     assert "Friday" not in " ".join(
         s["text"] for s in segs if s.get("type") == "narration"
@@ -113,34 +113,34 @@ def test_embedded_title_quote_stays_narration():
     raw = 'The menu is set to "exploration" and he keeps scrolling.'
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert "loose_quotes_lifted" not in diag
-    assert "<Kim Pine>" not in fixed
+    assert "<Ren Carver>" not in fixed
     assert "exploration" in fixed
 
 
 def test_player_quote_and_ambiguous_she_stay_put():
     roster = [
-        {"name": "Jack Doyle", "is_player": True, "gender": "he"},
-        {"name": "Kim Pine", "gender": "she"},
-        {"name": "Stephen Stills", "gender": "he"},
+        {"name": "Jordan Reed", "is_player": True, "gender": "he"},
+        {"name": "Ren Carver", "gender": "she"},
+        {"name": "Toll Clerk", "gender": "he"},
     ]
-    player_line = 'Jack leans back. Jack says, "Pass the controller."'
+    player_line = 'Jordan leans back. Jordan says, "Pass the controller."'
     fixed, diag = repair_tagged_narrator_raw(player_line, roster)
     assert "loose_quotes_lifted" not in diag
-    assert "<Kim Pine>" not in fixed
+    assert "<Ren Carver>" not in fixed
     ambiguous = 'Someone in the kitchen mutters, "This again." She says nothing else.'
     fixed, diag = repair_tagged_narrator_raw(ambiguous, roster)
-    assert "<Kim Pine>" not in fixed
+    assert "<Ren Carver>" not in fixed
     assert "loose_quotes_lifted" not in diag
 
 
 def test_named_mutter_picks_the_matching_pronoun():
     roster = [
         {
-            "name": "Kim Pine",
+            "name": "Ren Carver",
             "speech_style": "She speaks in a flat drawl. She keeps it short.",
         },
         {
-            "name": "Stephen Stills",
+            "name": "Toll Clerk",
             "speech_style": "He panics before a show. He talks through the whole set.",
         },
     ]
@@ -149,11 +149,29 @@ def test_named_mutter_picks_the_matching_pronoun():
     segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
     dialogue = [s for s in segs if s.get("type") == "dialogue"]
     assert len(dialogue) == 1
-    assert dialogue[0]["speaker"] == "Kim Pine"
+    assert dialogue[0]["speaker"] == "Ren Carver"
+
+
+def test_quotes_inside_a_bare_close_stay_in_that_tag():
+    raw = (
+        "<Toll Clerk>\"I'm not saying it's dead,\" Toll said, "
+        "though he had definitely said it was dead, "
+        "\"I'm saying we've got no drummer.\"</>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, [{"name": "Toll Clerk"}])
+    assert not diag.get("loose_quotes_lifted")
+    segs, _ = tagged_prose_to_segments(
+        fixed, active_roster=[{"name": "Toll Clerk"}]
+    )
+    spoken = [s for s in segs if s.get("type") == "dialogue"]
+    assert len(spoken) == 1
+    assert spoken[0]["speaker"] == "Toll Clerk"
+    assert "<" not in spoken[0]["text"]
+    assert "no drummer" in spoken[0]["text"]
 
 
 def test_quote_already_inside_a_tag_is_not_lifted_again():
-    raw = '<Kim Pine>"Nice choice, man. Did you wing it?"</Kim Pine>\nShe stays on the couch.'
+    raw = '<Ren Carver>"Nice choice, man. Did you wing it?"</Ren Carver>\nShe stays on the couch.'
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert "loose_quotes_lifted" not in diag
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
@@ -162,10 +180,61 @@ def test_quote_already_inside_a_tag_is_not_lifted_again():
     assert dialogue[0]["text"].startswith("Nice choice")
 
 
+def test_long_speech_is_not_bleed():
+    """A paragraph of dialogue is speech. Newlines and stage directions still are not."""
+    from engine.narration_panels.tagged_prose_repair import dialogue_text_looks_like_bleed
+
+    speech = (
+        "Look, I already told you the set list is locked, and if you want the "
+        "bridge changed you say it before soundcheck, not while the room is "
+        "full and the door guy is waving people in. We play it the way we "
+        "rehearsed, down to the last stop, and you do not get to rewrite it "
+        "from the side of the stage. After the show you can hate it all you want."
+    )
+    assert len(speech) > 320
+    assert dialogue_text_looks_like_bleed(speech) is False
+    assert dialogue_text_looks_like_bleed("Wait.\n\nShe is still talking.") is False
+    staged = ("word " * 30) + "she stares at the door and does not answer."
+    assert len(staged) > 120
+    assert dialogue_text_looks_like_bleed(staged) is True
+
+
+def test_line_breaks_inside_a_speech_stay_in_that_speakers_row():
+    roster = [{"name": "Toll Clerk"}, {"name": "Ren Carver"}]
+    raw = (
+        "Toll looks up from the setlist.\n\n"
+        "<Toll Clerk>We play something.\n"
+        "We're a band, the sound guy walks in, he should hear a band.\n"
+        "Not, like, a hostage situation.\n"
+        "Start with the second one.</>\n\n"
+        "Ren stays on the road case.\n\n"
+        "<Ren Carver>He's not wrong.\n"
+        "Stand normal.\n"
+        "You look like a guy trying to remember how arms work.</>"
+    )
+    fixed, _ = repair_tagged_narrator_raw(raw, roster)
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    spoken = [s for s in segs if s.get("type") == "dialogue"]
+    assert [s.get("speaker") for s in spoken] == ["Toll Clerk", "Ren Carver"]
+    assert all("\n" not in str(s.get("text") or "") for s in spoken)
+    assert "sound guy" in spoken[0]["text"]
+    assert "Stand normal." in spoken[1]["text"]
+    from engine.narration_panels.tagged_prose_repair import flatten_tagged_prose_for_display
+
+    plain = flatten_tagged_prose_for_display(
+        "<Toll Clerk>We play something.\nWe're a band.</Toll Clerk>\n"
+        "<scene_update>Garage</scene_update>",
+        roster,
+    )
+    assert "<" not in plain
+    assert "We play something." in plain
+    assert "Garage" not in plain
+
+
 def test_bleed_dump_with_muttering_quote_becomes_her_tag():
     raw = (
-        '<Kim Pine>She rolls her eyes at the glow of the screen, muttering, '
-        '"You think this counts as a productive way to spend a Friday?"</Kim Pine>'
+        '<Ren Carver>She rolls her eyes at the glow of the screen, muttering, '
+        '"You think this counts as a productive way to spend a Friday?"</Ren Carver>'
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("dialogue_bleed_splits", 0) >= 1
@@ -181,7 +250,7 @@ def test_bleed_dump_with_muttering_quote_becomes_her_tag():
 def test_fallout_one_space_restored_from_player_line():
     raw = (
         "The laptop glows with Fallout1's map.\n"
-        "<Kim Pine>You're still on Fallout1, man.</Kim Pine>"
+        "<Ren Carver>You're still on Fallout1, man.</Ren Carver>"
     )
     fixed, diag = repair_tagged_narrator_raw(
         raw,
@@ -195,8 +264,8 @@ def test_fallout_one_space_restored_from_player_line():
 
 def test_unclosed_tag_does_not_swallow_the_next_paragraph():
     raw = (
-        "<Kim Pine>You know, if you want to keep yourself alive, do something else.\n"
-        "Kim leans back on the couch, arms folded."
+        "<Ren Carver>You know, if you want to keep yourself alive, do something else.\n"
+        "Ren leans back on the couch, arms folded."
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("orphan_tags_closed", 0) >= 1
@@ -210,12 +279,12 @@ def test_unclosed_tag_does_not_swallow_the_next_paragraph():
 
 def test_split_speech_from_staging_inside_tag():
     raw = (
-        '<Kim Pine>No more of that game, man. Kim sighs, looking at Jack\'s hands '
-        "as they move in a familiar rhythm.</Kim Pine>"
+        '<Ren Carver>No more of that game, man. Ren sighs, looking at Jordan\'s hands '
+        "as they move in a familiar rhythm.</Ren Carver>"
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
     assert diag.get("dialogue_bleed_splits", 0) >= 1
     segs, _ = tagged_prose_to_segments(fixed, active_roster=_ROSTER)
     dlg = next(s for s in segs if s.get("type") == "dialogue")
-    assert "Kim sighs" not in dlg["text"]
-    assert any("Kim sighs" in str(s.get("text") or "") for s in segs if s.get("type") == "narration")
+    assert "Ren sighs" not in dlg["text"]
+    assert any("Ren sighs" in str(s.get("text") or "") for s in segs if s.get("type") == "narration")

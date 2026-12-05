@@ -208,7 +208,7 @@ def _infer_speaker_from_after_quote(
         return _sanitize_speaker(named.group(1).strip())
     if re.match(rf"^(she|he)\s+{_ATTR_VERB}\b", text, re.I):
         # Pronoun tags: only trust a name in the same clause before the quote — never
-        # the global "last mentioned" from a prior line (prevents Kim/Julie cross-line bugs).
+        # the global "last mentioned" from a prior line (prevents Ren/Lane cross-line bugs).
         return _find_roster_mention(before, roster, player_name)
     return None
 

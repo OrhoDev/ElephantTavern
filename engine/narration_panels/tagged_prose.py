@@ -1,6 +1,7 @@
-"""Roster-element tagged narrator prose (eval / future tagged_prose mode).
+"""Roster-element tagged narrator prose.
 
 Models write scenes in order with NPC lines inside ``<Roster Name>…</Roster Name>``.
+A bare ``</>`` still parses. The prompt teaches the named close.
 Python maps tags to the same segment shape as marker-spliced JSON.
 """
 
@@ -42,7 +43,7 @@ def _roster_tag_names(active_roster: Sequence[dict]) -> List[str]:
             names.append(nm)
     if "Narrator" not in names:
         names.append("Narrator")
-    # Longest first so "Kim Pine" wins over "Kim" if both existed.
+    # Longest first so "Ren Carver" wins over "Ren" if both existed.
     return sorted(set(names), key=len, reverse=True)
 
 
@@ -103,7 +104,7 @@ def drop_unknown_speaker_spans(
 
 
 _CLOSED_SPEAKER_TAG_RE = re.compile(
-    r"<\s*([^<>/][^<>]{0,80}?)\s*>(.*?)</\s*\1\s*>",
+    r"<\s*([^<>/][^<>]{0,80}?)\s*>(.*?)(?:</\s*\1\s*>|&?</\s*>)",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -160,6 +161,11 @@ def tagged_prose_to_segments(
         text = str(chunk or "").strip()
         if not text:
             return
+        text = re.sub(
+            r"(?is)<\s*(?:scene_update|present|ledger)\b[^>]*>.*?</\s*(?:scene_update|present|ledger)\s*>",
+            "",
+            text,
+        )
         kept = [
             line
             for line in text.splitlines()
@@ -188,7 +194,10 @@ def tagged_prose_to_segments(
         if not speaker:
             diag["warnings"].append(f"unknown_speaker:{tag_label}")
         elif inner:
-            segments.append({"type": "dialogue", "speaker": speaker, "text": inner})
+            spoken = re.sub(r"[ \t]*\n+[ \t]*", " ", inner)
+            spoken = re.sub(r" {2,}", " ", spoken).strip()
+            if spoken:
+                segments.append({"type": "dialogue", "speaker": speaker, "text": spoken})
         pos = close_m.end()
 
     if merge_narration:
@@ -196,20 +205,46 @@ def tagged_prose_to_segments(
     return segments, diag
 
 
-# Standing place/cast law. The long "this turn relocates" hammer stays in the
-# turn frame, and only when this beat actually moves or splits the party.
+# Standing place/cast law.
 _SCENE_COMMIT_LAW = (
-    "SITE MOVE: when the macro site changes, end with "
-    "<scene_update>Exact site name</scene_update>. "
-    "That tag is the only place commit — prose does not move the scene. "
-    "A bare kind (cafe, road) names that kind. Omit when the site is unchanged.\n"
-    "<present>Roster Name</present> once per roster person actually here. "
-    "If you open a speech tag for someone not already in the scene, "
-    "dialogue alone does not put them there. "
-    "If the player named them, do not invent them as missing. "
-    "Party split: omit scene_update and list only who stays. "
-    "Never list a person the player said left.\n"
+    "Site changes: moving to a different establishment than <now> commits via "
+    "<scene_update>Exact site name</scene_update> at the end of the reply (use an authored "
+    "place name; the curb, sidewalk, alley, and street right outside keep that place's name, "
+    "and a generic kind like cafe or road names that kind). Python updates location from that "
+    "tag alone, so omit it while staying at the same place.\n"
+    "Company changes: append one <present>Roster Name</present> per roster character who "
+    "belongs in the scene whenever company shifts. On a move, list who came along, keeping "
+    "people who stayed behind off the list and out of dialogue while honoring anyone the "
+    "player asked to meet at the new site. On a party split or stay where someone leaves or "
+    "joins, omit <scene_update> and list everyone still with the player, excluding anyone who "
+    "left. Include any newly speaking roster character in <present>, since dialogue alone "
+    "does not add them to the cast.\n"
 )
+
+
+def roster_speech_example_names(
+    active_roster: Sequence[dict],
+    *,
+    player_name: str = "",
+    limit: int = 1,
+) -> List[str]:
+    """NPC display names safe to show inside the speech sample.
+
+    Session cast only. The kernel stays free of baked character names.
+    """
+    player = str(player_name or "").strip().lower()
+    names: List[str] = []
+    for row in active_roster or []:
+        if not isinstance(row, dict) or row.get("is_player"):
+            continue
+        nm = str(row.get("name") or "").strip()
+        if not nm or nm.lower() in _RESERVED_TAG_NAMES or nm.lower() == player:
+            continue
+        if nm not in names:
+            names.append(nm)
+        if len(names) >= max(1, int(limit)):
+            break
+    return names
 
 
 def compose_tagged_prose_output_contract(
@@ -219,30 +254,38 @@ def compose_tagged_prose_output_contract(
     light: bool = False,
     player_name: str = "",
 ) -> str:
-    """Model-facing contract for tagged prose (live narrator wire format)."""
-    names = [n for n in _roster_tag_names(active_roster) if n != "Narrator"]
-    example_name = names[0] if names else "Kim Pine"
+    """Model-facing contract for tagged prose (live narrator wire format).
+
+    ``light`` used to drop the only speech sample. Compact and full compiles
+    both keep it, because that line is the shape small models copy.
+    """
+    _ = light
     player = str(player_name or "").strip()
     player_rule = (
-        f" Spoken lines are for NPCs. {player} stays in the prose around them."
+        f"Spoken tags belong to NPCs only; keep {player} in the surrounding narration."
         if player
-        else " Spoken lines are for NPCs in <active_entities>."
+        else "Spoken tags belong to NPCs in <active_entities> only."
     )
-    # One short tag so the shape is visible. A full sample beat gets copied.
-    # Light compiles (small models) drop even that line.
-    example = "" if light else f"<{example_name}>Pass the tape.</>\n"
+    sample_names = roster_speech_example_names(active_roster, player_name=player)
+    if sample_names:
+        shown = sample_names[0]
+        example = f"<{shown}>Spoken line here.</{shown}>\n"
+    else:
+        # No cast yet. The words are a slot, and the sentence above says so.
+        example = "<Exact display name>Spoken line here.</Exact display name>\n"
+    close_peers = (
+        "<scene_update>, <present>, and <ledger>"
+        if allow_scene_update
+        else "<ledger>"
+    )
     scene_line = _SCENE_COMMIT_LAW if allow_scene_update else ""
     return f"""<output_contract>
-Write the scene in reading order as plain prose. Wrap NPC speech in roster element tags.
-Open with the exact roster display name and close with </> only. Do not repeat the name in the close.
-{example}One tag holds one uninterrupted turn: every sentence that NPC says back-to-back
-stays inside the same open and close. After narration, or when someone else speaks, open a new tag.
-Write prose with those tags inline. Spoken words sit inside the tags.
-{scene_line}{player_rule.strip()}
-After the prose, one <ledger> of at most four lines, or a ledger whose only line is none.
-A line is only for a change this beat. A bond already on the scene map is not a line.
-A spoken bond is rel, then the two roster names, then one predicate word. Words after that word are ignored.
-item, secret, and agenda use one id token already written in this prompt. A phrase is not an id. If there is no such id, omit that line.
+Write the scene in reading order as plain prose, wrapping each NPC's spoken lines inline in roster element tags.
+The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
+{example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
+{scene_line}{player_rule}
+At the very end, append one <ledger> block of at most four lines only for durable changes created in this beat (omit the block otherwise, and skip bonds already on the scene map).
+Use exact names and ids already in this prompt, with no commentary around the block. A spoken bond takes rel, the two roster names, and one predicate word; item, secret, and agenda take an id token already in this prompt (omit any line without a matching id):
 <ledger>
 rel Subject Object predicate
 item Entity catalogId take
@@ -250,7 +293,6 @@ item Entity catalogId drop
 secret Entity secretId
 agenda Entity agendaKey
 </ledger>
-Names and ids must already be in the prompt. Do not explain the block.
 </output_contract>"""
 
 

@@ -19,7 +19,7 @@ describe('resolveSpeakerKey', () => {
     it('normalizes short names to roster entries', () => {
         expect(resolveSpeakerKey('Kesh', roster)).toBe('guild officer kesh');
         expect(resolveSpeakerKey('Guild Officer Kesh', roster)).toBe('guild officer kesh');
-        expect(resolveSpeakerKey('Kim', [{ name: 'Kim Pine' }])).toBe('kim pine');
+        expect(resolveSpeakerKey('Ren', [{ name: 'Ren Carver' }])).toBe('ren carver');
     });
 });
 
@@ -48,13 +48,13 @@ describe('annotateDialogueHeaders', () => {
     });
 
     it('hides all dialogue headers in a 1:1 character-DM scene', () => {
-        const oneToOne = [{ name: 'Kim Pine' }];
+        const oneToOne = [{ name: 'Ren Carver' }];
         const blocks = [
-            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Coffee line.' },
+            { kind: 'dialogue', speaker: 'Ren Carver', text: 'Coffee line.' },
             { kind: 'narration', text: 'She taps her drumsticks.' },
-            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Hotdog line.' },
+            { kind: 'dialogue', speaker: 'Ren Carver', text: 'Hotdog line.' },
         ];
-        const out = annotateDialogueHeaders(blocks, oneToOne, { soleNpcName: 'Kim Pine' });
+        const out = annotateDialogueHeaders(blocks, oneToOne, { soleNpcName: 'Ren Carver' });
         expect(out[0].hideDialogueHeader).toBe(true);
         expect(out[2].hideDialogueHeader).toBe(true);
     });
@@ -71,10 +71,10 @@ describe('shouldExpandMixedNarrationBlocks', () => {
 describe('expandMixedNarrationBlocks', () => {
     it('splits narration that still embeds speaker-prefixed dialogue', () => {
         const blocks = [
-            { kind: 'narration', text: 'She taps her sticks. Kim: "Coffee line."' },
+            { kind: 'narration', text: 'She taps her sticks. Ren: "Coffee line."' },
         ];
         const out = expandMixedNarrationBlocks(blocks, {
-            characters: [{ name: 'Kim Pine' }],
+            characters: [{ name: 'Ren Carver' }],
             userCharacterName: 'You',
         });
         expect(out.some((b) => b.kind === 'dialogue' && /Coffee line/.test(b.text))).toBe(true);
@@ -84,9 +84,9 @@ describe('expandMixedNarrationBlocks', () => {
 
 describe('stripLeadingSpeakerPrefix', () => {
     it('removes a redundant speaker prefix from dialogue text', () => {
-        const roster = [{ name: 'Kim Pine' }];
-        expect(stripLeadingSpeakerPrefix('Kim: "Hello."', 'Kim Pine', roster)).toBe('"Hello."');
-        expect(stripLeadingSpeakerPrefix('Kim Pine: Hello.', 'Kim Pine', roster)).toBe('Hello.');
+        const roster = [{ name: 'Ren Carver' }];
+        expect(stripLeadingSpeakerPrefix('Ren: "Hello."', 'Ren Carver', roster)).toBe('"Hello."');
+        expect(stripLeadingSpeakerPrefix('Ren Carver: Hello.', 'Ren Carver', roster)).toBe('Hello.');
     });
 });
 
@@ -101,40 +101,40 @@ describe('stripOuterDialogueQuotes', () => {
 describe('player dialogue echo filters', () => {
     it('detects player-attributed dialogue panels', () => {
         expect(
-            isEchoedPlayerDialogue('Kim?', '"Kim?"', {
-                speaker: 'Scott Pilgrim',
-                userCharacterName: 'Scott Pilgrim',
-                characters: [{ name: 'Scott Pilgrim' }, { name: 'Kim Pine' }],
+            isEchoedPlayerDialogue('Ren?', '"Ren?"', {
+                speaker: 'Mira Ashford',
+                userCharacterName: 'Mira Ashford',
+                characters: [{ name: 'Mira Ashford' }, { name: 'Ren Carver' }],
             }),
         ).toBe(true);
     });
 
     it('detects a quoted line buried in stage directions', () => {
         const userInput = [
-            '*I raise an eyebrow, lowering my voice so only Kim hears.*',
+            '*I raise an eyebrow, lowering my voice so only Ren hears.*',
             '"Really? Does he do that?"',
             '*I ask, intrigued.*',
         ].join('\n');
         expect(isEchoedPlayerDialogue('Really? Does he do that?', userInput, {
-            speaker: 'Kim Pine',
-            userCharacterName: 'Jack Doyle',
-            characters: [{ name: 'Jack Doyle' }, { name: 'Kim Pine' }, { name: 'Scott Pilgrim' }],
+            speaker: 'Ren Carver',
+            userCharacterName: 'Jordan Reed',
+            characters: [{ name: 'Jordan Reed' }, { name: 'Ren Carver' }, { name: 'Mira Ashford' }],
         })).toBe(true);
         expect(isEchoedPlayerDialogue('Yeah, he does that sometimes, man.', userInput, {
-            speaker: 'Scott Pilgrim',
+            speaker: 'Mira Ashford',
         })).toBe(false);
     });
 
     it('detects anonymous panels that match the user line', () => {
-        expect(isEchoedPlayerDialogue('Kim?', '"Kim?"', {})).toBe(true);
-        expect(isEchoedPlayerDialogue('Kim?', 'Kim?', {})).toBe(true);
-        expect(isEchoedPlayerDialogue('Not that', '"Kim?"', {})).toBe(false);
+        expect(isEchoedPlayerDialogue('Ren?', '"Ren?"', {})).toBe(true);
+        expect(isEchoedPlayerDialogue('Ren?', 'Ren?', {})).toBe(true);
+        expect(isEchoedPlayerDialogue('Not that', '"Ren?"', {})).toBe(false);
     });
 
     it('strips a trailing echoed quote from narration prose', () => {
         const prose =
-            'She keeps her gaze on the floorboards.\n"Kim?"';
-        expect(stripTrailingEchoedUserQuote(prose, '"Kim?"')).toBe(
+            'She keeps her gaze on the floorboards.\n"Ren?"';
+        expect(stripTrailingEchoedUserQuote(prose, '"Ren?"')).toBe(
             'She keeps her gaze on the floorboards.',
         );
         expect(stripTrailingEchoedUserQuote(prose, '"Hello?"')).toBe(prose);

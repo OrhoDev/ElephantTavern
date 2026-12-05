@@ -38,8 +38,10 @@ _ATTR_BEFORE_RE = re.compile(
 _ATTR_AFTER_RE = re.compile(
     rf"(?is)^\s*,?\s*{_ATTR_WHO}\s+(?:{_SPEECH_VERBS})\b"
 )
+# Live closes are bare </>. A named close still counts. Non-greedy so the
+# first close ends the tag; otherwise a quote inside it is lifted again.
 _CLOSED_TAG_RE = re.compile(
-    r"<\s*([^<>/][^<>]{0,80}?)\s*>.*?</\s*\1\s*>",
+    r"<\s*([^<>/][^<>]{0,80}?)\s*>.*?(?:</\s*\1\s*>|&?</\s*>)",
     re.IGNORECASE | re.DOTALL,
 )
 _PRONOUN_TEXT_KEYS = (
@@ -91,7 +93,7 @@ def _screenplay_lines_to_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
 def _narration_resumes_after(inner: str) -> int:
     """Index where an unclosed tag starts staging again, or -1.
 
-    ``<Kim>If you want to stay alive.\\nKim leans back`` should not swallow the lean.
+    ``<Ren>If you want to stay alive.\\nKim leans back`` should not swallow the lean.
     """
     body = str(inner or "")
     match = re.search(
@@ -238,6 +240,9 @@ def _normalize_roster_tag_inners(text: str, roster: List[dict]) -> Tuple[str, di
         inner = raw[open_end : close_m.start()].strip()
         if len(inner) >= 2 and inner[0] in '"“«\'' and inner[-1] in '"”»\'':
             inner = inner[1:-1].strip()
+        # A wrapped speech is still one line in the speaker bubble.
+        inner = re.sub(r"[ \t]*\n+[ \t]*", " ", inner)
+        inner = re.sub(r" {2,}", " ", inner).strip()
         if not inner:
             diag["empty_tags_removed"] += 1
             pos = close_m.end()
@@ -263,10 +268,6 @@ def dialogue_text_looks_like_bleed(text: str) -> bool:
     body = str(text or "")
     if not body:
         return False
-    if len(body) > 320:
-        return True
-    if body.count("\n") >= 2:
-        return True
     if len(body) > 120 and _BLEED_STAGE_RE.search(body):
         return True
     return False
@@ -536,6 +537,35 @@ def _unescape_markup(text: str) -> str:
             break
         cur = nxt
     return cur
+
+
+def flatten_tagged_prose_for_display(
+    raw: str,
+    active_roster: Optional[List[dict]] = None,
+) -> str:
+    """Words of a reply, with roster tags removed, for the narration block.
+
+    Speaker rows are preferred. This is the display when those rows cannot be shown.
+    """
+    text, _ = repair_tagged_narrator_raw(raw, active_roster)
+    if not text:
+        text = str(raw or "")
+    text = re.sub(
+        r"(?is)<\s*(?:scene_update|present|ledger)\b[^>]*>.*?</\s*(?:scene_update|present|ledger)\s*>",
+        " ",
+        text,
+    )
+    text = re.sub(
+        r"<\s*[^>\n/][^>\n]{0,80}\s*>(.*?)</\s*>",
+        lambda m: re.sub(r"\s+", " ", m.group(1)).strip(),
+        text,
+        flags=re.DOTALL,
+    )
+    text = re.sub(r"</?\s*[^>\n]{0,80}\s*>", " ", text)
+    text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
 
 
 def repair_tagged_narrator_raw(

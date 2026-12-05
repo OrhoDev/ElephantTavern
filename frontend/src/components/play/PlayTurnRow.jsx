@@ -66,12 +66,14 @@ export default function PlayTurnRow({
             draftControls: isLatestTurn ? {
                 current: activeIdx,
                 total: Math.max(1, draftCount),
+                onFirst: hasDraftUi ? () => selectDraftAtTurn(idx, 0) : null,
                 onPrev: hasDraftUi ? () => selectDraftAtTurn(idx, activeIdx - 1) : null,
                 onNext: nextAction === 'select'
                     ? () => selectDraftAtTurn(idx, activeIdx + 1)
                     : nextAction === 'generate'
                         ? () => regenerateLatestTurn()
                         : null,
+                onLast: hasDraftUi ? () => selectDraftAtTurn(idx, Math.max(0, draftCount - 1)) : null,
                 nextGenerates: nextAction === 'generate',
                 onRegen: regenerateLatestTurn,
                 onContinue: (!displayAsError && canContinueScene) ? continueScene : null,

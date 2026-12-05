@@ -118,35 +118,24 @@ _RESPONSE_LENGTH_BY_PROSE: Dict[str, str] = {
 
 _CAST_ACT_FOCUS: Dict[str, str] = {
     "minimal": (
-        "Narrator-led prose; at most one NPC voice unless directly addressed. "
-        "Keep speech mundane and direct."
+        "Narrator-led prose with at most one NPC speaking unless another is directly addressed."
     ),
     "focused": (
-        "Focus on 1-2 characters engaged by <user_action>. Idle roster NPCs stay unmentioned."
+        "Focus on 1-2 characters engaged by <user_action>, leaving uninvolved cast quiet."
     ),
     "social": (
-        "2-3 characters speak when the scene invites exchange. Idle roster NPCs stay unmentioned."
+        "Let 2-3 engaged characters carry the exchange, leaving uninvolved cast quiet."
     ),
     "ensemble": (
-        "Up to four named speakers may contribute when the scene warrants it. Allow natural "
-        "cross-talk; avoid formal turn-taking where every character takes an equal paragraph. "
-        "Idle roster NPCs remain unmentioned."
+        "Up to four engaged speakers may trade remarks naturally while uninvolved cast stay quiet."
     ),
 }
 
 _CAST_VARIETY_SUFFIX: Dict[str, str] = {
-    "minimal": (
-        "Active speakers: usually one NPC unless interrupted; uneven natural length, not punchlines."
-    ),
-    "focused": (
-        "Active speakers: uneven turns — multi-sentence when the beat needs it; no equal airtime."
-    ),
-    "social": (
-        "Active speakers: natural back-and-forth; uneven length; avoid monologues and equal airtime."
-    ),
-    "ensemble": (
-        "Active speakers: keep cross-talk tight — no monologues; cap at four named speakers this turn."
-    ),
+    "minimal": "Keep speech brief and grounded.",
+    "focused": "Let replies vary naturally in length rather than giving everyone equal airtime.",
+    "social": "Let the back-and-forth stay crisp and asymmetric rather than turning into speeches.",
+    "ensemble": "Keep cross-talk brisk and capped at four speakers this turn.",
 }
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Union
 
@@ -13,13 +14,9 @@ ROLE_NARRATOR = "narrator"
 HistoryEntry = Union[str, Dict[str, Any]]
 
 PACING_DIRECTIVES = [
-    "[SYSTEM_DIRECTIVE: Narration is looping. Break the loop with a new story beat — "
-    "answer the player's last line, change who speaks, or advance a decision. "
-    "Do not pad with room inventory (clocks, floorboards, air, furniture).]",
-    "[SYSTEM_DIRECTIVE: The last few turns repeated staging. Prefer dialogue and "
-    "consequence over another tour of the space. One grounding detail max.]",
-    "[SYSTEM_DIRECTIVE: Re-anchor on the player's question or action. Advance "
-    "relationships or information; skip redundant posture/prop choreography.]",
+    "Pacing note: break the recent pattern with a fresh beat that answers the player's last line, shifts who speaks, or moves a decision forward.\n",
+    "Pacing note: recent turns repeated staging, so lean on direct dialogue and clear consequence with at most one concrete detail from the room.\n",
+    "Pacing note: refocus tightly on the player's action or question to advance relationships or reveal new information.\n",
 ]
 
 
@@ -77,8 +74,8 @@ def _split_inline_screenplay(text: str) -> str:
     ).strip()
 
 
-def history_narration_as_tagged_prose(text: str) -> str:
-    """Replay leftover ``[[Name]]`` beats as ``<Name>words</>`` for the live contract."""
+def history_narration_as_tagged_prose(text: str, active_roster: Optional[list] = None) -> str:
+    """Replay leftover ``[[Name]]`` beats as roster speech tags for the live contract."""
     raw = str(text or "").strip()
     if not raw:
         return raw
@@ -88,8 +85,103 @@ def history_narration_as_tagged_prose(text: str) -> str:
     )
 
     if text_has_speaker_lines(raw):
-        return speaker_lines_to_tagged_prose(raw)
+        return speaker_lines_to_tagged_prose(raw, active_roster)
     return raw
+
+
+# Prompt structure. A prior reply may contain these words, and they must stay
+# escaped. Speech tags are any other closed element.
+_PROMPT_STRUCTURE_TAGS = frozenset({
+    "narration",
+    "scene_update",
+    "present",
+    "world_update",
+    "analysis",
+    "player_action",
+    "narrator_response",
+    "user_action",
+    "turn_frame",
+    "output_contract",
+    "social_take",
+    "social_stage",
+    "ledger",
+    "kernel_logic",
+    "history",
+    "now",
+    "active_entities",
+    "player_dialogue",
+    "player_narration",
+    "player_prose",
+    "player_thought",
+    "canon",
+    "world_narrator_orders",
+    "style_constraints",
+    "protocol",
+    "memory",
+    "memory_context",
+    "resolved_npc_actions",
+    "voice_reference",
+    "system",
+    "assistant",
+    "user",
+    "thinking",
+})
+
+_SPEECH_SPAN_RE = re.compile(
+    r"<\s*([^<>/][^<>]{0,80}?)\s*>(.*?)(?:</\s*\1\s*>|&?</\s*>)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_SPEECH_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-zÀ-ÿ0-9'’.\- ]{0,78}$")
+
+
+def reveal_speech_tags_for_prompt(text: str) -> str:
+    """Show roster speech tags, and escape every other angle bracket.
+
+    Stored beats often close with ``</>``. The prompt shows ``</Display Name>``
+    so the next reply copies the same close as scene, present, and ledger tags.
+    Inner text is escaped, so a speech tag cannot carry a forged prompt tag.
+    """
+    raw = str(text or "")
+    if "<" not in raw and ">" not in raw:
+        return neutralize_prompt_markup(raw)
+    pieces: List[str] = []
+    pos = 0
+    for match in _SPEECH_SPAN_RE.finditer(raw):
+        label = match.group(1).strip()
+        if (
+            not label
+            or label.lower() in _PROMPT_STRUCTURE_TAGS
+            or not _SPEECH_LABEL_RE.match(label)
+        ):
+            continue
+        pieces.append(neutralize_prompt_markup(raw[pos : match.start()]))
+        inner = neutralize_prompt_markup(match.group(2))
+        pieces.append(f"<{label}>{inner}</{label}>")
+        pos = match.end()
+    pieces.append(neutralize_prompt_markup(raw[pos:]))
+    return "".join(pieces)
+
+
+def _player_history_for_prompt(content: str, label: str) -> str:
+    """Replay a player row in the same tags as the current <user_action>.
+
+    Quote and asterisk markers are already parsed. Leaving them in history
+    teaches the narrator to write NPC speech as quotation marks.
+    """
+    from engine.user_input_segments import (
+        format_segments_for_prompt,
+        parse_user_input_segments,
+        segments_have_markup,
+    )
+
+    body = str(content or "").strip()
+    segments = parse_user_input_segments(body)
+    if segments_have_markup(segments, body):
+        who = neutralize_prompt_markup(label) if label else "You"
+        return format_segments_for_prompt(who, segments)
+    line = prefix_player_content_for_prompt(body, label) if label else body
+    return neutralize_prompt_markup(line)
 
 
 def history_narration_as_output_shape(text: str) -> str:
@@ -185,6 +277,7 @@ def format_role_tagged_history(
     max_entries: Optional[int] = None,
     player_label: str = "",
     align_structured: bool = False,
+    active_roster: Optional[list] = None,
 ) -> str:
     """Render history as alternating <player_action> / <narrator_response> blocks."""
     rows = list(history or [])
@@ -203,19 +296,26 @@ def format_role_tagged_history(
         if not content:
             continue
         # Prior narration is model output replayed into a tagged block: untrusted data,
-        # not instructions. Player rows arrive pre-escaped from the segment formatter,
-        # but legacy plain rows do not, so both sides are neutralized here.
+        # not instructions. Speech tags stay visible so the next reply can copy them.
+        # Every other bracket is escaped, including inside a speech tag.
         if norm["role"] == ROLE_NARRATOR:
             if align_structured:
                 content = history_narration_as_output_shape(content)
+                shown = neutralize_prompt_markup(content)
             else:
-                content = history_narration_as_tagged_prose(content)
-            blocks.append(
-                f"<narrator_response>{neutralize_prompt_markup(content)}</narrator_response>"
-            )
+                content = history_narration_as_tagged_prose(content, active_roster)
+                if active_roster:
+                    from engine.narration_panels.tagged_prose_repair import (
+                        repair_tagged_narrator_raw,
+                    )
+
+                    content, _diag = repair_tagged_narrator_raw(content, list(active_roster))
+                shown = reveal_speech_tags_for_prompt(content)
+            blocks.append(f"<narrator_response>{shown}</narrator_response>")
         else:
-            line = prefix_player_content_for_prompt(content, label) if label else content
-            blocks.append(f"<player_action>{neutralize_prompt_markup(line)}</player_action>")
+            blocks.append(
+                f"<player_action>{_player_history_for_prompt(content, label)}</player_action>"
+            )
     return "\n".join(blocks) if blocks else "No previous actions."
 
 

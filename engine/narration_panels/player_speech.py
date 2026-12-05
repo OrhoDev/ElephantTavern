@@ -101,17 +101,14 @@ def player_engagement_prompt_block(
     *,
     player_name: str = "",
 ) -> str:
-    """When the player did not speak aloud, curb NPC monologues and invented player speech."""
+    """Protect player speech ownership and quiet turns without restating autonomy rules."""
     spoken = player_spoken_lines(user_input)
     if spoken:
         return player_speech_prompt_block(
             user_input, roster, player_name=player_name
         )
     who = str(player_name or "The player").strip() or "The player"
-    return (
-        f"{who} did not speak aloud this turn (no <player_dialogue>). "
-        "Do not narrate that they spoke."
-    )
+    return f"{who} did not speak aloud this turn; keep their voice silent."
 
 
 def player_speech_prompt_block(
@@ -120,7 +117,7 @@ def player_speech_prompt_block(
     *,
     player_name: str = "",
 ) -> str:
-    """One blunt block placed next to <user_action>. Empty when there is nothing to guard."""
+    """Short speech-ownership / whisper-audience note next to <user_action>."""
     spoken = player_spoken_lines(user_input)
     hearers = private_hearers(user_input, roster)
     if not spoken and not hearers:
@@ -130,14 +127,12 @@ def player_speech_prompt_block(
     if spoken:
         quoted = " ".join(f'"{line}"' for line in spoken[:4])
         lines.append(
-            f"{who} already said {quoted}. Those words stay theirs. "
-            "Do not repeat them, paraphrase them, or give them to anyone else."
+            f"{who} already spoke {quoted}; treat those words as spoken and leave them to {who} alone."
         )
     if hearers:
         names = ", ".join(hearers)
         lines.append(
-            f"Only {names} heard that speech. "
-            "Nobody else answers it or reacts as if they heard the words."
+            f"Only {names} heard those words; other people in the room remain unaware of them."
         )
     return "\n".join(lines)
 
