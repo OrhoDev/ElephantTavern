@@ -14,7 +14,7 @@ from engine.context.prompts.blocks import global_inventory_prompt_block
 
 def _char_with_inventory():
     return {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "appearance": "Short red hair.",
         "state": {
             "inventory": [{"id": "splintered-drumsticks", "qty": 2}],
@@ -96,8 +96,8 @@ def test_now_read_hides_stowed_bags_on_a_social_turn():
     char["state"]["status_effects"] = {"Soaked": 2}
     text = build_now_read(ctx, place_text="Place: The stall", characters=[char])
     assert "The stall" in text
-    assert "Day 2" in text
-    assert "Monday" in text
+    assert "Time:" in text
+    assert "Late Night" in text
     assert "do not name" not in text.lower()
     assert "Weather: Rain" in text
     assert "splintered" not in text.lower()
@@ -121,7 +121,7 @@ def test_expand_st_placeholders():
 
 def test_profile_fields_expand_char_tokens():
     char = {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "appearance": "{{char}} carries a clipboard.",
         "personality": "{{char}} is terse with {{user}}.",
         "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
@@ -135,7 +135,7 @@ def test_profile_fields_expand_char_tokens():
         "state_manager": type("SM", (), {"world_name": "test"})(),
     }
     block = _char_to_narrator_block(char, turn_count=0, context=ctx)
-    assert "Jack Doyle carries" in block
+    assert "Jordan Reed carries" in block
     assert "terse with Alex" in block
     assert "{{char}}" not in block
     assert "{{user}}" not in block
@@ -143,7 +143,7 @@ def test_profile_fields_expand_char_tokens():
 
 def test_world_fields_in_narrator_when_lore_on():
     char = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "appearance": "Tall, scarred.",
         "world_fields": {"curse_grade": "Special Grade", "clan": "Zenin"},
         "base_techniques": [],
@@ -158,7 +158,7 @@ def test_world_fields_in_narrator_when_lore_on():
             "SM",
             (),
             {
-                "world_name": "jjk",
+                "world_name": "ashfall_crossing",
                 "config": {
                     "lore": True,
                     "character_schema": [
@@ -172,13 +172,13 @@ def test_world_fields_in_narrator_when_lore_on():
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "**Curse Grade:** Special Grade" in block
     assert "**Clan:** Zenin" in block
-    assert '<character name="Maki Zenin">' in block
+    assert '<character name="Guild Officer Kesh">' in block
 
 
 def test_world_fields_inject_when_lore_flag_is_off():
     """Lore is always available; the config flag must not hide authored identity."""
     char = {
-        "name": "Maki",
+        "name": "Kesh",
         "appearance": "Tall.",
         "world_fields": {"curse_grade": "Special Grade"},
         "base_techniques": [],
@@ -192,7 +192,7 @@ def test_world_fields_inject_when_lore_flag_is_off():
             "SM",
             (),
             {
-                "world_name": "jjk",
+                "world_name": "ashfall_crossing",
                 "config": {
                     "lore": False,
                     "character_schema": [{"name": "curse_grade", "type": "enum"}],
@@ -206,7 +206,7 @@ def test_world_fields_inject_when_lore_flag_is_off():
 
 def test_world_fields_omitted_when_empty():
     char = {
-        "name": "Maki",
+        "name": "Kesh",
         "appearance": "Tall.",
         "world_fields": {"curse_grade": ""},
         "base_techniques": [],
@@ -216,7 +216,7 @@ def test_world_fields_omitted_when_empty():
         "user_character": "player",
         "characters": [char],
         "use_inventory": False,
-        "state_manager": type("SM", (), {"world_name": "jjk", "config": {"lore": False, "mechanics": True}})(),
+        "state_manager": type("SM", (), {"world_name": "ashfall_crossing", "config": {"lore": False, "mechanics": True}})(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "Special Grade" not in block
@@ -434,8 +434,8 @@ def test_character_dm_always_includes_voice_reference():
     }
     kim_line = "The radiator just kicked the pipe. I'm not getting up."
     kim = {
-        "name": "Kim Pine",
-        "character_id": "kim_pine",
+        "name": "Ren Carver",
+        "character_id": "ren_carver",
         "speech_style": "Monotone and dry.",
         "mes_example": f'{{{{char}}}}: "{kim_line}"',
         "state": {"stats": {"hp": 100, "max_hp": 100}},
@@ -455,7 +455,7 @@ def test_character_dm_always_includes_voice_reference():
         {"role": "player", "content": "I toss my bag on the chair."},
         {
             "role": "narrator",
-            "content": "<Kim Pine>You're tracking mud again.</>",
+            "content": "<Ren Carver>You're tracking mud again.</>",
         },
     ]
     # No name in the player line — Play gating would drop a heard idle NPC.
@@ -463,3 +463,79 @@ def test_character_dm_always_includes_voice_reference():
     assert "<voice_reference>" in prompt
     assert kim_line in prompt
     assert "Example dialogue" not in prompt
+
+
+def test_tagged_prose_recent_speaker_stays_in_voice_reference():
+    """Active NPCs speaking via live <Name>...</> tags stay in <voice_reference> on the next turn."""
+    kim = {
+        "name": "Ren Carver",
+        "mes_example": '{{char}}: "Pass the drumsticks. No, the taped pair."',
+    }
+    ramona = {
+        "name": "Sera Voss",
+        "mes_example": '{{char}}: "Yeah, sure. Whatever keeps the line moving."',
+    }
+    history = [
+        {"role": "player", "content": "I sit down by the counter."},
+        {
+            "role": "narrator",
+            "content": (
+                "Rain ticks against the awning. "
+                "<Ren Carver>You're dripping on the setlist.</>"
+            ),
+        },
+    ]
+    picked = select_npcs_for_voice_examples(
+        [kim, ramona],
+        user_input="I shrug and pull out a chair.",
+        history=history,
+        max_npcs=1,
+    )
+    assert [c["name"] for c in picked] == ["Ren Carver"]
+
+
+def test_voice_reference_keeps_multiline_sample_up_to_480_and_sits_after_resolved():
+    """Samples up to 480 chars stay intact without mid-word truncation and sit right before the turn brief."""
+    from engine.context import build_prompt, create_context
+    from engine.state_manager import StateManager
+
+    long_sample = (
+        '{{char}}: "First line of dry banter with a very specific Toronto rhythm."\n'
+        '{{char}}: "Second line keeps going past the old two-hundred-forty character wall so the full cadence survives."\n'
+        '{{char}}: "Third line finishes cleanly right here without getting chopped mid-sentence."'
+    )
+    assert 240 < len(long_sample) < 480
+    player = {
+        "name": "Mira Ashford",
+        "character_id": "scott",
+        "is_player": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    kim = {
+        "name": "Ren Carver",
+        "character_id": "kim",
+        "mes_example": long_sample,
+        "state": {"stats": {"hp": 100, "max_hp": 100}},
+    }
+    voice = build_npc_voice_reference_block([kim], user="Mira Ashford", world="mira_ashford")
+    assert "Third line finishes cleanly right here without getting chopped mid-sentence." in voice
+
+    sm = StateManager(world_name="standalone", enable_retriever=False)
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player, kim],
+        user_character="scott",
+        scene="Second Cup",
+        mode="api",
+    )
+    ctx["characters"] = [player, kim]
+    prompt = build_prompt(
+        ctx,
+        "I ask Ren about rehearsal.",
+        npc_decisions="- Ren Carver: DO taps sticks | BEAT annoyed | AT Mira Ashford",
+    )
+    resolved_idx = prompt.find("<resolved_npc_actions>")
+    voice_idx = prompt.find("<voice_reference>")
+    cast_idx = prompt.find("Active cast:")
+    assert 0 <= resolved_idx < voice_idx < cast_idx
+

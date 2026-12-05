@@ -13,13 +13,13 @@ def test_save_and_load_scenarios(tmp_path, monkeypatch):
     monkeypatch.setattr(wa, "WORLDS_DIR", tmp_path / "worlds")
 
     saved = save_scenarios(world_id, [
-        {"title": "Morning", "scenario": "Jack and Kim are at home packing to leave."},
-        {"title": "Duplicate", "scenario": "Jack and Kim are at home packing to leave."},
+        {"title": "Morning", "scenario": "Jordan and Ren are at home packing to leave."},
+        {"title": "Duplicate", "scenario": "Jordan and Ren are at home packing to leave."},
     ])
     assert len(saved) == 1
     assert saved[0]["title"] == "Morning"
-    assert saved[0]["first_message"] == "Jack and Kim are at home packing to leave."
-    assert saved[0]["context"] == "Jack and Kim are at home packing to leave."
+    assert saved[0]["first_message"] == "Jordan and Ren are at home packing to leave."
+    assert saved[0]["context"] == "Jordan and Ren are at home packing to leave."
 
     loaded = load_scenarios(world_id)
     assert loaded == saved
@@ -76,9 +76,3 @@ def test_pack_scenarios_include_location_and_cast():
     gate = next(row for row in ash if row["title"] == "Ash Arrives")
     assert gate["location"] == "Crossing Gate"
     assert gate["characters"] == ["Guild Officer Kesh"]
-
-    scott = load_scenarios("scott_pilgrim")
-    chaos = next(row for row in scott if row["title"] == "Chaos Theatre After Hours")
-    assert chaos["location"] == "Chaos Theatre"
-    assert "Gideon Graves" in chaos["characters"]
-    assert "Ramona Flowers" in chaos["characters"]

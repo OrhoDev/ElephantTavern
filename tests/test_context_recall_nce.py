@@ -80,10 +80,10 @@ def test_recall_context_injected_from_session_search(monkeypatch):
 def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
     state = _StubState()
     context = _base_context(state)
-    context["scene"] = "Jack and Kim's apartment"
+    context["scene"] = "Jordan and Ren's apartment"
     context["characters"] = [
-        {"name": "Jack Doyle", "state": {"stats": {"hp": 100, "energy": 100}}},
-        {"name": "Kim Pine", "state": {"stats": {"hp": 100, "energy": 100}}},
+        {"name": "Jordan Reed", "state": {"stats": {"hp": 100, "energy": 100}}},
+        {"name": "Ren Carver", "state": {"stats": {"hp": 100, "energy": 100}}},
     ]
     captured = {}
 
@@ -101,8 +101,8 @@ def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
 
     query = captured.get("query") or ""
     assert "You cold?" in query
-    assert "Jack Doyle" not in query
-    assert "Kim Pine" not in query
+    assert "Jordan Reed" not in query
+    assert "Ren Carver" not in query
     assert "apartment" not in query.lower()
 
 
@@ -114,12 +114,12 @@ def test_recall_drops_hits_already_in_live_history(monkeypatch):
     context["history"] = [{"role": "user", "content": f"turn {n}"} for n in range(8, 13)]
     eid = normalize_memory_event_id("sess_123")
     log_event(eid, 3, "turn", "They bought a used amp on Queen Street.", witnesses=["Mira"])
-    log_event(eid, 11, "turn", "Kim stops under the buzzing amber glow.", witnesses=["Mira"])
+    log_event(eid, 11, "turn", "Ren stops under the buzzing amber glow.", witnesses=["Mira"])
 
     monkeypatch.setattr(
         "engine.context.runtime.search_session_turns",
         lambda *_args, **_kwargs: [
-            {"turn_no": 11, "snippet": "Kim stops under the buzzing amber glow."},
+            {"turn_no": 11, "snippet": "Ren stops under the buzzing amber glow."},
             {"turn_no": 3, "snippet": "They bought a used amp on Queen Street."},
         ],
     )

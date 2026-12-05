@@ -50,8 +50,6 @@ def main() -> int:
         "memory_top_k",
         "rag_top_k",
         "rag_max_chars",
-        "dialogue_bank_top_k",
-        "dialogue_bank_max_chars",
         "world_rules_max_chars",
         "technique_text_max_chars",
         "item_text_max_chars",
@@ -64,7 +62,6 @@ def main() -> int:
         "referenced_entities_max_hits",
         "referenced_entities_max_chars",
         "skip_validation_llm",
-        "skip_narration_few_shot",
     }
 
     dead_te = _report("token_economy keys", te_keys, src, r"[\"']{key}[\"']")

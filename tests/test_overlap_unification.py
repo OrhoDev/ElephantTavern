@@ -25,12 +25,12 @@ def _ctx(session_id, characters):
 
 def test_live_predicate_without_memo_reaches_social_map_and_not_relations_block():
     sid = normalize_memory_event_id("overlap-pred-only")
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    jack = create_entity("Jack Doyle", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    jack = create_entity("Jordan Reed", "character", world_id="test")
     set_relation(kim, "distrusts", jack, strength=0.8, valence="negative", session_id=sid)
     chars = [
-        {"name": "Jack Doyle", "character_id": "jack", "state": {}},
-        {"name": "Kim Pine", "character_id": "kim", "state": {}},
+        {"name": "Jordan Reed", "character_id": "jack", "state": {}},
+        {"name": "Ren Carver", "character_id": "kim", "state": {}},
     ]
     ctx = _ctx(sid, chars)
     assert "distrusts" in _build_scene_social_map(ctx)
@@ -39,10 +39,10 @@ def test_live_predicate_without_memo_reaches_social_map_and_not_relations_block(
 
 def test_off_scene_edge_stays_in_relations_block():
     sid = normalize_memory_event_id("overlap-off-scene")
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    envy = create_entity("Envy Adams", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    envy = create_entity("Envy Ash", "character", world_id="test")
     set_relation(kim, "resents", envy, strength=0.9, valence="negative", session_id=sid)
-    ctx = _ctx(sid, [{"name": "Kim Pine", "character_id": "kim", "state": {}}])
+    ctx = _ctx(sid, [{"name": "Ren Carver", "character_id": "kim", "state": {}}])
     assert "resents" in _build_active_relations_block(ctx)
 
 
@@ -74,10 +74,10 @@ def test_retrieve_memory_context_excludes_history_window():
     from engine.memory_store import log_event
 
     sid = normalize_memory_event_id("overlap-lane-b")
-    log_event(sid, 2, "turn", "Kim buys an amp on Queen Street.", witnesses=None)
-    log_event(sid, 9, "turn", "Kim buys an amp near the rink.", witnesses=None)
+    log_event(sid, 2, "turn", "Ren buys an amp on Queen Street.", witnesses=None)
+    log_event(sid, 9, "turn", "Ren buys an amp near the rink.", witnesses=None)
     hits = retrieve_memory_context(
-        query="Kim amp",
+        query="Ren amp",
         session_id=sid,
         include_graph=False,
         current_turn=10,

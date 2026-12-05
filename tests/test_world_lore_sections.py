@@ -28,7 +28,7 @@ def test_merge_world_lore_sections_writes_top_level_keys(tmp_path, monkeypatch):
         wid,
         {
             "setting": "Toronto in winter.",
-            "factions": "1. Sex Bob-omb\n2. Evil Exes",
+            "factions": "1. Free Company\n2. Guild Wardens",
         },
         intro_message="Snow falls.",
     )

@@ -30,8 +30,8 @@ def _ctx(session_id: str = "test_episodic_commit"):
         "max_his_size": 20,
         "turn_count": 2,
         "memory_session_id": session_id,
-        "characters": [{"name": "Kim Pine", "state": {}}],
-        "user_character": "jack_doyle",
+        "characters": [{"name": "Ren Carver", "state": {}}],
+        "user_character": "jordan_reed",
         "systems": {"memory": True},
         "state_manager": type("SM", (), {"config": {}})(),
     }
@@ -44,9 +44,9 @@ def test_episodic_not_written_until_commit():
     set_pending_turn(
         ctx,
         "Let's go.",
-        "Kim grabs her keys.",
+        "Ren grabs her keys.",
         turn_number=1,
-        witnesses=["Kim Pine", "Jack Doyle"],
+        witnesses=["Ren Carver", "Jordan Reed"],
     )
     assert not ctx.get("history")
     assert _episodic_rows(ctx) == []
@@ -55,8 +55,8 @@ def test_episodic_not_written_until_commit():
 def test_episodic_written_on_history_commit_replaces_regen():
     ctx = _ctx("test_episodic_commit_replace")
 
-    set_pending_turn(ctx, "Costco?", "Draft A narration.", turn_number=1)
-    set_pending_turn(ctx, "Costco?", "Draft B narration.", turn_number=1)
+    set_pending_turn(ctx, "Crossing Gate?", "Draft A narration.", turn_number=1)
+    set_pending_turn(ctx, "Crossing Gate?", "Draft B narration.", turn_number=1)
     commit_pending_turn_to_history(ctx)
 
     turn_one = _episodic_rows(ctx, turn=1)

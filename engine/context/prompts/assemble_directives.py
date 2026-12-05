@@ -1,6 +1,5 @@
 """History, directives, referenced entities, now/scenario clocks."""
 
-import re
 import time
 from typing import Any, Callable
 
@@ -55,6 +54,7 @@ def assemble_directives_and_state(
         context.get("history") or [],
         player_label=user_cn,
         align_structured=False,
+        active_roster=active_sorted,
     )
 
     pacing_directive = ""
@@ -78,8 +78,7 @@ def assemble_directives_and_state(
     kinetic_directive = ""
     if _use_dramatic_protocol(context):
         kinetic_directive = (
-            "2. Kinetic prose: never write literal *SOUND/IMPACT* or SI units (m/s, Newtons). "
-            "Describe impact sounds and force in sensory language.\n"
+            "Describe impact sounds, force, and physical hits in grounded sensory language.\n"
         )
 
     prose_variety_rule = ""
@@ -94,20 +93,17 @@ def assemble_directives_and_state(
     if int(turn_count or 0) > 0:
         if _use_dramatic_protocol(context):
             prose_variety_rule = (
-                "1c. Vary physical blocking — fresh stage business. "
-                f"{cast_act_focus} {cast_variety_suffix}\n"
+                f"Vary physical blocking with fresh stage business. {cast_act_focus} {cast_variety_suffix}\n"
             )
         elif str(context.get("_dpr_mode") or "").strip().lower() != "combat":
-            prose_variety_rule = (
-                f"1c. CAST: {cast_act_focus} {cast_variety_suffix}\n"
-            )
+            prose_variety_rule = f"{cast_act_focus} {cast_variety_suffix}\n"
 
     regen_directive = ""
     regen_nonce = context.get("_regen_nonce")
     if regen_nonce is not None and str(regen_nonce).strip():
         # Nonce only: pasting a prior take (or listing what not to copy) makes
         # weak models echo it. Variety comes from seed / sampling, not negation.
-        regen_directive = f"0b. REGENERATION nonce={regen_nonce}.\n"
+        regen_directive = f"Regeneration draw: {regen_nonce}.\n"
     # Same-turn regen experiment. The line is part of regen_directive, which
     # join places inside <turn_frame> after </history> (volatile tail).
     from engine.narration_panels.regen_variety import regen_beat_for_context
@@ -117,11 +113,11 @@ def assemble_directives_and_state(
         regen_directive = f"{regen_directive}{_regen_beat}"
 
     from engine.continuation import (
-        continuation_directive_block,
         format_continuation_user_action,
         time_cut_directive_block,
     )
 
+    # Continuation instruction is self-contained inside <continuation>.
     continuation_directive = ""
     time_cut_directive = (
         time_cut_directive_block()
@@ -130,7 +126,6 @@ def assemble_directives_and_state(
     )
     anchor = str(context.get("_continuation_anchor") or "")
     if is_continuation_turn(context):
-        continuation_directive = continuation_directive_block(player_name=user_cn)
         user_action_block = format_continuation_user_action(anchor, player_name=user_cn)
     else:
         user_action_block = format_user_action_for_prompt(user_cn, user_input)
@@ -155,21 +150,16 @@ def assemble_directives_and_state(
     scene_plan_block = scene_plan_prompt_block(context)
     ooc_note = str(context.get("_player_ooc") or "").strip()
     player_directive_block = ""
+    # Self-contained inside <player_directive>; no duplicate numbered turn-frame rule.
     player_directive_rule = ""
     if ooc_note:
         from engine.user_input_segments import _escape_xml_text as _esc_ooc
 
         player_directive_block = (
             "<player_directive>\n"
-            "PRIORITY: Obey this out-of-character instruction from the player. "
-            "It is not spoken in-world and must not appear as character dialogue. "
-            "Apply it when resolving this turn.\n"
+            "Out-of-character player instruction for this turn (overrides habitual scene flow; not spoken in-world):\n"
             f"{_esc_ooc(ooc_note)}\n"
             "</player_directive>\n"
-        )
-        player_directive_rule = (
-            "0a. PLAYER_DIRECTIVE: Follow <player_directive> absolutely for this turn "
-            "(stronger than NPC initiative or habitual scene habits).\n"
         )
 
     # An occupancy encounter has already put the arrival on the roster; the
@@ -180,118 +170,16 @@ def assemble_directives_and_state(
     from engine.prompt_markup import prompt_xml_block
 
     encounter_block = prompt_xml_block("encounter", encounter_note, trailing_newlines=1)
-    encounter_rule = (
-        "0b. ENCOUNTER: Characters named in <encounter> are already present this turn. "
-        "Introduce them in your narration.\n"
-        if encounter_note
-        else ""
-        )
+    # Self-contained inside <encounter>; no duplicate numbered turn-frame rule.
+    encounter_rule = ""
 
+    # Place and company are the narrator tags. No turn-frame line names a destination.
     site_move_rule = ""
-    # Default: no relocation cue this turn (clears a sticky True from a prior beat).
-    if isinstance(context, dict):
-        context["_narrator_site_move_cued"] = False
-    try:
-        from engine.session_locks import is_location_locked
-
-        _loc_locked = is_location_locked(context)
-    except Exception:
-        _loc_locked = True
-    if not _loc_locked and not is_continuation_turn(context):
-        _soft_site = str(context.get("_soft_travel_label") or "").strip()
-        _pending_cue = str(context.get("_pending_site_cue") or "").strip()
-        _vague_cued = bool(context.get("_vague_site_move_cued"))
-        _established_site = ""
-        try:
-            from engine.location import turn_establishes_place
-
-            _established_site = str(turn_establishes_place(user_input, context) or "").strip()
-        except Exception:
-            _established_site = ""
-        _vague_travel = bool(
-            re.search(
-                r"(?ix)\b(?:"
-                r"roll(?:s|ed|ing)?\s+toward"
-                # Locomotion head-toward — not "tilt my head toward her".
-                # Stacked fixed-width lookbehinds (Python re forbids variable-width).
-                r"|(?<!my )(?<!his )(?<!her )(?<!your )(?<!their )(?<!our )(?<!the )"
-                r"head(?:s|ed|ing)?\s+(?:over|out|to|for|toward|towards)"
-                r"|on\s+(?:our|my)\s+way"
-                r"|toward(?:s)?\s+the\s+(?:venue|place|club|bar|house)"
-                r"|to\s+the\s+venue"
-                r"|let'?s\s+go\b"
-                r"|we(?:'re|\s+are)\s+going\b"
-                r"|drive\s+to|walk\s+to|arrive(?:s|d)?"
-                r"|pull(?:s|ed|ing)?\s+up"
-                r")\b",
-                str(user_input or ""),
-            )
-        )
-        _named_target = ""
-        try:
-            from engine.location.session import is_named_site_cue
-
-            for candidate in (_soft_site, _established_site, _pending_cue):
-                if candidate and is_named_site_cue(candidate, context):
-                    _named_target = candidate
-                    break
-        except Exception:
-            _named_target = _soft_site if _soft_site else ""
-        if _named_target:
-            context["_narrator_site_move_cued"] = True
-            site_move_rule = (
-                f"0s. SITE MOVE (required): This turn arrives at {_named_target}. "
-                f"The reply is incomplete without a final line that is exactly "
-                f"<scene_update>{_named_target}</scene_update>. "
-                "Describing the place, saying you arrived, or having a character "
-                "confirm it does not commit — only that tag does.\n"
-            )
-        elif _vague_travel or _vague_cued or _pending_cue or _established_site:
-            context["_narrator_site_move_cued"] = True
-            site_move_rule = (
-                "0s. SITE MOVE (required): This turn relocates. The reply is incomplete "
-                "without a final line <scene_update>Exact site name</scene_update> "
-                "(a named place from the beat — not 'the venue' or 'outside'). "
-                "Prose arrival or confirmation dialogue does not commit the place.\n"
-            )
-        if site_move_rule:
-            try:
-                from engine.presence.narrator_cast import roster_names_mentioned_in_text
-
-                _named_cast = roster_names_mentioned_in_text(
-                    context if isinstance(context, dict) else {},
-                    str(user_input or ""),
-                )
-            except Exception:
-                _named_cast = []
-            if _named_cast:
-                _cast_list = ", ".join(_named_cast)
-                site_move_rule += (
-                    f"0t. CAST ON ARRIVAL (required): Player named {_cast_list}. "
-                    "After the prose, append one <present>Exact Name</present> per name. "
-                    "Do not invent them as missing or already gone.\n"
-                )
-        elif not _loc_locked and not is_continuation_turn(context):
-            # Party split / remain: someone leaves while the macro site stays put.
-            try:
-                from engine.presence.narrator_cast import party_split_signaled
-
-                _split = party_split_signaled(str(user_input or ""))
-            except Exception:
-                _split = False
-            if _split:
-                site_move_rule = (
-                    "0p. PARTY SPLIT (required): Macro site unchanged — omit scene_update. "
-                    "Emit <present> only for who remains with the player (roster names). "
-                    "Listing someone keeps them; omitting them removes them. "
-                    "Never list a person the player said left.\n"
-                )
 
     from engine.director import (
         build_social_stage,
         format_social_stage_block,
         social_stage_enabled,
-        social_stage_rule,
     )
 
     regen = bool(str(regen_nonce or "").strip())
@@ -310,9 +198,8 @@ def assemble_directives_and_state(
     social_stage_block = prompt_xml_block(
         "social_stage", social_stage_note, trailing_newlines=1
     )
-    social_stage_rule_line = social_stage_rule(
-        social_stage if isinstance(social_stage, dict) else None
-    )
+    # Self-contained inside <social_stage>; no duplicate numbered turn-frame rule.
+    social_stage_rule_line = ""
 
     active_relations = _build_active_relations_block(context)
 
@@ -337,11 +224,8 @@ def assemble_directives_and_state(
         "active_relations": active_relations,
     }
     starting_scenario_block = _starting_scenario_prompt_block(context, turn_count)
+    # Self-contained inside <starting_scenario>; no duplicate numbered turn-frame rule.
     opening_guidance_rule = ""
-    if starting_scenario_block:
-        opening_guidance_rule = (
-            "0. Continue from <starting_scenario>. Establish the place from <now>.\n"
-        )
 
     pb_ms["assembly_ms"] = int((time.monotonic() - timing["last"]) * 1000)
     pb_ms["total_ms"] = int((time.monotonic() - timing["t0"]) * 1000)

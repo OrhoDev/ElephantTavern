@@ -63,20 +63,20 @@ def test_purge_character_from_db_drops_entity_keeps_events():
         {"setting": "Camp."},
         {
             "jack": {
-                "name": "Jack",
+                "name": "Jordan",
                 "type": "character",
                 "state": {"stats": {"hp": 50}},
             }
         },
     )
-    eid = get_entity_id_by_name("Jack", world_id="purge_camp")
+    eid = get_entity_id_by_name("Jordan", world_id="purge_camp")
     assert eid is not None
-    log_event(42, 1, "turn", "Jack was here.", witnesses=["Jack"])
+    log_event(42, 1, "turn", "Jordan was here.", witnesses=["Jordan"])
     assert count_episodic_for_session("42") == 1
 
-    counts = purge_character_from_db("purge_camp", "Jack")
+    counts = purge_character_from_db("purge_camp", "Jordan")
     assert counts.get("entities", 0) == 1
-    assert get_entity_id_by_name("Jack", world_id="purge_camp") is None
+    assert get_entity_id_by_name("Jordan", world_id="purge_camp") is None
     assert count_episodic_for_session("42") == 1
 
 
@@ -96,7 +96,7 @@ def isolated_char_world(tmp_path, monkeypatch):
 
     cs.save_library_character(
         "jack",
-        {"name": "Jack", "personality": "Cool.", "world_fields": {}},
+        {"name": "Jordan", "personality": "Cool.", "world_fields": {}},
     )
     yield tmp_path
 
@@ -111,14 +111,14 @@ def test_world_unlink_purges_entity(isolated_char_world, monkeypatch):
     bootstrap_world_to_db(
         "camp",
         {"setting": "Camp."},
-        {"jack": {"name": "Jack", "type": "character", "state": {"stats": {"hp": 40}}}},
+        {"jack": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
     )
-    assert get_entity_id_by_name("Jack", world_id="camp") is not None
-    log_event(7, 1, "turn", "Camp night.", witnesses=["Jack"])
+    assert get_entity_id_by_name("Jordan", world_id="camp") is not None
+    log_event(7, 1, "turn", "Camp night.", witnesses=["Jordan"])
 
     out = library_manager.delete_studio_character("camp", "jack")
     assert out["status"] == "removed_from_world"
-    assert get_entity_id_by_name("Jack", world_id="camp") is None
+    assert get_entity_id_by_name("Jordan", world_id="camp") is None
     assert count_episodic_for_session("7") == 1
     assert "camp" in marked
 
@@ -132,13 +132,13 @@ def test_library_purge_drops_world_entity_decouple_does_not(isolated_char_world,
     bootstrap_world_to_db(
         "camp",
         {"setting": "Camp."},
-        {"jack": {"name": "Jack", "type": "character", "state": {"stats": {"hp": 40}}}},
+        {"jack": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
     )
-    eid = get_entity_id_by_name("Jack", world_id="camp")
+    eid = get_entity_id_by_name("Jordan", world_id="camp")
     assert eid is not None
 
     library_manager.delete_studio_character("standalone", "jack", resolve="decouple")
-    assert get_entity_id_by_name("Jack", world_id="camp") == eid
+    assert get_entity_id_by_name("Jordan", world_id="camp") == eid
     assert cs.load_library_character("jack") is None
 
     cs.save_library_character("mira", {"name": "Mira", "personality": "Sharp.", "world_fields": {}})

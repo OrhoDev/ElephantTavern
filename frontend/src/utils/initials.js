@@ -1,6 +1,6 @@
 /**
  * Two-letter monogram from a display name or id slug.
- * Multi-word / snake / kebab → first letter of the first two tokens (Jack Doyle → JD).
+ * Multi-word / snake / kebab → first letter of the first two tokens (Jordan Reed → JR).
  * Single token → first two characters (Megumi → ME).
  */
 export function initialsFromLabel(raw, fallback = '?') {

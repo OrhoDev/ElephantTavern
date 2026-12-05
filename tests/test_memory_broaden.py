@@ -8,10 +8,10 @@ from engine.memory.retrieval import broaden_memory_query, filter_episodic_hits_f
 def test_broaden_prefers_recall_when_different():
     plan = {
         "primary_query": "punch",
-        "recall_query": "punch Maki",
-        "memory_query": "punch Maki history noise",
+        "recall_query": "punch Kesh",
+        "memory_query": "punch Kesh history noise",
     }
-    assert broaden_memory_query(plan) == "punch Maki"
+    assert broaden_memory_query(plan) == "punch Kesh"
 
 
 def test_broaden_falls_back_to_primary():
@@ -50,8 +50,8 @@ def test_broaden_re_retrieve_when_empty_after_filter():
 
     plan = {
         "primary_query": "I wait hall",
-        "recall_query": "I wait hall Maki",
-        "memory_query": "I wait hall Maki history",
+        "recall_query": "I wait hall Kesh",
+        "memory_query": "I wait hall Kesh history",
     }
     calls = []
 

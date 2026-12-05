@@ -647,6 +647,13 @@ class PostSyncStages:
 
         from engine.context.session_hygiene import reconcile_simulation_hygiene
 
+        committed_ops = [
+            row
+            for row in (
+                (tc.diagnostics.get("analyst_pipeline") or {}).get("extractions") or []
+            )
+            if isinstance(row, dict) and row.get("committed")
+        ]
         tc.diagnostics["session_hygiene"] = reconcile_simulation_hygiene(
             tc.context,
             apply=True,
@@ -654,6 +661,7 @@ class PostSyncStages:
                 "user_input": tc.user_input,
                 "narration": tc.final_output,
             },
+            applied_ops=committed_ops,
         )
 
         for char in tc.context["characters"]:

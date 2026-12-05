@@ -348,46 +348,72 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
             pending.get("narration") or "",
             markers,
         ),
+        "opening": "",
         "markers": markers,
     }
+
+
+def opening_from_turn_log(turn_log: Any) -> str:
+    """Text of the bootstrap panel the player can see. Empty when there is none."""
+    lines: List[str] = []
+    for entry in turn_log or []:
+        if not isinstance(entry, dict) or not entry.get("bootstrap"):
+            continue
+        for panel in entry.get("panels") or []:
+            if not isinstance(panel, dict):
+                continue
+            kind = str(panel.get("type") or "")
+            text = str(panel.get("text") or "").strip()
+            if not text or kind not in {"system", "narration", "dialogue", "impact"}:
+                continue
+            if kind == "dialogue":
+                speaker = str(panel.get("speaker") or "").strip()
+                lines.append(f"{speaker}: {text}" if speaker else text)
+            else:
+                lines.append(text)
+    return "\n\n".join(lines)
+
+
+_SUGGEST_EXAMPLES = """<examples>
+<example>
+Someone just asked how long they have to practice.
+"Until it actually sounds like a song. I'll know when it clicks."
+</example>
+<example>
+They just said they are heading home to practice, and the latest narration shows the empty street outside the shop.
+I head back to the apartment, dump my bag by the door, and run one slow pattern on the bed until my hands loosen up.
+</example>
+<example>
+She walks off after naming a night later this week.
+"Yeah, I'll be there." I shove my hands in my pockets and start walking home.
+</example>
+</examples>"""
 
 
 def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> str:
     player = str(snapshot.get("player_name") or "the player").strip() or "the player"
     markers = snapshot.get("markers")
     count = max(0, int(choice_count or 0))
+    parts = [
+        "# Identity",
+        f"You draft what {player} types next in the chat composer.",
+        "",
+        "# Instructions",
+        "Write their natural next move or reply in the moment: answer someone who just spoke to them, or follow through on what they already set in motion.",
+    ]
     if count:
-        output_rule = (
-            f"Output ONLY {count} player lines. Wrap each line in backticks. "
-            "One sentence each. Vary the tactic. No numbering, no labels, no extra text."
+        parts.append(
+            f"Write {count} distinct single-sentence options they might type next, wrapping each option in backticks."
         )
     else:
-        output_rule = (
-            "Output ONLY that composer text. No JSON, no markdown fences, no labels, "
-            f"no '{player}:' prefix, no slash commands."
+        parts.append(
+            "Write one to four natural sentences matching <voice> and <player_style>, returning only the composer text."
         )
-    parts = [
-        "You fill the player's chat composer. You are not the narrator.",
-        f"Write the next in-character line as {player} would type it.",
-        f"You only know what {player} could perceive: spoken words, visible action, "
-        "and the environment. NPC thoughts, internal monologue, and unread minds "
-        "are not audible — do not answer, quote, or react to them.",
-        output_rule,
-        "Do not write NPC dialogue, world outcomes, or other characters' thoughts.",
-        "Do not decide mechanical results (damage, items appearing, HP). Propose the attempt.",
-        "Match both <voice> (authored character cues) and <player_style> / recent player lines in "
-        "<history>: markers, sentence length, and action-vs-dialogue mix. Blend them; do not copy verbatim.",
-        "One beat: 1–4 short sentences mixing action, speech, and thought as needed."
-        if not count
-        else (
-            "Each choice is a single sentence the player might type. "
-            "Use their usual *action*, \"speech\", 'thought' wrappers if needed. "
-            "No XML, no <player_thought> or other tags, no labels."
-        ),
-    ]
-    if not count:
-        parts.append(compose_prose_markers_prompt_block(markers))
-    return "\n".join(p for p in parts if p)
+        markers_block = compose_prose_markers_prompt_block(markers)
+        if markers_block:
+            parts.append(markers_block)
+    parts.extend(["", "# Examples", _SUGGEST_EXAMPLES])
+    return "\n".join(parts)
 
 
 def build_suggest_prompt(
@@ -425,12 +451,17 @@ def build_suggest_prompt(
     player_style = str(snapshot.get("player_style") or "").strip()
     if player_style:
         style_body = (
-            "Prior lines this player actually typed (match rhythm and markers; do not copy):\n"
+            "Prior lines this player typed. Match this rhythm and these markers.\n"
             + player_style
         )
         style_block = prompt_xml_block("player_style", style_body, trailing_newlines=0)
         if style_block:
             blocks.append(style_block)
+    opening_text = neutralize_prompt_markup(snapshot.get("opening") or "")
+    if opening_text:
+        opening_block = prompt_xml_block("opening", opening_text, trailing_newlines=0)
+        if opening_block:
+            blocks.append(opening_block)
     history = str(snapshot.get("history") or "").strip()
     blocks.append(f"<history>\n{history}\n</history>")
     pending_n = neutralize_prompt_markup(snapshot.get("pending_narration") or "")
@@ -446,22 +477,21 @@ def build_suggest_prompt(
     avoided = _avoid_lines(avoid)
     if draft_text and any(draft_text == line for line in avoided):
         draft_text = ""
-    angle = _pick_angle(len(avoided), int(seed or 0))
-    blocks.append(f"<angle>{angle}</angle>")
     count = max(0, int(choice_count or 0))
     if avoided:
+        angle = _pick_angle(len(avoided), int(seed or 0))
+        blocks.append(f"<angle>{angle}</angle>")
         listed = "\n---\n".join(neutralize_prompt_markup(line) for line in avoided)
         blocks.append(
             "<avoid>\n"
             f"{listed}\n"
             "</avoid>\n"
-            "Write a different player line. Do not repeat or lightly paraphrase any avoided text."
+            "A new line, different from every line in <avoid>."
         )
     if count:
         blocks.append(
-            f"Write {count} different next lines for the player. "
-            "Each is one sentence they would type. Wrap every line in backticks. "
-            "Vary the tactic: ease the tension, raise it, or change what they do."
+            f"Write {count} different next lines. "
+            "Each is one sentence they would type. Wrap every line in backticks."
         )
     elif draft_text and not is_mechanical_slash(draft_text):
         # Real composer text only. Stage directions / sim coaching must not use <draft>.
@@ -469,20 +499,14 @@ def build_suggest_prompt(
             "<draft>\n"
             f"{neutralize_prompt_markup(draft_text)}\n"
             "</draft>\n"
-            "Rewrite or complete that draft as the player's next line. Keep their intent."
+            "Complete <draft> as their next line. Keep their intent."
         )
     elif opening:
         blocks.append(
-            "First line in this scene. Use <scene>, <present>, and <setting> above. "
-            "Do one small thing you would actually do. "
-            "Do not invent a quest or mission briefing. "
-            "Do not write stage directions or meta instructions into the line."
+            "First line in this scene. One small thing they would do here."
         )
     else:
-        blocks.append(
-            "Write the player's next line that continues from the scene and history above. "
-            "Do not repeat their last action. React only to what they could perceive."
-        )
+        blocks.append("The next line is the next thing they do.")
     return "\n".join(blocks)
 
 

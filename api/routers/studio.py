@@ -1051,15 +1051,6 @@ def studio_world_save_lore(body: StudioWorldJsonLayerBody):
     return {"status": "saved"}
 
 
-@router.post("/world/examples")
-def studio_world_save_examples(body: StudioWorldJsonLayerBody):
-    """Retired: tier-keyed narrator examples are no longer used at runtime."""
-    raise HTTPException(
-        status_code=410,
-        detail="examples.json authoring is retired; use world narrator orders and character voice fields.",
-    )
-
-
 @router.post("/world/track/upload")
 async def studio_world_track_upload(
     file: UploadFile = File(...),

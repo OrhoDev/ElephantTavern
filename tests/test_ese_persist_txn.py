@@ -80,13 +80,13 @@ def test_persist_rollback_leaves_zero_events_attrs_relations(tmp_path, monkeypat
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
     maki = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "state": {"stats": {"hp": 80, "max_hp": 100}},
     }
     ctx = _ctx(sm, [maki])
     sid = ensure_memory_event_id(ctx)
-    create_entity("Maki Zenin", "character", world_id="standalone")
+    create_entity("Guild Officer Kesh", "character", world_id="standalone")
     before = _counts(sid)
 
     def _boom(*_a, **_k):
@@ -105,7 +105,7 @@ def test_persist_rollback_leaves_zero_events_attrs_relations(tmp_path, monkeypat
                 "type": "attribute",
                 "attribute": "status.mood",
                 "new_value": "tense",
-                "_entity_id": create_entity("Maki Zenin", "character", world_id="standalone"),
+                "_entity_id": create_entity("Guild Officer Kesh", "character", world_id="standalone"),
                 "committed": True,
                 "confidence": 1.0,
             },
@@ -126,25 +126,25 @@ def test_spawn_vitals_and_ledger_land_in_one_commit(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
     maki = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "state": {"stats": {"hp": 80, "max_hp": 100, "ce": 10}},
     }
     ctx = _ctx(sm, [maki])
     sid = ensure_memory_event_id(ctx)
-    create_entity("Maki Zenin", "character", world_id="standalone")
+    create_entity("Guild Officer Kesh", "character", world_id="standalone")
 
     ese_out = {
         "applied_ops": [
             {
                 "type": "spawn_entity",
                 "entity_id": "gojo",
-                "spawned_name": "Maki Zenin",
+                "spawned_name": "Guild Officer Kesh",
                 "committed": True,
             },
             {
                 "type": "vitals_delta",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "committed": True,
             },
         ]
@@ -180,13 +180,13 @@ def test_combat_location_mint_rolls_back_with_the_rest(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
     maki = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "state": {"stats": {"hp": 80, "max_hp": 100}},
     }
     ctx = _ctx(sm, [maki], scene="Unmapped Arena")
     sid = ensure_memory_event_id(ctx)
-    create_entity("Maki Zenin", "character", world_id="standalone")
+    create_entity("Guild Officer Kesh", "character", world_id="standalone")
     before = _counts(sid)
 
     real_log = log_event

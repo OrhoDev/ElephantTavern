@@ -108,6 +108,14 @@ class NarrationStages:
         )
         tc.turn_p_tokens += p
         tc.turn_c_tokens += c
+        try:
+            from engine.llm_router import get_last_reasoning
+
+            reasoning = get_last_reasoning().strip()
+            if reasoning:
+                tc.diagnostics["narrator_reasoning"] = reasoning
+        except Exception:
+            pass
         self._note_narration_fallback()
         if not _is_provider_error_text(tc.response):
             self._adopt_tagged_prose(str(tc.response or ""))
@@ -370,6 +378,30 @@ class NarrationStages:
             return bool(tc.narration_segments)
         return False
 
+    def _adopt_prose_display_fallback(self) -> bool:
+        """Show the reply as narration when speaker rows cannot be kept."""
+        from engine.narration_panels.tagged_prose_repair import (
+            flatten_tagged_prose_for_display,
+        )
+
+        tc = self.tc
+        plain = flatten_tagged_prose_for_display(
+            str(tc.response or ""),
+            tc.context.get("characters") or [],
+        )
+        if len(plain) < 20:
+            return False
+        tc.narration_document = None
+        tc.narration_segments = [{"type": "narration", "text": plain}]
+        tc.final_output = plain
+        tc.diagnostics["narration_structured"] = {
+            "mode": "prose_fallback",
+            "dialogue_count": 0,
+        }
+        tc.diagnostics["narration_parse"] = {"mode": "prose_fallback"}
+        tc.diagnostics["tagged_narration_canonical"] = plain
+        return True
+
     async def _narrator_with_quality_gate(
         self,
         prompt: str,
@@ -458,6 +490,12 @@ class NarrationStages:
                     "max_tokens": int(nar_kw_attempt.get("max_tokens") or nar_max_i),
                 }
             )
+            # Speaker rows are already the repaired shape. A tag that still
+            # cannot be shown becomes the narration block, and the turn is kept.
+            if fail_reason == "tagged_format_unparsed" and self._adopt_prose_display_fallback():
+                tc.diagnostics["narration_quality_retries"] = quality_retries
+                tc.diagnostics["narration_display_fallback"] = "prose"
+                return True, ""
 
         tc.diagnostics["narration_quality_retries"] = quality_retries
         return False, fail_reason
@@ -631,46 +669,17 @@ class NarrationStages:
                 else clamp_narration_temperature(_nar_raw)
             )
             nar_kw = _nar_router_kw(nar_temp)
-            # Narrator LLM few-shot is off by default; character voice lives in prompts.
-            # Optional future: world-authored narrator_format_example on context only.
-            few_shot_source = "none"
-            world_shot = tc.context.get("narrator_format_few_shot")
-            if (
-                isinstance(world_shot, dict)
-                and world_shot.get("input")
-                and world_shot.get("output")
-                and not te.get("skip_narration_few_shot")
-            ):
-                nar_kw["few_shot"] = {
-                    "input": str(world_shot["input"]),
-                    "output": str(world_shot["output"]),
-                }
-                few_shot_source = "world_author"
-            fs = nar_kw.get("few_shot")
             scenario_prev = " ".join(
                 str(tc.context.get("starting_scenario") or "").split()
             ).strip()
             if len(scenario_prev) > 160:
                 scenario_prev = scenario_prev[:159] + "…"
             tc.diagnostics["starting_scenario_preview"] = scenario_prev
-            if isinstance(fs, dict):
-                def _fs_preview(val, n=180):
-                    s = " ".join(str(val or "").split()).strip()
-                    return s if len(s) <= n else s[: n - 1] + "…"
-
-                tc.diagnostics["narration_few_shot"] = {
-                    "used": True,
-                    "reprime": bool(tc.diagnostics.get("narration_repetition_reprime")),
-                    "source": few_shot_source,
-                    "input_preview": _fs_preview(fs.get("input")),
-                    "output_preview": _fs_preview(fs.get("output"), 240),
-                }
-            else:
-                tc.diagnostics["narration_few_shot"] = {
-                    "used": False,
-                    "reprime": bool(tc.diagnostics.get("narration_repetition_reprime")),
-                    "source": few_shot_source,
-                }
+            tc.diagnostics["narration_few_shot"] = {
+                "used": False,
+                "reprime": bool(tc.diagnostics.get("narration_repetition_reprime")),
+                "source": "none",
+            }
             t_llm = time.monotonic()
             accepted, fail_reason = await self._narrator_with_quality_gate(
                 tc.narration_prompt,
@@ -683,11 +692,11 @@ class NarrationStages:
                 self._narration_stage_fail(fail_reason)
                 return
 
+        tc.diagnostics["narrator_system"] = str(tc.context.get("system") or "")
         tc.diagnostics["narration_prompt"] = tc.narration_prompt
         tc.diagnostics["raw_response"] = tc.response
         tc.diagnostics["retrieval"] = tc.context.get("_last_retrieval_debug", {})
         tc.diagnostics["nce"] = tc.context.get("_last_nce_debug", {})
-        tc.diagnostics["dialogue_bank"] = tc.context.get("_last_dialogue_bank_debug", {})
         tc.diagnostics["referenced_entities"] = tc.context.get("_last_referenced_entities_debug", {})
         np = tc.narration_prompt
         tc.diagnostics["prompt_blocks"] = {

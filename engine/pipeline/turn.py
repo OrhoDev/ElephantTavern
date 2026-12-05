@@ -172,9 +172,9 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             world_hint = getattr(state, "world_name", None) if hasattr(state, "world_name") else None
             if not world_hint and isinstance(state, str) and state.strip():
                 s = state.strip().lower()
-                if s in {"jjk", "standalone", "testing"}: world_hint = s
+                if s in {"ashfall_crossing", "standalone", "testing"}: world_hint = s
             if not world_hint:
-                world_hint = "standalone" if bool(context.get("standalone")) else "jjk"
+                world_hint = "standalone" if bool(context.get("standalone")) else "ashfall_crossing"
             if StateManager is None:
                 raise Exception("State manager unavailable for turn processing.")
             state = StateManager(world_name=world_hint)
@@ -228,6 +228,10 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
         try:
             # Prior-turn pin must not latch witnesses onto this beat's stamp.
             self.tc.context.pop("_turn_witnesses", None)
+            # A quiet beat must not republish the last place receipt.
+            from engine.location.travel import clear_scene_move_receipt
+
+            clear_scene_move_receipt(self.tc.context)
         except Exception:
             pass
         try:

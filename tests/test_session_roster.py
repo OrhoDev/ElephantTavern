@@ -53,32 +53,32 @@ def test_tag_session_roster_persona_instance_with_mechanics():
 
 
 def test_dedupe_active_chars_prefers_player_row():
-    stub = {"character_id": "jack_doyle", "name": "Jack Doyle"}
+    stub = {"character_id": "jordan_reed", "name": "Jordan Reed"}
     player = {
-        "character_id": "jack_doyle",
-        "name": "Jack Doyle",
+        "character_id": "jordan_reed",
+        "name": "Jordan Reed",
         "is_player": True,
         "persona_instance": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    out = dedupe_active_chars([stub, player, {"character_id": "kim_pine", "name": "Kim Pine"}])
+    out = dedupe_active_chars([stub, player, {"character_id": "ren_carver", "name": "Ren Carver"}])
     by_id = {r["character_id"]: r for r in out}
     assert len(by_id) == 2
-    assert by_id["jack_doyle"]["is_player"] is True
-    assert by_id["jack_doyle"]["persona_instance"] is True
+    assert by_id["jordan_reed"]["is_player"] is True
+    assert by_id["jordan_reed"]["persona_instance"] is True
 
 
 def test_dedupe_active_chars_prefers_player_row():
-    stub = {"character_id": "jack_doyle", "name": "Jack Doyle"}
+    stub = {"character_id": "jordan_reed", "name": "Jordan Reed"}
     player = {
-        "character_id": "jack_doyle",
-        "name": "Jack Doyle",
+        "character_id": "jordan_reed",
+        "name": "Jordan Reed",
         "is_player": True,
         "persona_instance": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    out = dedupe_active_chars([stub, player, {"character_id": "kim_pine", "name": "Kim Pine"}])
+    out = dedupe_active_chars([stub, player, {"character_id": "ren_carver", "name": "Ren Carver"}])
     by_id = {r["character_id"]: r for r in out}
     assert len(by_id) == 2
-    assert by_id["jack_doyle"]["is_player"] is True
-    assert by_id["jack_doyle"]["persona_instance"] is True
+    assert by_id["jordan_reed"]["is_player"] is True
+    assert by_id["jordan_reed"]["persona_instance"] is True

@@ -27,14 +27,14 @@ def _cast():
     return {"characters": [{"name": "Mara"}, {"name": "Jon"}], "turn_count": 4}
 
 
-_ROSTER = [{"name": "Jack Doyle"}, {"name": "Kim Pine"}]
+_ROSTER = [{"name": "Jordan Reed"}, {"name": "Ren Carver"}]
 
 
 def test_rel_matches_roster_names_and_drops_trailing_words():
     raw = (
         "She nods.\n"
         "<ledger>\n"
-        "rel Jack Doyle Kim Pine trusts with apartment key\n"
+        "rel Jordan Reed Ren Carver trusts with apartment key\n"
         "</ledger>"
     )
     prose, ledger = peel_ledger_tail(raw, roster=_ROSTER)
@@ -43,8 +43,8 @@ def test_rel_matches_roster_names_and_drops_trailing_words():
     assert ledger["rejected_form"] == 0
     assert ledger["rows"] == [{
         "kind": "rel",
-        "subject": "Jack Doyle",
-        "object": "Kim Pine",
+        "subject": "Jordan Reed",
+        "object": "Ren Carver",
         "predicate": "trusts",
     }]
     assert "apartment" not in str(ledger)
@@ -52,13 +52,13 @@ def test_rel_matches_roster_names_and_drops_trailing_words():
 
 
 def test_item_matches_roster_name_and_one_catalog_token():
-    raw = "<ledger>\nitem Kim Pine lantern take\n</ledger>"
+    raw = "<ledger>\nitem Ren Carver lantern take\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
     assert ledger["closed"] is True
     assert ledger["rejected_form"] == 0
     assert ledger["rows"] == [{
         "kind": "item",
-        "entity": "Kim Pine",
+        "entity": "Ren Carver",
         "item_id": "lantern",
         "op": "take",
     }]
@@ -66,7 +66,7 @@ def test_item_matches_roster_name_and_one_catalog_token():
 
 
 def test_item_phrase_is_not_a_catalog_id():
-    raw = "<ledger>\nitem Kim Pine apartment key take\n</ledger>"
+    raw = "<ledger>\nitem Ren Carver apartment key take\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
     assert ledger["closed"] is False
     assert ledger["force_callback"] is True
@@ -76,7 +76,7 @@ def test_item_phrase_is_not_a_catalog_id():
 
 
 def test_rel_without_roster_names_stays_illegal():
-    raw = "<ledger>\nrel Jack Doyle Kim Pine trusts with apartment key\n</ledger>"
+    raw = "<ledger>\nrel Jordan Reed Ren Carver trusts with apartment key\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=[{"name": "Mara"}])
     assert ledger["closed"] is False
     assert ledger["force_callback"] is True
@@ -247,21 +247,21 @@ def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
             dm_firewall=None,
             world_id="w",
             agenda_allowlist=set(),
-            char_entities={1: "Jack Doyle", 2: "Kim Pine"},
+            char_entities={1: "Jordan Reed", 2: "Ren Carver"},
             session_id=None,
             turn_number=1,
             turn_witnesses=[],
             validation_status_for=lambda _idx, _ext: "clean",
             message="",
-            target_entities={1: "Jack Doyle", 2: "Kim Pine"},
-            db_state={"Jack Doyle": {}},
+            target_entities={1: "Jordan Reed", 2: "Ren Carver"},
+            db_state={"Jordan Reed": {}},
             place_names=set(),
             resolve_offcast_arrival_location=lambda *args, **kwargs: None,
         )
 
     outsider = {
         "type": "relation",
-        "subject": "Jack Doyle",
+        "subject": "Jordan Reed",
         "predicate": "fears",
         "object": "landlord",
         "confidence": 0.9,
@@ -274,9 +274,9 @@ def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
 
     retarget = {
         "type": "relation",
-        "subject": "Jack Doyle",
+        "subject": "Jordan Reed",
         "predicate": "fears",
-        "object": "Kim Pine",
+        "object": "Ren Carver",
         "confidence": 0.9,
     }
     refused = _ctx(retarget, user="I am afraid of the landlord, not of her.")
@@ -287,14 +287,14 @@ def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
 
     assert outsider_bond_notes(
         "I am afraid of the landlord, not of her.",
-        ["Jack Doyle", "Kim Pine"],
+        ["Jordan Reed", "Ren Carver"],
     ) == [("fear", "the landlord")]
 
     held = {
         "type": "relation",
-        "subject": "Kim Pine",
+        "subject": "Ren Carver",
         "predicate": "holds",
-        "object": "Jack Doyle",
+        "object": "Jordan Reed",
         "confidence": 0.9,
     }
     pocket = _ctx(held)

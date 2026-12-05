@@ -40,24 +40,11 @@ def should_surface_time(user_input: str, npc_decisions: str = "", narration: str
 
 
 def chrono_prompt_block(context: Dict[str, Any], user_input: str, npc_decisions: str) -> str:
-    """In-world clock for the narrator whenever chrono tracking is enabled."""
+    """Time-of-day band for the narrator. Day number and clock stay out."""
+    del user_input, npc_decisions
     ch = context.get("chrono") or {}
     if not ch.get("enabled", False):
         return ""
-    day = max(1, int(ch.get("day", 1)))
-    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0))))
-    start_weekday = int(ch.get("start_weekday", 0)) % 7
-    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    fuzzy_band = get_fuzzy_time_string(minutes)
-    formatted_time = format_clock(minutes)
-    salient = should_surface_time(user_input, npc_decisions, "")
-    salient_line = (
-        "The player asked about time or scheduling — answer using this clock if relevant.\n"
-        if salient
-        else "Do not contradict this clock; avoid naming specific hours (midnight, noon, o'clock) unless they match this band.\n"
-    )
-    return f"""<world_time>
-Day: {day} ({dow})
-Current Time: {fuzzy_band} (Approximately {formatted_time})
-{salient_line}</world_time>
-"""
+    minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))
+    band = get_fuzzy_time_string(minutes)
+    return f"<world_time>\nTime of day: {band}.\n</world_time>\n"

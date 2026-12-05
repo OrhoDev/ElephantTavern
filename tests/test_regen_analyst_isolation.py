@@ -55,8 +55,8 @@ def _live_ctx(turn: int = 3):
         "world_id": "test",
         "characters": [
             {
-                "name": "Kim Pine",
-                "character_id": "kim_pine",
+                "name": "Ren Carver",
+                "character_id": "ren_carver",
                 "state": {"stats": {"hp": 100, "max_hp": 100}},
             }
         ],
@@ -67,7 +67,7 @@ def _live_ctx(turn: int = 3):
         "world_state": "",
         "nce_muted_entries": {},
         "event_log": [],
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "_regen_nonce": "nonce-a",
     }
 
@@ -84,7 +84,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     live = _live_ctx(3)
     enable_event_sourced_mode(live)
     sid = ensure_memory_event_id(live)
-    create_entity("Kim Pine", "character", world_id="test")
+    create_entity("Ren Carver", "character", world_id="test")
 
     GAME_SESSION["context"] = live
     GAME_SESSION["session_id"] = "save-regen"
@@ -99,7 +99,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
             ],
             "_runtime": {
                 "turn": 3,
-                "user_input": "Where is Scott?",
+                "user_input": "Where is Mira?",
                 "pre_context": copy.deepcopy(live),
                 "draft_contexts": [copy.deepcopy(live), copy.deepcopy(live)],
             },
@@ -109,7 +109,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
 
     from engine.memory_store import get_entity_id_by_name
 
-    kim_eid = get_entity_id_by_name("Kim Pine", world_id="test")
+    kim_eid = get_entity_id_by_name("Ren Carver", world_id="test")
 
     def _analyst_a(*_a, **_k):
         return {
@@ -117,7 +117,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
             "extractions": [
                 {
                     "type": "attribute",
-                    "entity": "Kim Pine",
+                    "entity": "Ren Carver",
                     "attribute": "status.mood",
                     "new_value": "annoyed",
                     "committed": True,
@@ -133,7 +133,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
                 "applied_ops": [
                     {
                         "type": "attribute",
-                        "entity": "Kim Pine",
+                        "entity": "Ren Carver",
                         "attribute": "status.mood",
                         "new_value": "annoyed",
                         "committed": True,
@@ -155,7 +155,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
             "extractions": [
                 {
                     "type": "attribute",
-                    "entity": "Kim Pine",
+                    "entity": "Ren Carver",
                     "attribute": "status.mood",
                     "new_value": "happy",
                     "committed": True,
@@ -166,7 +166,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
                 "applied_ops": [
                     {
                         "type": "attribute",
-                        "entity": "Kim Pine",
+                        "entity": "Ren Carver",
                         "attribute": "status.mood",
                         "new_value": "happy",
                         "committed": True,
@@ -289,8 +289,8 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
     live["state_manager"] = _FakeSM()
     enable_event_sourced_mode(live)
     sid = ensure_memory_event_id(live)
-    create_entity("Kim Pine", "character", world_id="test")
-    kim_eid = get_entity_id_by_name("Kim Pine", world_id="test")
+    create_entity("Ren Carver", "character", world_id="test")
+    kim_eid = get_entity_id_by_name("Ren Carver", world_id="test")
 
     GAME_SESSION["context"] = live
     GAME_SESSION["session_id"] = "save-slot"
@@ -324,7 +324,7 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
                 "applied_ops": [
                     {
                         "type": "attribute",
-                        "entity": "Kim Pine",
+                        "entity": "Ren Carver",
                         "attribute": "status.mood",
                         "new_value": "annoyed",
                         "committed": True,
@@ -468,9 +468,9 @@ def test_draft_without_player_location_is_not_a_scene_commit():
 
     live = {
         "scene": "Burger joint",
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "characters": [
-            {"name": "Jack Doyle", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan Reed", "is_player": True, "character_id": "jack"},
         ],
     }
     assert not pr._draft_committed_player_location({"ese_ledger": {"applied_ops": []}}, live)
@@ -480,7 +480,7 @@ def test_draft_without_player_location_is_not_a_scene_commit():
                 "applied_ops": [
                     {
                         "type": "attribute",
-                        "entity": "Jack Doyle",
+                        "entity": "Jordan Reed",
                         "attribute": "location.current",
                         "new_value": "Door",
                         "committed": True,
@@ -500,8 +500,8 @@ def test_replace_turn_analyst_ledger_helper(isolated_mem):
     live = _live_ctx(2)
     enable_event_sourced_mode(live)
     sid = ensure_memory_event_id(live)
-    create_entity("Kim Pine", "character", world_id="test")
-    eid = get_entity_id_by_name("Kim Pine", world_id="test")
+    create_entity("Ren Carver", "character", world_id="test")
+    eid = get_entity_id_by_name("Ren Carver", world_id="test")
 
     assert pr.replace_turn_analyst_ledger(
         live_ctx=live,
@@ -509,7 +509,7 @@ def test_replace_turn_analyst_ledger_helper(isolated_mem):
             "applied_ops": [
                 {
                     "type": "attribute",
-                    "entity": "Kim Pine",
+                    "entity": "Ren Carver",
                     "attribute": "status.mood",
                     "new_value": "annoyed",
                     "committed": True,
@@ -531,7 +531,7 @@ def test_replace_turn_analyst_ledger_helper(isolated_mem):
             "applied_ops": [
                 {
                     "type": "attribute",
-                    "entity": "Kim Pine",
+                    "entity": "Ren Carver",
                     "attribute": "status.mood",
                     "new_value": "calm",
                     "committed": True,
@@ -672,12 +672,12 @@ def test_finalize_regenerate_keeps_pipeline_scene_with_place_receipt(monkeypatch
         "turn_count": 4,
         "scene": "Apartment",
         "_rehydrate_world": "test",
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine"}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver"}],
         "combat_active": False,
         "chrono": {"day": 1, "minutes": 600},
         "global_inventory": [],
         "world_state": "",
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
     }
     moved = copy.deepcopy(pre)
     moved["scene"] = "Kitchen"
@@ -757,12 +757,12 @@ def test_finalize_regenerate_drops_mismatched_place_receipt(monkeypatch):
         "turn_count": 5,
         "scene": "Apartment",
         "_rehydrate_world": "test",
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine"}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver"}],
         "combat_active": False,
         "chrono": {"day": 1, "minutes": 600},
         "global_inventory": [],
         "world_state": "",
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
     }
     runtime = {
         "turn": 5,
@@ -838,8 +838,8 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
         "_rehydrate_world": "test",
         "characters": [
             {
-                "name": "Kim Pine",
-                "character_id": "kim_pine",
+                "name": "Ren Carver",
+                "character_id": "ren_carver",
                 "state": {"stats": {"hp": 100, "max_hp": 100}},
             }
         ],
@@ -847,7 +847,7 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
         "chrono": {"day": 1, "minutes": 600},
         "global_inventory": [],
         "world_state": "",
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
     }
     damaged = copy.deepcopy(pre)
     damaged["characters"][0]["state"]["stats"]["hp"] = 95
@@ -859,7 +859,7 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
 
     runtime = {
         "turn": 3,
-        "user_input": "I punch Kim.",
+        "user_input": "I punch Ren.",
         "pre_context": copy.deepcopy(pre),
         "draft_contexts": [copy.deepcopy(damaged)],
     }
@@ -871,7 +871,7 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
     GAME_SESSION["turn_log"] = [
         {
             "turn": 3,
-            "user_input": "I punch Kim.",
+            "user_input": "I punch Ren.",
             "active_draft_index": 0,
             "drafts": [
                 {
@@ -928,10 +928,10 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
         regen_attempt=1,
     )
 
-    kim = next(c for c in (payload.get("characters") or []) if c.get("name") == "Kim Pine")
+    kim = next(c for c in (payload.get("characters") or []) if c.get("name") == "Ren Carver")
     assert kim["state"]["stats"]["hp"] == 100
     live_kim = next(
-        c for c in (GAME_SESSION["context"].get("characters") or []) if c.get("name") == "Kim Pine"
+        c for c in (GAME_SESSION["context"].get("characters") or []) if c.get("name") == "Ren Carver"
     )
     assert live_kim["state"]["stats"]["hp"] == 100
     assert GAME_SESSION["context"].get("combat_active") is False

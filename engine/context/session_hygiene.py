@@ -124,6 +124,7 @@ def reconcile_simulation_hygiene(
     apply: bool = True,
     turn_log: Optional[List[Any]] = None,
     current_turn: Optional[Dict[str, str]] = None,
+    applied_ops: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Apply safe fixes to live context (combat flag + ephemeral keys only)."""
     report = scan_simulation_hygiene(
@@ -147,7 +148,7 @@ def reconcile_simulation_hygiene(
         before = bool(context.get("combat_active"))
         sync_combat_active_after_analyst(
             context,
-            [],
+            list(applied_ops or []),
             user_input=user_in,
             narration=narr,
             is_combat_move=False,

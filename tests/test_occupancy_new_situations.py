@@ -24,8 +24,8 @@ _ROSTER = {
     },
     "wallace": {
         "character_id": "wallace",
-        "name": "Wallace Wells",
-        "location": "Wallace's Apartment",
+        "name": "Guild Officer Kesh",
+        "location": "Kesh's Apartment",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
     "wanderer": {
@@ -44,7 +44,7 @@ class _SM:
         {"id": "ember-market", "name": "Ember Market", "parent": None},
         {"id": "crossing-gate", "name": "Crossing Gate", "parent": None},
         {"id": "ash-flats", "name": "Ash Flats", "parent": None},
-        {"id": "wallace-apt", "name": "Wallace's Apartment", "parent": None},
+        {"id": "wallace-apt", "name": "Kesh's Apartment", "parent": None},
     ]
 
     def __init__(self):
@@ -60,8 +60,8 @@ class _SM:
 
 def _ctx(scene: str, **overrides):
     ctx = {
-        "characters": [{"name": "Jack Doyle", "type": "persona", "state": {}}],
-        "user_character": "Jack Doyle",
+        "characters": [{"name": "Jordan Reed", "type": "persona", "state": {}}],
+        "user_character": "Jordan Reed",
         "scene": scene,
         "turn_count": 5,
         "memory_session_id": "occ-new-sit",
@@ -78,17 +78,17 @@ def test_authored_local_arrives_without_explicit_chance():
     out = try_schedule_encounter(ctx)
     assert out["applied"] is True
     assert "Mira Ashford" in (out.get("names") or [])
-    assert "Wallace Wells" not in (out.get("names") or [])
+    assert "Guild Officer Kesh" not in (out.get("names") or [])
     assert "Cafe Clerk" not in (out.get("names") or [])
 
 
 def test_unmarked_offsite_npc_does_not_barge_into_cafe():
-    """Wallace is not a Second Cup local and has no encounter_chance → stays out."""
+    """Kesh is not a Second Cup local and has no encounter_chance → stays out."""
     ctx = _ctx("Second Cup")
     out = try_schedule_encounter(ctx)
     assert out["applied"] is True
     assert "Cafe Clerk" in (out.get("names") or [])
-    assert "Wallace Wells" not in (out.get("names") or [])
+    assert "Guild Officer Kesh" not in (out.get("names") or [])
     assert "Mira Ashford" not in (out.get("names") or [])
 
 
@@ -166,10 +166,10 @@ def test_live_here_stamp_boosts_without_authored_home(monkeypatch):
     monkeypatch.setattr(
         "engine.location.build_roster_location_map",
         lambda _sm, _ctx=None: {
-            "Wallace Wells": "Crossing Gate",
-            "wallace wells": "Crossing Gate",
+            "Guild Officer Kesh": "Crossing Gate",
+            "guild officer kesh": "Crossing Gate",
         },
     )
     out = try_schedule_encounter(ctx)
     assert out["applied"] is True
-    assert "Wallace Wells" in (out.get("names") or [])
+    assert "Guild Officer Kesh" in (out.get("names") or [])

@@ -16,13 +16,13 @@ class _SM:
 def _ctx(scene="Apartment", **overrides):
     ctx = {
         "scene": scene,
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "turn_count": 3,
         "memory_session_id": "presence-travel-test",
         "characters": [
-            {"name": "Jack Doyle", "type": "persona", "state": {}, "location": {"current": scene}},
+            {"name": "Jordan Reed", "type": "persona", "state": {}, "location": {"current": scene}},
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "character_id": "kim",
                 "state": {},
                 "location": {"current": "Kitchen"},
@@ -58,7 +58,7 @@ def test_stamp_player_on_scene_commit_sqlite(monkeypatch):
     )
     monkeypatch.setattr(
         "engine.memory_store.get_entity_id_by_name",
-        lambda name, world_id=None: 1 if name == "Jack Doyle" else None,
+        lambda name, world_id=None: 1 if name == "Jordan Reed" else None,
     )
     monkeypatch.setattr(
         "engine.memory_store.world_id_from_context",

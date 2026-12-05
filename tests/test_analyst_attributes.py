@@ -12,10 +12,10 @@ from engine.analyst.attributes import (
 def test_rejects_micro_status_keys():
     raw = """{
       "changes": [
-        {"type": "attribute", "entity": "Maki", "attribute": "status.jaw_position", "new_value": "tense", "confidence": 1.0},
-        {"type": "attribute", "entity": "Maki", "attribute": "status.eye_movement", "new_value": "tracking", "confidence": 1.0},
-        {"type": "attribute", "entity": "Maki", "attribute": "status.mood", "new_value": "hostile", "confidence": 0.9},
-        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "Hall", "confidence": 0.9}
+        {"type": "attribute", "entity": "Kesh", "attribute": "status.jaw_position", "new_value": "tense", "confidence": 1.0},
+        {"type": "attribute", "entity": "Kesh", "attribute": "status.eye_movement", "new_value": "tracking", "confidence": 1.0},
+        {"type": "attribute", "entity": "Kesh", "attribute": "status.mood", "new_value": "hostile", "confidence": 0.9},
+        {"type": "attribute", "entity": "Kesh", "attribute": "location.current", "new_value": "Hall", "confidence": 0.9}
       ]
     }"""
     parsed = parse_analyst_extraction(raw)
@@ -26,8 +26,8 @@ def test_rejects_micro_status_keys():
 def test_rejects_absurd_location():
     raw = """{
       "changes": [
-        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "same location as Cyrus", "confidence": 1.0},
-        {"type": "attribute", "entity": "Maki", "attribute": "location.current", "new_value": "Training hall", "confidence": 0.9}
+        {"type": "attribute", "entity": "Kesh", "attribute": "location.current", "new_value": "same location as Cyrus", "confidence": 1.0},
+        {"type": "attribute", "entity": "Kesh", "attribute": "location.current", "new_value": "Training hall", "confidence": 0.9}
       ]
     }"""
     parsed = parse_analyst_extraction(raw)
@@ -39,7 +39,7 @@ def test_allows_technique_level_key():
     assert is_allowed_analyst_attribute("technique.smoke-step.level")
     raw = """{
       "changes": [
-        {"type": "attribute", "entity": "Maki", "attribute": "technique.smoke-step.level", "new_value": 3, "confidence": 0.95}
+        {"type": "attribute", "entity": "Kesh", "attribute": "technique.smoke-step.level", "new_value": 3, "confidence": 0.95}
       ]
     }"""
     parsed = parse_analyst_extraction(raw)

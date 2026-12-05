@@ -68,7 +68,7 @@ def test_world_system_directive_is_injected_into_system_prompt():
         "narrator_brief": brief,
         "systems": {"techniques": True, "inventory": True},
     }
-    prompt = compile_system_prompt("tier3", "Scott Pilgrim", context=ctx)
+    prompt = compile_system_prompt("tier3", "Mira Ashford", context=ctx)
     assert "<world_narrator_orders>" in prompt
     assert "Awkward sincerity" in prompt
     assert "storyteller" in prompt.lower()

@@ -41,13 +41,9 @@ PREFER_SCHEMA: Dict[str, Any] = {
     "required": ["prefer"],
 }
 
-SUMMARIZER_SYSTEM = """You write a short style cheat-sheet for a narrator.
-Read liked and disliked samples. Infer what the player wants.
-Output JSON only: {"prefer": ["...", "..."]}.
-Rules:
-- Up to four short bullets. Mix what to do and what to skip if dislikes are clear.
-- No plot recap. No character names from the samples.
-- Plain language. Cadence, dialogue, and staging only.
+SUMMARIZER_SYSTEM = """You write a concise narrator style cheat-sheet inferred from liked and disliked samples.
+Return JSON only: {"prefer": ["...", "..."]}.
+- Write up to four brief, positive bullets describing the desired cadence, dialogue feel, and staging (avoid naming plot events or characters from the samples).
 """
 
 
@@ -229,7 +225,7 @@ def build_style_steering_block(
     if not bullets:
         return ""
     lines = ["<style_steering>"]
-    lines.append("WRITE LIKE (from this player's feedback):")
+    lines.append("Player style preferences:")
     for bullet in bullets:
         lines.append(f"- {bullet}")
     lines.append("</style_steering>")

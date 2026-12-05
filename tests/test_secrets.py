@@ -54,7 +54,7 @@ def _sm_with_secret(audiences):
 def _cast(sm, *, player="Joh"):
     joh = {"name": player, "character_id": "joh", "state": {}}
     kim = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "character_id": "kim",
         "goals": [],
         "enemies": [],
@@ -62,7 +62,7 @@ def _cast(sm, *, player="Joh"):
         "state": {},
     }
     maki = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "goals": [],
         "enemies": [],
@@ -85,32 +85,32 @@ def _cast(sm, *, player="Joh"):
 
 
 def test_intent_contains_secret_only_for_audience():
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, kim, maki, _joh = _cast(sm)
     kim_lines = intent_secret_lines_for_npc(ctx, kim)
     maki_lines = intent_secret_lines_for_npc(ctx, maki)
     assert KITCHEN_BODY in kim_lines
     assert KITCHEN_BODY not in maki_lines
     prompt = build_decision_prompt(ctx, "What now?")
-    kim_at = prompt.find("## Kim Pine")
-    maki_at = prompt.find("## Maki Zenin")
-    assert kim_at != -1 and maki_at > kim_at
+    kim_at = prompt.find("## Ren Carver")
+    maki_at = prompt.find("## Guild Officer Kesh")
+    assert kim_at != -1 and maki_at != -1
     # Multi-NPC intent prompts omit per-character secret bodies; single-NPC includes it.
-    assert KITCHEN_BODY not in prompt[maki_at:]
+    assert KITCHEN_BODY not in prompt
     solo_ctx = dict(ctx, characters=[kim, _joh])
     solo_prompt = build_decision_prompt(solo_ctx, "What now?")
     assert KITCHEN_BODY in solo_prompt
 
 
 def test_narrator_does_not_see_npc_only_secret():
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, _kim, _maki, _joh = _cast(sm)
     assert KITCHEN_BODY not in narrator_secret_lines(ctx)
     real_sm = StateManager(world_name="standalone")
     real_sm.secrets = sm.secrets
     player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
     npc = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "example_dialogue": "Whatever.",
         "speech_style": "Dry.",
         "personality": "Dry.",
@@ -128,10 +128,10 @@ def test_narrator_does_not_see_npc_only_secret():
     )
     play["chat_mode"] = "character_dm"
     play["characters"] = [player, npc]
-    prompt = build_prompt(play, "Hey Kim", npc_decisions="- Kim Pine: DO nods | BEAT dry | AT Joh")
+    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Joh")
     assert KITCHEN_BODY not in prompt
     assert "Guarded secrets" in prompt
-    assert "Kim Pine knows a private fact" in prompt
+    assert "Ren Carver knows a private fact" in prompt
     from engine.private_knowledge import holder_private_text, narrator_private_knowledge
 
     assert KITCHEN_BODY in holder_private_text(play, npc)
@@ -146,7 +146,7 @@ def test_narrator_sees_player_audience_secret():
 
 
 def test_rewind_drops_session_discovered_audience():
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, _kim, _maki, _joh = _cast(sm)
     ctx[SECRET_DISCOVERIES_KEY] = {}
     snap = materialize_checkpoint_state(ctx)
@@ -163,7 +163,7 @@ def test_missing_checkpoint_key_clears_discoveries():
 
 
 def test_knowledge_attribute_does_not_record_discovery():
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, _kim, _maki, _joh = _cast(sm)
     apply_ese_ops(
         [
@@ -183,7 +183,7 @@ def test_knowledge_attribute_does_not_record_discovery():
 
 
 def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, _kim, _maki, _joh = _cast(sm)
     from engine.analyst.extract import parse_analyst_extraction
 
@@ -201,7 +201,7 @@ def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
                 ]
             }
         ),
-        known_entities=["Joh", "Kim Pine"],
+        known_entities=["Joh", "Ren Carver"],
         context=ctx,
     )
     assert len(rows) == 1
@@ -211,7 +211,7 @@ def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
 
 
 def test_secret_discover_pipeline_records_discovery(monkeypatch):
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, _kim, _maki, _joh = _cast(sm)
     ctx["memory_session_id"] = "test_secrets_discover"
     ctx["_dpr_mode"] = "social"
@@ -265,25 +265,25 @@ def test_sanitize_strips_raw_secrets_and_shows_player_audience(monkeypatch):
     monkeypatch.setattr("engine.studio.world_authoring.world_exists", lambda _wid: False)
     out = sanitize_characters_for_client(
         [joh, kim],
-        "jjk",
+        "ashfall_crossing",
         user_character="joh",
         play_context=ctx,
     )
     by_name = {row["name"]: row for row in out}
     assert "secrets" not in by_name["Joh"]
-    assert "secrets" not in by_name["Kim Pine"]
+    assert "secrets" not in by_name["Ren Carver"]
     assert any(row["body"] == KITCHEN_BODY for row in by_name["Joh"].get("visible_secrets") or [])
-    assert not by_name["Kim Pine"].get("visible_secrets")
+    assert not by_name["Ren Carver"].get("visible_secrets")
 
 
 def test_visible_secrets_hidden_when_player_not_audience(monkeypatch):
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, kim, _maki, joh = _cast(sm)
     kim["secrets"] = sm.secrets
     monkeypatch.setattr("engine.studio.world_authoring.world_exists", lambda _wid: False)
     out = sanitize_characters_for_client(
         [joh, kim],
-        "jjk",
+        "ashfall_crossing",
         user_character="joh",
         play_context=ctx,
     )
@@ -298,11 +298,11 @@ def test_save_and_load_world_secrets(tmp_path, monkeypatch):
     (world_dir / "config.json").write_text(json.dumps({"world_name": "Secret World"}), encoding="utf-8")
     monkeypatch.setattr("engine.studio.world_authoring.WORLDS_DIR", tmp_path / "worlds")
     saved = save_secrets(world_id, [
-        {"id": "kitchen", "body": KITCHEN_BODY, "audiences": "Kim Pine"},
-        {"id": "kitchen", "body": "duplicate ignored", "audiences": ["Maki Zenin"]},
+        {"id": "kitchen", "body": KITCHEN_BODY, "audiences": "Ren Carver"},
+        {"id": "kitchen", "body": "duplicate ignored", "audiences": ["Guild Officer Kesh"]},
     ])
     assert len(saved) == 1
-    assert saved[0]["audiences"] == ["Kim Pine"]
+    assert saved[0]["audiences"] == ["Ren Carver"]
     loaded = load_secrets(world_id)
     assert loaded[0]["body"] == KITCHEN_BODY
     assert (world_dir / "secrets.json").is_file()
@@ -327,7 +327,7 @@ def _empty_sm():
     )()
 
 
-def _run_analyst(ctx, payload, monkeypatch, message="Kim keeps something back."):
+def _run_analyst(ctx, payload, monkeypatch, message="Ren keeps something back."):
     from engine.analyst import execute_analyst_pipeline
 
     ctx["memory_session_id"] = "test_session_secrets"
@@ -342,7 +342,7 @@ def _run_analyst(ctx, payload, monkeypatch, message="Kim keeps something back.")
         low = str(name or "").strip().lower()
         if low == "joh":
             return 9
-        if low == "kim pine":
+        if low == "ren carver":
             return 11
         if low == "garage":
             return 10
@@ -354,7 +354,7 @@ def _run_analyst(ctx, payload, monkeypatch, message="Kim keeps something back.")
 
 
 def test_session_secret_stays_hidden_until_discover(monkeypatch):
-    sm = _sm_with_secret(["Kim Pine"])
+    sm = _sm_with_secret(["Ren Carver"])
     ctx, kim, _maki, joh = _cast(sm)
     authored_before = list(sm.secrets)
     payload = json.dumps(
@@ -362,9 +362,9 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
             "changes": [
                 {
                     "type": "secret_invent",
-                    "about": "Kim Pine",
+                    "about": "Ren Carver",
                     "body": INVENTED_BODY,
-                    "audiences": ["Kim Pine"],
+                    "audiences": ["Ren Carver"],
                     "confidence": 0.91,
                 }
             ]
@@ -385,14 +385,14 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
     stored = session_secrets(ctx)
     assert len(stored) == 1
     assert stored[0]["id"] == sid
-    assert stored[0]["about"] == "Kim Pine"
-    assert stored[0]["audiences"] == ["Kim Pine"]
+    assert stored[0]["about"] == "Ren Carver"
+    assert stored[0]["audiences"] == ["Ren Carver"]
     assert stored[0]["body"] == INVENTED_BODY
 
     hidden = narrator_secret_lines(ctx)
     assert INVENTED_BODY not in hidden
     assert KITCHEN_BODY not in hidden
-    assert "Kim Pine knows a private fact" in hidden
+    assert "Ren Carver knows a private fact" in hidden
     assert INVENTED_BODY in intent_secret_lines_for_npc(ctx, kim)
     assert INVENTED_BODY not in intent_secret_lines_for_npc(ctx, _maki)
     assert visible_secrets_for_client(ctx, joh) == []
@@ -441,7 +441,7 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
             }
         ),
         monkeypatch,
-        message="Kim tells Joh the thing she had been keeping.",
+        message="Ren tells Joh the thing she had been keeping.",
     )
     assert revealed.get("status") == "success"
     assert "Joh" in discoveries_from_context(ctx).get(sid, [])
@@ -496,8 +496,8 @@ def test_player_backstory_is_not_a_session_secret(monkeypatch):
     rejected = store_invented_secret(
         ctx,
         body="Joh used to fence stolen basses at the docks",
-        about="Kim Pine",
-        audiences=["Kim Pine"],
+        about="Ren Carver",
+        audiences=["Ren Carver"],
     )
     assert rejected["ok"] is False
     assert rejected["flag"] == "player_subject"
@@ -508,18 +508,18 @@ def test_session_secret_cap_and_disclose_reveal():
     ctx, kim, _maki, _joh = _cast(sm)
     bodies = [
         "The garage safe code is north wall",
-        "Kim keeps a second snare under the amp",
+        "Ren keeps a second snare under the amp",
         "The landlord changed the lock last Tuesday",
     ]
     for body in bodies:
-        stored = store_invented_secret(ctx, body=body, about="Kim Pine", audiences=["Kim Pine"])
+        stored = store_invented_secret(ctx, body=body, about="Ren Carver", audiences=["Ren Carver"])
         assert stored["ok"] is True
         assert str(stored["id"]).startswith("sess_")
     fourth = store_invented_secret(
         ctx,
         body="A fourth fact about the alley behind the garage",
         about="world",
-        audiences=["Kim Pine"],
+        audiences=["Ren Carver"],
     )
     assert fourth == {"ok": False, "flag": "session_secret_cap"}
     assert len(session_secrets(ctx)) == 3
@@ -538,7 +538,7 @@ def test_session_secret_cap_and_disclose_reveal():
             "actions": [
                 {
                     "actor_id": "kim",
-                    "actor_name": "Kim Pine",
+                    "actor_name": "Ren Carver",
                     "action": "leans in",
                     "beat": "tells him",
                     "disclose": token,
@@ -558,8 +558,8 @@ def test_rewind_drops_and_restores_session_secrets():
     stored = store_invented_secret(
         ctx,
         body=INVENTED_BODY,
-        about="Kim Pine",
-        audiences=["Kim Pine"],
+        about="Ren Carver",
+        audiences=["Ren Carver"],
     )
     assert stored["ok"] is True
     after = materialize_checkpoint_state(ctx)
@@ -585,8 +585,8 @@ def test_roster_merge_publishes_session_secrets():
             {
                 "id": "sess_mergecase01",
                 "body": INVENTED_BODY,
-                "audiences": ["Kim Pine"],
-                "about": "Kim Pine",
+                "audiences": ["Ren Carver"],
+                "about": "Ren Carver",
             }
         ],
     }
@@ -601,7 +601,7 @@ def test_narrator_prompt_hides_session_secret_body():
     real_sm.secrets = []
     player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
     npc = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "example_dialogue": "Whatever.",
         "speech_style": "Dry.",
         "personality": "Dry.",
@@ -621,14 +621,14 @@ def test_narrator_prompt_hides_session_secret_body():
     stored = store_invented_secret(
         play,
         body=INVENTED_BODY,
-        about="Kim Pine",
-        audiences=["Kim Pine"],
+        about="Ren Carver",
+        audiences=["Ren Carver"],
     )
     assert stored["created"] is True
-    prompt = build_prompt(play, "Hey Kim", npc_decisions="- Kim Pine: DO nods | BEAT dry | AT Joh")
+    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Joh")
     assert INVENTED_BODY not in prompt
     assert "Guarded secrets" in prompt
-    assert "Kim Pine knows a private fact" in prompt
+    assert "Ren Carver knows a private fact" in prompt
     from engine.private_knowledge import holder_private_text, narrator_private_knowledge
 
     assert INVENTED_BODY in holder_private_text(play, npc)

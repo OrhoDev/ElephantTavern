@@ -27,7 +27,7 @@ def test_merge_world_lore_sections_writes_plain_prose(tmp_path, monkeypatch):
     merge_world_lore_sections(
         "demo",
         {
-            "factions": "1. Sex Bob-omb - indie band.\n2. League of Evil Exes - syndicate.",
+            "factions": "1. Free Company - rim trains.\n2. Guild Wardens - gate ledger.",
             "setting": "Mid-2000s Toronto.",
         },
         intro_message="Snow falls on slushy streets.",
@@ -36,5 +36,5 @@ def test_merge_world_lore_sections_writes_plain_prose(tmp_path, monkeypatch):
 
     data = json.loads((tmp_path / "demo" / "world.json").read_text(encoding="utf-8"))
     assert data["intro_message"].startswith("Snow falls")
-    assert "Sex Bob-omb" in data["factions"]
+    assert "Free Company" in data["factions"]
     assert data["setting"] == "Mid-2000s Toronto."

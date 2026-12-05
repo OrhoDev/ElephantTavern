@@ -334,9 +334,9 @@ def test_canon_slash_invalidates_inflight_analyst(stub_play_session, monkeypatch
     GAME_SESSION["analyst_generation"] = 4
     GAME_SESSION["context"]["_canon_override_applied"] = True
     turn = _turn_data(deferred=False)
-    turn["diagnostics"]["command_input"] = '/mood "Maki" annoyed'
+    turn["diagnostics"]["command_input"] = '/mood "Kesh" annoyed'
 
-    pr.persist_turn_from_data('/mood "Maki" annoyed', turn, {})
+    pr.persist_turn_from_data('/mood "Kesh" annoyed', turn, {})
 
     assert "_canon_override_applied" not in GAME_SESSION["context"]
     assert GAME_SESSION["analyst_generation"] == 5
@@ -523,7 +523,7 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
         "_regen_nonce": "old-1",
     }
     snap = dict(live_ctx)
-    snap["characters"] = [{"name": "Wallace Wells", "state": {"stats": {}}}]
+    snap["characters"] = [{"name": "Guild Officer Kesh", "state": {"stats": {}}}]
     GAME_SESSION["context"] = live_ctx
     GAME_SESSION["session_id"] = "save-1"
     GAME_SESSION["turn_log"] = [
@@ -563,7 +563,7 @@ def test_deferred_analyst_does_not_commit_after_regen_nonce_changes(monkeypatch)
     assert checkpointed == []
     runtime = GAME_SESSION["turn_log"][-1]["_runtime"]
     slot_chars = runtime["draft_contexts"][0].get("characters") or []
-    assert any(str(c.get("name") or "") == "Wallace Wells" for c in slot_chars)
+    assert any(str(c.get("name") or "") == "Guild Officer Kesh" for c in slot_chars)
     assert live_ctx.get("characters") == []
 
     GAME_SESSION.clear()

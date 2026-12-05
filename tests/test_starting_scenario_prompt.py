@@ -8,7 +8,7 @@ def test_starting_scenario_stays_while_active():
     ctx = {"starting_scenario": "They are at home in the apartment.", "starting_scenario_active": True}
     block = _starting_scenario_prompt_block(ctx, 0)
     assert "apartment" in block
-    assert "already shown" in block
+    assert "already seen" in block
     assert "apartment" in _starting_scenario_prompt_block(ctx, 1)
     assert "apartment" in _starting_scenario_prompt_block(ctx, 5)
 

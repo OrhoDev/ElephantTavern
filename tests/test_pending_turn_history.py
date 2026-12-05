@@ -11,8 +11,8 @@ def _minimal_ctx(**overrides):
         "history": [],
         "max_his_size": 10,
         "turn_count": 1,
-        "characters": [{"name": "Kim", "state": {}}],
-        "user_character": "Jack",
+        "characters": [{"name": "Ren", "state": {}}],
+        "user_character": "Jordan",
         "systems": {"techniques": False, "inventory": False},
         "rp_style": "balanced",
         "state_manager": type("SM", (), {"config": {"system_runtime": {}}})(),
@@ -27,7 +27,7 @@ def _minimal_ctx(**overrides):
 
 def test_pending_turn_not_in_history_until_commit():
     ctx = _minimal_ctx()
-    set_pending_turn(ctx, "Go to Costco.", "Kim shrugs.")
+    set_pending_turn(ctx, "Go to Crossing Gate.", "Ren shrugs.")
     assert ctx.get("_pending_turn")
     assert not ctx.get("history")
 
@@ -35,8 +35,8 @@ def test_pending_turn_not_in_history_until_commit():
     assert committed is True
     assert ctx.get("_pending_turn") is None
     assert ctx["history"] == [
-        {"role": "player", "content": "Go to Costco."},
-        {"role": "narrator", "content": "Kim shrugs."},
+        {"role": "player", "content": "Go to Crossing Gate."},
+        {"role": "narrator", "content": "Ren shrugs."},
     ]
 
 

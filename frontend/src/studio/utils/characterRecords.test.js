@@ -25,14 +25,14 @@ describe('characterRecords', () => {
             apiBase: 'http://localhost:8000/',
             worldId: 'ashfall',
             charKey: 'kim',
-            character: { name: 'Kim' },
+            character: { name: 'Ren' },
         });
         expect(saved).toEqual({ ok: true });
         expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/api/studio/character/save');
         expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
             world_id: 'ashfall',
             char_key: 'kim',
-            character: { name: 'Kim' },
+            character: { name: 'Ren' },
             is_override: false,
         });
 
@@ -69,7 +69,7 @@ describe('characterRecords', () => {
             apiBase: 'http://localhost:8000',
             worldId: 'ashfall',
             charKey: 'kim',
-            character: { name: 'Kim' },
+            character: { name: 'Ren' },
         });
         expect(result).toEqual({ ok: false, errorText: 'nope' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -92,7 +92,7 @@ describe('characterRecords', () => {
             apiBase: 'http://localhost:8000',
             worldId: 'standalone',
             charKey: 'kim',
-            label: 'Kim',
+            label: 'Ren',
             confirm,
         });
         expect(result).toEqual({ ok: true, isLibrary: true });
@@ -108,7 +108,7 @@ describe('characterRecords', () => {
             apiBase: 'http://localhost:8000',
             worldId: 'ashfall',
             charKey: 'kim',
-            label: 'Kim',
+            label: 'Ren',
             confirm: async () => false,
         });
         expect(result.cancelled).toBe(true);

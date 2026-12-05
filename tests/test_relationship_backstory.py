@@ -5,16 +5,16 @@ from engine.character_storage import sync_character_relationship_fields
 
 def test_triples_preserve_context_field():
     char = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "relationship_triples": [
             {
-                "object": "Scott Pilgrim",
+                "object": "Mira Ashford",
                 "predicate": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
-                "context": "Scott left for Toronto without telling her.",
+                "context": "Mira left for Toronto without telling her.",
             },
         ],
         "state": {},
     }
     out = sync_character_relationship_fields(char)
-    assert out["relationship_triples"][0]["context"] == "Scott left for Toronto without telling her."
-    assert out["state"]["relationships"]["Scott Pilgrim"] == "Ex-boyfriend/Bandmate (Aggressive annoyance)"
+    assert out["relationship_triples"][0]["context"] == "Mira left for Toronto without telling her."
+    assert out["state"]["relationships"]["Mira Ashford"] == "Ex-boyfriend/Bandmate (Aggressive annoyance)"

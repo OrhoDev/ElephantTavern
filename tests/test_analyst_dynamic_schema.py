@@ -13,13 +13,13 @@ def _attribute_arm(schema: dict) -> dict:
 
 def test_dynamic_schema_entity_and_attribute_enums():
     ctx = AnalystSchemaContext(
-        db_state={"Kim Pine": {"status.mood": "guarded", "inventory.sword": True}},
-        scene_roster=["Kim Pine"],
-        witnesses=["Kim Pine", "Jack"],
+        db_state={"Ren Carver": {"status.mood": "guarded", "inventory.sword": True}},
+        scene_roster=["Ren Carver"],
+        witnesses=["Ren Carver", "Jordan"],
     )
     schema = build_dynamic_extraction_schema(ctx, "social")
     arm = _attribute_arm(schema)
-    assert arm["properties"]["entity"].get("enum") == ["Kim Pine"]
+    assert arm["properties"]["entity"].get("enum") == ["Ren Carver"]
     attr_enum = arm["properties"]["attribute"].get("enum") or []
     assert "status.mood" not in attr_enum
     assert "inventory.sword" in attr_enum

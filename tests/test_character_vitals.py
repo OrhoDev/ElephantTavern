@@ -7,7 +7,7 @@ from engine.character_vitals import ensure_character_stats
 
 def test_ensure_character_stats_fills_missing_on_state_without_stats():
     jack = {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "state": {
             "form": "base",
             "relationships": {},

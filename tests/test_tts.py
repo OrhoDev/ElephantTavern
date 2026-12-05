@@ -34,9 +34,9 @@ def test_tts_settings_roundtrip(tmp_path, monkeypatch):
 
 def test_character_voices_survive_a_partial_save(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.tts.data_root", lambda: tmp_path)
-    save_settings({"character_voices": {"Kim Pine": "KimVoice"}})
+    save_settings({"character_voices": {"Ren Carver": "RenVoice"}})
     saved = save_settings({"character_voices": None, "auto_read": True})
-    assert saved["character_voices"]["Kim Pine"] == "KimVoice"
+    assert saved["character_voices"]["Ren Carver"] == "RenVoice"
     assert load_settings()["auto_read"] is True
 
 
@@ -53,26 +53,26 @@ def test_verbatim_keeps_quote_free_dialogue(monkeypatch):
         "engine.tts._speak_system",
         lambda text, voice: (f"{voice}|{text}".encode(), "audio/wav"),
     )
-    audio, _media = synthesize("Not tonight.", voice="KimVoice", verbatim=True)
-    assert audio == b"KimVoice|Not tonight."
+    audio, _media = synthesize("Not tonight.", voice="RenVoice", verbatim=True)
+    assert audio == b"RenVoice|Not tonight."
 
 
 def test_voice_change_is_one_utterance():
     parts = coalesce_segments([
         ("The hall is quiet.", "Narr"),
         ("She stays.", "Narr"),
-        ("Not tonight.", "KimVoice"),
+        ("Not tonight.", "RenVoice"),
     ])
     assert parts == [
         ("The hall is quiet. She stays.", "Narr"),
-        ("Not tonight.", "KimVoice"),
+        ("Not tonight.", "RenVoice"),
     ]
     ssml = ssml_for_segments([
-        ("Tom & Kim <left>.", "Narr"),
-        ("Not tonight.", "KimVoice"),
+        ("Tom & Ren <left>.", "Narr"),
+        ("Not tonight.", "RenVoice"),
     ])
     assert ssml.count("<voice ") == 2
-    assert "Tom &amp; Kim &lt;left&gt;." in ssml
-    assert 'name="KimVoice"' in ssml
+    assert "Tom &amp; Ren &lt;left&gt;." in ssml
+    assert 'name="RenVoice"' in ssml
     assert '<break time="200ms"/>' in ssml
-    assert "Kim Pine" not in ssml
+    assert "Ren Carver" not in ssml

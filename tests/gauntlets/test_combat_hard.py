@@ -48,7 +48,7 @@ def _fight_cast(*, with_mira=False):
 
 
 def copy_kim():
-    kim = copy.deepcopy(WORLD_ROSTER["kim_pine"])
+    kim = copy.deepcopy(WORLD_ROSTER["ren_carver"])
     kim["base_techniques"] = []
     kim.setdefault("state", {}).setdefault("stats", {})
     kim["state"]["stats"].update({"energy": 40, "max_energy": 40})
@@ -74,7 +74,7 @@ async def _dual_charge_invalid(task, *args, **kwargs):
             "actions": [
                 {
                     "actor_id": "rook",
-                    "action": "fires Ember Lance at Jack",
+                    "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
                     "target_id": "jack",
                 }
@@ -90,14 +90,14 @@ async def _multi_actor_llm(task, *args, **kwargs):
             "environment": "",
             "actions": [
                 {
-                    "actor_id": "kim_pine",
+                    "actor_id": "ren_carver",
                     "action": "uses Crushing Fist",
                     "beat": "finisher",
                     "target_id": "jack",
                 },
                 {
                     "actor_id": "rook",
-                    "action": "fires Ember Lance at Jack",
+                    "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
                     "target_id": "jack",
                 },
@@ -115,7 +115,7 @@ async def _multi_actor_llm(task, *args, **kwargs):
     if task == "narrator":
         return (
             wrap_narration(
-                "Jack fires Ember Lance. Rook's column answers. Kim's invented "
+                "Jordan fires Ember Lance. Rook's column answers. Ren's invented "
                 "Crushing Fist never forms; Mira stays locked in place.",
                 mood="combat",
             ),
@@ -173,22 +173,23 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
 
 def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
     ctx = ashfall_mini_context(
-        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["kim_pine"])],
+        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
     )
     ctx["combat_active"] = True
     first = run_turn(
         ctx,
-        "*Kim and I run to the Gatehouse.*",
+        "*Ren and I run to the Gatehouse.*",
         wrap_narration(
             "You run to the Gatehouse, still fighting.",
             mood="combat",
             scene_update="The Gatehouse",
+            present="Ren Carver",
         ),
     )
     assert "error" not in first
     names = present_names(ctx)
     assert "Cafe Clerk" not in names
-    assert "Kim Pine" in names
+    assert "Ren Carver" in names
     assert "Tollkeep Vane" not in names
     assert ctx.get("_encounter_last_location") in (None, "")
     assert "Tollkeep Vane" not in (ctx.get("_turn_allowed_spawns") or [])
@@ -209,11 +210,11 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
 
 def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
     ctx = ashfall_mini_context(
-        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["kim_pine"])],
+        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
     )
     result = run_turn(
         ctx,
-        "*Kim and I walk to the Gatehouse.*",
+        "*Ren and I walk to the Gatehouse.*",
         wrap_narration(
             "You reach the Gatehouse. The tollkeep is at the door.",
             scene_update="The Gatehouse",
@@ -325,10 +326,10 @@ def test_hp_authority_analyst_wins_over_ghost_prose_does_not():
 
     assert "error" not in first
     rook_char = char_by(ctx, "rook")
-    # Python combat vitals (minor) + analyst medium vitals_delta in mock.
-    assert int(rook_char["state"]["stats"]["hp"]) == start_hp - 20
+    # Analyst medium vitals only. A punch does not deal Python HP.
+    assert int(rook_char["state"]["stats"]["hp"]) == start_hp - 15
     py = (first.get("diagnostics") or {}).get("python_vitals") or {}
-    assert py.get("applied")
+    assert not py.get("applied")
 
     after = int(rook_char["state"]["stats"]["hp"])
 
@@ -363,7 +364,7 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
         techniques=True,
     )
     jack = char_by(ctx, "jack")
-    kim = char_by(ctx, "kim_pine")
+    kim = char_by(ctx, "ren_carver")
     rook_char = char_by(ctx, "rook")
     mira = char_by(ctx, "mira")
     kim_energy = int(kim["state"]["stats"]["energy"])
@@ -382,7 +383,7 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert result.get("blocked") is not True
 
     jack = char_by(ctx, "jack")
-    kim = char_by(ctx, "kim_pine")
+    kim = char_by(ctx, "ren_carver")
     rook_char = char_by(ctx, "rook")
     mira = char_by(ctx, "mira")
     assert int(jack["state"]["stats"]["energy"]) == jack_energy - 15
@@ -394,7 +395,7 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert "Ash Lung" in (jack["state"].get("status_effects") or {})
     rejections = (result.get("diagnostics") or {}).get("npc_technique_rejections") or []
     assert any(
-        r.get("npc") == "Kim Pine" and r.get("reason") == "unknown_technique"
+        r.get("npc") == "Ren Carver" and r.get("reason") == "unknown_technique"
         for r in rejections
     )
     mira_rej = next(
@@ -404,7 +405,7 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert mira_rej is not None, f"expected Mira status abort, got {rejections!r}"
     parsed = (result.get("diagnostics") or {}).get("npc_decisions_parsed") or {}
     actions = parsed.get("actions") or []
-    kim_row = next((a for a in actions if a.get("actor_id") == "kim_pine"), None)
+    kim_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
     assert kim_row is not None
     assert "Crushing Fist" not in str(kim_row.get("action") or "")
     tasks = [c.args[0] for c in extras["mock_ask"].await_args_list if c.args]

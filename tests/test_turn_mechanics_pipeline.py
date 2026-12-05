@@ -37,9 +37,9 @@ _WORLD_ROSTER = {
         "location": "Second Cup",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
-    "kim_pine": {
-        "character_id": "kim_pine",
-        "name": "Kim Pine",
+    "ren_carver": {
+        "character_id": "ren_carver",
+        "name": "Ren Carver",
         "location": "Apartment",
         "state": {"stats": {"hp": 50, "max_hp": 50}},
     },
@@ -64,7 +64,7 @@ _EMBER = {
 
 def _player():
     return {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
@@ -85,7 +85,7 @@ def _live_cafe_cast():
     return [
         _player(),
         clerk,
-        copy.deepcopy(_WORLD_ROSTER["kim_pine"]),
+        copy.deepcopy(_WORLD_ROSTER["ren_carver"]),
     ]
 
 
@@ -154,36 +154,37 @@ def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home()
             stub_narrator_body(
                 "You leave Second Cup and walk home.",
                 scene_update="Apartment",
+                present="Ren Carver",
             ),
             40,
             10,
             "ok",
         )
-        result = process_turn("*Kim and I walk back to the apartment.*", ctx)
+        result = process_turn("*Ren and I walk back to the apartment.*", ctx)
 
     assert "error" not in result
     assert ctx["scene"] == "Apartment"
     names = _present(ctx)
-    assert "Jack Doyle" in names
-    assert "Kim Pine" in names
+    assert "Jordan Reed" in names
+    assert "Ren Carver" in names
     assert "Cafe Clerk" not in names
     assert "Tollkeep Vane" not in names
     diag = result.get("diagnostics") or {}
     assert "Cafe Clerk" in _departed_npc_names(diag)
     move = diag.get("scene_move") or diag.get("explicit_location_move")
     assert isinstance(move, dict) and move.get("label") == "Apartment"
-    loc = (_char(ctx, "Kim Pine") or {}).get("location")
+    loc = (_char(ctx, "Ren Carver") or {}).get("location")
     if isinstance(loc, dict):
         assert str(loc.get("current") or "") == "Apartment"
     else:
         assert str(loc or "") == "Apartment"
 
 
-def test_player_walk_commits_only_with_narrator_scene_update():
+def test_player_line_does_not_commit_a_catalog_place_without_the_tag():
+    """A catalog name in the player line does not move the scene. The narrator tag does."""
     ctx = _play_context()
     ctx["systems"]["analyst"] = True
-    # Cue alone must not mint place — narrator tag is the authority.
-    bare = stub_narrator_body("Kim keeps talking. Nobody names a new place.")
+    bare = stub_narrator_body("Ren keeps talking. Nobody names a new place.")
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (bare, 40, 10, "ok")
         result = process_turn("I walk to the Gatehouse.", ctx)
@@ -191,27 +192,17 @@ def test_player_walk_commits_only_with_narrator_scene_update():
     assert "error" not in result
     assert "<scene_update>" not in bare
     assert ctx["scene"] == "Second Cup"
-
-    narration = stub_narrator_body(
-        "You reach the Gatehouse. The tollkeep waits.",
-        scene_update="The Gatehouse",
-    )
-    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
-        mock_ask.return_value = (narration, 40, 10, "ok")
-        result = process_turn("I walk to the Gatehouse.", ctx)
-
-    assert "error" not in result
-    assert ctx["scene"] == "The Gatehouse"
-    assert "Tollkeep Vane" in _present(ctx)
+    assert "Tollkeep Vane" not in _present(ctx)
+    assert "Ren Carver" in _present(ctx)
 
 
 def test_greeting_does_not_move_the_scene():
     ctx = _play_context()
     ctx["systems"]["analyst"] = True
-    narration = stub_narrator_body("Kim looks up.")
+    narration = stub_narrator_body("Ren looks up.")
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (narration, 40, 10, "ok")
-        result = process_turn("Hey, Kim.", ctx)
+        result = process_turn("Hey, Ren.", ctx)
 
     assert "error" not in result
     assert ctx["scene"] == "Second Cup"
@@ -240,7 +231,7 @@ def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
 
 
 def test_kitchen_to_living_room_turn_does_not_despawn_kim():
-    kim = copy.deepcopy(_WORLD_ROSTER["kim_pine"])
+    kim = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
     ctx = _play_context(scene="Kitchen", characters=[_player(), kim])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = stub_narrator_return(
@@ -252,7 +243,7 @@ def test_kitchen_to_living_room_turn_does_not_despawn_kim():
         process_turn("I go to the living room.", ctx)
 
     assert ctx["scene"] == "Living Room"
-    assert "Kim Pine" in _present(ctx)
+    assert "Ren Carver" in _present(ctx)
     assert "Cafe Clerk" not in _present(ctx)
 
 
@@ -280,7 +271,7 @@ def test_named_technique_turn_charges_energy_cooldown_and_applies_status(monkeyp
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = stub_narrator_return(
-            "Jack fires Ember Lance. Ash hangs in the air.",
+            "Jordan fires Ember Lance. Ash hangs in the air.",
             prompt_tokens=50,
             completion_tokens=12,
         )
@@ -325,12 +316,12 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.side_effect = [
             stub_narrator_return(
-                "Jack fires Ember Lance. Ash hangs in the air.",
+                "Jordan fires Ember Lance. Ash hangs in the air.",
                 prompt_tokens=50,
                 completion_tokens=12,
             ),
             stub_narrator_return(
-                "Jack waits it out. The burn still sits in his chest.",
+                "Jordan waits it out. The burn still sits in his chest.",
                 prompt_tokens=20,
                 completion_tokens=8,
             ),
@@ -381,7 +372,7 @@ def test_empty_energy_does_not_charge_or_narrate():
     assert not (jack["state"].get("cooldowns") or {})
 
 
-def test_unnamed_attack_applies_python_kinetic_vitals():
+def test_unnamed_punch_does_not_apply_python_vitals():
     ctx = _play_context()
     clerk = _char(ctx, "cafe clerk")
     assert clerk is not None
@@ -396,9 +387,9 @@ def test_unnamed_attack_applies_python_kinetic_vitals():
         result = process_turn("I punch the Cafe Clerk.", ctx)
 
     clerk = _char(ctx, "cafe clerk")
-    assert int(clerk["state"]["stats"]["hp"]) < start_hp
+    assert int(clerk["state"]["stats"]["hp"]) == start_hp
     py = (result.get("diagnostics") or {}).get("python_vitals") or {}
-    assert py.get("applied")
+    assert not py.get("applied")
 
 
 def test_combat_travel_turn_still_drops_staff_without_injecting_vane():
@@ -408,12 +399,13 @@ def test_combat_travel_turn_still_drops_staff_without_injecting_vane():
         mock_ask.return_value = stub_narrator_return(
             "You run to the Gatehouse, still fighting.",
             scene_update="The Gatehouse",
+            present="Ren Carver",
         )
-        result = process_turn("*Kim and I run to the Gatehouse.*", ctx)
+        result = process_turn("*Ren and I run to the Gatehouse.*", ctx)
 
     names = _present(ctx)
     assert "Cafe Clerk" not in names
-    assert "Kim Pine" in names
+    assert "Ren Carver" in names
     assert "Tollkeep Vane" not in names
     diag = result.get("diagnostics") or {}
     assert "Cafe Clerk" in _departed_npc_names(diag)
@@ -439,7 +431,7 @@ def _rook():
 
 
 def _fight_cast():
-    kim = copy.deepcopy(_WORLD_ROSTER["kim_pine"])
+    kim = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
     kim["base_techniques"] = []
     kim.setdefault("state", {}).setdefault("stats", {})
     kim["state"]["stats"].update({"energy": 40, "max_energy": 40})
@@ -455,14 +447,14 @@ async def _task_llm(task, *args, **kwargs):
             "environment": "",
             "actions": [
                 {
-                    "actor_id": "kim_pine",
+                    "actor_id": "ren_carver",
                     "action": "uses Crushing Fist",
                     "beat": "finisher",
                     "target_id": "jack",
                 },
                 {
                     "actor_id": "rook",
-                    "action": "fires Ember Lance at Jack",
+                    "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
                     "target_id": "jack",
                 },
@@ -474,7 +466,7 @@ async def _task_llm(task, *args, **kwargs):
     if task == "narrator":
         return stub_narrator_return(
             "The melee breaks apart. Rook's lance never forms; "
-            "Kim stumbles through an empty swing.",
+            "Ren stumbles through an empty swing.",
             prompt_tokens=40,
             completion_tokens=12,
         )
@@ -487,7 +479,7 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     ctx["systems"]["rules_validation"] = True
     # Sticky combat required: kinetic-only false combat skips intent.
     ctx["combat_active"] = True
-    kim = _char(ctx, "kim_pine")
+    kim = _char(ctx, "ren_carver")
     rook = _char(ctx, "rook")
     kim_energy = int(kim["state"]["stats"]["energy"])
     rook_energy = int(rook["state"]["stats"]["energy"])
@@ -498,7 +490,7 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
 
     assert "error" not in result
     assert result.get("blocked") is not True
-    kim = _char(ctx, "kim_pine")
+    kim = _char(ctx, "ren_carver")
     rook = _char(ctx, "rook")
     assert int(kim["state"]["stats"]["energy"]) == kim_energy
     assert int(rook["state"]["stats"]["energy"]) == rook_energy - 15
@@ -506,12 +498,12 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     assert int((rook["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
     rejections = (result.get("diagnostics") or {}).get("npc_technique_rejections") or []
     assert any(
-        r.get("npc") == "Kim Pine" and r.get("reason") == "unknown_technique"
+        r.get("npc") == "Ren Carver" and r.get("reason") == "unknown_technique"
         for r in rejections
     )
     parsed = (result.get("diagnostics") or {}).get("npc_decisions_parsed") or {}
     actions = parsed.get("actions") or []
-    kim_row = next((a for a in actions if a.get("actor_id") == "kim_pine"), None)
+    kim_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
     assert kim_row is not None
     assert "Crushing Fist" not in str(kim_row.get("action") or "")
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]

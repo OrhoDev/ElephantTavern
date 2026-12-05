@@ -30,7 +30,7 @@ class TestStateManager(unittest.TestCase):
         (cls.wdir / "config.json").write_text(json.dumps({"lore": True}), encoding="utf-8")
         (cls.wdir / "characters" / "maki.json").write_text(
             json.dumps({
-                "name": "Maki Zenin",
+                "name": "Guild Officer Kesh",
                 "personality": "Blunt.",
                 "is_override": True,
             }),
@@ -52,7 +52,7 @@ class TestStateManager(unittest.TestCase):
         sm = StateManager(world_name=FIXTURE_WORLD, enable_retriever=False)
         maki = sm.get_character("maki")
         self.assertIsNotNone(maki)
-        self.assertEqual(maki["name"], "Maki Zenin")
+        self.assertEqual(maki["name"], "Guild Officer Kesh")
 
     def test_nonexistent_character(self):
         sm = StateManager(world_name=FIXTURE_WORLD, enable_retriever=False)

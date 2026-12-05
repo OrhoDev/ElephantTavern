@@ -35,33 +35,33 @@ def _mock_state(characters=None, techniques=None, items=None, world_rules=None, 
 def test_off_scene_character_mentioned():
     state = _mock_state(
         characters={
-            "gojo": {"name": "Gojo Satoru", "appearance": "White hair, blindfold."},
-            "yuji": {"name": "Yuji Itadori", "appearance": "Pink hair."},
+            "gojo": {"name": "Mira Ashford", "appearance": "White hair, blindfold."},
+            "yuji": {"name": "Jordan Reed", "appearance": "Pink hair."},
         }
     )
     context = {
         "state_manager": state,
-        "characters": [{"name": "Yuji Itadori", "character_id": "yuji"}],
+        "characters": [{"name": "Jordan Reed", "character_id": "yuji"}],
         "systems": {"referenced_entities": True},
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
     }
-    block, debug = build_referenced_entities_block(context, "We need help from Gojo Satoru right now.")
-    assert "Gojo Satoru" in block
+    block, debug = build_referenced_entities_block(context, "We need help from Mira Ashford right now.")
+    assert "Mira Ashford" in block
     assert "not in scene" in block
     assert debug["selected_count"] >= 1
     assert debug["hits"][0]["kind"] == "character"
 
 
 def test_in_scene_character_skipped():
-    state = _mock_state(characters={"gojo": {"name": "Gojo Satoru", "appearance": "White hair."}})
+    state = _mock_state(characters={"gojo": {"name": "Mira Ashford", "appearance": "White hair."}})
     context = {
         "state_manager": state,
-        "characters": [{"name": "Gojo Satoru", "character_id": "gojo"}],
+        "characters": [{"name": "Mira Ashford", "character_id": "gojo"}],
         "systems": {"referenced_entities": True},
         "token_economy": {},
     }
-    block, debug = build_referenced_entities_block(context, "Gojo Satoru raises an eyebrow.")
-    assert "Gojo Satoru" not in block or debug["selected_count"] == 0
+    block, debug = build_referenced_entities_block(context, "Mira Ashford raises an eyebrow.")
+    assert "Mira Ashford" not in block or debug["selected_count"] == 0
 
 
 def test_technique_fts_mention():
@@ -80,7 +80,7 @@ def test_technique_fts_mention():
     state.retriever = retriever
     context = {
         "state_manager": state,
-        "characters": [{"name": "Yuji Itadori"}],
+        "characters": [{"name": "Jordan Reed"}],
         "systems": {"referenced_entities": True},
         "token_economy": {},
     }
@@ -114,13 +114,13 @@ def test_char_cap_drops_extras():
 def test_semantic_fallback_mocked(mock_embed):
     mock_embed.return_value = [1.0, 0.0, 0.0]
     state = _mock_state(
-        characters={"gojo": {"name": "Gojo Satoru", "appearance": "The strongest sorcerer."}},
+        characters={"gojo": {"name": "Mira Ashford", "appearance": "The strongest sorcerer."}},
     )
     idx = state.referenced_entity_index
     idx._emb_cache["character::gojo"] = [0.95, 0.1, 0.0]
     context = {
         "state_manager": state,
-        "characters": [{"name": "Yuji Itadori"}],
+        "characters": [{"name": "Jordan Reed"}],
         "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
         "token_economy": {},
     }
@@ -135,13 +135,13 @@ def test_semantic_fallback_mocked(mock_embed):
 def test_semantic_skips_uncached_entries(mock_embed):
     state = _mock_state(
         characters={
-            "gojo": {"name": "Gojo Satoru", "appearance": "The strongest sorcerer."},
-            "yuji": {"name": "Yuji Itadori", "appearance": "Pink hair."},
+            "gojo": {"name": "Mira Ashford", "appearance": "The strongest sorcerer."},
+            "yuji": {"name": "Jordan Reed", "appearance": "Pink hair."},
         },
     )
     context = {
         "state_manager": state,
-        "characters": [{"name": "Megumi Fushiguro"}],
+        "characters": [{"name": "Ren Carver"}],
         "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
         "token_economy": {},
     }
@@ -152,14 +152,14 @@ def test_semantic_skips_uncached_entries(mock_embed):
 
 
 def test_disabled_when_system_off():
-    state = _mock_state(characters={"gojo": {"name": "Gojo Satoru", "appearance": "White hair."}})
+    state = _mock_state(characters={"gojo": {"name": "Mira Ashford", "appearance": "White hair."}})
     context = {
         "state_manager": state,
         "characters": [],
         "systems": {"referenced_entities": False},
         "token_economy": {},
     }
-    block, debug = build_referenced_entities_block(context, "Gojo Satoru")
+    block, debug = build_referenced_entities_block(context, "Mira Ashford")
     assert block == ""
     assert debug["enabled"] is False
 
@@ -191,7 +191,7 @@ def test_social_mode_drops_unheld_status_blurbs():
     )
     context = {
         "state_manager": state,
-        "characters": [{"name": "Kim Pine", "state": {"conditions": []}}],
+        "characters": [{"name": "Ren Carver", "state": {"conditions": []}}],
         "systems": {"referenced_entities": True},
         "_dpr_mode": "social",
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},

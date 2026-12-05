@@ -111,15 +111,15 @@ def _talk_ctx():
         state_manager=sm,
         characters=[
             {
-                "name": "Jack Doyle",
+                "name": "Jordan Reed",
                 "character_id": "jack",
                 "is_player": True,
                 "type": "persona",
                 "state": {"stats": {"hp": 100, "max_hp": 100}},
             },
             {
-                "name": "Kim Pine",
-                "character_id": "kim_pine",
+                "name": "Ren Carver",
+                "character_id": "ren_carver",
                 "location": "Apartment",
                 "state": {"stats": {"hp": 50, "max_hp": 50}},
             },
@@ -203,7 +203,7 @@ def test_live_social_stage_thursday_and_dating_veto():
     if not session_commitments_list(ctx):
         ctx["session_commitments"] = [{
             "id": "thursday",
-            "who": "Kim Pine",
+            "who": "Ren Carver",
             "with": "Alex",
             "what": "thursday",
             "status": "open",

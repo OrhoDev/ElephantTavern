@@ -5,12 +5,12 @@ from engine.narration_panels.repair import narrator_json_looks_truncated
 
 
 def test_narrator_json_looks_truncated_incomplete_object():
-    raw = '{"narration": "Kim delivers a single'
+    raw = '{"narration": "Ren delivers a single'
     assert narrator_json_looks_truncated(raw) is True
 
 
 def test_narrator_json_looks_truncated_complete_object():
-    raw = '{"narration": "Kim delivers a rimshot.", "dialogue": []}'
+    raw = '{"narration": "Ren delivers a rimshot.", "dialogue": []}'
     assert narrator_json_looks_truncated(raw) is False
 
 

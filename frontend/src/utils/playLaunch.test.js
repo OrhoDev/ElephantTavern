@@ -96,7 +96,7 @@ describe('quick world play', () => {
 });
 
 describe('quick character talk', () => {
-    const persona = { world_id: 'standalone', char_key: 'maki', name: 'Maki' };
+    const persona = { world_id: 'standalone', char_key: 'maki', name: 'Kesh' };
 
     it('uses the default library persona and satisfies the DM name gate', () => {
         const catalog = {

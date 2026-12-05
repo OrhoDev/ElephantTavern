@@ -96,9 +96,9 @@ def test_nce_scan_extras_omit_roster_names():
         {"scene": "Garage", "history": []},
         "hey",
         "",
-        [{"name": "Kim Pine", "character_id": "kim"}, {"name": "Maki Zenin", "character_id": "maki"}],
+        [{"name": "Ren Carver", "character_id": "kim"}, {"name": "Guild Officer Kesh", "character_id": "maki"}],
     )
     blob = " ".join(plan["nce_extras"]).lower()
-    assert "kim pine" not in blob
+    assert "ren carver" not in blob
     assert "maki" not in blob
-    assert "kim pine" in plan["recall_query"].lower()
+    assert "ren carver" in plan["recall_query"].lower()

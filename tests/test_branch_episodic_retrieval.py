@@ -124,7 +124,7 @@ def test_recall_turns_require_full_scene_witnesses():
     eid = normalize_memory_event_id("solo", ctx)
     log_event(eid, 1, "turn", "Jordan and Mira argued openly", witnesses=["Jordan", "Mira"])
     log_event(eid, 2, "turn", "Jordan whispered to the smuggler", witnesses=["Jordan"])
-    log_event(eid, 3, "turn", "Scott alone elsewhere", witnesses=["Scott"])
+    log_event(eid, 3, "turn", "Mira alone elsewhere", witnesses=["Mira"])
 
     # Full-scene chapel stays; Jordan-only aside drops while Mira is present.
     allowed = scene_public_turn_numbers(
@@ -132,7 +132,7 @@ def test_recall_turns_require_full_scene_witnesses():
     )
     assert allowed == {1}
 
-    # Scott-only event when Scott is absent stays out.
+    # Mira-only event when Mira is absent stays out.
     assert 3 not in allowed
 
 

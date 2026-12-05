@@ -164,8 +164,8 @@ def test_st_extension_registry_st_extra_and_route_collisions(tmp_path, monkeypat
     try:
         GAME_SESSION["context"] = {
             "history": [{"role": "player", "content": "Hello"}],
-            "characters": [{"name": "Kim Pine"}],
-            "user_character": "Jack",
+            "characters": [{"name": "Ren Carver"}],
+            "user_character": "Jordan",
         }
         GAME_SESSION["turn_log"] = [{"turn": 1, "user_input": "Hello"}]
         st_ext.st_facade_notebook({

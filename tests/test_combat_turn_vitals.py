@@ -7,7 +7,7 @@ from engine.context import create_context
 from engine.state_manager import StateManager
 
 
-def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="combat", kinetic=False):
+def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="combat"):
     sm = StateManager(world_name="standalone")
     ctx = create_context(
         state_manager=sm,
@@ -18,7 +18,7 @@ def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="comb
     )
     ctx["systems"] = {"techniques": True, "analyst": False}
     ctx["combat_active"] = dpr_mode == "combat"
-    diag = {"dpr": {"mode": dpr_mode, "kinetic_input": kinetic}}
+    diag = {"dpr": {"mode": dpr_mode}}
     return SimpleNamespace(
         context=ctx,
         state=sm,
@@ -34,7 +34,7 @@ def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="comb
 
 def test_named_technique_applies_damage_to_named_npc():
     player = {
-        "name": "Jack",
+        "name": "Jordan",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
@@ -60,13 +60,13 @@ def test_sys_command_not_used_narrator_path_unchanged_hp_without_combat_signal()
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     }
     player = {
-        "name": "Jack",
+        "name": "Jordan",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    tc = _tc("look around", [player, npc], dpr_mode="social", kinetic=False)
+    tc = _tc("look around", [player, npc], dpr_mode="social")
     start = npc["state"]["stats"]["hp"]
     out = resolve_and_apply_combat_vitals(tc)
     assert out.get("skipped") == "not_combat"
@@ -87,63 +87,22 @@ def test_extractor_hint_includes_committed_vitals():
     assert "rook" in prompt
 
 
-def test_kinetic_without_named_target_applies_no_hp():
+def test_a_named_punch_applies_no_python_hp():
     player = {
-        "name": "Jack",
+        "name": "Jordan",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
     npc = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "character_id": "kim",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     }
-    tc = _tc("boots hitting gravel", [player, npc], kinetic=True, dpr_mode="combat")
+    tc = _tc("I punch Ren Carver", [player, npc], dpr_mode="social")
     start = npc["state"]["stats"]["hp"]
     out = resolve_and_apply_combat_vitals(tc)
     assert not out.get("applied")
     assert npc["state"]["stats"]["hp"] == start
-    assert out.get("skipped") == "no_targets"
-
-
-def test_kinetic_with_named_target_applies_minor_hp():
-    player = {
-        "name": "Jack",
-        "character_id": "jack",
-        "type": "persona",
-        "is_player": True,
-        "state": {"stats": {"hp": 100, "max_hp": 100}},
-    }
-    npc = {
-        "name": "Kim Pine",
-        "character_id": "kim",
-        "state": {"stats": {"hp": 40, "max_hp": 40}},
-    }
-    tc = _tc("I punch Kim Pine", [player, npc], kinetic=True, dpr_mode="combat")
-    start = npc["state"]["stats"]["hp"]
-    out = resolve_and_apply_combat_vitals(tc)
-    assert out.get("applied")
-    assert npc["state"]["stats"]["hp"] < start
-    assert out["applied"][0]["source"] == "player_kinetic"
-
-
-def test_kinetic_first_name_matches_full_roster_name():
-    player = {
-        "name": "Jack",
-        "character_id": "jack",
-        "type": "persona",
-        "is_player": True,
-        "state": {"stats": {"hp": 100, "max_hp": 100}},
-    }
-    npc = {
-        "name": "Maki Zenin",
-        "character_id": "maki",
-        "state": {"stats": {"hp": 40, "max_hp": 40}},
-    }
-    tc = _tc("I punch Maki in the jaw.", [player, npc], kinetic=True, dpr_mode="combat")
-    start = npc["state"]["stats"]["hp"]
-    out = resolve_and_apply_combat_vitals(tc)
-    assert out.get("applied")
-    assert npc["state"]["stats"]["hp"] < start
+    assert out.get("skipped") == "not_combat"

@@ -371,9 +371,6 @@ def apply_context_window_pack(
         )
         te["max_history_turns"] = _smaller_int(te.get("max_history_turns"), pack.history_turns)
         te["memory_top_k"] = max(1, _smaller_int(te.get("memory_top_k"), pack.memory_top_k))
-        te["dialogue_bank_max_chars"] = _smaller_int(
-            te.get("dialogue_bank_max_chars"), pack.dialogue_chars
-        )
         rag_k = 2 if pack.window_tokens <= 4096 else 3
         if te.get("rag_top_k") is None:
             te["rag_top_k"] = rag_k

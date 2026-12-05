@@ -77,6 +77,7 @@ async def run_mocked_turn(
     """TurnPipeline with canned LLM replies. Returns (result, diagnostics, llm_tasks)."""
     import engine.llm_router as llm_router_mod
     import engine.pipeline as pipeline_mod
+    import engine.pipeline.turn_post_sync as post_sync_mod
     from engine.pipeline import TurnPipeline
 
     narr = narration or (
@@ -115,6 +116,10 @@ async def run_mocked_turn(
         patch.object(pipeline_mod, "llm_ask", side_effect=fake_llm_ask),
         patch.object(pipeline_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
         patch.object(pipeline_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
+        patch.object(llm_router_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
+        patch.object(llm_router_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
+        patch.object(post_sync_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
+        patch.object(post_sync_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
         patch.object(llm_router_mod, "ask_sync", side_effect=fake_ask_sync),
     ):
         pipe = TurnPipeline(user_input, ctx, defer_analyst=defer_analyst)
@@ -206,13 +211,13 @@ def beat_kinetic_one_npc_combat_no_intent() -> BeatResult:
     intent = diag.get("intent_skip") or {}
     ref = diag.get("referee_skip") or {}
     energy1 = int(((ctx["characters"][0].get("state") or {}).get("stats") or {}).get("energy") or 0)
-    # Mundane punch is kinetic-only false combat: skip intent, no energy burn.
+    # A punch does not flip DPR. Intent stays skipped. No technique, no energy burn.
     ok = (
-        dpr.get("mode") == "combat"
-        and dpr.get("kinetic_input") is True
+        dpr.get("mode") == "social"
+        and dpr.get("combat_active") is False
         and dpr.get("is_combat_move") is False
         and intent.get("skipped") is True
-        and intent.get("reason") == "kinetic_only_no_intent"
+        and intent.get("reason") == "dpr_social_mode"
         and "intent" not in tasks
         and "narrator" in tasks
         and energy1 == energy0
@@ -959,7 +964,6 @@ def beat_downtime_to_combat_trace() -> BeatResult:
             "turn": "opening_hit",
             "combat_active": bool(ctx.get("combat_active")),
             "dpr": (diag1.get("dpr") or {}).get("mode"),
-            "kinetic": (diag1.get("dpr") or {}).get("kinetic_input"),
             "tasks": list(tasks1),
             "turn_count": ctx.get("turn_count"),
         }
@@ -981,11 +985,10 @@ def beat_downtime_to_combat_trace() -> BeatResult:
     ok = (
         trace[0]["dpr"] == "social"
         and "intent" not in trace[0]["tasks"]
-        and trace[1]["dpr"] == "combat"
-        and trace[1]["kinetic"] is True
+        and trace[1]["dpr"] == "social"
         and "intent" not in trace[1]["tasks"]
-        and trace[2]["dpr"] == "social"
-        and "intent" not in trace[2]["tasks"]
+        and trace[1]["combat_active"] is True
+        and trace[2]["dpr"] == "combat"
     )
     return BeatResult("downtime_to_combat_trace", ok, json.dumps(trace))
 

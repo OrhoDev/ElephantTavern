@@ -126,9 +126,9 @@ def _referee_pipeline(user_input: str, **ctx_overrides):
 
     context = {
         "systems": {"rules_validation": True, "npc_intent": True},
-        "characters": [{"name": "Kim Pine", "id": "kim"}],
+        "characters": [{"name": "Ren Carver", "id": "kim"}],
         "user_character": "you",
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "scene": "cafe",
         "combat_active": False,
         "token_economy": {},
@@ -143,7 +143,7 @@ def _referee_pipeline(user_input: str, **ctx_overrides):
 
 def test_referee_llm_removed_nce_not_built():
     """Pre-narration referee LLM removed; NCE referee context is not built."""
-    pipe = _referee_pipeline("Kim swings at the counter.", combat_active=True)
+    pipe = _referee_pipeline("Ren swings at the counter.", combat_active=True)
 
     with (
         patch(
@@ -168,9 +168,9 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
 
     context = {
         "systems": {"rules_validation": True, "npc_intent": True},
-        "characters": [{"name": "Kim Pine", "id": "kim"}],
+        "characters": [{"name": "Ren Carver", "id": "kim"}],
         "user_character": "you",
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "scene": "cafe",
         "combat_active": False,
         "token_economy": {},
@@ -179,7 +179,7 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
         "style_sample": "",
         "turn_count": 0,
     }
-    pipe = TurnPipeline("Hey Kim, coffee?", context)
+    pipe = TurnPipeline("Hey Ren, coffee?", context)
 
     with (
         patch("engine.pipeline._build_referee_world_context") as mock_nce,

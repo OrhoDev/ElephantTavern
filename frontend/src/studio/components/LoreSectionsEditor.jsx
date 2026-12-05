@@ -140,9 +140,9 @@ export default function LoreSectionsEditor({
                         <pre className="et-studio-lore-example">{`Section id: factions
 
 Text:
-1. Sex Bob-omb - indie band (Stephen, Kim, Scott).
-2. League of Evil Exes - syndicate of Ramona's exes.
-3. The Clash at Demonhead - sell-out band led by Envy Adams.`}</pre>
+1. The Guild - keeps the Crossing Gate and the toll ledgers.
+2. Free Company - mercs who run the rim trains.
+3. Chapel tenders - oil and last rites on Church Row.`}</pre>
                     </details>
                     <div className="et-studio-lore-presets">
                         {SECTION_PRESETS.map((p) => (

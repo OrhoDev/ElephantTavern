@@ -102,4 +102,4 @@ def _forbidden_speak_line(user_cn: str) -> str:
     raw = str(os.environ.get("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK") or "").strip().lower()
     if raw in {"1", "true", "yes", "on"}:
         return ""
-    return f"FORBIDDEN TO ACT/SPEAK: {user_cn}\n"
+    return f"Player character (never assign spoken tags or new actions): {user_cn}\n"

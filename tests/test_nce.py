@@ -99,10 +99,10 @@ class TestCompiler(unittest.TestCase):
         wdir = _make_world(
             "zz_nce_name_keys",
             world_json={
-                "setting": "Toronto is a living comic panel.",
+                "setting": "The crossing sits under a gray ash sky.",
                 "factions": (
-                    "1. Sex Bob-Omb - Scott's band.\n"
-                    "2. League of Evil Exes - Gideon's gauntlet."
+                    "1. Free Company - Mira's train crew.\n"
+                    "2. Guild Wardens - keep the gate ledger."
                 ),
             },
             lorebooks={
@@ -127,8 +127,8 @@ class TestCompiler(unittest.TestCase):
             self.assertFalse(factions["constant"])
             keys = [str(k).lower() for k in factions["keys"]]
             self.assertIn("factions", keys)
-            self.assertIn("league", keys)
-            self.assertIn("sex bob-omb", keys)
+            self.assertIn("free company", keys)
+            self.assertIn("guild wardens", keys)
             ash = next(e for e in payload["entries"] if e["title"] == "Ash Rite")
             self.assertEqual([str(k).lower() for k in ash["keys"]], ["ash rite"])
             entry = LoreEntry(
@@ -142,7 +142,7 @@ class TestCompiler(unittest.TestCase):
                 group=factions["group"],
                 source=factions["source"],
             )
-            _, hits = activate([entry], "the league showed up")
+            _, hits = activate([entry], "the free company showed up")
             self.assertEqual([hit.id for hit in hits], [entry.id])
             _, misses = activate([entry], "the truck heater rattled")
             self.assertEqual(misses, [])

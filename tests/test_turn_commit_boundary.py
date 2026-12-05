@@ -267,14 +267,14 @@ def _seed_regen_session(monkeypatch):
         )
     runtime = {
         "turn": TURN,
-        "user_input": "Where is Scott?",
+        "user_input": "Where is Mira?",
         "pre_context": pre,
         "draft_contexts": [live],
     }
     GAME_SESSION["turn_log"] = [
         {
             "turn": TURN,
-            "user_input": "Where is Scott?",
+            "user_input": "Where is Mira?",
             "active_draft_index": 0,
             "drafts": [
                 {

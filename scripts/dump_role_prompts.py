@@ -90,18 +90,15 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
         narration_cast_directives,
     )
     from engine.context.prompts.system import _output_contract_narration, compose_narrator_brief
-    from engine.narration_panels.few_shot import _generic_spliced_few_shot
     from engine.paths import resource_root
 
     root = resource_root()
     worlds_dir = root / "worlds"
     chars_dir = root / "library" / "characters"
 
-    # World narrator briefs + examples.json
+    # World narrator briefs
     w_out = out_dir / "world_briefs"
-    e_out = out_dir / "world_examples"
     w_out.mkdir(parents=True, exist_ok=True)
-    e_out.mkdir(parents=True, exist_ok=True)
     if worlds_dir.is_dir():
         for world_path in sorted(worlds_dir.iterdir()):
             if not world_path.is_dir():
@@ -115,29 +112,6 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
                 brief = compose_narrator_brief(cfg if isinstance(cfg, dict) else {})
                 (w_out / f"{world_path.name}.txt").write_text(
                     brief or "(empty brief)",
-                    encoding="utf-8",
-                )
-            ex_path = world_path / "examples.json"
-            if ex_path.is_file():
-                raw = ex_path.read_text(encoding="utf-8")
-                (e_out / f"{world_path.name}.examples.json").write_text(
-                    raw,
-                    encoding="utf-8",
-                )
-                try:
-                    data = _json.loads(raw)
-                except Exception:
-                    data = {}
-                lines = [f"# {world_path.name} few-shot examples\n"]
-                if isinstance(data, dict):
-                    for tier, row in data.items():
-                        if not isinstance(row, dict):
-                            continue
-                        lines.append(f"## {tier}")
-                        lines.append(f"INPUT:\n{row.get('input') or ''}\n")
-                        lines.append(f"OUTPUT:\n{row.get('output') or ''}\n")
-                (e_out / f"{world_path.name}.examples.txt").write_text(
-                    "\n".join(lines),
                     encoding="utf-8",
                 )
 
@@ -171,13 +145,6 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
     (a_out / "output_contract_legacy.txt").write_text(
         _output_contract_narration(None, structured=False, allow_scene_update=False),
         encoding="utf-8",
-    )
-    generic = _generic_spliced_few_shot()
-    (a_out / "generic_few_shot.input.txt").write_text(
-        str(generic.get("input") or ""), encoding="utf-8"
-    )
-    (a_out / "generic_few_shot.output.txt").write_text(
-        str(generic.get("output") or ""), encoding="utf-8"
     )
 
     length_lines = ["# narration_pacing length hints\n"]
@@ -217,10 +184,8 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
         "Claude-editable surfaces outside library.yaml\n"
         "=============================================\n"
         "- world_briefs/*.txt — per-world system_directive (+ narrator_style)\n"
-        "- world_examples/*.examples.txt — worlds/*/examples.json few-shots\n"
         "- character_dialogue/*.txt — library character example_dialogue / mes_example\n"
-        "- assembly/output_contract_*.txt — narrator JSON/legacy contract + few-shot\n"
-        "- assembly/generic_few_shot.* — router few-shot when world vignette unused\n"
+        "- assembly/output_contract_*.txt — narrator JSON/legacy contract\n"
         "- assembly/narration_*_hints.txt — length and cast turn-frame strings\n"
         "- assembly/analyst_extract_user_shape_social.txt — extractor user scaffold\n",
         encoding="utf-8",
@@ -257,7 +222,7 @@ def _fixture_context(world: str, user_input: str, history_beats: int) -> dict:
         if c:
             chars.append(c)
     if not chars:
-        chars = [{"name": "Kim Pine", "character_id": "kim", "state": {}}]
+        chars = [{"name": "Ren Carver", "character_id": "ren_carver", "state": {}}]
     user = str(chars[0].get("name") or "Player")
     hist = []
     for i in range(history_beats):
@@ -481,9 +446,8 @@ def main() -> None:
             "- analyst_validator.system.txt — inactive on play path\n"
             "- time_elapsed_classifier.system.txt — inactive (policy also used as Tier-B hint)\n"
             "- world_briefs/ — per-world narrator orders (system_directive)\n"
-            "- world_examples/ — worlds/*/examples.json few-shots (txt + json)\n"
             "- character_dialogue/ — card example_dialogue / mes_example\n"
-            "- assembly/ — output_contract, generic few-shot, length/cast hints (see assembly/INDEX.txt)\n"
+            "- assembly/ — output_contract and length/cast hints (see assembly/INDEX.txt)\n"
             "\n"
             "Narrator system = compile_system_prompt (kernel + protocol + style + world brief).\n"
             "Narrator user = build_prompt (entities, history, turn frame, memory blocks).\n",

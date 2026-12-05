@@ -13,7 +13,7 @@ from engine.state_manager import StateManager
 from engine.vitals_apply import should_skip_ghost_command
 
 
-def _char(name="Maki Zenin", hp=100):
+def _char(name="Guild Officer Kesh", hp=100):
     return {
         "name": name,
         "character_id": "maki",
@@ -29,7 +29,7 @@ class TestApplyEseOps(unittest.TestCase):
     def setUp(self):
         self.sm = StateManager(world_name="standalone")
         self.maki = _char()
-        self.kim = _char("Kim Pine", hp=100)
+        self.kim = _char("Ren Carver", hp=100)
         self.kim["character_id"] = "kim"
         self.context = create_context(
             state_manager=self.sm,
@@ -54,7 +54,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "vitals_delta",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "impact_severity": "medium",
                 "ce_delta": 0,
                 "condition_applied": "none",
@@ -72,7 +72,7 @@ class TestApplyEseOps(unittest.TestCase):
             social_mode=False,
         )
         self.assertEqual(self.maki["state"]["stats"]["hp"], 85)
-        self.assertIn("hp", out["vitals_applied"].get("maki zenin", []))
+        self.assertIn("hp", out["vitals_applied"].get("guild officer kesh", []))
         mock_log.assert_called()
         ledger_call = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "ese_ledger"]
         self.assertEqual(len(ledger_call), 1)
@@ -84,7 +84,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "location.current",
                 "new_value": "Workshop",
                 "committed": True,
@@ -109,7 +109,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "status.mood",
                 "new_value": "anxious",
                 "committed": True,
@@ -143,7 +143,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "location.current",
                 "new_value": "Rooftop",
                 "committed": True,
@@ -153,7 +153,7 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         apply_ese_ops(changes, self.context, session_id=42, turn_number=3)
         self.assertEqual(self.context["scene"], "Rooftop")
-        kim = next(c for c in self.context["characters"] if c.get("name") == "Kim Pine")
+        kim = next(c for c in self.context["characters"] if c.get("name") == "Ren Carver")
         self.assertEqual((kim.get("location") or {}).get("current"), "Rooftop")
         mock_move.assert_called_once()
         self.assertEqual(mock_move.call_args.kwargs.get("source"), "analyst")
@@ -161,13 +161,13 @@ class TestApplyEseOps(unittest.TestCase):
     @patch("engine.ese_apply.log_event")
     @patch("engine.ese_apply.bulk_set_attributes")
     def test_npc_location_move_leaves_the_scene_alone(self, mock_bulk, mock_log):
-        gojo = _char(name="Gojo Satoru")
+        gojo = _char(name="Mira Ashford")
         gojo["character_id"] = "gojo"
         self.context["characters"].append(gojo)
         changes = [
             {
                 "type": "attribute",
-                "entity": "Gojo Satoru",
+                "entity": "Mira Ashford",
                 "attribute": "location.current",
                 "new_value": "Rooftop",
                 "committed": True,
@@ -229,7 +229,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "relation",
-                "subject": "Maki Zenin",
+                "subject": "Guild Officer Kesh",
                 "predicate": "hostile_toward",
                 "object": "Target",
                 "valence": "negative",
@@ -259,7 +259,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "inventory.bone_charm",
                 "new_value": True,
                 "committed": True,
@@ -282,7 +282,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "inventory.bone_charm",
                 "new_value": False,
                 "committed": True,
@@ -302,7 +302,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "inventory.invented_sword",
                 "new_value": True,
                 "committed": True,
@@ -323,7 +323,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "inventory.invented_sword",
                 "new_value": True,
                 "committed": True,
@@ -344,7 +344,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "inventory.green_sweater",
                 "new_value": True,
                 "committed": True,
@@ -364,7 +364,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "inventory.green_sweater",
                 "new_value": True,
                 "committed": True,
@@ -388,7 +388,7 @@ class TestApplyEseOps(unittest.TestCase):
         gain = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "inventory.green_sweater",
                 "new_value": True,
                 "committed": True,
@@ -401,7 +401,7 @@ class TestApplyEseOps(unittest.TestCase):
         loss = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "inventory.green_sweater",
                 "new_value": False,
                 "committed": True,
@@ -421,7 +421,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Kim Pine",
+                "entity": "Ren Carver",
                 "attribute": "inventory.green_sweater",
                 "new_value": False,
                 "committed": True,
@@ -442,7 +442,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "technique.love-overdrive.unlock",
                 "new_value": True,
                 "committed": True,
@@ -462,7 +462,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "technique.invented-beam.unlock",
                 "new_value": True,
                 "committed": True,
@@ -484,7 +484,7 @@ class TestApplyEseOps(unittest.TestCase):
         grant = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "technique.love-overdrive.unlock",
                 "new_value": True,
                 "committed": True,
@@ -496,7 +496,7 @@ class TestApplyEseOps(unittest.TestCase):
         revoke = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "technique.love-overdrive.unlock",
                 "new_value": False,
                 "committed": True,
@@ -519,7 +519,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "technique.love-overdrive.unlock",
                 "new_value": False,
                 "committed": True,
@@ -553,7 +553,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "attribute",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "attribute": "status.condition",
                 "new_value": "cursed_by_moonfire",
                 "committed": True,
@@ -571,7 +571,7 @@ class TestApplyEseOps(unittest.TestCase):
         changes = [
             {
                 "type": "vitals_delta",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "impact_severity": "medium",
                 "ce_delta": 0,
                 "condition_applied": "none",
@@ -594,7 +594,7 @@ class TestApplyEseOps(unittest.TestCase):
         applied = [
             {
                 "type": "attribute",
-                "entity": "Maki",
+                "entity": "Kesh",
                 "attribute": "status.mood",
                 "new_value": "calm",
                 "committed": True,
@@ -606,7 +606,7 @@ class TestApplyEseOps(unittest.TestCase):
         applied = [
             {
                 "type": "vitals_delta",
-                "entity": "Maki Zenin",
+                "entity": "Guild Officer Kesh",
                 "impact_severity": "minor",
                 "ce_delta": 0,
                 "committed": True,
@@ -634,7 +634,7 @@ class TestDeferredAnalystPythonVitals(unittest.TestCase):
         mock_llm.return_value = (body, 10, 10, "ok")
         sm = StateManager(world_name="standalone")
         player = {
-            "name": "Jack Doyle",
+            "name": "Jordan Reed",
             "character_id": "jack",
             "type": "persona",
             "is_player": True,
@@ -666,7 +666,7 @@ class TestDeferredAnalystPythonVitals(unittest.TestCase):
         initial_hp = maki["state"]["stats"]["hp"]
 
         async def _run():
-            pipeline = TurnPipeline("I punch Maki.", ctx, defer_analyst=True)
+            pipeline = TurnPipeline("I punch Kesh.", ctx, defer_analyst=True)
             return await pipeline.run()
 
         import asyncio
@@ -676,8 +676,8 @@ class TestDeferredAnalystPythonVitals(unittest.TestCase):
         payload = diag.get("_deferred_analyst_payload") or {}
         self.assertIn("message", payload)
         self.assertNotIn("pending_ghost_commands", payload)
-        self.assertLess(maki["state"]["stats"]["hp"], initial_hp)
-        self.assertTrue((diag.get("python_vitals") or {}).get("applied"))
+        self.assertEqual(maki["state"]["stats"]["hp"], initial_hp)
+        self.assertFalse((diag.get("python_vitals") or {}).get("applied"))
         self.assertNotIn("ghost_fallback_applied", diag)
 
 
@@ -696,7 +696,7 @@ def test_combat_flag_entity_is_the_session_concept_not_the_scene():
 
     with patch("engine.ese.work.get_entity_id_by_name", side_effect=_get), patch(
         "engine.ese.work.create_entity", side_effect=_create
-    ), patch("engine.ese.work.world_id_from_context", return_value="scott_pilgrim"):
+    ), patch("engine.ese.work.world_id_from_context", return_value="mira_ashford"):
         eid = _resolve_session_entity_id({"scene": "Lee's Palace"}, session_id=98034761)
     assert eid == 44
     assert calls["get"] == "session:98034761"

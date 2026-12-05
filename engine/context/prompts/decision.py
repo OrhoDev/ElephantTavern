@@ -226,15 +226,10 @@ def build_decision_prompt(context, user_input):
     social_map = _build_scene_social_map(context)
     user_cn = user_character_label_for_prompt(context)
     social_map_block = ""
-    social_map_rule = ""
     if str(social_map or "").strip():
         from engine.prompt_markup import prompt_xml_block
 
         social_map_block = prompt_xml_block("social_map", social_map, trailing_newlines=2)
-        social_map_rule = (
-            f"- Enemies / <social_map>: marked enemies stay hostile; do not befriend {user_cn} "
-            "without support; do not attack allies unless betrayal is authored.\n"
-        )
 
     npc_blocks = []
     from engine.model_context import intent_text_limits, plan_context_pack
@@ -354,8 +349,7 @@ def build_decision_prompt(context, user_input):
 
         player_directive_block = (
             "<player_directive>\n"
-            "PRIORITY: Obey this out-of-character instruction when planning NPC beats. "
-            "It is not in-world dialogue.\n"
+            "Out-of-character player instruction for planning NPC beats this turn (not in-world dialogue):\n"
             f"{_esc_ooc(ooc_note)}\n"
             "</player_directive>\n\n"
         )
@@ -369,22 +363,16 @@ def build_decision_prompt(context, user_input):
         scene_block = prompt_xml_block("scene", scene_label, trailing_newlines=2)
 
     private_rule = (
-        '- A note under "Only this person knows" may shape that person\'s act only. '
-        "Do not give it to anyone else. To keep a fact private, encode concealment "
-        "in action/beat — do not quote the fact. To tell the player this turn, set "
-        "disclose to that fact's token (s1). Leave disclose null to keep it private.\n"
+        '- Private notes under "Only this person knows" guide that character alone. '
+        "Keep a secret private by leaving disclose null and encoding concealment in action/beat "
+        "(without quoting the fact); reveal it to the player by setting disclose to its token (e.g. s1).\n"
         if "Only this person knows" in npc_text
         else ""
     )
     combat_rule = (
-        "- Combat: damaged/energy-spent cast = tactical; Incapacitated = defeated (stop attacking them).\n"
+        "- Active combat: factor current injuries and energy into tactical choices; ignore incapacitated targets.\n"
         if str(combat_status_text or "").strip()
         else ""
-    )
-    directive_close = (
-        "Obey <player_directive>. Output ONLY the JSON object below:"
-        if ooc_note
-        else "Output ONLY the JSON object below:"
     )
     prompt = f"""{scene_block}{history_block}<user_action>
 {format_user_action_for_prompt(user_cn, user_input)}
@@ -400,11 +388,9 @@ def build_decision_prompt(context, user_input):
 
 {combat_status_text}
 
-[PLANNER CHECKLIST]
-{social_map_rule}{private_rule}{combat_rule}- Progression / anti-loop: advance the beat; do not repeat approach/closing-in or the same action from <recent_history>.
-- Every `actor_id` must be copied exactly from <acting_npcs>. At most one action per actor.
-- BEAT: one plain note (tone/subtext/stakes) for the narrator. No quoted lines. No dialogue/speech/line fields.
-- {directive_close}
+[TURN NOTES]
+{private_rule}{combat_rule}- Advance the beat cleanly rather than repeating the previous action from <recent_history>.
+- Output ONLY the JSON object matching this shape:
   {json_template}
 """
     from engine.model_context import fit_task_user_prompt

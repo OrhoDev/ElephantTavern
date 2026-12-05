@@ -17,7 +17,7 @@ from engine.studio.studio_analyst import (
 def test_coerce_world_draft_from_nested_object():
     parsed = {
         "world_draft": {
-            "intro_message": "Welcome to Toronto.",
+            "intro_message": "Welcome to Ashfall Crossing.",
             "system_directive": "Simulate arcade combat.",
             "narrator_style": "Snappy comic-book kinetic.",
             "forbidden_words": ["magic", "mana"],
@@ -38,7 +38,7 @@ def test_coerce_world_draft_from_nested_object():
         }
     }
     draft = _coerce_world_draft(parsed)
-    assert draft["intro_message"] == "Welcome to Toronto."
+    assert draft["intro_message"] == "Welcome to Ashfall Crossing."
     assert draft["system_directive"] == "Simulate arcade combat."
     assert draft["terminology"]["energy"] == "Willpower"
     assert draft["forbidden_words"] == ["magic", "mana"]
@@ -48,8 +48,8 @@ def test_coerce_world_draft_from_nested_object():
 def test_coerce_lore_sections_keeps_preset_keys_only():
     parsed = {
         "lore_sections": [
-            {"key": "setting", "text": "Toronto mid-2000s."},
-            {"key": "factions", "text": "The League and the bands."},
+            {"key": "setting", "text": "A toll road under falling ash."},
+            {"key": "factions", "text": "The Guild and the Free Company."},
             {"key": "custom_psyche", "text": "Psychological manipulation."},
         ]
     }
@@ -472,49 +472,49 @@ def test_run_world_analyst_uses_seed_fallback_when_llm_unparseable(monkeypatch):
     assert out["lore_sections"][0]["key"] == "setting"
 
 
-SCOTT_PILGRIM_MOCK_JSON = {
+ASHFALL_MOCK_JSON = {
     "world_draft": {
-        "suggested_world_name": "Toronto Arcade",
-        "intro_message": "Welcome to Toronto - where indie rock and boss fights share the same slushy streets.",
-        "system_directive": "Simulate video-game-logic combat with visible stats, non-lethal defeats, coin drops, and emotional power-ups.",
-        "narrator_style": "Snappy, comic-book kinetic with arcade SFX and dry humor.",
+        "suggested_world_name": "Ashfall Crossing",
+        "intro_message": "Ash drifts over the Crossing Gate. The night bell has not rung.",
+        "system_directive": "Simulate the toll road, the Guild ledger, and visible stamina costs.",
+        "narrator_style": "Dry, concrete, and short.",
         "forbidden_words": ["magic", "mana", "spellcasting"],
         "terminology": {
-            "magic_system": "Video Game Physics",
-            "ultimate_move": "Special Attack",
-            "energy": "Willpower",
+            "magic_system": "Ash Rites",
+            "ultimate_move": "Ember Lance",
+            "energy": "Stamina",
         },
         "mechanics": True,
         "lore": True,
         "system_math": {
             "health_stat": "HP",
-            "energy_stat": "Willpower",
+            "energy_stat": "Stamina",
             "ability_tiers": [
                 {"name": "Basic Move", "triggers": ["strike", "block"], "cost": 5, "cooldown": 0},
-                {"name": "Special Attack", "triggers": ["glowing sword", "The Glow"], "cost": 40, "cooldown": 3},
+                {"name": "Ember Lance", "triggers": ["ember lance", "salt strike"], "cost": 15, "cooldown": 1},
             ],
         },
     },
     "lore_sections": [
-        {"key": "setting", "text": "Mid-2000s Toronto indie scene."},
-        {"key": "factions", "text": "Sex Bob-omb, Clash at Demonhead, League of Evil Exes."},
-        {"key": "physics_and_combat", "text": "Combat drops Canadian coins; defeats are non-lethal."},
-        {"key": "locations", "text": "Mapleview Mall and the Chaos Theatre."},
+        {"key": "setting", "text": "A toll road under falling ash."},
+        {"key": "factions", "text": "The Guild keeps the gate. The Free Company runs the rim trains."},
+        {"key": "physics_and_combat", "text": "Strikes spend stamina. Defeats leave people breathing."},
+        {"key": "locations", "text": "Crossing Gate and Ember Market."},
     ],
     "suggested_schema_fields": [
         {"name": "level", "type": "number", "values": []},
-        {"name": "band_affiliation", "type": "text", "values": []},
+        {"name": "company_affiliation", "type": "text", "values": []},
     ],
-    "suggested_techniques": [{"name": "The Glow", "description": "Locks target in apathy."}],
-    "suggested_items": [{"name": "Canadian Coin", "description": "Dropped after defeats."}],
+    "suggested_techniques": [{"name": "Ember Lance", "description": "A short ash-rite strike."}],
+    "suggested_items": [{"name": "Ember Salt", "description": "A pinch of gray salt."}],
 }
 
 
-def test_scott_pilgrim_mock_coerces_full_package():
-    draft = _coerce_world_draft(SCOTT_PILGRIM_MOCK_JSON)
-    sections = _coerce_lore_sections(SCOTT_PILGRIM_MOCK_JSON)
-    assert draft["terminology"]["magic_system"] == "Video Game Physics"
-    assert draft["suggested_world_name"] == "Toronto Arcade"
+def test_ashfall_mock_coerces_full_package():
+    draft = _coerce_world_draft(ASHFALL_MOCK_JSON)
+    sections = _coerce_lore_sections(ASHFALL_MOCK_JSON)
+    assert draft["terminology"]["magic_system"] == "Ash Rites"
+    assert draft["suggested_world_name"] == "Ashfall Crossing"
     assert "magic" in draft["forbidden_words"]
     assert len(draft["system_math"]["ability_tiers"]) == 2
     # `locations` is structured data (locations.json), never a prose lore section.
@@ -666,11 +666,11 @@ def test_run_world_analyst_uses_mock_llm(monkeypatch):
     monkeypatch.setattr("engine.studio.studio_analyst.resolve_studio_tier", lambda _=None: "A")
     monkeypatch.setattr(
         "engine.studio.studio_analyst._ask_architect",
-        lambda *_a, **_k: __import__("json").dumps(SCOTT_PILGRIM_MOCK_JSON),
+        lambda *_a, **_k: __import__("json").dumps(ASHFALL_MOCK_JSON),
     )
-    out = run_world_analyst("Toronto mid-2000s prose…", "test_world")
-    assert out["world_draft"]["terminology"]["energy"] == "Willpower"
+    out = run_world_analyst("Ash on the gate road.", "test_world")
+    assert out["world_draft"]["terminology"]["energy"] == "Stamina"
     # 4 mock sections in, minus `locations` (structured elsewhere).
     assert len(out["lore_sections"]) >= 3
     assert out["suggested_schema_fields"][0]["name"] == "level"
-    assert out["suggested_items"][0]["name"] == "Canadian Coin"
+    assert out["suggested_items"][0]["name"] == "Ember Salt"

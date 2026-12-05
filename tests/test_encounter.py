@@ -45,8 +45,8 @@ class _SM:
 
 def _context(scene="gatehouse", **overrides):
     ctx = {
-        "characters": [{"name": "Jack Doyle", "type": "persona", "state": {}}],
-        "user_character": "Jack Doyle",
+        "characters": [{"name": "Jordan Reed", "type": "persona", "state": {}}],
+        "user_character": "Jordan Reed",
         "scene": scene,
         "turn_count": 12,
         "systems": {"encounters": True},
@@ -62,7 +62,7 @@ def test_occupancy_brings_in_the_authored_local_on_arrival():
 
     assert outcome["applied"] is True
     assert outcome["names"] == ["Tollkeep Vane"]
-    assert [c["name"] for c in ctx["characters"]] == ["Jack Doyle", "Tollkeep Vane"]
+    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed", "Tollkeep Vane"]
     assert ctx["pending_encounter"]["names"] == ["Tollkeep Vane"]
     assert "Tollkeep Vane" in pending_encounter_directive(ctx)
 
@@ -163,7 +163,7 @@ def test_world_cast_can_arrive_without_home_match():
     cold_default = try_schedule_encounter(ctx)
     assert cold_default["applied"] is False
     assert cold_default["reason"] in {"chance_miss", "empty_pool"}
-    assert [c["name"] for c in ctx["characters"]] == ["Jack Doyle"]
+    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed"]
 
     ctx.pop("_encounter_last_location", None)
     sm.characters["wanderer_sel"]["encounter_chance"] = 1.0
@@ -175,7 +175,7 @@ def test_world_cast_can_arrive_without_home_match():
     # Explicit zero still blocks barge-in.
     for key in list(sm.characters.keys()):
         sm.characters[key]["encounter_chance"] = 0.0
-    ctx["characters"] = [{"name": "Jack Doyle", "type": "persona", "state": {}}]
+    ctx["characters"] = [{"name": "Jordan Reed", "type": "persona", "state": {}}]
     ctx.pop("_encounter_last_location", None)
     ctx["scene"] = "Empty Lot"
     ctx["turn_count"] = 40
@@ -219,7 +219,7 @@ def test_force_encounter_ignores_cooldown_and_allows_barge_in():
 
     # Off-home venue still forces world cast (home/work are not arrival gates).
     ctx["scene"] = "Salt Pier"
-    ctx["characters"] = [c for c in ctx["characters"] if c["name"] == "Jack Doyle"]
+    ctx["characters"] = [c for c in ctx["characters"] if c["name"] == "Jordan Reed"]
     ctx["state_manager"].characters["wanderer_sel"]["encounter_chance"] = 1.0
     forced_pier = force_encounter(ctx)
     assert forced_pier["applied"] is True
@@ -232,7 +232,7 @@ def test_arrival_reaches_the_narrator_prompt():
 
     ctx = create_context(
         state_manager=StateManager(world_name="standalone"),
-        characters=[{"name": "Kim", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
+        characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
         user_character="jack",
         scene="Apartment",
         mode="api",
@@ -241,8 +241,8 @@ def test_arrival_reaches_the_narrator_prompt():
 
     prompt = build_prompt(ctx, "I look around.")
     assert "<encounter>" in prompt
-    assert "Tollkeep Vane is now present at Apartment" in prompt
-    assert "0b. ENCOUNTER" in prompt
+    assert "Arrival already underway: Tollkeep Vane is now present at Apartment" in prompt
+    assert "0b. ENCOUNTER" not in prompt
 
     clear_pending_encounter(ctx)
     assert "<encounter>" not in build_prompt(ctx, "I look around.")
@@ -298,7 +298,7 @@ class _HouseSM(_SM):
         self.characters = {
             "kim": {
                 "character_id": "kim",
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "location": "Living Room",
                 "state": {"stats": {"hp": 50, "max_hp": 50}},
             },
@@ -314,10 +314,10 @@ def _house_context(scene="Kitchen", **overrides):
 
 def test_child_room_occupant_counts_at_the_parent():
     ctx = _house_context(scene="The Apartment")
-    assert find_occupants(ctx) == [("kim", "Kim Pine")]
+    assert find_occupants(ctx) == [("kim", "Ren Carver")]
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
-    assert outcome["names"] == ["Kim Pine"]
+    assert outcome["names"] == ["Ren Carver"]
 
 
 def test_parent_occupant_counts_inside_a_child_room():
@@ -325,7 +325,7 @@ def test_parent_occupant_counts_inside_a_child_room():
     sm.characters["kim"]["location"] = "The Apartment"
     ctx = _house_context(scene="Kitchen")
     ctx["state_manager"] = sm
-    assert find_occupants(ctx) == [("kim", "Kim Pine")]
+    assert find_occupants(ctx) == [("kim", "Ren Carver")]
 
 
 def test_sibling_room_move_is_not_an_arrival():
@@ -335,7 +335,7 @@ def test_sibling_room_move_is_not_an_arrival():
     clear_pending_encounter(ctx)
 
     ctx["scene"] = "Living Room"
-    ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Kim Pine"]
+    ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Ren Carver"]
     again = try_schedule_encounter(ctx)
     assert again["applied"] is False
     assert again["reason"] == "same_site"
@@ -348,7 +348,7 @@ def test_leaving_the_building_is_a_new_site():
     clear_pending_encounter(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
-    ctx["characters"] = [{"name": "Jack Doyle", "type": "persona", "state": {}}]
+    ctx["characters"] = [{"name": "Jordan Reed", "type": "persona", "state": {}}]
     ctx["state_manager"].characters["kim"]["encounter_chance"] = 0.0
     ctx["state_manager"].characters["vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
@@ -358,13 +358,13 @@ def test_leaving_the_building_is_a_new_site():
 
 def test_trek_to_hospital_drops_apartment_local():
     from engine.presence import drop_locals_before_site_transfer
-    from engine.location import apply_explicit_location_move
+    from engine.location import commit_scene_move
 
     ctx = _house_context(scene="Kitchen")
     ctx["characters"] = [
-        {"name": "Jack Doyle", "type": "persona", "state": {}},
+        {"name": "Jordan Reed", "type": "persona", "state": {}},
         {
-            "name": "Kim Pine",
+            "name": "Ren Carver",
             "character_id": "kim",
             "location": {"current": "Kitchen"},
         },
@@ -376,26 +376,23 @@ def test_trek_to_hospital_drops_apartment_local():
     )
     departed = drop_locals_before_site_transfer(ctx, user_input=prose, narration="")
     assert departed == []
-    loc = apply_explicit_location_move(ctx, user_input=prose, narration="")
+    assert ctx["scene"] == "Kitchen"
+    loc = commit_scene_move(ctx, "Hospital")
     assert loc and loc["label"] == "Hospital"
     present = [c["name"] for c in ctx["characters"]]
-    assert "Kim Pine" in present
-    assert "Jack Doyle" in present
+    assert "Ren Carver" in present
+    assert "Jordan Reed" in present
     ctx["turn_count"] = 30
     outcome = try_schedule_encounter(ctx)
     assert outcome["reason"] != "same_site"
 
 
 def test_enter_unauthored_diner_is_not_same_site():
-    from engine.location import apply_explicit_location_move
+    from engine.location import commit_scene_move
 
-    ctx = _context(scene="Jack and Kim's apartment")
+    ctx = _context(scene="Jordan and Ren's apartment")
     try_schedule_encounter(ctx)
-    loc = apply_explicit_location_move(
-        ctx,
-        user_input="*Kim and I enter the burger joint.*",
-        narration="",
-    )
+    loc = commit_scene_move(ctx, "Burger joint")
     assert loc and loc["label"] == "Burger joint"
     ctx["turn_count"] = 20
     outcome = try_schedule_encounter(ctx)
@@ -405,15 +402,16 @@ def test_enter_unauthored_diner_is_not_same_site():
 
 
 def test_bathroom_inside_session_diner_is_same_site():
-    from engine.location import apply_explicit_location_move
+    from engine.location import commit_scene_move
+    from engine.location.narrator_scene import apply_narrator_scene_update
 
-    ctx = _context(scene="Jack and Kim's apartment")
+    ctx = _context(scene="Jordan and Ren's apartment")
     try_schedule_encounter(ctx)
-    apply_explicit_location_move(ctx, user_input="*We enter the burger joint.*", narration="")
+    commit_scene_move(ctx, "Burger joint")
     ctx["turn_count"] = 20
     try_schedule_encounter(ctx)
-    loc = apply_explicit_location_move(ctx, user_input="*I go to the bathroom.*", narration="")
-    assert loc is None
+    loc = apply_narrator_scene_update(ctx, label="Bathroom", diagnostics={})
+    assert loc and loc.get("skipped")
     ctx["turn_count"] = 21
     outcome = try_schedule_encounter(ctx)
     assert ctx["scene"] == "Burger joint"
@@ -427,9 +425,9 @@ _CAFE = {
         "location": "Second Cup",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
-    "kim_pine": {
-        "character_id": "kim_pine",
-        "name": "Kim Pine",
+    "ren_carver": {
+        "character_id": "ren_carver",
+        "name": "Ren Carver",
         "location": "Apartment",
         # Companion in cafe fixtures — do not barge into Gatehouse rolls.
         "encounter_chance": 0.0,
@@ -457,8 +455,8 @@ class _CafeSM(_SM):
 
 
 def _cafe_context(scene="Second Cup", **overrides):
-    jack = {"name": "Jack Doyle", "type": "persona", "state": {}}
-    kim = copy.deepcopy(_CAFE["kim_pine"])
+    jack = {"name": "Jordan Reed", "type": "persona", "state": {}}
+    kim = copy.deepcopy(_CAFE["ren_carver"])
     ctx = _context(scene=scene, **overrides)
     ctx["state_manager"] = _CafeSM()
     ctx["characters"] = [jack, kim]
@@ -474,8 +472,8 @@ def test_site_change_drops_authored_locals_of_old_site():
     assert "Cafe Clerk" in names
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
-    assert "Jack Doyle" in present
-    assert "Kim Pine" in present
+    assert "Jordan Reed" in present
+    assert "Ren Carver" in present
 
 
 def test_site_change_keeps_companion_not_injected_at_old_site():
@@ -484,12 +482,12 @@ def test_site_change_keeps_companion_not_injected_at_old_site():
 
     ctx = _cafe_context(scene="Parking lot")
     ctx["characters"] = [
-        {"name": "Jack Doyle", "type": "persona", "state": {}},
-        copy.deepcopy(_CAFE["kim_pine"]),
+        {"name": "Jordan Reed", "type": "persona", "state": {}},
+        copy.deepcopy(_CAFE["ren_carver"]),
     ]
     names = drop_old_site_occupants(ctx, "Apartment")
     assert names == []
-    assert "Kim Pine" in [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in [c["name"] for c in ctx["characters"]]
 
 
 def test_player_head_out_without_site_change_keeps_cast():
@@ -497,17 +495,17 @@ def test_player_head_out_without_site_change_keeps_cast():
 
     ctx = _cafe_context(scene="Practice room")
     ctx["characters"] = [
-        {"name": "Jack Doyle", "type": "persona", "state": {}},
-        {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
-        {"name": "Stephen Stills", "character_id": "stephen_stills", "state": {}},
+        {"name": "Jordan Reed", "type": "persona", "state": {}},
+        {"name": "Ren Carver", "character_id": "ren_carver", "state": {}},
+        {"name": "Toll Clerk", "character_id": "toll_clerk", "state": {}},
     ]
     ui = '*With that, I grab my parka and head out.*\n"I\'ll call you when I find him, man."'
-    dropped = drop_locals_before_site_transfer(ctx, user_input=ui, narration="Kim stays behind.")
+    dropped = drop_locals_before_site_transfer(ctx, user_input=ui, narration="Ren stays behind.")
     assert dropped == []
     assert [c["name"] for c in ctx["characters"]] == [
-        "Jack Doyle",
-        "Kim Pine",
-        "Stephen Stills",
+        "Jordan Reed",
+        "Ren Carver",
+        "Toll Clerk",
     ]
 
 
@@ -519,16 +517,16 @@ def test_site_change_keeps_companion_not_authored_at_old_site():
     outcome = try_schedule_encounter(ctx)
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
-    assert "Kim Pine" in present
-    assert "Jack Doyle" in present
+    assert "Ren Carver" in present
+    assert "Jordan Reed" in present
     assert "Cafe Clerk" in (outcome.get("departed") or [])
 
 
 def test_same_site_room_move_does_not_despawn():
     ctx = _cafe_context(scene="Kitchen")
     ctx["characters"] = [
-        {"name": "Jack Doyle", "type": "persona", "state": {}},
-        copy.deepcopy(_CAFE["kim_pine"]),
+        {"name": "Jordan Reed", "type": "persona", "state": {}},
+        copy.deepcopy(_CAFE["ren_carver"]),
     ]
     first = try_schedule_encounter(ctx)
     assert first["reason"] in {"occupancy", "empty_pool", "chance_miss", "same_site"} or first.get("applied")
@@ -536,7 +534,7 @@ def test_same_site_room_move_does_not_despawn():
     ctx["scene"] = "Living Room"
     again = try_schedule_encounter(ctx)
     assert again["reason"] == "same_site"
-    assert "Kim Pine" in [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in [c["name"] for c in ctx["characters"]]
     assert "departed" not in again
 
 
@@ -547,7 +545,7 @@ def test_player_never_dropped_on_site_change():
     ctx["scene"] = "Apartment"
     try_schedule_encounter(ctx)
     present = [c["name"] for c in ctx["characters"]]
-    assert present[0] == "Jack Doyle"
+    assert present[0] == "Jordan Reed"
     assert "Cafe Clerk" not in present
 
 
@@ -579,7 +577,7 @@ def test_combat_blocks_inject_but_still_drops_old_locals():
     assert blocked["reason"] == "combat_active"
     assert "Cafe Clerk" in (blocked.get("departed") or [])
     assert "Cafe Clerk" not in [c["name"] for c in ctx["characters"]]
-    assert "Kim Pine" in [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in [c["name"] for c in ctx["characters"]]
     assert ctx.get("_encounter_last_location") == last_seen
 
 
@@ -594,29 +592,27 @@ def test_depart_then_arrive_new_site_occupants():
     outcome = try_schedule_encounter(ctx)
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
-    assert "Kim Pine" in present
+    assert "Ren Carver" in present
     assert outcome["applied"] is True
     assert outcome["names"] == ["Tollkeep Vane"]
     assert "Tollkeep Vane" in present
 
 
-def test_drop_before_stamp_uses_authored_home_not_live_location():
+def test_player_line_does_not_drop_the_clerk_before_a_commit():
     from engine.presence import drop_locals_before_site_transfer
-    from engine.location import apply_explicit_location_move
+    from engine.location import commit_scene_move
 
     ctx = _cafe_context()
     try_schedule_encounter(ctx)
     departed = drop_locals_before_site_transfer(
-        ctx, user_input="*Kim and I walk back to the apartment.*", narration=""
+        ctx, user_input="*Ren and I walk back to the apartment.*", narration=""
     )
-    assert "Cafe Clerk" in departed
-    loc = apply_explicit_location_move(
-        ctx, user_input="*Kim and I walk back to the apartment.*", narration=""
-    )
-    assert loc and loc["label"]
+    assert departed == []
+    assert "Cafe Clerk" in [c["name"] for c in ctx["characters"]]
+    loc = commit_scene_move(ctx, "Apartment")
+    assert loc and loc["label"] == "Apartment"
     present = [c["name"] for c in ctx["characters"]]
-    assert "Cafe Clerk" not in present
-    assert "Kim Pine" in present
+    assert "Ren Carver" in present
 
 
 def test_encounter_max_arrivals_from_systems():

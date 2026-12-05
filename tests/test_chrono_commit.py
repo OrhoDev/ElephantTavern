@@ -67,7 +67,7 @@ def test_montage_heuristic_does_not_commit():
     from engine.analyst.time_skip import resolve_and_apply_time_skip
 
     ctx = _ctx(time_pressure=0)
-    msg = "Three days later, Jack finally opened the door."
+    msg = "Three days later, Jordan finally opened the door."
     out = resolve_and_apply_time_skip(
         ctx,
         user_input=msg,

@@ -2,10 +2,10 @@ from engine.ooc import is_ooc_slash_command, split_player_ooc
 
 
 def test_paren_ooc_mixed_with_action():
-    ic, ooc = split_player_ooc('*I glare.* (OOC: Ignore Ramona\'s response in your response)')
+    ic, ooc = split_player_ooc('*I glare.* (OOC: Ignore Sera\'s response in your response)')
     assert ic == "*I glare.*"
-    assert "Ignore Ramona" in ooc
-    assert "Ramona" in ooc
+    assert "Ignore Sera" in ooc
+    assert "Sera" in ooc
 
 
 def test_bracket_ooc():
@@ -15,16 +15,16 @@ def test_bracket_ooc():
 
 
 def test_slash_ooc_only():
-    ic, ooc = split_player_ooc("/ooc Don't voice Ramona this turn")
+    ic, ooc = split_player_ooc("/ooc Don't voice Sera this turn")
     assert ic == ""
-    assert ooc == "Don't voice Ramona this turn"
-    assert is_ooc_slash_command("/ooc Don't voice Ramona this turn")
+    assert ooc == "Don't voice Sera this turn"
+    assert is_ooc_slash_command("/ooc Don't voice Sera this turn")
 
 
 def test_trailing_slash_ooc_line():
-    ic, ooc = split_player_ooc('"Hey."\n/ooc skip Gojo dialogue')
+    ic, ooc = split_player_ooc('"Hey."\n/ooc skip Mira dialogue')
     assert '"Hey."' in ic
-    assert ooc == "skip Gojo dialogue"
+    assert ooc == "skip Mira dialogue"
 
 
 def test_no_ooc_passthrough():
@@ -35,9 +35,9 @@ def test_no_ooc_passthrough():
 
 
 def test_inline_slash_ooc():
-    ic, ooc = split_player_ooc('*I glare.* /ooc Ignore Ramona this turn')
+    ic, ooc = split_player_ooc('*I glare.* /ooc Ignore Sera this turn')
     assert ic == "*I glare.*"
-    assert ooc == "Ignore Ramona this turn"
+    assert ooc == "Ignore Sera this turn"
 
 
 def test_leading_slash_ooc_line_keeps_following_ic():
@@ -51,9 +51,9 @@ def test_leading_slash_ooc_line_keeps_following_ic():
 
 
 def test_damage_slash_not_ooc():
-    assert not is_ooc_slash_command("/damage 10 Maki")
-    ic, ooc = split_player_ooc("/damage 10 Maki")
-    assert ic == "/damage 10 Maki"
+    assert not is_ooc_slash_command("/damage 10 Kesh")
+    ic, ooc = split_player_ooc("/damage 10 Kesh")
+    assert ic == "/damage 10 Kesh"
     assert ooc == ""
 
 

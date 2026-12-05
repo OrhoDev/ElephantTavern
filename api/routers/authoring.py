@@ -63,8 +63,8 @@ class AuthoringTechniquesBody(BaseModel):
 @router.post("/authoring/create-world")
 def authoring_create_world(body: AuthoringCreateWorld):
     """
-    Create worlds/<slug>/ with config.json, world.json, empty characters/techniques,
-    and starter examples.json. Pure JSON - no LLM.
+    Create worlds/<slug>/ with config.json, world.json, and empty characters/techniques.
+    Pure JSON - no LLM.
     """
     slug = _validate_world_slug(body.world_slug)
     root = os.path.join(str(_PROJECT_ROOT), "worlds", slug)

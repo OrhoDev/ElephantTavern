@@ -47,7 +47,7 @@ def test_opening_message_splits_quotes_and_strips_orphan_asterisks():
     from engine.message_format import opening_message_to_panels
 
     blob = (
-        "*Retsu Kaioh was angry.\n"
+        "*Guild Officer Kesh was angry.\n"
         "\n"
         "silent seething rage\n"
         "\n"
@@ -69,7 +69,7 @@ def test_opening_message_splits_quotes_and_strips_orphan_asterisks():
     ]
     assert all(p.get("speaker") == "Retsu" for p in dialogues)
     joined_narration = " ".join(p["text"] for p in narrations)
-    assert "Retsu Kaioh was angry." in joined_narration
+    assert "Guild Officer Kesh was angry." in joined_narration
     assert "silent seething rage" in joined_narration
     assert "Retsu begins" in joined_narration
     assert all("I've got something" not in (p.get("text") or "") for p in narrations)

@@ -13,7 +13,7 @@ from engine.vitals_apply import (
 
 def _char(hp=100, max_hp=100, ce=50):
     return {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "state": {
             "stats": {"hp": hp, "max_hp": max_hp, "ce": ce, "max_energy": 100},
             "conditions": [],
@@ -64,7 +64,7 @@ def test_apply_vitals_delta_damage_and_incapacitation():
     changed, kinds = apply_vitals_delta(
         ch,
         {
-            "entity": "Maki Zenin",
+            "entity": "Guild Officer Kesh",
             "impact_severity": "medium",
             "ce_delta": 0,
             "condition_applied": "none",
@@ -83,7 +83,7 @@ def test_apply_vitals_delta_fatal_defeated():
     ch = _char(hp=10)
     apply_vitals_delta(
         ch,
-        {"entity": "Maki", "impact_severity": "fatal", "ce_delta": 0},
+        {"entity": "Kesh", "impact_severity": "fatal", "ce_delta": 0},
         {},
     )
     assert ch["state"]["stats"]["hp"] == 0
@@ -98,7 +98,7 @@ def test_apply_vitals_delta_condition_add_remove():
     changed, kinds = apply_vitals_delta(
         ch,
         {
-            "entity": "Maki",
+            "entity": "Kesh",
             "impact_severity": "none",
             "ce_delta": 0,
             "condition_applied": "bleeding",
@@ -119,7 +119,7 @@ def test_unauthored_condition_is_dropped():
     """An invented affliction must not become a label with no mechanics."""
     ch = _char()
     delta = {
-        "entity": "Maki",
+        "entity": "Kesh",
         "impact_severity": "none",
         "ce_delta": 0,
         "condition_applied": "hexed by the moon",

@@ -49,7 +49,7 @@ def test_pending_turn_shifts_history_window_back_one():
         "history": hist,
         "_pending_turn": {
             "user_input": "You're leaving?",
-            "narration": "Ramona grabs her bag.",
+            "narration": "Sera grabs her bag.",
             "turn_number": 8,
         },
     }
@@ -76,7 +76,7 @@ def test_offscene_relations_capped_at_twelve_lines():
         )
     ctx = {
         "memory_session_id": sid,
-        "characters": [{"name": "Jack", "character_id": "jack", "state": {}}],
+        "characters": [{"name": "Jordan", "character_id": "jack", "state": {}}],
         "scene": "Elsewhere",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }

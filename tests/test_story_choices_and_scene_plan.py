@@ -42,7 +42,7 @@ def test_scene_plan_is_in_the_prompt_and_not_in_history():
     sm = StateManager(world_name="standalone")
     ctx = create_context(
         state_manager=sm,
-        characters=[{"name": "Kim", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
+        characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
         user_character="jack",
         scene="Apartment",
         mode="api",
@@ -51,7 +51,7 @@ def test_scene_plan_is_in_the_prompt_and_not_in_history():
         ingest_player_turn("Hello?"),
         ingest_narrator_turn("Cold air spills out."),
     ]
-    ctx["_scene_plan"] = "Kim wants the door shut. Do not invent a visitor."
+    ctx["_scene_plan"] = "Ren wants the door shut. Do not invent a visitor."
     prompt = build_prompt(ctx, "I grab a soda.")
     assert "<scene_plan>" in prompt
     assert "Do not invent a visitor." in prompt
@@ -80,7 +80,7 @@ def test_apply_scene_plan_rejects_a_table_from_quiet():
     ctx = {
         "systems": {"scene_plan": True},
         "scene": "Kitchen",
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "characters": [{"name": "Gideon", "present": True}],
         "history": [],
         "_turn_user_input": "Hello.",
@@ -101,10 +101,10 @@ def test_disabled_scene_plan_drops_a_stale_note():
 def test_scene_plan_source_names_the_live_scene():
     src = _plan_source({
         "scene": "Kitchen",
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "user_character": "jack",
         "characters": [
-            {"name": "Jack", "is_player": True},
+            {"name": "Jordan", "is_player": True},
             {"name": "Gideon", "present": True},
             {"name": "Liora", "present": False},
         ],

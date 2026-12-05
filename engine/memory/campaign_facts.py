@@ -59,7 +59,7 @@ def names_in_text(text: str, names: Sequence[str]) -> List[str]:
     """Roster hits in ``text``.
 
     A full name wins. A single name-part also counts when only one roster
-    entry owns that part, so "Scott" binds to Scott Pilgrim.
+    entry owns that part, so "Mira" binds to Mira Ashford.
     """
     blob = str(text or "")
     if not blob or not names:

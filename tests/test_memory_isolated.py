@@ -12,7 +12,7 @@ def _isolated_ctx(**extra):
     base = {
         "memory_isolated": True,
         "memory_session_id": "dm-sess-1",
-        "characters": [{"name": "Jack"}],
+        "characters": [{"name": "Jordan"}],
         "systems": {"memory": True},
         "sandbox_world_id": "dm_abc123abc123",
         "chat_mode": "character_dm",
@@ -47,7 +47,7 @@ def test_isolated_referenced_entities_uses_sandbox_index():
         state_manager=state,
         systems={"memory": True, "referenced_entities": True},
     )
-    block, meta = build_referenced_entities_block(ctx, "Jack walks in.")
+    block, meta = build_referenced_entities_block(ctx, "Jordan walks in.")
     assert meta.get("reason") != "memory_isolated"
     assert meta.get("enabled") is True
     assert block == ""
@@ -83,7 +83,7 @@ def test_run_init_injects_persona_bootstrap_once(monkeypatch):
     )
     monkeypatch.setattr(
         "engine.studio.library_manager.find_persona_by_id",
-        lambda pid: {"character": {"name": "Jack Doyle", "background": "resident"}},
+        lambda pid: {"character": {"name": "Jordan Reed", "background": "resident"}},
     )
     monkeypatch.setattr(
         "engine.studio.world_authoring.ensure_standalone_world",
@@ -103,10 +103,10 @@ def test_run_init_injects_persona_bootstrap_once(monkeypatch):
     run_init_game(
         InitRequest(
             standalone=True,
-            persona_id="jack_doyle",
+            persona_id="jordan_reed",
             characters=[],
-            user_character="jack_doyle",
-            scene="Scott and Wallace's Apartment",
+            user_character="jordan_reed",
+            scene="Mira and Kesh's Apartment",
         )
     )
-    assert calls == ["Jack Doyle"]
+    assert calls == ["Jordan Reed"]

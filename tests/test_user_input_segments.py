@@ -96,7 +96,7 @@ def test_asterisk_prose_and_dialogue():
 
 def test_asterisk_spans_are_all_prose():
     segs = parse_user_input_segments(
-        '*I raise an eyebrow.* "Really?" *I ask, intrigued. She does know Scott the best, probably.*'
+        '*I raise an eyebrow.* "Really?" *I ask, intrigued. She does know Mira the best, probably.*'
     )
     assert segs[0]["type"] == "prose"
     assert segs[1]["type"] == "dialogue"
@@ -105,7 +105,7 @@ def test_asterisk_spans_are_all_prose():
 
 def test_internal_question_asterisks_are_prose():
     segs = parse_user_input_segments(
-        '*Is that Kim...standing up for me?*\n'
+        '*Is that Ren...standing up for me?*\n'
         '"You\'re leaving?"\n'
         "*That's a bit rude, given that they're the ones that invited us.*"
     )
@@ -133,9 +133,9 @@ def test_analyst_turn_message_tags_prose_not_raw_asterisks():
 
     msg = assemble_analyst_turn_message(
         "Joh",
-        '*Is that Kim?* "Hey."',
-        "Kim looks over.",
+        '*Is that Ren?* "Hey."',
+        "Ren looks over.",
         context={},
     )
-    assert "<player_prose>Is that Kim?</player_prose>" in msg
+    assert "<player_prose>Is that Ren?</player_prose>" in msg
     assert "<player_dialogue>Hey.</player_dialogue>" in msg

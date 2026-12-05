@@ -18,7 +18,7 @@ def test_dpr_unnamed_attack_leaves_combat_active_false_without_extract():
     tc = TurnContextState(
         user_input="I punch him in the jaw.",
         context={
-            "characters": [{"name": "Kim", "state": {}}],
+            "characters": [{"name": "Ren", "state": {}}],
             "combat_active": False,
         },
         diagnostics={},
@@ -48,7 +48,7 @@ def test_hostile_predicate_without_valence_does_not_derive_combat():
         {
             "type": "relation",
             "predicate": "hostile_toward",
-            "object": "Jack",
+            "object": "Jordan",
             "committed": True,
         }
     ]
@@ -57,7 +57,7 @@ def test_hostile_predicate_without_valence_does_not_derive_combat():
 
 def test_ese_apply_commits_combat_state_for_replay_path():
     ctx = {
-        "characters": [{"name": "Kim", "state": {}}],
+        "characters": [{"name": "Ren", "state": {}}],
         "combat_active": False,
         "turn_count": 3,
         "_dpr_mode": "social",
@@ -67,7 +67,7 @@ def test_ese_apply_commits_combat_state_for_replay_path():
             {
                 "type": "combat_state",
                 "combat_active": True,
-                "evidence": "Kim swung and connected.",
+                "evidence": "Ren swung and connected.",
                 "confidence": 0.92,
                 "committed": True,
             }

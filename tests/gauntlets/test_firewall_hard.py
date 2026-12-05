@@ -54,31 +54,31 @@ def test_authored_secret_body_never_enters_retrieval_prompt_or_client(fresh_db):
         {
             "id": "kitchen-stash",
             "body": SECRET_BODY,
-            "audiences": ["Kim Pine"],
+            "audiences": ["Ren Carver"],
         }
     ]
-    kim = char_by(ctx, "kim_pine")
+    kim = char_by(ctx, "ren_carver")
     kim["secrets"] = list(sm.secrets)
     sid = ensure_memory_event_id(ctx)
     log_event(
         sid,
         2,
         "turn",
-        "Kim Pine bought Ethiopian blend and sat in the apartment kitchen.",
-        witnesses=["Kim Pine", "Jack Doyle"],
+        "Ren Carver bought Ethiopian blend and sat in the apartment kitchen.",
+        witnesses=["Ren Carver", "Jordan Reed"],
     )
 
     with offline_embeddings(), stub_semantic_ranks([]):
         hits = retrieve_memory_context(
-            "Kim kitchen Ethiopian blend",
+            "Ren kitchen Ethiopian blend",
             session_id=sid,
             include_graph=False,
             total_limit=8,
             limit_per_source=8,
-            scene_names=["Kim Pine", "Jack Doyle"],
+            scene_names=["Ren Carver", "Jordan Reed"],
             current_turn=6,
         )
-        prompt = build_prompt(ctx, "What is Kim hiding in the kitchen?")
+        prompt = build_prompt(ctx, "What is Ren hiding in the kitchen?")
         guarded = narrator_secret_lines(ctx)
 
     hit_blob = " ".join(str(h.get("content") or "") for h in hits)
@@ -217,7 +217,7 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
             remember_completed_request(request_id, result)
         return result, False
 
-    first, replayed_first = _once("/use Ember Lance", "Jack fires Ember Lance.")
+    first, replayed_first = _once("/use Ember Lance", "Jordan fires Ember Lance.")
     assert replayed_first is False
     assert "error" not in first
     jack = char_by(ctx, "jack")
@@ -225,7 +225,7 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
     assert energy_after == start_energy - 15
     events_after_first = count_turn_events(sid)
 
-    second, replayed_second = _once("/use Ember Lance", "Jack fires Ember Lance again.")
+    second, replayed_second = _once("/use Ember Lance", "Jordan fires Ember Lance again.")
     assert replayed_second is True
     assert second is first
     jack = char_by(ctx, "jack")

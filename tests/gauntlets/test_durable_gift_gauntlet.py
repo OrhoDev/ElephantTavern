@@ -13,7 +13,7 @@ from engine.state_manager import StateManager
 
 pytestmark = pytest.mark.gauntlet
 
-SWEATER_MILESTONE = "Jack bought Kim Pine a red sweater at the thrift shop."
+SWEATER_MILESTONE = "Jordan bought Ren Carver a red sweater at the thrift shop."
 KNOWLEDGE_KEY = "knowledge.favorite_sweater"
 
 
@@ -26,19 +26,19 @@ def _isolate_db(tmp_path, monkeypatch):
 def _kim_jack_context():
     sm = StateManager(world_name="standalone")
     jack = {
-        "name": "Jack Doyle",
-        "character_id": "jack_doyle",
+        "name": "Jordan Reed",
+        "character_id": "jordan_reed",
         "state": {"stats": {"hp": 40, "max_hp": 40}, "inventory": []},
     }
     kim = {
-        "name": "Kim Pine",
-        "character_id": "kim_pine",
+        "name": "Ren Carver",
+        "character_id": "ren_carver",
         "state": {"stats": {"hp": 40, "max_hp": 40}, "inventory": []},
     }
     ctx = create_context(
         state_manager=sm,
         characters=[jack, kim],
-        user_character="jack_doyle",
+        user_character="jordan_reed",
         scene="Thrift shop",
         mode="api",
     )
@@ -52,14 +52,14 @@ def test_gift_sweater_inventory_and_milestone_survive_sqlite(tmp_path, monkeypat
     _isolate_db(tmp_path, monkeypatch)
     ctx = _kim_jack_context()
     sid = ensure_memory_event_id(ctx)
-    create_entity("Kim Pine", "character", world_id="standalone")
+    create_entity("Ren Carver", "character", world_id="standalone")
 
     changes = [
         {
             "type": "attribute",
-            "entity": "Kim Pine",
+            "entity": "Ren Carver",
             "attribute": KNOWLEDGE_KEY,
-            "new_value": "red sweater from Jack (favorite)",
+            "new_value": "red sweater from Jordan (favorite)",
             "confidence": 0.92,
             "committed": True,
         },
@@ -87,7 +87,7 @@ def test_gift_sweater_inventory_and_milestone_survive_sqlite(tmp_path, monkeypat
     try:
         kim_eid = conn.execute(
             "SELECT id FROM entities WHERE name = ? AND type = 'character' LIMIT 1",
-            ("Kim Pine",),
+            ("Ren Carver",),
         ).fetchone()["id"]
         ms = conn.execute(
             "SELECT content FROM events WHERE session_id = ? AND type = 'milestone'",

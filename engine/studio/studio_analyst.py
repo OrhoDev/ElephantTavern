@@ -1464,9 +1464,9 @@ Rules:
 - People, robots that travel with someone, and other companions are suggested_characters, never suggested_items.
 - A description may only restate the page that is about that name. Do not borrow a place, person, or event from a different page. Do not mention prototypes, cut content, or what the player does.
 - lore_sections keys ONLY: {preset_keys}. Each sentence must be true of one page in the excerpt. Drop a section rather than stitch pages together.
-- suggested_techniques: name and description only when the page states them. Leave cost, root_concept, mechanism, output, limitation, and requirements empty unless that same page states them. Do not invent Stamina, a perk slot, or the word exploit.
-- intro_message, narrator_style, and system_directive: empty unless the source states that line in-world. Never describe yourself as an extractor or a world builder.
-- suggested_items are specific carried objects named in the source. Never emit hair, personality, a category, or a companion as an item.
+- suggested_techniques: fill name, description, cost, root_concept, mechanism, output, limitation, and requirements strictly from what that page explicitly states; leave unstated fields empty.
+- intro_message, narrator_style, and system_directive: fill only when the source states them in-world; otherwise leave empty.
+- suggested_items: concrete carried objects named in the source (keep people, companions, physical traits, and category labels out of items).
 - suggested_locations and suggested_characters are only people and places named in the source.
 '''
     for attempt in range(2):
@@ -1643,7 +1643,7 @@ Rules:
 - Write what logic requires. If the source names a power but not its cost, state the cost in that world's own terms. If a person is named with a manner, write their voice. If a city burns its dead, the lore can say fire is the burial rite. Leave a field empty when nothing in the source decides it.
 - Do not invent a second culture, a surprise villain, or a place that exists only to fill a list.
 - Cover the source. Every named place, person, power, and object that matters should appear, with the fields an author would fill for it.
-- When writing system_directive or narrator_style, follow PROSE CRAFT: no antithesis crutches, no deadpan-punchline coaching, no em-dash stacking.
+- When writing system_directive or narrator_style, follow PROSE CRAFT above so the narrator brief uses direct, positive craft language.
 - lore_sections: ONLY these keys: {preset_keys}. No other keys. Never use locations, items, character traits, appearance, or title notes as section keys — those belong in locations, items, and characters. Each text is 1–2 dense paragraphs. Forbidden words are only clichés that would break THIS source.
 - Do NOT return lore_chunks.
 - suggested_locations: every distinct place the source names that someone could travel to. Fill the description from the source and from what that place must be, given the rest.

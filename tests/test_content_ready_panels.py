@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 from engine.pipeline.turn_post_sync import build_turn_panels_from_narration
 
-ROSTER = [{"name": "Julie Powers"}, {"name": "Kim Pine"}]
+ROSTER = [{"name": "Lane Ash"}, {"name": "Ren Carver"}]
 
 SAMPLE_DOC = {
-    "narration": "Julie glares. [[D1:Julie Powers]]",
+    "narration": "Lane glares. [[D1:Lane Ash]]",
     "dialogue": [
-        {"id": "D1", "speaker": "Julie Powers", "text": "Leave."},
+        {"id": "D1", "speaker": "Lane Ash", "text": "Leave."},
     ],
 }
 
@@ -34,7 +34,7 @@ def test_content_ready_ndjson_shape_from_panels():
         context={"characters": ROSTER},
         narration_segments=None,
         narration_document=SAMPLE_DOC,
-        final_output="Julie glares.",
+        final_output="Lane glares.",
     )
     panels = build_turn_panels_from_narration(tc)
     payload = {

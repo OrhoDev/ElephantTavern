@@ -121,7 +121,7 @@ def test_sanitize_openai_compatible_schema_types_empty_properties_and_strips_pat
     assert empty["properties"]["flag"]["type"]
 
     narr = sanitize_openai_compatible_schema(
-        build_narration_schema([{"name": "Kim Pine"}], context={"scene": "Apartment"})
+        build_narration_schema([{"name": "Ren Carver"}], context={"scene": "Apartment"})
     )
     dialogue_id = narr["properties"]["dialogue"]["items"]["properties"]["id"]
     dialogue_text = narr["properties"]["dialogue"]["items"]["properties"]["text"]
@@ -284,10 +284,10 @@ def test_run_extractor_passes_json_schema():
         return '{"changes": []}', 0, 0, ""
 
     parsed = run_extractor(
-        "Kim listens.",
-        '{"Kim Pine": {"status.mood": "guarded"}}',
+        "Ren listens.",
+        '{"Ren Carver": {"status.mood": "guarded"}}',
         fake_ask,
-        roster=["Kim Pine"],
+        roster=["Ren Carver"],
         extraction_mode="social",
     )
     assert parsed == []
@@ -311,8 +311,8 @@ def test_run_bulk_validator_passes_json_schema():
         return '{"validations": [{"id": 0, "status": "clean", "reason": "ok"}]}', 0, 0, ""
 
     out = run_bulk_validator_detailed(
-        [(0, {"type": "attribute", "entity": "Kim", "attribute": "status.mood", "new_value": "irritated"})],
-        {"Kim": {"status.mood": "calm"}},
+        [(0, {"type": "attribute", "entity": "Ren", "attribute": "status.mood", "new_value": "irritated"})],
+        {"Ren": {"status.mood": "calm"}},
         fake_ask,
     )
     assert out[0]["status"] == "clean"

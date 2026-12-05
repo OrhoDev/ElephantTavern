@@ -16,7 +16,7 @@ describe('playRailHintsFromDiagnostics', () => {
 
     it('highlights cast when occupancy reports an arrival', () => {
         expect(playRailHintsFromDiagnostics({
-            turn_rail: [{ id: 'occupancy', ran: true, reason: 'arrived', detail: 'Kim Pine' }],
+            turn_rail: [{ id: 'occupancy', ran: true, reason: 'arrived', detail: 'Ren Carver' }],
         })).toEqual({
             diagnostics: true,
             cast: true,
@@ -46,15 +46,15 @@ describe('buildPlayTurnProof', () => {
         const proof = buildPlayTurnProof({
             analyst_pipeline: {
                 extractions: [
-                    { type: 'attribute', entity: 'Jack Doyle', attribute: 'inventory.sword', new_value: false, committed: true },
-                    { type: 'attribute', entity: 'Jack Doyle', attribute: 'location.current', new_value: 'Costco', committed: true },
+                    { type: 'attribute', entity: 'Jordan Reed', attribute: 'inventory.sword', new_value: false, committed: true },
+                    { type: 'attribute', entity: 'Jordan Reed', attribute: 'location.current', new_value: 'Crossing Gate', committed: true },
                     { type: 'combat_state', combat_active: false, committed: true },
                 ],
             },
         });
         expect(proof.changed).toEqual([
-            'Jack Doyle no longer has the Sword.',
-            'Jack Doyle is at Costco.',
+            'Jordan Reed no longer has the Sword.',
+            'Jordan Reed is at Crossing Gate.',
         ]);
     });
 
@@ -64,7 +64,7 @@ describe('buildPlayTurnProof', () => {
                 extractions: [
                     {
                         type: 'attribute',
-                        entity: 'Jack Doyle',
+                        entity: 'Jordan Reed',
                         attribute: 'inventory.peanut_butter_sandwich',
                         new_value: true,
                         committed: true,
@@ -73,7 +73,7 @@ describe('buildPlayTurnProof', () => {
             },
         });
         expect(proof.changed).toEqual([
-            'Jack Doyle now has the Peanut Butter Sandwich.',
+            'Jordan Reed now has the Peanut Butter Sandwich.',
         ]);
     });
 
@@ -81,9 +81,9 @@ describe('buildPlayTurnProof', () => {
         const proof = buildPlayTurnProof({
             analyst_pipeline: {
                 extractions: [
-                    { type: 'milestone', content: 'Kim despises The Clash at Demonhead.', committed: true },
-                    { type: 'vitals_delta', entity: 'Jack', impact_severity: 'light', committed: true },
-                    { type: 'relation', subject: 'Kim', predicate: 'annoyed_with', object: 'Jack', committed: true },
+                    { type: 'milestone', content: 'Ren despises the night bell.', committed: true },
+                    { type: 'vitals_delta', entity: 'Jordan', impact_severity: 'light', committed: true },
+                    { type: 'relation', subject: 'Ren', predicate: 'annoyed_with', object: 'Jordan', committed: true },
                 ],
             },
         });
@@ -94,7 +94,7 @@ describe('buildPlayTurnProof', () => {
 
     it('keeps location moves in proof data (composer receipt reads the same source)', () => {
         const proof = buildPlayTurnProof({
-            explicit_location_move: { label: 'Burger joint', previous: "Jack and Kim's apartment" },
+            explicit_location_move: { label: 'Burger joint', previous: "Jordan and Ren's apartment" },
         });
         expect(proof.changed).toEqual(['Now at Burger joint.']);
         expect(proof.remembered).toEqual([]);
@@ -109,8 +109,8 @@ describe('buildPlayTurnProof', () => {
                 deferred: true,
                 reason: 'queued_background',
                 extractions: [
-                    { type: 'relation', subject: 'Kim Pine', predicate: 'hostile toward', object: 'Jack Doyle', committed: true },
-                    { type: 'attribute', entity: 'Kim Pine', attribute: 'status.mood', new_value: 'irritated', committed: true },
+                    { type: 'relation', subject: 'Ren Carver', predicate: 'hostile toward', object: 'Jordan Reed', committed: true },
+                    { type: 'attribute', entity: 'Ren Carver', attribute: 'status.mood', new_value: 'irritated', committed: true },
                 ],
             },
         });
@@ -122,11 +122,11 @@ describe('buildPlayTurnProof', () => {
             memory_retrieval: {
                 bm25_hits: 1,
                 hit_count: 1,
-                hits: [{ turn_number: 14, snippet: "Kim Pine despises the band 'The Clash at Demonhead'." }],
+                hits: [{ turn_number: 14, snippet: "Ren Carver despises the band 'the night bell'." }],
             },
         });
         expect(proof.remembered).toEqual([
-            "From earlier (turn 14): Kim Pine despises the band 'The Clash at Demonhead'.",
+            "From earlier (turn 14): Ren Carver despises the band 'the night bell'.",
         ]);
     });
 
@@ -136,10 +136,10 @@ describe('buildPlayTurnProof', () => {
                 hit_count: 1,
                 hits: [{
                     turn_number: 4,
-                    snippet: '[With] [that], [Kim] and [Jack] spend the week',
+                    snippet: '[With] [that], [Ren] and [Jordan] spend the week',
                 }],
             },
-        }, { userInput: 'With that, Kim and Jack spend the week in quiet anticipation.' });
+        }, { userInput: 'With that, Ren and Jordan spend the week in quiet anticipation.' });
         expect(proof.remembered).toEqual([]);
     });
 
@@ -162,11 +162,11 @@ describe('buildTurnStateReceipt', () => {
     const inventoryAndRelation = {
         analyst_pipeline: {
             extractions: [
-                { type: 'attribute', entity: 'Jack Doyle', attribute: 'inventory.sword', new_value: true, committed: true },
-                { type: 'attribute', entity: 'Jack Doyle', attribute: 'inventory.knife', new_value: false, committed: true },
-                { type: 'relation', subject: 'Kim', predicate: 'annoyed_with', object: 'Jack', committed: true },
-                { type: 'vitals_delta', entity: 'Jack', impact_severity: 'light', committed: true },
-                { type: 'milestone', content: 'Kim despises The Clash at Demonhead.', committed: true },
+                { type: 'attribute', entity: 'Jordan Reed', attribute: 'inventory.sword', new_value: true, committed: true },
+                { type: 'attribute', entity: 'Jordan Reed', attribute: 'inventory.knife', new_value: false, committed: true },
+                { type: 'relation', subject: 'Ren', predicate: 'annoyed_with', object: 'Jordan', committed: true },
+                { type: 'vitals_delta', entity: 'Jordan', impact_severity: 'light', committed: true },
+                { type: 'milestone', content: 'Ren despises the night bell.', committed: true },
             ],
         },
         explicit_location_move: { label: 'Burger joint' },
@@ -176,26 +176,26 @@ describe('buildTurnStateReceipt', () => {
         const rows = buildTurnStateReceipt(inventoryAndRelation, { canUndo: true });
         expect(rows.map((r) => r.text)).toEqual([
             'Now at Burger joint.',
-            'Jack Doyle now has the Sword.',
-            'Jack Doyle no longer has the Knife.',
-            'Kim annoyed with Jack.',
-            'Jack took a light hit.',
-            'Kim despises The Clash at Demonhead.',
+            'Jordan Reed now has the Sword.',
+            'Jordan Reed no longer has the Knife.',
+            'Ren annoyed with Jordan.',
+            'Jordan took a light hit.',
+            'Ren despises the night bell.',
         ]);
     });
 
     it('offers Undo only for facts the revert route can clear', () => {
         const rows = buildTurnStateReceipt(inventoryAndRelation, { canUndo: true });
         const byText = Object.fromEntries(rows.map((r) => [r.text, r]));
-        expect(byText['Jack Doyle now has the Sword.'].canUndo).toBe(true);
-        expect(byText['Jack Doyle now has the Sword.'].revertBody).toEqual({
-            entity_name: 'Jack Doyle',
+        expect(byText['Jordan Reed now has the Sword.'].canUndo).toBe(true);
+        expect(byText['Jordan Reed now has the Sword.'].revertBody).toEqual({
+            entity_name: 'Jordan Reed',
             attribute: 'inventory.sword',
             extract_type: 'attribute',
         });
-        expect(byText['Jack Doyle no longer has the Knife.'].canUndo).toBe(false);
-        expect(byText['Kim annoyed with Jack.'].canUndo).toBe(true);
-        expect(byText['Jack took a light hit.'].canUndo).toBe(false);
+        expect(byText['Jordan Reed no longer has the Knife.'].canUndo).toBe(false);
+        expect(byText['Ren annoyed with Jordan.'].canUndo).toBe(true);
+        expect(byText['Jordan took a light hit.'].canUndo).toBe(false);
         expect(byText['Now at Burger joint.'].canUndo).toBe(false);
     });
 
@@ -210,7 +210,7 @@ describe('buildTurnStateReceipt', () => {
                 deferred: true,
                 reason: 'queued_background',
                 extractions: [
-                    { type: 'attribute', entity: 'Kim', attribute: 'status.mood', new_value: 'irritated', committed: true },
+                    { type: 'attribute', entity: 'Ren', attribute: 'status.mood', new_value: 'irritated', committed: true },
                 ],
             },
         }, { canUndo: true })).toEqual([]);
@@ -240,19 +240,19 @@ describe('buildAnalystRevertBody', () => {
     it('rejects falsy inventory removals and accepts gains', () => {
         expect(buildAnalystRevertBody({
             type: 'attribute',
-            entity: 'Jack',
+            entity: 'Jordan',
             attribute: 'inventory.sword',
             new_value: false,
             committed: true,
         })).toBeNull();
         expect(buildAnalystRevertBody({
             type: 'attribute',
-            entity: 'Jack',
+            entity: 'Jordan',
             attribute: 'inventory.sword',
             new_value: true,
             committed: true,
         })).toEqual({
-            entity_name: 'Jack',
+            entity_name: 'Jordan',
             attribute: 'inventory.sword',
             extract_type: 'attribute',
         });
@@ -274,7 +274,7 @@ describe('resolveTurnStateProof', () => {
             state_proof: {
                 analyst_pipeline: {
                     extractions: [
-                        { type: 'attribute', entity: 'Kim', attribute: 'status.mood', new_value: 'calm', committed: true },
+                        { type: 'attribute', entity: 'Ren', attribute: 'status.mood', new_value: 'calm', committed: true },
                     ],
                 },
             },

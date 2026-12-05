@@ -91,10 +91,10 @@ def format_social_stage_block(stage: Optional[Dict[str, Any]]) -> str:
     facts = [str(x).strip() for x in (stage.get("facts") or []) if str(x).strip()]
     if not facts:
         return ""
-    return "\n".join(facts)
+    return "Already true in this scene:\n" + "\n".join(facts)
 
 
 def social_stage_rule(stage: Optional[Dict[str, Any]]) -> str:
     if not format_social_stage_block(stage):
         return ""
-    return "0c. SOCIAL_STAGE: The lines in <social_stage> are already true.\n"
+    return "The facts in <social_stage> are already true.\n"

@@ -10,7 +10,7 @@ def _ctx():
     ctx = create_context(
         state_manager=sm,
         characters=[{
-            "name": "Kim Pine",
+            "name": "Ren Carver",
             "character_id": "kim",
             "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
         }],

@@ -90,7 +90,7 @@ describe('layoutBranchTimeline', () => {
             is_active: true,
             turn_count: 2,
             turns: [
-                { turn: 1, user: 'Kim, would you like to go to a restaurant' },
+                { turn: 1, user: 'Ren, would you like to go to a restaurant' },
                 { turn: 2, user: 'Nice. What time?' },
             ],
         }];

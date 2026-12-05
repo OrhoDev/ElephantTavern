@@ -61,7 +61,7 @@ describe('parseUserInputSegments (simple default)', () => {
     });
 
     it('keeps monologue in asterisks as prose', () => {
-        const segs = parseUserInputSegments('*Is that Kim standing up for me?*');
+        const segs = parseUserInputSegments('*Is that Ren standing up for me?*');
         expect(segs[0].type).toBe('prose');
     });
 

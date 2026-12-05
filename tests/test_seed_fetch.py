@@ -17,14 +17,14 @@ from engine.studio.seed_fetch import (
 
 def test_extract_seed_urls_strips_punctuation_and_dedupes():
     seed = (
-        "See https://en.wikipedia.org/wiki/Kim_Pine.\n"
-        "Also https://en.wikipedia.org/wiki/Kim_Pine and "
-        "https://scottpilgrim.fandom.com/wiki/Scott_Pilgrim!"
+        "See https://en.wikipedia.org/wiki/Ren_Carver.\n"
+        "Also https://en.wikipedia.org/wiki/Ren_Carver and "
+        "https://gate-lore.example/wiki/Ashfall_Crossing!"
     )
     urls = extract_seed_urls(seed)
     assert urls == [
-        "https://en.wikipedia.org/wiki/Kim_Pine",
-        "https://scottpilgrim.fandom.com/wiki/Scott_Pilgrim",
+        "https://en.wikipedia.org/wiki/Ren_Carver",
+        "https://gate-lore.example/wiki/Ashfall_Crossing",
     ]
 
 
@@ -66,8 +66,8 @@ def test_validate_fetch_url_accepts_https_public_host(monkeypatch):
         "engine.studio.seed_fetch.socket.getaddrinfo",
         lambda *_a, **_k: [(0, 0, 0, "", ("1.1.1.1", 443))],
     )
-    out = validate_fetch_url("https://en.wikipedia.org/wiki/Kim_Pine#Career")
-    assert out.startswith("https://en.wikipedia.org/wiki/Kim_Pine")
+    out = validate_fetch_url("https://en.wikipedia.org/wiki/Ren_Carver#Career")
+    assert out.startswith("https://en.wikipedia.org/wiki/Ren_Carver")
 
 
 def test_validate_fetch_url_rejects_loopback_even_if_dns_lies(monkeypatch):
@@ -80,24 +80,24 @@ def test_validate_fetch_url_rejects_loopback_even_if_dns_lies(monkeypatch):
 
 
 def test_mediawiki_target_wikipedia_and_fandom():
-    wp = mediawiki_target("https://en.wikipedia.org/wiki/Kim_Pine")
-    assert wp == ("https://en.wikipedia.org/w/api.php", "Kim_Pine")
-    fan = mediawiki_target("https://scottpilgrim.fandom.com/wiki/Scott_Pilgrim")
-    assert fan == ("https://scottpilgrim.fandom.com/api.php", "Scott_Pilgrim")
+    wp = mediawiki_target("https://en.wikipedia.org/wiki/Ren_Carver")
+    assert wp == ("https://en.wikipedia.org/w/api.php", "Ren_Carver")
+    fan = mediawiki_target("https://gate-lore.example/wiki/Ashfall_Crossing")
+    assert fan == ("https://gate-lore.example/api.php", "Ashfall_Crossing")
 
 
 def test_html_to_text_drops_scripts_and_prefers_article():
     html = """
-    <html><head><title>Kim Pine — Wiki</title>
+    <html><head><title>Ren Carver — Wiki</title>
     <script>alert(1)</script></head>
     <body>
     <nav>Menu</nav>
-    <article><p>Kim is the drummer.</p><p>She lives in Toronto.</p></article>
+    <article><p>Ren keeps the gate.</p><p>She lives at the crossing.</p></article>
     </body></html>
     """
     text, title = html_to_text(html)
-    assert title == "Kim Pine"
-    assert "drummer" in text
+    assert title == "Ren Carver"
+    assert "gate" in text
     assert "alert" not in text
     assert "Menu" not in text
 
@@ -127,11 +127,11 @@ def test_expand_seed_urls_replaces_link_with_extract(monkeypatch):
 
     def fake_get(url, **_kwargs):
         if "api.php" in url:
-            extract = "Kim Pine is the drummer of Sex Bob-omb. " * 20
+            extract = "Ren Carver keeps the gate ledger. " * 20
             body = json.dumps({
                 "query": {
                     "pages": [{
-                        "title": "Kim Pine",
+                        "title": "Ren Carver",
                         "extract": extract,
                     }]
                 }
@@ -140,10 +140,10 @@ def test_expand_seed_urls_replaces_link_with_extract(monkeypatch):
         raise AssertionError(f"unexpected url {url}")
 
     monkeypatch.setattr("engine.studio.seed_fetch.requests.get", fake_get)
-    out = expand_seed_urls("Notes.\nhttps://en.wikipedia.org/wiki/Kim_Pine\n")
+    out = expand_seed_urls("Notes.\nhttps://en.wikipedia.org/wiki/Ren_Carver\n")
     assert out["fetched_any"] is True
-    assert "https://en.wikipedia.org/wiki/Kim_Pine" not in out["seed"]
-    assert "Kim Pine is the drummer" in out["seed"]
+    assert "https://en.wikipedia.org/wiki/Ren_Carver" not in out["seed"]
+    assert "Ren Carver keeps the gate ledger" in out["seed"]
     assert "Notes." in out["seed"]
     assert out["char_limit"] == SEED_FETCH_MAX_CHARS
     assert out["fetches"][0]["ok"] is True
@@ -801,8 +801,8 @@ def test_normalize_crawl_url_strips_tracking(monkeypatch):
     from engine.studio.seed_fetch import normalize_crawl_url
 
     _public_dns(monkeypatch)
-    out = normalize_crawl_url("https://en.wikipedia.org/wiki/Kim_Pine/?utm_source=x&title=keep")
+    out = normalize_crawl_url("https://en.wikipedia.org/wiki/Ren_Carver/?utm_source=x&title=keep")
     assert "utm_source" not in out
     assert "title=keep" in out
-    assert out.startswith("https://en.wikipedia.org/wiki/Kim_Pine")
+    assert out.startswith("https://en.wikipedia.org/wiki/Ren_Carver")
 

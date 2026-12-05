@@ -135,27 +135,3 @@ def ensure_user_character_label(context: dict, persona_name: str = "") -> None:
         label = str(context.get("user_character") or "").strip()
     context["user_character_label"] = _normalize_user_display_name(label) or "Player"
 
-
-def _canon_id(name: str) -> str:
-    return (name or "").strip().lower().replace(" ", "_")
-
-
-def _dialogue_bank_active_ids(scene_npcs, roster_chars):
-    """
-    Exchange JSONL often uses roster keys (e.g. 'maki', 'yuta') while scene cards use display names
-    ('Maki Zenin' -> maki_zenin). Include both so participant_mode subset/exact can match.
-    """
-    ids = set()
-    roster_chars = roster_chars or {}
-    for c in scene_npcs:
-        name = (c or {}).get("name") or ""
-        if not name:
-            continue
-        ids.add(_canon_id(name))
-        low = name.strip().lower()
-        for key, data in roster_chars.items():
-            dname = (data.get("name") or "").strip().lower()
-            if dname and dname == low:
-                ids.add(_canon_id(key))
-                break
-    return list(ids)

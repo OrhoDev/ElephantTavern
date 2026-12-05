@@ -4,20 +4,20 @@ from engine.studio.studio_analyst import PRESET_LORE_SECTION_KEYS, _coerce_lore_
 def test_coerce_lore_sections_from_keyed_list():
     parsed = {
         "lore_sections": [
-            {"key": "setting", "text": "Toronto indie scene."},
-            {"key": "factions", "text": "The League of Evil Exes."},
+            {"key": "setting", "text": "Ashfall toll road."},
+            {"key": "factions", "text": "The Guild and the Free Company."},
         ],
     }
     rows = _coerce_lore_sections(parsed)
     assert [r["key"] for r in rows] == ["setting", "factions"]
-    assert "Toronto" in rows[0]["text"]
+    assert "Ashfall" in rows[0]["text"]
 
 
 def test_coerce_lore_sections_from_dict():
     parsed = {
         "lore_sections": {
             "physics": "Combat uses XP and guts.",
-            "locations": "Mapleview Mall.",
+            "locations": "Crossing Gate.",
         },
     }
     rows = _coerce_lore_sections(parsed)

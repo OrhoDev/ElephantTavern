@@ -6,7 +6,7 @@ from engine.pipeline import build_turn_rail, patch_turn_rail_analyst
 def test_turn_rail_order_and_occupancy_arrival():
     rail = build_turn_rail(
         {
-            "encounter": {"applied": True, "reason": "occupancy", "names": ["Kim Pine"]},
+            "encounter": {"applied": True, "reason": "occupancy", "names": ["Ren Carver"]},
             "referee_skip": {"skipped": True, "reason": "dpr_social_mode"},
             "intent_skip": {"skipped": True, "reason": "dpr_social_mode"},
             "llm_stages": {"narrator": True, "analyst": True},
@@ -18,7 +18,7 @@ def test_turn_rail_order_and_occupancy_arrival():
     by_id = {chip["id"]: chip for chip in rail}
     assert by_id["occupancy"]["ran"] is True
     assert by_id["occupancy"]["reason"] == "arrived"
-    assert by_id["occupancy"]["detail"] == "Kim Pine"
+    assert by_id["occupancy"]["detail"] == "Ren Carver"
     assert by_id["referee"]["reason"] == "social"
     assert by_id["intent"]["ran"] is False
     assert by_id["narration"]["ran"] is True

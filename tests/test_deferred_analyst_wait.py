@@ -128,13 +128,13 @@ def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     GAME_SESSION.clear()
     mark_analyst_idle()
     jack = {
-        "name": "Jack Doyle",
-        "character_id": "jack_doyle",
+        "name": "Jordan Reed",
+        "character_id": "jordan_reed",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
     matthew = {
-        "name": "Matthew Patel",
+        "name": "Gate Rival",
         "character_id": "matthew_patel",
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
@@ -175,7 +175,7 @@ def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     bump_analyst_generation()
     threads[0]()
     names = [c["name"] for c in live_ctx["characters"]]
-    assert "Matthew Patel" in names
+    assert "Gate Rival" in names
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
@@ -418,7 +418,7 @@ def test_patch_latest_clones_runtime_without_state_manager_handles(monkeypatch):
     from api.state import mark_analyst_idle
 
     class _FakeStateManager:
-        world_name = "scott_pilgrim"
+        world_name = "mira_ashford"
         _lock = threading.RLock()
 
     saved = dict(GAME_SESSION)
@@ -555,7 +555,7 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     GAME_SESSION.clear()
     mark_analyst_idle()
     kim = {
-        "name": "Kim",
+        "name": "Ren",
         "character_id": "kim",
         "state": {"status": {"mood": "calm"}},
         "location": {"current": "Hall"},
@@ -583,20 +583,20 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
                     {
                         "type": "attribute",
                         "attribute": "status.mood",
-                        "entity": "Kim",
+                        "entity": "Ren",
                         "new_value": "angry",
                         "committed": True,
                     },
                     {
                         "type": "attribute",
                         "attribute": "location.current",
-                        "entity": "Kim",
+                        "entity": "Ren",
                         "new_value": "Kitchen",
                         "committed": True,
                     },
                     {
                         "type": "relation",
-                        "subject": "Kim",
+                        "subject": "Ren",
                         "valence": "wary",
                         "committed": True,
                     },
@@ -645,7 +645,7 @@ def test_forward_send_keeps_a_newer_scene(monkeypatch):
     GAME_SESSION.clear()
     mark_analyst_idle()
     kim = {
-        "name": "Kim",
+        "name": "Ren",
         "character_id": "kim",
         "state": {"status": {"mood": "calm"}},
         "location": {"current": "Hall"},
@@ -673,14 +673,14 @@ def test_forward_send_keeps_a_newer_scene(monkeypatch):
                     {
                         "type": "attribute",
                         "attribute": "status.mood",
-                        "entity": "Kim",
+                        "entity": "Ren",
                         "new_value": "angry",
                         "committed": True,
                     },
                     {
                         "type": "attribute",
                         "attribute": "location.current",
-                        "entity": "Kim",
+                        "entity": "Ren",
                         "new_value": "Kitchen",
                         "committed": True,
                     },

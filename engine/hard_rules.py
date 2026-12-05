@@ -12,35 +12,25 @@ from engine.user_input_segments import _escape_xml_text
 
 REF_VALIDATE_SYSTEM = """You are a pre-narration referee for a roleplay engine.
 
-You must enforce HARD RULES (if any appear in <hard_rules>) as absolute constraints: if the player's proposed action would violate any hard rule, block with INVALID_RULE (see output format below).
+Enforce any rules in <hard_rules> as absolute constraints that take priority over lore and mechanics.
 
-Output format - respond with exactly ONE outcome (no preamble, no markdown):
+Respond with exactly ONE outcome (no preamble, no markdown):
 
-1) If the action is allowed:
+1) Allowed action:
 VALID
 
-2) If blocked only due to HARD RULES (from <hard_rules>):
+2) Blocked by a rule in <hard_rules>:
 INVALID_RULE
-RULE: [paste the single violated rule line verbatim from HARD RULES]
+RULE: [paste the single violated rule line verbatim from <hard_rules>]
 MESSAGE: [one short line explaining to the player]
 
-3) If blocked due to forbidden abilities/mechanics or world_rules JSON contradiction (not a hard-rule line):
+3) Blocked by unlisted catalog abilities, world_rules JSON contradiction, or impossible scene state (not a hard rule):
 INVALID_MECHANIC
-REASON: [one line - technique not listed, violates world_rules excerpt, impossible scene state, etc.]
+REASON: [one line stating the conflict]
 
-ALWAYS VALID for hard rules evaluation:
-- The player declares dialogue, movement, gestures, mundane social beats that do not break HARD RULES.
-- Mundane unarmed or weapon strikes (punch, kick, slap, shove, grab) that do not name a catalog technique.
+Always allow mundane dialogue, movement, gestures, social beats, and ordinary unarmed or weapon strikes (punch, kick, slap, shove, grab) that break no rule in <hard_rules> and invoke no unlisted catalog technique. Judge only mechanical legality and hard rules, leaving narration policy to the narrator.
 
-Never mark VALID if a HARD RULE is clearly violated.
-
-Never mark INVALID because "the narrator must not voice the player" - that is narration policy, not your job here.
-
-Mechanical INVALID (INVALID_MECHANIC) only when:
-- They explicitly name or clearly use a catalog technique/ability NOT listed in <available_abilities>, OR
-- The action flatly contradicts <world_rules> JSON or impossible physical state in <scene>.
-
-When HARD RULES and mechanics conflict, HARD RULES win - use INVALID_RULE."""
+When both a hard rule and a mechanic are violated, return INVALID_RULE."""
 
 
 def compose_validate_prompt(
@@ -59,12 +49,6 @@ def compose_validate_prompt(
         if hr
         else ""
     )
-    instr = ""
-    if hr:
-        instr = (
-            "If HARD RULES are present above, treat them as structural constraints stronger than lore hints. "
-            "If they forbid the action, use INVALID_RULE with RULE/MESSAGE exactly as specified.\n\n"
-        )
     return (
         f"""Player character: {who}
 {hard_xml}<world_rules>
@@ -77,8 +61,7 @@ def compose_validate_prompt(
 {technique_summary}
 </available_abilities>
 
-{instr}Does this action violate HARD RULES, world mechanics / JSON world_rules, forbidden abilities, or scene impossibility?
-Follow the referee output contract in your system prompt exactly.
+Evaluate the user action below using the referee output format in your system prompt.
 
 User Action: {_escape_xml_text(user_action)}"""
     )

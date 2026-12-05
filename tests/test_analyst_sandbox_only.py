@@ -17,16 +17,16 @@ def test_analyst_sandbox_mode_skips_db_persist():
         "memory_session_id": "sandbox_session",
         "turn_count": 3,
         "scene": "Shrine",
-        "characters": [{"name": "Jack"}, {"name": "Alex"}],
+        "characters": [{"name": "Jordan"}, {"name": "Alex"}],
         "chat_mode": "character_dm",
-        "target_character_name": "Jack",
+        "target_character_name": "Jordan",
         "target_character_id": "jack",
         "user_character_label": "Alex",
         "user_character": "you",
     }
 
     out = execute_analyst_pipeline(
-        "Jack swears an oath.",
+        "Jordan swears an oath.",
         context,
         _fake_ask_fn,
         persist_changes=False,

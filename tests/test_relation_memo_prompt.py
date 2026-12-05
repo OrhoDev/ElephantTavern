@@ -23,8 +23,8 @@ def _ctx(session_id, characters, user_character="jack"):
 
 def test_get_active_relations_includes_memo():
     sid = normalize_memory_event_id("memo-select")
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    jack = create_entity("Jack Doyle", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    jack = create_entity("Jordan Reed", "character", world_id="test")
     set_relation(
         kim,
         "tolerates",
@@ -41,8 +41,8 @@ def test_get_active_relations_includes_memo():
 
 def test_social_map_and_relations_block_render_memo():
     sid = normalize_memory_event_id("memo-prompt")
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    jack = create_entity("Jack Doyle", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    jack = create_entity("Jordan Reed", "character", world_id="test")
     set_relation(
         kim,
         "tolerates",
@@ -54,14 +54,14 @@ def test_social_map_and_relations_block_render_memo():
     )
     chars = [
         {
-            "name": "Jack Doyle",
+            "name": "Jordan Reed",
             "character_id": "jack",
-            "state": {"relationships": {"Kim Pine": "Roommate"}},
+            "state": {"relationships": {"Ren Carver": "Roommate"}},
         },
         {
-            "name": "Kim Pine",
+            "name": "Ren Carver",
             "character_id": "kim",
-            "state": {"relationships": {"Jack Doyle": "Roommate / Handler"}},
+            "state": {"relationships": {"Jordan Reed": "Roommate / Handler"}},
         },
     ]
     ctx = _ctx(sid, chars)

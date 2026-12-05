@@ -178,9 +178,9 @@ def test_purge_session_memory_at_turn_replaces_same_turn_only(mem_db):
     )
     # Turn 5 draft A: mood + milestone + checkpoint.
     conn.execute(
-        "INSERT INTO entities (name, type, world_id) VALUES ('Kim Pine', 'character', 'test')",
+        "INSERT INTO entities (name, type, world_id) VALUES ('Ren Carver', 'character', 'test')",
     )
-    eid = conn.execute("SELECT id FROM entities WHERE name = 'Kim Pine'").fetchone()[0]
+    eid = conn.execute("SELECT id FROM entities WHERE name = 'Ren Carver'").fetchone()[0]
     cur = conn.execute(
         """
         INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at)

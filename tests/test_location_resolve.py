@@ -22,7 +22,7 @@ class _TurnStub:
         self.narration_document = None
 
 
-def test_resolve_priority_player_travel_beats_a_different_narrator_place():
+def test_player_line_does_not_beat_the_narrator_label():
     ctx = {"scene": "Crossing Gate", "turn_count": 3, "session_locations": []}
     resolved = resolve_turn_scene_move(
         ctx,
@@ -30,33 +30,26 @@ def test_resolve_priority_player_travel_beats_a_different_narrator_place():
         narration="Ren stays at the wicket.",
         narrator_label="Ledger",
         analyst_player_label="Ledger",
-        allow_travel_regex=True,
     )
-    assert resolved["winner"]["source"] == "player_travel"
-    assert "Ember Market" in resolved["winner"]["label"]
+    assert resolved["winner"]["source"] == "narrator_scene_update"
+    assert resolved["winner"]["label"] == "Ledger"
 
 
-def test_resolve_travel_regex_only_when_analyst_failed():
+def test_player_line_does_not_open_a_place():
     ctx = {
         "scene": "Crossing Gate",
         "turn_count": 3,
         "session_locations": {"Ember Market": {"name": "Ember Market"}},
     }
-    denied = resolve_turn_scene_move(
+    resolved = resolve_turn_scene_move(
         ctx,
         user_input="I start walking toward Ember Market.",
     )
-    assert denied["winner"] is None
-    allowed = resolve_turn_scene_move(
-        ctx,
-        user_input="I start walking toward Ember Market.",
-        allow_travel_regex=True,
-    )
-    assert allowed["winner"]["source"] == "player_travel"
-    assert "Ember Market" in allowed["winner"]["label"]
+    assert resolved["winner"] is None
+    assert ctx["scene"] == "Crossing Gate"
 
 
-def test_resolve_narrator_place_ignored_when_player_did_not_travel():
+def test_narrator_label_commits_without_a_travel_phrase():
     ctx = {"scene": "Crossing Gate", "turn_count": 2, "session_locations": []}
     resolved = resolve_turn_scene_move(
         ctx,
@@ -65,10 +58,11 @@ def test_resolve_narrator_place_ignored_when_player_did_not_travel():
         narrator_label="Ember Market",
         analyst_player_label="Ember Market",
     )
-    assert resolved["winner"] is None
+    assert resolved["winner"]["source"] == "narrator_scene_update"
+    assert resolved["winner"]["label"] == "Ember Market"
 
 
-def test_resolve_analyst_fills_when_higher_sources_empty():
+def test_analyst_label_does_not_open_a_place_from_a_player_line():
     ctx = {
         "scene": "Crossing Gate",
         "turn_count": 4,
@@ -76,22 +70,15 @@ def test_resolve_analyst_fills_when_higher_sources_empty():
         "characters": [{"name": "Jordan", "is_player": True, "state": {"attributes": {}}}],
         "user_character": "Jordan",
     }
-    denied = resolve_turn_scene_move(
-        ctx,
-        user_input="I'll go alone.",
-        narration="Jordan arrives at Ember Market while Ren stays at the gate.",
-        narrator_label="",
-        analyst_player_label="Ember Market",
-    )
-    assert denied["winner"] is None
-    resolved = resolve_turn_scene_move(
-        ctx,
-        user_input="I walk to Ember Market.",
-        narration="Ren stays at the gate.",
-        narrator_label="",
-        analyst_player_label="Ember Market",
-    )
-    assert resolved["winner"]["source"] == "analyst_location"
+    for line in ("I'll go alone.", "I walk to Ember Market."):
+        resolved = resolve_turn_scene_move(
+            ctx,
+            user_input=line,
+            narration="Ren stays at the gate.",
+            narrator_label="",
+            analyst_player_label="Ember Market",
+        )
+        assert resolved["winner"] is None
 
 
 def test_apply_resolve_no_double_commit_same_turn():
@@ -110,8 +97,8 @@ def test_apply_resolve_no_double_commit_same_turn():
     assert ctx["scene"] == "B"
 
 
-def test_soft_tier_a_leaves_player_location_for_analyst():
-    from engine.location.travel import cue_player_site_relocation
+def test_player_line_does_not_set_a_soft_cue():
+    from engine.location import resolve_turn_scene_move
 
     ctx = {
         "scene": "Crossing Gate",
@@ -128,23 +115,18 @@ def test_soft_tier_a_leaves_player_location_for_analyst():
             }
         ],
     }
-    info = cue_player_site_relocation(
-        ctx,
-        user_input="I start walking toward Ember Market.",
+    resolved = resolve_turn_scene_move(
+        ctx, user_input="I start walking toward Ember Market."
     )
-    assert info and "Ember Market" in info["label"]
-    assert info.get("cued") is True
-    assert info.get("commit") is False
-    # Cue-only: HUD scene stays put until narrator <scene_update>.
+    assert resolved["winner"] is None
     assert ctx["scene"] == "Crossing Gate"
     assert ctx.get("_explicit_location_move_turn") is None
-    assert ctx.get("_soft_travel_label") == "Ember Market"
-    assert ctx.get("_pending_site_cue") == "Ember Market"
+    assert "_soft_travel_label" not in ctx
     assert ctx["characters"][0]["location"]["current"] == "Crossing Gate"
 
 
-def test_finalize_soft_travel_stamps_player_when_analyst_misses():
-    from engine.location import finalize_soft_travel_as_durable
+def test_missing_tag_does_not_stamp_from_a_leftover_label():
+    from engine.location import close_pending_soft_travel_on_request_path
 
     ctx = {
         "scene": "Ember Market",
@@ -162,27 +144,30 @@ def test_finalize_soft_travel_stamps_player_when_analyst_misses():
         ],
     }
     with patch("engine.presence.travel.stamp_player_on_scene_commit") as stamp:
-        out = finalize_soft_travel_as_durable(ctx)
-    assert out and out.get("source") == "soft_travel_finalize"
-    assert ctx.get("_explicit_location_move_turn") == 4
+        out = close_pending_soft_travel_on_request_path(
+            ctx, user_input="I look around.", narration="The stalls are open."
+        )
+    assert out["path"] == "noop"
+    assert out["scene_move"] is None
+    assert ctx.get("_explicit_location_move_turn") is None
+    assert ctx["scene"] == "Ember Market"
     assert "_soft_travel_label" not in ctx
-    stamp.assert_called_once()
+    stamp.assert_not_called()
 
 
-def test_finalize_soft_travel_keeps_cue_when_narrator_still_owes_tag():
-    """Mismatched soft vs scene must not drop the cue — SITE MOVE still needed."""
-    from engine.location import finalize_soft_travel_as_durable
+def test_missing_tag_leaves_a_different_place_alone():
+    from engine.location import close_pending_soft_travel_on_request_path
 
     ctx = {
         "scene": "Driveway",
         "turn_count": 8,
-        "_soft_travel_label": "Chaos Theatre",
-        "_pending_site_cue": "Chaos Theatre",
-        "user_character": "jack_doyle",
+        "_soft_travel_label": "Ember Market",
+        "_pending_site_cue": "Ember Market",
+        "user_character": "jordan_reed",
         "characters": [
             {
-                "name": "Jack Doyle",
-                "character_id": "jack_doyle",
+                "name": "Jordan Reed",
+                "character_id": "jordan_reed",
                 "is_player": True,
                 "location": {"current": "Driveway"},
                 "state": {"attributes": {}},
@@ -190,11 +175,52 @@ def test_finalize_soft_travel_keeps_cue_when_narrator_still_owes_tag():
         ],
     }
     with patch("engine.presence.travel.stamp_player_on_scene_commit") as stamp:
-        out = finalize_soft_travel_as_durable(ctx)
-    assert out is None
-    assert ctx.get("_soft_travel_label") == "Chaos Theatre"
-    assert ctx.get("_pending_site_cue") == "Chaos Theatre"
+        out = close_pending_soft_travel_on_request_path(
+            ctx, user_input="We're under the marquee.", narration="Neon on the brick."
+        )
+    assert out["path"] == "noop"
+    assert ctx["scene"] == "Driveway"
+    assert "_soft_travel_label" not in ctx
+    assert "_pending_site_cue" not in ctx
     stamp.assert_not_called()
+
+
+def test_quiet_turn_does_not_republish_the_last_scene_move():
+    """A beat that does not commit a place does not repeat the previous receipt."""
+    from engine.location import commit_scene_move
+    from engine.location.travel import (
+        attach_scene_move_diagnostics,
+        clear_scene_move_receipt,
+    )
+
+    ctx = {
+        "scene": "Caldera Rim",
+        "turn_count": 2,
+        "session_locations": {
+            "Caldera Rim": {"name": "Caldera Rim"},
+            "Crossing Gate": {"name": "Crossing Gate"},
+        },
+        "characters": [
+            {
+                "name": "Jordan Reed",
+                "is_player": True,
+                "location": {"current": "Caldera Rim"},
+            }
+        ],
+        "user_character": "Jordan Reed",
+    }
+    moved = commit_scene_move(ctx, "Crossing Gate", source="narrator")
+    assert moved and moved.get("label") == "Crossing Gate"
+    clear_scene_move_receipt(ctx)
+    quiet: dict = {}
+    assert attach_scene_move_diagnostics(ctx, quiet) is None
+    assert "scene_move" not in quiet
+    again = commit_scene_move(ctx, "Caldera Rim", source="narrator")
+    assert again and again.get("label") == "Caldera Rim"
+    published: dict = {}
+    receipt = attach_scene_move_diagnostics(ctx, published)
+    assert receipt and receipt.get("label") == "Caldera Rim"
+    assert published["scene_move"]["label"] == "Caldera Rim"
 
 
 def test_commit_scene_move_clears_stale_soft_site_cues():
@@ -264,13 +290,10 @@ def test_resolve_scene_after_analyst_soft_finalize_when_no_location_extract():
                 diagnostics=diag,
                 analyst_failed=False,
             )
-    assert tail["path"] == "soft_travel_finalize"
-    assert tail.get("soft_travel_finalize", {}).get("label") == "Ember Market"
-    assert diag.get("soft_travel_finalize", {}).get("source") == "soft_travel_finalize"
-    assert ctx.get("_explicit_location_move_turn") == 5
-    assert "_soft_travel_label" not in ctx
-    stamp.assert_called_once()
-    ensure.assert_not_called()
+    assert tail["path"] == "ensure_scene"
+    assert ctx["scene"] == "Ember Market"
+    stamp.assert_not_called()
+    ensure.assert_called_once()
 
 
 def test_analyst_skipped_soft_travel_uses_shared_resolver():
@@ -307,9 +330,9 @@ def test_analyst_skipped_soft_travel_uses_shared_resolver():
                     extractions=[],
                     diagnostics=diag,
                 )
-    assert tail["path"] == "soft_travel_finalize"
-    assert diag.get("soft_travel_finalize", {}).get("label") == "Ember Market"
-    ensure.assert_not_called()
+    assert tail["path"] == "ensure_scene"
+    assert ctx["scene"] == "Ember Market"
+    ensure.assert_called_once()
     occ.assert_not_called()
 
 
@@ -320,7 +343,7 @@ def test_resolve_commits_soft_cue_when_narrator_missed_tag():
     class _SM:
         locations = [
             {"id": "driveway", "name": "Driveway", "parent": None},
-            {"id": "chaos", "name": "Chaos Theatre", "parent": None},
+            {"id": "chaos", "name": "Ember Market", "parent": None},
         ]
         characters = {}
 
@@ -330,16 +353,16 @@ def test_resolve_commits_soft_cue_when_narrator_missed_tag():
     ctx = {
         "scene": "Driveway",
         "turn_count": 9,
-        "_soft_travel_label": "Chaos Theatre",
-        "_pending_site_cue": "Chaos Theatre",
+        "_soft_travel_label": "Ember Market",
+        "_pending_site_cue": "Ember Market",
         "session_locations": {
             "Driveway": {"name": "Driveway"},
-            "Chaos Theatre": {"name": "Chaos Theatre"},
+            "Ember Market": {"name": "Ember Market"},
         },
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "characters": [
             {
-                "name": "Jack Doyle",
+                "name": "Jordan Reed",
                 "is_player": True,
                 "location": {"current": "Driveway"},
                 "state": {},
@@ -354,15 +377,14 @@ def test_resolve_commits_soft_cue_when_narrator_missed_tag():
     ) as ensure:
         tail = resolve_scene_after_analyst(
             ctx,
-            user_input="*We're under the Chaos Theatre marquee now.*",
-            narration="Neon washes the brick. Kim stops on the sidewalk.",
+            user_input="*We're under the Ember Market marquee now.*",
+            narration="Neon washes the brick. Ren stops on the sidewalk.",
             extractions=[],
             diagnostics=diag,
         )
-    assert tail["path"] == "soft_travel_commit"
-    assert ctx["scene"] == "Chaos Theatre"
-    assert "_soft_travel_label" not in ctx
-    ensure.assert_not_called()
+    assert tail["path"] == "ensure_scene"
+    assert ctx["scene"] == "Driveway"
+    ensure.assert_called_once()
 
 
 def test_request_path_soft_close_commits_named_presence_venue():
@@ -388,10 +410,10 @@ def test_request_path_soft_close_commits_named_presence_venue():
             "Lee's Palace": {"name": "Lee's Palace"},
             "Sonic & Knuckles": {"name": "Sonic & Knuckles"},
         },
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "characters": [
             {
-                "name": "Jack Doyle",
+                "name": "Jordan Reed",
                 "is_player": True,
                 "location": {"current": "Lee's Palace"},
                 "state": {},
@@ -410,10 +432,9 @@ def test_request_path_soft_close_commits_named_presence_venue():
         narration="The Sonic & Knuckles awning hangs over the door.",
         diagnostics=diag,
     )
-    assert tail["path"] == "soft_travel_commit"
-    assert ctx["scene"] == "Sonic & Knuckles"
-    assert diag.get("scene_move", {}).get("label") == "Sonic & Knuckles"
-    assert diag.get("scene_move", {}).get("source") == "soft_travel_commit"
+    assert tail["path"] == "noop"
+    assert ctx["scene"] == "Lee's Palace"
+    assert diag.get("scene_move") is None
     assert "_soft_travel_label" not in ctx
 
 
@@ -425,7 +446,7 @@ def test_request_path_soft_close_noop_when_narrator_already_committed():
         "turn_count": 14,
         "_explicit_location_move_turn": 14,
         "_soft_travel_label": "Sonic & Knuckles",
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
         "characters": [],
         "systems": {"encounters": False},
     }
@@ -501,9 +522,8 @@ def test_jordan_walks_ren_stays_player_travel_commits_market():
     narr = "Ren refuses to leave his post at the wicket."
     tc = _TurnStub(ctx, user_input=user, final_output=narr)
     with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
-        sync_turn_scene_from_resolve(tc, allow_travel_regex=True)
-    assert ctx["scene"] == "Ember Market"
-    assert tc.diagnostics.get("location_resolve", {}).get("winner", {}).get("source") == "player_travel"
+        sync_turn_scene_from_resolve(tc)
+    assert ctx["scene"] == "Crossing Gate"
 
 
 def test_parse_analyst_extraction_keeps_location_current():
@@ -566,13 +586,10 @@ def test_ensure_scene_commit_after_analyst_commits_when_follow_missed():
             extractions=extractions,
             diagnostics=diag,
         )
-    assert move and not move.get("skipped")
-    assert ctx["scene"] == "Ember Market"
-    assert scene_committed_this_turn(ctx)
-    assert side.called
-    assert (diag.get("location_resolve") or {}).get("winner", {}).get("source") == (
-        "analyst_location"
-    )
+    assert move is None or move.get("skipped") or not move
+    assert ctx["scene"] == "Crossing Gate"
+    assert not scene_committed_this_turn(ctx)
+    side.assert_not_called()
 
 
 def test_ensure_scene_commit_after_analyst_noop_when_already_committed():
@@ -680,14 +697,8 @@ def test_ensure_scene_commit_runs_occupancy_for_authored_local():
         narration="The salt stalls open past the gate.",
         extractions=extractions,
     )
-    assert move and not move.get("skipped")
-    assert ctx["scene"] == "Ember Market"
-    fin = move.get("finalize") if isinstance(move, dict) else None
-    enc = (fin or {}).get("encounter") if isinstance(fin, dict) else None
-    assert isinstance(enc, dict)
-    assert enc.get("reason") in {"occupancy", "chance_miss", "empty_pool"}
-    if enc.get("applied"):
-        assert "Mira Ashford" in (enc.get("names") or [])
+    assert not move or move.get("skipped")
+    assert ctx["scene"] == "Crossing Gate"
 
 
 def test_roster_merge_keeps_occupancy_inject_from_snapshot():

@@ -13,7 +13,7 @@ from engine.state_manager import StateManager
 def _god_writes():
     """Keep canon slash tests off saves/engine.db. Live cards still update."""
     def _eid(name, **_kwargs):
-        return {"maki zenin": 1, "kim pine": 2}.get(str(name).lower(), 3)
+        return {"guild officer kesh": 1, "ren carver": 2}.get(str(name).lower(), 3)
 
     with patch("engine.god_mode.set_attribute") as set_attribute, \
          patch("engine.god_mode.set_relation") as set_relation, \
@@ -23,7 +23,7 @@ def _god_writes():
         yield set_attribute, set_relation
 
 
-def _char(name="Maki Zenin", char_id="maki"):
+def _char(name="Guild Officer Kesh", char_id="maki"):
     return {
         "name": name,
         "character_id": char_id,
@@ -57,14 +57,14 @@ class TestSlashCommands(unittest.TestCase):
 
     def test_condition_dual_writes_status_and_conditions(self):
         events = []
-        handle_command('/condition "Stunned" 2 Maki', self.context, events)
+        handle_command('/condition "Stunned" 2 Kesh', self.context, events)
         state = self.maki["state"]
         self.assertEqual(state["status_effects"]["Stunned"], 2)
         self.assertIn("Stunned", state["conditions"])
 
     def test_condition_does_not_duplicate_existing_condition(self):
         self.maki["state"]["conditions"].append("stunned")
-        handle_command('/condition "Stunned" 2 Maki', self.context, [])
+        handle_command('/condition "Stunned" 2 Kesh', self.context, [])
         self.assertEqual(self.maki["state"]["conditions"], ["stunned"])
 
     def test_location_reseeds_roster_locations(self):
@@ -117,13 +117,13 @@ class TestSlashCommands(unittest.TestCase):
         self.assertIn("Gate Warden", events[0]["text"])
 
     def test_remove_quoted_name_with_extra_words(self):
-        kim = _char(name="Kim Pine", char_id="kim_pine")
+        kim = _char(name="Ren Carver", char_id="ren_carver")
         self.context["characters"].append(kim)
         events = []
-        handle_command('/remove Kim "Kim Pine"', self.context, events)
+        handle_command('/remove Ren "Ren Carver"', self.context, events)
         names = [c["name"] for c in self.context["characters"]]
-        self.assertEqual(names, ["Maki Zenin"])
-        self.assertTrue(any("Removed Kim Pine" in e.get("text", "") for e in events))
+        self.assertEqual(names, ["Guild Officer Kesh"])
+        self.assertTrue(any("Removed Ren Carver" in e.get("text", "") for e in events))
 
     def test_remove_falls_back_when_ese_does_not_despawn(self):
         events = []
@@ -132,13 +132,13 @@ class TestSlashCommands(unittest.TestCase):
                 "engine.ese_apply.apply_ese_ops",
                 return_value={"applied_ops": [{"type": "despawn_entity", "committed": False}]},
             ):
-                handle_command('/remove "Maki Zenin"', self.context, events)
+                handle_command('/remove "Guild Officer Kesh"', self.context, events)
         self.assertEqual([c["name"] for c in self.context["characters"]], [])
-        self.assertTrue(any("Removed Maki" in e.get("text", "") for e in events))
+        self.assertTrue(any("Removed Guild Officer Kesh" in e.get("text", "") for e in events))
 
     def test_mood_command_does_not_store_a_stat(self):
         events = []
-        handle_command('/mood "Maki Zenin" Annoyed', self.context, events)
+        handle_command('/mood "Guild Officer Kesh" Annoyed', self.context, events)
         self.assertNotIn("mood", (self.maki.get("state") or {}).get("status") or {})
         self.assertTrue(any("not stored" in e.get("text", "") for e in events))
 
@@ -151,12 +151,12 @@ class TestSlashCommands(unittest.TestCase):
         self.assertIn("not stored", events[0]["text"])
 
     def test_rel_records_stance_on_the_live_card(self):
-        kim = _char(name="Kim Pine", char_id="kim_pine")
+        kim = _char(name="Ren Carver", char_id="ren_carver")
         self.context["characters"].append(kim)
         events = []
         with _god_writes() as (_set_attribute, set_relation):
             handle_command(
-                '/rel "Maki Zenin" "Kim Pine" trusts shared the stall',
+                '/rel "Guild Officer Kesh" "Ren Carver" trusts shared the stall',
                 self.context,
                 events,
             )
@@ -167,17 +167,17 @@ class TestSlashCommands(unittest.TestCase):
         self.assertEqual(kwargs.get("valence"), "neutral")
         self.assertEqual(kwargs.get("memo"), "shared the stall")
         self.assertEqual(kwargs.get("source"), "god")
-        self.assertEqual(self.maki["state"]["relationships"]["Kim Pine"], "trusts")
+        self.assertEqual(self.maki["state"]["relationships"]["Ren Carver"], "trusts")
         self.assertTrue(self.context.get("_canon_override_applied"))
         self.assertIn("shared the stall", events[0]["text"])
 
     def test_place_sets_character_location_without_renaming_the_scene(self):
-        kim = _char(name="Kim Pine", char_id="kim_pine")
+        kim = _char(name="Ren Carver", char_id="ren_carver")
         self.context["characters"].append(kim)
         events = []
         with _god_writes() as (set_attribute, _set_relation):
             with patch("engine.presence.boundary.commit_scene_with_side_effects") as scene_writer:
-                handle_command('/place "Maki Zenin" back room', self.context, events)
+                handle_command('/place "Guild Officer Kesh" back room', self.context, events)
                 scene_writer.assert_not_called()
         self.assertEqual(self.context["scene"], "Training hall")
         self.assertEqual(self.maki["location"]["current"], "back room")
@@ -204,19 +204,19 @@ class TestSlashCommands(unittest.TestCase):
 
     def test_damage_missing_target_names_them(self):
         events = []
-        handle_command('/damage 15 "Matthew Patel"', self.context, events)
-        self.assertTrue(any("Matthew Patel" in e.get("text", "") for e in events))
+        handle_command('/damage 15 "Gate Rival"', self.context, events)
+        self.assertTrue(any("Gate Rival" in e.get("text", "") for e in events))
         self.assertEqual(self.maki["state"]["stats"]["hp"], 100)
 
     def test_spawn_sets_canon_flag(self):
-        self.sm.characters["matthew_patel"] = _char(name="Matthew Patel", char_id="matthew_patel")
+        self.sm.characters["matthew_patel"] = _char(name="Gate Rival", char_id="matthew_patel")
         events = []
         with patch("engine.memory.policy.is_event_sourced_context", return_value=False):
-            handle_command('/spawn "Matthew Patel"', self.context, events)
+            handle_command('/spawn "Gate Rival"', self.context, events)
         names = [c["name"] for c in self.context["characters"]]
-        self.assertIn("Matthew Patel", names)
+        self.assertIn("Gate Rival", names)
         self.assertTrue(self.context.get("_canon_override_applied"))
-        self.assertIn("matthew patel", self.context.get("_turn_allowed_spawns") or [])
+        self.assertIn("gate rival", self.context.get("_turn_allowed_spawns") or [])
 
 
 if __name__ == "__main__":

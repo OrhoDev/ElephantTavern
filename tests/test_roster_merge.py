@@ -65,14 +65,14 @@ def test_merge_copies_companion_location_with_scene():
         "turn_count": 3,
         "scene": "Second Cup",
         "characters": [
-            {"name": "Kim Pine", "location": {"current": "Second Cup"}, "state": {}},
+            {"name": "Ren Carver", "location": {"current": "Second Cup"}, "state": {}},
         ],
     }
     snap = {
         "turn_count": 3,
         "scene": "Apartment",
         "characters": [
-            {"name": "Kim Pine", "location": {"current": "Apartment"}, "state": {}},
+            {"name": "Ren Carver", "location": {"current": "Apartment"}, "state": {}},
         ],
     }
     assert merge_character_roster_from_snapshot(live, snap, turn_no=3) is True
@@ -83,66 +83,66 @@ def test_merge_copies_companion_location_with_scene():
 def test_merge_adds_spawned_npc():
     live = {
         "turn_count": 2,
-        "user_character": "kim_pine",
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+        "user_character": "ren_carver",
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver", "state": {}}],
     }
     snap = {
         "turn_count": 2,
         "characters": [
-            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
-            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
+            {"name": "Ren Carver", "character_id": "ren_carver", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}},
         ],
     }
     assert merge_character_roster_from_snapshot(live, snap, turn_no=2) is True
     names = {c["name"] for c in live["characters"]}
-    assert names == {"Kim Pine", "Scott Pilgrim"}
+    assert names == {"Ren Carver", "Mira Ashford"}
 
 
 def test_merge_removes_despawned_npc():
     live = {
         "turn_count": 3,
-        "user_character": "kim_pine",
+        "user_character": "ren_carver",
         "characters": [
-            {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
-            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
+            {"name": "Ren Carver", "character_id": "ren_carver", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}},
         ],
     }
     snap = {
         "turn_count": 3,
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver", "state": {}}],
     }
     assert merge_character_roster_from_snapshot(live, snap, turn_no=3) is True
-    assert [c["name"] for c in live["characters"]] == ["Kim Pine"]
+    assert [c["name"] for c in live["characters"]] == ["Ren Carver"]
 
 
 def test_merge_keeps_player_when_missing_from_snapshot():
     live = {
         "turn_count": 3,
-        "user_character": "scott_pilgrim",
+        "user_character": "mira_ashford",
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott_pilgrim", "state": {}},
-            {"name": "Ramona Flowers", "character_id": "ramona_flowers", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}},
+            {"name": "Sera Voss", "character_id": "sera_voss", "state": {}},
         ],
     }
     snap = {
         "turn_count": 3,
-        "characters": [{"name": "Ramona Flowers", "character_id": "ramona_flowers", "state": {}}],
+        "characters": [{"name": "Sera Voss", "character_id": "sera_voss", "state": {}}],
     }
     assert merge_character_roster_from_snapshot(live, snap, turn_no=3) in (True, False)
     names = {c["name"] for c in live["characters"]}
-    assert names == {"Scott Pilgrim", "Ramona Flowers"}
+    assert names == {"Mira Ashford", "Sera Voss"}
 
 
 def test_merge_publishes_chrono_from_snapshot():
     live = {
         "turn_count": 6,
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver", "state": {}}],
     }
     snap = {
         "turn_count": 6,
         "chrono": {"enabled": True, "day": 8, "minutes": 9 * 60},
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {}}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver", "state": {}}],
     }
     assert merge_character_roster_from_snapshot(live, snap, turn_no=6) is True
     assert live["chrono"]["day"] == 8

@@ -232,9 +232,6 @@ def _location_extract_is_interior(
     # Same for NPC arrivals that stamp location.current to the live scene
     # (should_skip_location_transfer treats "same as scene" as skip).
     if isinstance(context, dict):
-        soft = str(context.get("_soft_travel_label") or "").strip()
-        if soft and same_location_label(soft, new_val):
-            return False
         scene = str(context.get("scene") or "").strip()
         if scene and same_location_label(scene, new_val):
             return False
@@ -298,16 +295,13 @@ Extractions (use each object's "id" as the index in your response):
 
 Rules for CLEAN (valid transition):
 1. Narrative describes an action that causes the change (pick up, move, damage, social shift).
-2. NULL/False → True (acquisition) or True → False (loss) when the message supports it.
+2. NULL/False -> True (acquisition) or True -> False (loss) when the message supports it.
 3. Redundant match with ground truth is CLEAN.
-4. Mood labels must match prose severity (slight → irritated/uneasy; clear conflict → angry/upset;
-   furious/devastated only for open rage, violence, or betrayal).
 
 Rules for CONTRADICTION:
 1. Physical impossibility (two places at once).
 2. Uses a unique item not possessed and not acquired this turn.
 3. Denies a hard DB fact without narrative cause.
-4. Mood jumps more than one intensity step from ground truth without matching extreme prose.
 
 Rules for RELATION extractions: subject, predicate, and object must be supported by the message.
 
@@ -416,7 +410,7 @@ def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:
         return True
     if n in allowed:
         return False
-    # Permit substring match for honorific-style names ("the player", "Maki Zenin").
+    # Permit substring match for honorific-style names ("the player", "Guild Officer Kesh").
     for ok in allowed:
         if ok and (n in ok or ok in n):
             return False

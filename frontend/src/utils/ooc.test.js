@@ -3,9 +3,9 @@ import { splitPlayerOoc, stripOocFromDisplayBlocks } from './ooc';
 
 describe('splitPlayerOoc', () => {
     it('extracts paren OOC and keeps IC text', () => {
-        expect(splitPlayerOoc('*I wait.* (OOC: Keep Ramona quiet)')).toEqual({
+        expect(splitPlayerOoc('*I wait.* (OOC: Keep Sera quiet)')).toEqual({
             ic: '*I wait.*',
-            ooc: 'Keep Ramona quiet',
+            ooc: 'Keep Sera quiet',
         });
     });
 });
@@ -15,14 +15,14 @@ describe('stripOocFromDisplayBlocks', () => {
         const { blocks, ooc } = stripOocFromDisplayBlocks([
             {
                 kind: 'narration',
-                text: '(OOC: Hello — directive received. Feature works. ) Kim stops mid-roll.',
+                text: '(OOC: Hello — directive received. Feature works. ) Ren stops mid-roll.',
             },
-            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Sure.' },
+            { kind: 'dialogue', speaker: 'Ren Carver', text: 'Sure.' },
         ]);
         expect(ooc).toBe('Hello — directive received. Feature works.');
         expect(blocks).toEqual([
-            { kind: 'narration', text: 'Kim stops mid-roll.' },
-            { kind: 'dialogue', speaker: 'Kim Pine', text: 'Sure.' },
+            { kind: 'narration', text: 'Ren stops mid-roll.' },
+            { kind: 'dialogue', speaker: 'Ren Carver', text: 'Sure.' },
         ]);
     });
 

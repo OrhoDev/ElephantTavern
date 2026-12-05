@@ -26,7 +26,7 @@ def test_compose_skips_duplicate_and_empty():
 def test_compile_injects_narrator_brief_as_world_orders():
     prompt = compile_system_prompt(
         "tier3",
-        "Kim",
+        "Ren",
         context={
             "_dpr_mode": "social",
             "narrator_brief": "Bryan Lee O'Malley cadence. Deadpan punchlines.",

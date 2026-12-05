@@ -8,23 +8,23 @@ import {
 describe('parseActiveEntityCards', () => {
     it('groups lines under ## character headers', () => {
         const block = `<active_entities>
-## Jack Doyle
+## Jordan Reed
 **Vitals:** WP 100/100
 **Appearance:** Towering build
 
-## Kim Pine
+## Ren Carver
 **Vitals:** WP 80/80
 </active_entities>`;
         const cards = parseActiveEntityCards(block);
         expect(cards).toHaveLength(2);
-        expect(cards[0].title).toBe('Jack Doyle');
+        expect(cards[0].title).toBe('Jordan Reed');
         expect(cards[0].fields).toHaveLength(2);
         expect(cards[0].fields[0].label).toBe('Vitals');
-        expect(cards[1].title).toBe('Kim Pine');
+        expect(cards[1].title).toBe('Ren Carver');
     });
 
     it('ignores nested scene_social_map', () => {
-        const block = `## Scott Pilgrim
+        const block = `## Mira Ashford
 **Inventory:** none
 <scene_social_map>
 foo
@@ -46,10 +46,10 @@ describe('parseMarkdownFields', () => {
 describe('parseReferencedEntityLines', () => {
     it('parses [kind] prefixed reference lines', () => {
         const lines = parseReferencedEntityLines(
-            '[character] Ramona Flowers - Delivery girl\n[location] The Wall - venue',
+            '[character] Sera Voss - Delivery girl\n[location] The Wall - venue',
         );
         expect(lines).toHaveLength(2);
         expect(lines[0].kind).toBe('character');
-        expect(lines[0].title).toBe('Ramona Flowers');
+        expect(lines[0].title).toBe('Sera Voss');
     });
 });

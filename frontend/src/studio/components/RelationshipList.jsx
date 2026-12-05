@@ -99,7 +99,7 @@ export default function RelationshipList({
                                                     value={row.object}
                                                     onChange={(next) => update(i, 'object', next)}
                                                     suggestions={otherNames || []}
-                                                    placeholder="Kim"
+                                                    placeholder="Ren"
                                                     aria-label="Relationship name"
                                                 />
                                             </label>

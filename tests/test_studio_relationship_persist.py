@@ -12,12 +12,12 @@ from engine.relationship_context import resolve_relationship_backstory
 
 
 KIM = {
-    "name": "Kim Pine",
+    "name": "Ren Carver",
     "relationship_triples": [
         {
-            "object": "Scott Pilgrim",
+            "object": "Mira Ashford",
             "predicate": "Ex",
-            "context": "Scott left for Toronto.",
+            "context": "Mira left for Toronto.",
         }
     ],
 }
@@ -44,11 +44,11 @@ def test_studio_persist_does_not_write_live_session_or_legacy_memos():
             assert legacy == 0
         finally:
             conn.close()
-        text = get_relationship_memo_text("Kim Pine", "Scott Pilgrim", world_id="camp")
+        text = get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="camp")
         assert text and "Toronto" in text
         assert "Toronto" in resolve_relationship_backstory(
-            {"name": "Kim Pine"},
-            "Scott Pilgrim",
+            {"name": "Ren Carver"},
+            "Mira Ashford",
             use_db=True,
             world_id="camp",
         )
@@ -59,8 +59,8 @@ def test_studio_persist_does_not_write_live_session_or_legacy_memos():
 
 def test_upsert_relationship_memo_writes_relations_not_legacy_table():
     upsert_relationship_memo(
-        "Kim Pine",
-        "Stephen Stills",
+        "Ren Carver",
+        "Toll Clerk",
         "Bandmates who still share a practice space.",
         session_id=7,
         world_id="camp",
@@ -73,5 +73,5 @@ def test_upsert_relationship_memo_writes_relations_not_legacy_table():
         assert row is None
     finally:
         conn.close()
-    text = get_relationship_memo_text("Kim Pine", "Stephen Stills", world_id="camp")
+    text = get_relationship_memo_text("Ren Carver", "Toll Clerk", world_id="camp")
     assert text and "practice space" in text

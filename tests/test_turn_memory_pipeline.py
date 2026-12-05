@@ -23,7 +23,7 @@ from engine.state_manager import StateManager
 
 WATCHWORD = "cinderwatch ninefold"
 PRIVATE_TOKEN = "solitaryobsidian"
-RECALL_QUERY = "Kim whisper watchword cinderwatch ninefold"
+RECALL_QUERY = "Ren whisper watchword cinderwatch ninefold"
 
 _LOCATIONS = [
     {"id": "apartment", "name": "Apartment", "parent": ""},
@@ -33,7 +33,7 @@ _LOCATIONS = [
 
 def _player():
     return {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
@@ -49,8 +49,8 @@ def _player():
 
 def _kim():
     return {
-        "character_id": "kim_pine",
-        "name": "Kim Pine",
+        "character_id": "ren_carver",
+        "name": "Ren Carver",
         "location": "Apartment",
         "state": {"stats": {"hp": 50, "max_hp": 50}},
     }
@@ -59,7 +59,7 @@ def _kim():
 def _memory_context():
     sm = StateManager(world_name="standalone")
     sm.locations = copy.deepcopy(_LOCATIONS)
-    sm.characters = {"kim_pine": copy.deepcopy(_kim())}
+    sm.characters = {"ren_carver": copy.deepcopy(_kim())}
     if not isinstance(sm.config, dict):
         sm.config = {}
     ctx = create_context(
@@ -151,8 +151,8 @@ def test_accepted_narration_writes_episodic_row_before_history():
     with _offline_embeddings():
         _run(
             ctx,
-            f"I whisper to Kim that our watchword is {WATCHWORD}.",
-            f"Kim nods and locks {WATCHWORD} behind her teeth.",
+            f"I whisper to Ren that our watchword is {WATCHWORD}.",
+            f"Ren nods and locks {WATCHWORD} behind her teeth.",
             play=False,
         )
     assert ctx.get("_pending_turn")
@@ -165,8 +165,8 @@ def test_accepted_narration_writes_episodic_row_before_history():
 
 def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
     ctx = _memory_context()
-    plant_line = f"I whisper to Kim that our watchword is {WATCHWORD}."
-    plant_narr = f"Kim nods. She locks {WATCHWORD} behind her teeth and will not write the watchword down."
+    plant_line = f"I whisper to Ren that our watchword is {WATCHWORD}."
+    plant_narr = f"Ren nods. She locks {WATCHWORD} behind her teeth and will not write the watchword down."
 
     with _offline_embeddings():
         _run(ctx, plant_line, plant_narr)
@@ -238,8 +238,8 @@ def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
             sid,
             99,
             "turn",
-            f"Jack hid the {PRIVATE_TOKEN} coin when Kim was gone.",
-            witnesses=["Jack Doyle"],
+            f"Jordan hid the {PRIVATE_TOKEN} coin when Ren was gone.",
+            witnesses=["Jordan Reed"],
         )
         private_hits = retrieve_memory_context(
             PRIVATE_TOKEN,
@@ -261,7 +261,7 @@ def test_pipeline_builds_episodic_corpus_then_recalls_watchword():
         result = _run(
             ctx,
             RECALL_QUERY,
-            "Kim taps her temple. She still has the watchword.",
+            "Ren taps her temple. She still has the watchword.",
         )
         mem = (result.get("diagnostics") or {}).get("memory_retrieval") or {}
         snippets = " ".join(str(h.get("snippet") or "") for h in (mem.get("hits") or []))

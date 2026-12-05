@@ -5,11 +5,11 @@ describe('findTranscriptHits', () => {
     const turns = [
         {
             user_input: 'The radiator is loud.',
-            panels: [{ type: 'narration', text: 'Kim stays on the couch.' }],
+            panels: [{ type: 'narration', text: 'Ren stays on the couch.' }],
         },
         {
             user_input: 'Later.',
-            panels: [{ type: 'dialogue', speaker: 'Kim Pine', text: 'The radiator again.' }],
+            panels: [{ type: 'dialogue', speaker: 'Ren Carver', text: 'The radiator again.' }],
         },
     ];
 

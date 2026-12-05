@@ -32,7 +32,7 @@ def isolated_patch_world(tmp_path, monkeypatch):
     cs.save_library_character(
         "jack",
         {
-            "name": "Jack",
+            "name": "Jordan",
             "personality": "Cool.",
             "base_techniques": ["base-tech"],
             "inventory": [{"id": "boots", "qty": 1}],
@@ -45,12 +45,12 @@ def isolated_patch_world(tmp_path, monkeypatch):
 def test_apply_patch_merges_world_fields_and_appends(isolated_patch_world):
     base = cs.load_library_character("jack")
     patch = {
-        "world_fields": {"band_affiliation": "Sex Bob-omb"},
+        "world_fields": {"band_affiliation": "Free Company"},
         "base_techniques_append": ["clinical-triage"],
         "inventory_append": [{"id": "sorel-boots", "qty": 1}],
     }
     merged = cs.apply_character_patch(base, patch)
-    assert merged["world_fields"]["band_affiliation"] == "Sex Bob-omb"
+    assert merged["world_fields"]["band_affiliation"] == "Free Company"
     assert "clinical-triage" in merged["base_techniques"]
     assert "base-tech" in merged["base_techniques"]
     ids = [x.get("id") for x in merged["inventory"] if isinstance(x, dict)]
@@ -63,9 +63,9 @@ def test_save_studio_character_writes_patch_not_override(isolated_patch_world):
         "camp",
         "jack",
         {
-            "name": "Jack",
+            "name": "Jordan",
             "personality": "Cool.",
-            "world_fields": {"band_affiliation": "Sex Bob-omb"},
+            "world_fields": {"band_affiliation": "Free Company"},
             "base_techniques": ["base-tech", "clinical-triage"],
             "inventory": [{"id": "boots", "qty": 1}, {"id": "sorel-boots", "qty": 1}],
         },
@@ -74,7 +74,7 @@ def test_save_studio_character_writes_patch_not_override(isolated_patch_world):
 
     on_disk = json.loads((isolated_patch_world / "worlds" / "camp" / "characters" / "jack.json").read_text(encoding="utf-8"))
     assert on_disk["_link"] == "jack"
-    assert on_disk["_patch"]["world_fields"]["band_affiliation"] == "Sex Bob-omb"
+    assert on_disk["_patch"]["world_fields"]["band_affiliation"] == "Free Company"
     assert "clinical-triage" in on_disk["_patch"]["base_techniques_append"]
 
     lib = cs.load_library_character("jack")
@@ -82,7 +82,7 @@ def test_save_studio_character_writes_patch_not_override(isolated_patch_world):
     assert "clinical-triage" not in (lib.get("base_techniques") or [])
 
     loaded = library_manager.load_character("camp", "jack")
-    assert loaded["world_fields"]["band_affiliation"] == "Sex Bob-omb"
+    assert loaded["world_fields"]["band_affiliation"] == "Free Company"
     assert "clinical-triage" in loaded["base_techniques"]
 
 
@@ -104,7 +104,7 @@ def test_library_delete_decouple_freezes_merged_state(isolated_patch_world):
         "camp",
         "jack",
         {
-            "name": "Jack",
+            "name": "Jordan",
             "personality": "Cool.",
             "world_fields": {"band_affiliation": "Frozen Band"},
             "base_techniques": ["base-tech"],

@@ -41,7 +41,7 @@ def isolated_worlds(tmp_path, monkeypatch):
         json.dumps(
             {
                 "maki": {
-                    "name": "Maki Zenin",
+                    "name": "Guild Officer Kesh",
                     "personality": "Sharp, blunt, driven.",
                     "speech_style": "Curt and direct.",
                     "base_techniques": ["Heavenly Restriction"],
@@ -56,16 +56,16 @@ def isolated_worlds(tmp_path, monkeypatch):
         encoding="utf-8",
     )
 
-    jjk = worlds / "jjk"
-    jjk.mkdir()
-    (jjk / "config.json").write_text("{}", encoding="utf-8")
-    (jjk / "characters.json").write_text("{}", encoding="utf-8")
-    (jjk / "techniques.json").write_text(
+    ashfall_crossing = worlds / "ashfall_crossing"
+    ashfall_crossing.mkdir()
+    (ashfall_crossing / "config.json").write_text("{}", encoding="utf-8")
+    (ashfall_crossing / "characters.json").write_text("{}", encoding="utf-8")
+    (ashfall_crossing / "techniques.json").write_text(
         json.dumps(
             {
                 "Heavenly Restriction": {"description": "No cursed energy, monstrous body."},
                 "Cursed Tools": {"description": "Fights with cursed weaponry."},
-                "Domain Expansion": {"description": "Not Maki's - must not follow her."},
+                "Domain Expansion": {"description": "Not Kesh's - must not follow her."},
             }
         ),
         encoding="utf-8",
@@ -81,12 +81,12 @@ def isolated_worlds(tmp_path, monkeypatch):
 
 
 def test_provision_creates_isolated_sandbox(isolated_worlds):
-    out = dm_sandbox.provision_dm_sandbox("jjk", "maki")
+    out = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
 
     wid = out["world_id"]
     assert wid.startswith("dm_") and len(wid) > 3
     assert out["char_key"] == "maki"
-    assert out["target_name"] == "Maki Zenin"
+    assert out["target_name"] == "Guild Officer Kesh"
 
     root = isolated_worlds / wid
     assert (root / "config.json").is_file()
@@ -112,15 +112,15 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
     assert forked["base_techniques"] == ["Heavenly Restriction"]
     assert forked["state"]["unlocked_techniques"] == ["Cursed Tools"]
     # Personality survives the fork so the character still feels right.
-    assert forked["name"] == "Maki Zenin"
+    assert forked["name"] == "Guild Officer Kesh"
 
     meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
     assert meta["chat_mode"] == "character_dm"
-    assert meta["forked_from"] == {"world_id": "jjk", "char_key": "maki"}
+    assert meta["forked_from"] == {"world_id": "ashfall_crossing", "char_key": "maki"}
 
 
 def test_sandbox_seeds_only_the_characters_own_techniques(isolated_worlds):
-    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
     root = isolated_worlds / wid
 
     techs = json.loads((root / "techniques.json").read_text(encoding="utf-8"))
@@ -133,13 +133,13 @@ def test_sandbox_seeds_only_the_characters_own_techniques(isolated_worlds):
 
 
 def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):
-    a = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
-    b = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    a = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    b = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
     assert a != b, "Each new chat must get its own sandbox; no lore sharing"
 
     # Adding lore to A must not show up in B.
     (isolated_worlds / a / "world.json").write_text(
-        json.dumps({"setting": "", "sections": {"t1_lore_0": "Maki broke a vase"}}),
+        json.dumps({"setting": "", "sections": {"t1_lore_0": "Kesh broke a vase"}}),
         encoding="utf-8",
     )
     b_world = json.loads((isolated_worlds / b / "world.json").read_text(encoding="utf-8"))
@@ -147,7 +147,7 @@ def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):
 
 
 def test_copy_dm_sandbox_is_independent(isolated_worlds):
-    parent = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    parent = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
     (isolated_worlds / parent / "world.json").write_text(
         json.dumps({"setting": "", "sections": {"t1_lore_0": "Parent fact"}}),
         encoding="utf-8",
@@ -178,7 +178,7 @@ def test_copy_dm_sandbox_is_independent(isolated_worlds):
 
 
 def test_delete_dm_sandbox_removes_folder(isolated_worlds):
-    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
     assert (isolated_worlds / wid).is_dir()
 
     assert dm_sandbox.delete_dm_sandbox(wid) is True
@@ -186,16 +186,16 @@ def test_delete_dm_sandbox_removes_folder(isolated_worlds):
     assert dm_sandbox.delete_dm_sandbox(wid) is False  # already gone
 
     # Refuses to touch non-DM worlds.
-    assert dm_sandbox.delete_dm_sandbox("jjk") is False
-    assert (isolated_worlds / "jjk").is_dir()
+    assert dm_sandbox.delete_dm_sandbox("ashfall_crossing") is False
+    assert (isolated_worlds / "ashfall_crossing").is_dir()
 
 
 def test_list_world_ids_excludes_dm_sandboxes(isolated_worlds):
-    dm_sandbox.provision_dm_sandbox("jjk", "maki")
-    dm_sandbox.provision_dm_sandbox("jjk", "maki")
+    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
+    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
 
     public = authoring_mod.list_world_ids()
-    assert "jjk" in public
+    assert "ashfall_crossing" in public
     assert "standalone" in public
     assert all(not w.startswith("dm_") for w in public), public
 
@@ -206,7 +206,7 @@ def test_list_world_ids_excludes_dm_sandboxes(isolated_worlds):
 def test_is_dm_sandbox_world_helper():
     assert dm_sandbox.is_dm_sandbox_world("dm_abc123")
     assert dm_sandbox.is_dm_sandbox_world("DM_ABC")  # case-insensitive
-    assert not dm_sandbox.is_dm_sandbox_world("jjk")
+    assert not dm_sandbox.is_dm_sandbox_world("ashfall_crossing")
     assert not dm_sandbox.is_dm_sandbox_world("")
     assert not dm_sandbox.is_dm_sandbox_world(None)
 
@@ -218,7 +218,7 @@ def test_is_character_dm_session_helper():
 
 
 def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
-    wid = dm_sandbox.provision_dm_sandbox("jjk", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
 
     # Skip NCE recompile in tests; it depends on the broader card_ingestor setup.
     import engine.card_ingestor as ci
@@ -231,10 +231,10 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
         "turn_count": 4,
     }
     extractions = [
-        {"type": "milestone", "content": "Maki opened up about her sister", "confidence": 0.9},
+        {"type": "milestone", "content": "Kesh opened up about her sister", "confidence": 0.9},
         {
             "type": "relation",
-            "subject": "Sukuna",
+            "subject": "Rival",
             "predicate": "attacked",
             "object": "village",
             "confidence": 0.95,
@@ -251,8 +251,8 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
         (isolated_worlds / wid / "world.json").read_text(encoding="utf-8")
     )
     sections = world["sections"]
-    assert any("Maki opened up" in v for v in sections.values())
-    assert not any("Sukuna" in v and "attacked" in v for v in sections.values())
+    assert any("Kesh opened up" in v for v in sections.values())
+    assert not any("Rival" in v and "attacked" in v for v in sections.values())
     # Low-confidence extraction must not have leaked in.
     assert not any("liked the tea" in v for v in sections.values())
 
@@ -272,14 +272,14 @@ def test_mint_sandbox_location_once_never_writes_source(isolated_worlds, tmp_pat
     from engine.studio.world_authoring import load_locations, save_locations
 
     ensure_schema()
-    save_locations("jjk", [{"id": "tokyo", "name": "Tokyo"}])
-    info = dm_sandbox.provision_dm_sandbox("jjk", "maki")
+    save_locations("ashfall_crossing", [{"id": "tokyo", "name": "Tokyo"}])
+    info = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
     wid = info["world_id"]
     ctx = {
         "chat_mode": "character_dm",
         "sandbox_world_id": wid,
-        "source_world_id": "jjk",
-        "target_world_id": "jjk",
+        "source_world_id": "ashfall_crossing",
+        "target_world_id": "ashfall_crossing",
     }
     first = dm_sandbox.maybe_mint_sandbox_location(ctx, "The alley")
     assert first.get("minted") is True
@@ -289,14 +289,14 @@ def test_mint_sandbox_location_once_never_writes_source(isolated_worlds, tmp_pat
     assert second.get("reason") == "duplicate"
     sandbox_locs = load_locations(wid)
     assert any(str(r.get("name") or "") == "The alley" for r in sandbox_locs)
-    source_locs = load_locations("jjk")
+    source_locs = load_locations("ashfall_crossing")
     assert any(str(r.get("name") or "") == "Tokyo" for r in source_locs)
     assert all(str(r.get("name") or "") != "The alley" for r in source_locs)
 
 
 def test_mint_sandbox_location_skips_world_play(isolated_worlds):
     out = dm_sandbox.maybe_mint_sandbox_location(
-        {"chat_mode": "world", "sandbox_world_id": "dm_abc123abc123", "source_world_id": "jjk"},
+        {"chat_mode": "world", "sandbox_world_id": "dm_abc123abc123", "source_world_id": "ashfall_crossing"},
         "Hall",
     )
     assert out.get("skipped") is True
@@ -313,21 +313,21 @@ def test_analyst_firewall_blocks_third_party_create(isolated_worlds):
 
     ctx = {
         "chat_mode": "character_dm",
-        "target_character_name": "Maki Zenin",
+        "target_character_name": "Guild Officer Kesh",
         "user_character_label": "You",
         "user_character": "you",
     }
     allowed = _build_dm_firewall(ctx)
     assert allowed is not None
 
-    # Player + target are allowed (substring match handles "Maki" vs "Maki Zenin").
-    assert not _firewall_blocks("Maki", allowed)
+    # Player + target are allowed (substring match handles "Kesh" vs "Guild Officer Kesh").
+    assert not _firewall_blocks("Kesh", allowed)
     assert not _firewall_blocks("you", allowed)
     assert not _firewall_blocks("You", allowed)
 
     # Third parties are blocked.
-    assert _firewall_blocks("Sukuna", allowed)
-    assert _firewall_blocks("Gojo Satoru", allowed)
+    assert _firewall_blocks("Rival", allowed)
+    assert _firewall_blocks("Mira Ashford", allowed)
 
     # Off-mode: firewall returns None (passes everything through).
     assert _build_dm_firewall({"chat_mode": "world"}) is None
@@ -351,10 +351,10 @@ def test_dm_firewall_allows_scene_places_not_extra_people():
     allowed = _build_dm_firewall(ctx)
     assert allowed is not None
     assert not _firewall_blocks("Alley", allowed)
-    assert _firewall_blocks("Sukuna", allowed)
+    assert _firewall_blocks("Rival", allowed)
     places = {"crossing gate", "alley"}
     assert not _firewall_blocks_extra_character("Crossing Gate", allowed, place_names=places)
-    assert _firewall_blocks_extra_character("Sukuna", allowed, place_names=places)
+    assert _firewall_blocks_extra_character("Rival", allowed, place_names=places)
 
 
 def test_character_dm_milestone_keeps_place_names():

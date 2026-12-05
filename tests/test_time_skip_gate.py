@@ -102,7 +102,7 @@ def test_history_isolation_inject_ignores_history_span():
     ctx = _ctx()
     full_message = (
         "<recent_history>\nNarrator: Three days later the war ended.\n</recent_history>\n\n"
-        "Player: Kim smiles.\nNarrator: She nods."
+        "Player: Ren smiles.\nNarrator: She nods."
     )
     rows = maybe_inject_explicit_time_skip(full_message, [], ctx)
     assert rows == []
@@ -129,7 +129,7 @@ def test_analyst_extract_affirms_tier_b_commit():
     )
 
     ctx = _ctx()
-    msg = "Three days later, Jack finally opened the door."
+    msg = "Three days later, Jordan finally opened the door."
 
     rows = apply_regex_to_time_skip_extractions(
         [{"type": "time_skip", "confidence": 0.88}],

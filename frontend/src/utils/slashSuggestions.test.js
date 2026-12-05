@@ -9,7 +9,7 @@ import {
 
 describe('tokenizeSlashRest', () => {
     it('keeps quoted multi-word names', () => {
-        expect(tokenizeSlashRest(' "Kim Pine" sword')).toEqual(['Kim Pine', 'sword']);
+        expect(tokenizeSlashRest(' "Ren Carver" sword')).toEqual(['Ren Carver', 'sword']);
     });
 });
 
@@ -37,8 +37,8 @@ describe('getSlashArgContext', () => {
 
 describe('replaceSlashArg', () => {
     it('quotes multi-word values', () => {
-        expect(replaceSlashArg('/spawn ', 0, 'Kim Pine', { trailSpace: false })).toBe(
-            '/spawn "Kim Pine"',
+        expect(replaceSlashArg('/spawn ', 0, 'Ren Carver', { trailSpace: false })).toBe(
+            '/spawn "Ren Carver"',
         );
     });
 });
@@ -59,34 +59,34 @@ describe('turnFeedbackSuggestions', () => {
 describe('buildParameterSuggestions', () => {
     it('suggests characters for /spawn with prefix match even if already in scene', () => {
         const { suggestions } = buildParameterSuggestions('/spawn K', {
-            roster: ['Kim Pine', 'Scott Pilgrim', 'Knives Chau'],
-            characters: [{ name: 'Kim Pine' }],
+            roster: ['Ren Carver', 'Mira Ashford', 'Young Courier'],
+            characters: [{ name: 'Ren Carver' }],
         });
-        expect(suggestions.map((s) => s.value)).toEqual(['Kim Pine', 'Knives Chau']);
-        expect(suggestions.find((s) => s.value === 'Kim Pine')?.tag).toBe('In scene');
-        expect(suggestions.find((s) => s.value === 'Knives Chau')?.tag).toBe('Character');
+        expect(suggestions.map((s) => s.value)).toEqual(['Ren Carver', 'Young Courier']);
+        expect(suggestions.find((s) => s.value === 'Ren Carver')?.tag).toBe('In scene');
+        expect(suggestions.find((s) => s.value === 'Young Courier')?.tag).toBe('Character');
     });
 
     it('does not offer mood labels for /mood', () => {
-        const people = [{ name: 'Kim Pine' }, { name: 'Maki Zenin' }];
-        const mood = buildParameterSuggestions('/mood "Kim Pine" fur', { characters: people });
+        const people = [{ name: 'Ren Carver' }, { name: 'Guild Officer Kesh' }];
+        const mood = buildParameterSuggestions('/mood "Ren Carver" fur', { characters: people });
         expect(mood.suggestions.map((s) => s.value)).not.toContain('furious');
     });
 
     it('suggests characters for /dead with prefix match (Minecraft-style)', () => {
         const { suggestions } = buildParameterSuggestions('/dead K', {
             characters: [
-                { name: 'Kim Pine' },
-                { name: 'Scott Pilgrim' },
-                { name: 'Knives Chau' },
+                { name: 'Ren Carver' },
+                { name: 'Mira Ashford' },
+                { name: 'Young Courier' },
             ],
         });
-        expect(suggestions.map((s) => s.value)).toEqual(['Kim Pine', 'Knives Chau']);
+        expect(suggestions.map((s) => s.value)).toEqual(['Ren Carver', 'Young Courier']);
     });
 
     it('does not substring-match mid-name for args', () => {
         const { suggestions } = buildParameterSuggestions('/spawn in', {
-            roster: ['Kim Pine', 'Scott Pilgrim'],
+            roster: ['Ren Carver', 'Mira Ashford'],
             characters: [],
         });
         // "Pilgrim" contains "in" but must not match; only prefix
@@ -95,7 +95,7 @@ describe('buildParameterSuggestions', () => {
 
     it('suggests turn numbers and flags for /good', () => {
         const { suggestions } = buildParameterSuggestions('/good ', {
-            turns: [{ turn: 7, narration_text: 'Kim stops mid-roll.' }],
+            turns: [{ turn: 7, narration_text: 'Ren stops mid-roll.' }],
         });
         const values = suggestions.map((s) => s.value);
         expect(values).toContain('world');
@@ -110,8 +110,8 @@ describe('buildParameterSuggestions', () => {
 
     it('suggests techniques for /use', () => {
         const { suggestions } = buildParameterSuggestions('/use pu', {
-            characters: [{ name: 'Jack', base_techniques: ['Punch', 'Kick'] }],
-            userChar: 'Jack',
+            characters: [{ name: 'Jordan', base_techniques: ['Punch', 'Kick'] }],
+            userChar: 'Jordan',
         });
         expect(suggestions.map((s) => s.value)).toEqual(['Punch']);
     });

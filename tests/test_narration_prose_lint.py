@@ -12,7 +12,7 @@ def test_em_dash_rewritten():
 
 
 def test_em_dash_interruption_before_close_tag_becomes_ellipsis():
-    text, diag = lint_narrator_prose("<Kim Pine>it's a—</>")
+    text, diag = lint_narrator_prose("<Ren Carver>it's a—</>")
     assert "—" not in text
     assert "it's a…" in text
     assert ", </>" not in text

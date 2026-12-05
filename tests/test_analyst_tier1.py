@@ -8,7 +8,7 @@ def test_location_current_dropped_after_explicit_move_turn():
         if "Extract durable" in prompt:
             return (
                 '{"changes": ['
-                '{"type": "attribute", "entity": "Scott Pilgrim", '
+                '{"type": "attribute", "entity": "Mira Ashford", '
                 '"attribute": "location.current", "new_value": "Gatehouse", "confidence": 0.8}'
                 "]}",
                 0,
@@ -24,14 +24,14 @@ def test_location_current_dropped_after_explicit_move_turn():
         "memory_session_id": "tier1-loc",
         "characters": [
             {
-                "name": "Scott Pilgrim",
+                "name": "Mira Ashford",
                 "character_id": "scott",
                 "state": {"location": {"current": "Gatehouse"}},
             }
         ],
     }
     out = execute_analyst_pipeline(
-        "Scott Pilgrim: We walk to the Gatehouse.\nNarrator: You arrive at the Gatehouse.",
+        "Mira Ashford: We walk to the Gatehouse.\nNarrator: You arrive at the Gatehouse.",
         ctx,
         ask_fn,
         persist_changes=False,
@@ -51,10 +51,10 @@ def test_exit_prose_does_not_inject_despawn():
         return '{"validations": []}', 0, 0, ""
 
     samples = (
-        "Kim Pine slips out the back door.",
-        "Kim and I watch them leave.",
-        "Ramona's boots are already pivoting toward the exit.",
-        'Just...leave it? I stare at Kim.',
+        "Ren Carver slips out the back door.",
+        "Ren and I watch them leave.",
+        "Sera's boots are already pivoting toward the exit.",
+        'Just...leave it? I stare at Ren.',
     )
     for msg in samples:
         ctx = {
@@ -62,11 +62,11 @@ def test_exit_prose_does_not_inject_despawn():
             "turn_count": 3,
             "memory_session_id": "tier1-no-despawn",
             "characters": [
-                {"name": "Jack Doyle", "character_id": "jack_doyle", "state": {}},
-                {"name": "Kim Pine", "character_id": "kim_pine", "state": {}},
-                {"name": "Ramona Flowers", "character_id": "ramona_flowers", "state": {}},
+                {"name": "Jordan Reed", "character_id": "jordan_reed", "state": {}},
+                {"name": "Ren Carver", "character_id": "ren_carver", "state": {}},
+                {"name": "Sera Voss", "character_id": "sera_voss", "state": {}},
             ],
-            "user_character": "jack_doyle",
+            "user_character": "jordan_reed",
             "_turn_user_input": msg,
             "_turn_narration": msg,
         }

@@ -18,7 +18,7 @@ def test_semantic_ann_k_overfetches_before_session_filter():
 
 def test_embed_skips_milestone_http_and_vec():
     sid = normalize_memory_event_id("embed-skip-ms")
-    eid = log_event(sid, 2, "milestone", "plot oath", is_milestone=True, witnesses=["Kim"])
+    eid = log_event(sid, 2, "milestone", "plot oath", is_milestone=True, witnesses=["Ren"])
     with patch("engine.memory.retrieval.embed_text_with_meta") as mock_embed:
         _embed_and_store_event(eid, "plot oath")
         mock_embed.assert_not_called()
@@ -27,11 +27,11 @@ def test_embed_skips_milestone_http_and_vec():
 def test_embed_turn_stores_float32_not_json():
     sid = normalize_memory_event_id("embed-turn-bin")
     eid = replace_turn_episodic_event(
-        sid, 1, "Player: hi\nNarrator: Kim nodded.", witnesses=["Kim"]
+        sid, 1, "Player: hi\nNarrator: Ren nodded.", witnesses=["Ren"]
     )
     vec = [0.01] * 768
     with patch("engine.memory.retrieval.embed_text_with_meta", return_value=(vec, "ollama:nomic-embed-text")):
-        _embed_and_store_event(eid, "Player: hi\nNarrator: Kim nodded.")
+        _embed_and_store_event(eid, "Player: hi\nNarrator: Ren nodded.")
     from engine.memory.schema import get_db_connection
 
     conn = get_db_connection()

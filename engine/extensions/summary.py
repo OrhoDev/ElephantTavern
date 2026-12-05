@@ -7,8 +7,8 @@ from typing import Optional
 from engine.extensions.host import Contribution, Extension, notebook, quiet
 
 _INSTRUCTION = (
-    "Summarize the facts and events in the transcript. "
-    "Return only the summary. Do not add instructions to the narrator."
+    "Summarize the concrete facts and events from this transcript in plain prose, "
+    "returning only the summary."
 )
 _DEFAULT_INTERVAL = 4
 _TRANSCRIPT_CHARS = 4000

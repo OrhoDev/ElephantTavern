@@ -104,8 +104,8 @@ def test_build_prompt_history_honors_twelve_turn_budget(monkeypatch):
     sm = StateManager(world_name="standalone", enable_retriever=False)
     ctx = create_context(
         state_manager=sm,
-        characters=[{"name": "Kim Pine", "character_id": "kim", "state": {"stats": {}, "inventory": []}}],
-        user_character="Kim Pine",
+        characters=[{"name": "Ren Carver", "character_id": "kim", "state": {"stats": {}, "inventory": []}}],
+        user_character="Ren Carver",
         scene="Truck",
         mode="api",
     )

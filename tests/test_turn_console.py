@@ -13,7 +13,7 @@ def test_turn_console_formats_core_fields(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     lines = turn_console.format_turn_console_lines(
         user_input='I say "hi."',
-        narration='Kim nodded. [[D1:Kim]]',
+        narration='Ren nodded. [[D1:Ren]]',
         diagnostics={
             "dpr": {"mode": "social"},
             "turn_tokens": {"prompt": 100, "completion": 40},
@@ -51,14 +51,14 @@ def test_turn_console_formats_core_fields(monkeypatch):
             "analyst_material": {"hit": False, "reason": "stable_turn"},
             "analyst_pipeline": {"skipped": True},
         },
-        result={"turn_count": 4, "narration_text": "Kim nodded."},
+        result={"turn_count": 4, "narration_text": "Ren nodded."},
     )
     blob = "\n".join(lines)
     assert "TURN #4" in blob
     assert "mode=social" in blob
     assert "100P/40C" in blob
     assert "narrator=anthropic/claude-sonnet-4-5" in blob
-    assert "Kim nodded" in blob
+    assert "Ren nodded" in blob
     assert "hits=1" in blob
     assert "continuation_turn" in blob
 
@@ -67,19 +67,19 @@ def test_turn_console_shows_narrator_raw_when_different(monkeypatch):
     monkeypatch.setenv("NO_COLOR", "1")
     lines = turn_console.format_turn_console_lines(
         user_input="Hi.",
-        narration="<Kim Pine>One line.</Kim Pine>",
+        narration="<Ren Carver>One line.</Ren Carver>",
         diagnostics={
             "dpr": {"mode": "social"},
-            "raw_response": '<Kim Pine>A.</Kim Pine><Kim Pine>B.</Kim Pine>',
+            "raw_response": '<Ren Carver>A.</Ren Carver><Ren Carver>B.</Ren Carver>',
             "stage_timing_ms": {"total_ms": 1},
             "llm_stages": {"narrator": True},
         },
-        result={"turn_count": 1, "narration_text": "<Kim Pine>One line.</Kim Pine>"},
+        result={"turn_count": 1, "narration_text": "<Ren Carver>One line.</Ren Carver>"},
     )
     blob = "\n".join(lines)
     assert "narrator raw:" in blob
     assert "narration (canonical):" in blob
-    assert "<Kim Pine>A.</Kim Pine><Kim Pine>B." in blob
+    assert "<Ren Carver>A.</Ren Carver><Ren Carver>B." in blob
 
 
 def test_deferred_analyst_console_block(monkeypatch):
@@ -94,7 +94,7 @@ def test_deferred_analyst_console_block(monkeypatch):
                 "extractions": [
                     {
                         "type": "attribute",
-                        "entity": "Kim",
+                        "entity": "Ren",
                         "attribute": "status.mood",
                         "old_value": "neutral",
                         "new_value": "annoyed",
@@ -139,7 +139,7 @@ def test_turn_console_shows_few_shot_reprime(monkeypatch):
     blob = "\n".join(lines)
     assert "starting_scenario: Apartment. Toilet paper crisis." in blob
     assert "few-shot: used (repetition reprime) source=generic" in blob
-    assert "Where's Scott?" not in blob
+    assert "Where's Mira?" not in blob
 
 
 def test_turn_console_shows_cooldowns_after_fallback(monkeypatch):

@@ -19,7 +19,7 @@ def _talk_ctx(**extra):
         "user_character": "Alex",
         "characters": [
             {"name": "Alex", "is_player": True},
-            {"name": "Kim Pine"},
+            {"name": "Ren Carver"},
         ],
     }
     ctx.update(extra)
@@ -44,7 +44,7 @@ def test_open_promise_breaks_only_when_the_line_hedges():
     ctx = _talk_ctx(
         session_commitments=[{
             "id": "thursday",
-            "who": "Kim Pine",
+            "who": "Ren Carver",
             "with": "Alex",
             "what": "thursday",
             "status": "open",
@@ -79,7 +79,7 @@ def test_pop_social_take_strips_nested_markup():
     raw = (
         "She tugs the tape flat. <social_take>\n"
         "<legal_tag>offer_promise</legal_tag> "
-        "<reason>Kim gives an implicit promise.</reason> </social_take>"
+        "<reason>Ren gives an implicit promise.</reason> </social_take>"
     )
     take, cleaned = pop_social_take(raw)
     assert take == "offer_promise"
@@ -93,7 +93,7 @@ def test_pop_social_take_strips_nested_markup():
 def test_pop_social_take_strips_from_chat():
     raw = (
         "She doesn't look up.\n"
-        "<Kim Pine>You said Thursday.</Kim Pine>\n"
+        "<Ren Carver>You said Thursday.</Ren Carver>\n"
         "<social_take>remind</social_take>"
     )
     take, cleaned = pop_social_take(raw)
@@ -151,7 +151,7 @@ def test_assemble_injects_stage_and_rebuilds_stale():
         state_manager=sm,
         characters=[
             {"name": "jack", "is_player": True},
-            {"name": "Kim Pine"},
+            {"name": "Ren Carver"},
         ],
         user_character="jack",
         scene="Apartment",
@@ -174,7 +174,7 @@ def test_assemble_injects_stage_and_rebuilds_stale():
     quiet = build_prompt(ctx, "Hey. Long day.")
     assert "<social_stage>" not in quiet
     assert "<social_take>" not in quiet
-    contract = compose_tagged_prose_output_contract([{"name": "Kim Pine"}])
+    contract = compose_tagged_prose_output_contract([{"name": "Ren Carver"}])
     assert "<social_take>" not in contract
 
 
@@ -182,7 +182,7 @@ def test_ledger_shows_open_promise():
     ctx = _talk_ctx(
         session_commitments=[{
             "id": "thursday",
-            "who": "Kim Pine",
+            "who": "Ren Carver",
             "what": "thursday",
             "status": "open",
             "due_turn": 8,

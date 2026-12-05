@@ -361,8 +361,6 @@ def run_init_game(req: InitRequest):
         te = ctx.setdefault("token_economy", {})
         te["rag_top_k"] = 0
         te["rag_max_chars"] = 0
-        te["dialogue_bank_top_k"] = 0
-        te["dialogue_bank_max_chars"] = 0
         cur_wr = te.get("world_rules_max_chars")
         cur_i = int(cur_wr) if cur_wr is not None else 8000
         te["world_rules_max_chars"] = min(cur_i, 900)

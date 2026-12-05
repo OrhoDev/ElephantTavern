@@ -65,7 +65,7 @@ def test_package_client_turn_log_sanitizes_window_only():
         if i == 1:
             entry["characters"] = [{"name": "OnlyOnTurnOne", "portrait": "http://via.placeholder.com/x"}]
         log.append(entry)
-    pkg = package_client_turn_log(log, window=10, world_id="jjk")
+    pkg = package_client_turn_log(log, window=10, world_id="ashfall_crossing")
     assert len(pkg["turn_log"]) == 10
     assert pkg["turn_log"][0]["turn"] == 41
     for row in pkg["turn_log"]:
@@ -95,7 +95,7 @@ def test_package_client_turn_log_keeps_state_proof_on_older_turns():
                     "extractions": [
                         {
                             "type": "attribute",
-                            "entity": "Jack Doyle",
+                            "entity": "Jordan Reed",
                             "attribute": "inventory.sword",
                             "new_value": True,
                             "committed": True,
@@ -121,9 +121,9 @@ def test_package_client_turn_log_keeps_state_proof_on_older_turns():
                             "extractions": [
                                 {
                                     "type": "relation",
-                                    "subject": "Kim",
+                                    "subject": "Ren",
                                     "predicate": "trusts",
-                                    "object": "Jack",
+                                    "object": "Jordan",
                                     "committed": True,
                                 }
                             ],
@@ -172,7 +172,7 @@ def test_build_state_proof_marks_queued_stub():
             "deferred": True,
             "reason": "queued_background",
             "extractions": [
-                {"type": "attribute", "entity": "Kim", "attribute": "status.mood", "new_value": "mad", "committed": True}
+                {"type": "attribute", "entity": "Ren", "attribute": "status.mood", "new_value": "mad", "committed": True}
             ],
         }
     })

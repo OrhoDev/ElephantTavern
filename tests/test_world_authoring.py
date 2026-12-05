@@ -48,12 +48,12 @@ def test_merge_world_lore_sections_writes_keyed_prose(tmp_path, monkeypatch):
         world_id,
         {
             "setting": "Mid-2000s Toronto. Slushy winters.",
-            "factions": "1. Sex Bob-omb\n2. League of Evil Exes",
+            "factions": "1. Free Company\n2. Guild Wardens",
         },
         intro_message="Snow falls on the streets.",
     )
 
     data = json.loads((world_dir / "world.json").read_text(encoding="utf-8"))
     assert data["intro_message"] == "Snow falls on the streets."
-    assert "Sex Bob-omb" in data["factions"]
+    assert "Free Company" in data["factions"]
     assert data["setting"].startswith("Mid-2000s")

@@ -29,7 +29,7 @@ class TestSessionItems(unittest.TestCase):
         ctx = {
             "turn_count": 2,
             "systems": {"inventory": True, "inventory_emergent": True},
-            "characters": [{"name": "Jack", "is_player": True, "state": {}}],
+            "characters": [{"name": "Jordan", "is_player": True, "state": {}}],
         }
         self.assertIsNone(maybe_mint_player_line_transfer(ctx, "I pay for the drink."))
         minted = maybe_mint_player_line_transfer(ctx, "I picked up the sweater.")

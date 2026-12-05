@@ -8,32 +8,32 @@ from engine.message_format import (
 
 
 def test_prefix_player_content_replaces_user_tag():
-    assert prefix_player_content_for_prompt('User: "Hi"', "Jack Doyle") == 'Jack Doyle: "Hi"'
-    assert prefix_player_content_for_prompt('"Hi"', "Jack Doyle") == 'Jack Doyle: "Hi"'
-    assert prefix_player_content_for_prompt("Jack Doyle: Hi", "Jack Doyle") == "Jack Doyle: Hi"
+    assert prefix_player_content_for_prompt('User: "Hi"', "Jordan Reed") == 'Jordan Reed: "Hi"'
+    assert prefix_player_content_for_prompt('"Hi"', "Jordan Reed") == 'Jordan Reed: "Hi"'
+    assert prefix_player_content_for_prompt("Jordan Reed: Hi", "Jordan Reed") == "Jordan Reed: Hi"
 
 
 def test_format_user_action_uses_display_label():
-    out = format_user_action_for_prompt("Jack Doyle", '"I don\'t get it..."')
-    assert "Jack Doyle:" in out
+    out = format_user_action_for_prompt("Jordan Reed", '"I don\'t get it..."')
+    assert "Jordan Reed:" in out
     assert "I don't get it..." in out
     assert "User:" not in out
 
 
 def test_format_episodic_turn_content_uses_display_label():
-    out = format_episodic_turn_content("Jack Doyle", '"Wait."', "Kim nods.")
-    assert out.startswith('Jack Doyle: "Wait."\nNarrator: Kim nods.')
+    out = format_episodic_turn_content("Jordan Reed", '"Wait."', "Ren nods.")
+    assert out.startswith('Jordan Reed: "Wait."\nNarrator: Ren nods.')
 
 
 def test_format_analyst_turn_message_uses_display_label():
     out = format_analyst_turn_message(
-        "Jack Doyle",
+        "Jordan Reed",
         '"I don\'t get it..."',
-        "Kim shrugs.",
-        intent_plan="Kim: BEAT skeptical",
+        "Ren shrugs.",
+        intent_plan="Ren: BEAT skeptical",
     )
-    assert out.startswith('Jack Doyle: "I don\'t get it..."')
-    assert "Intent: Kim: BEAT skeptical" in out
+    assert out.startswith('Jordan Reed: "I don\'t get it..."')
+    assert "Intent: Ren: BEAT skeptical" in out
     assert "User:" not in out
 
 
@@ -60,11 +60,11 @@ def test_commit_episodic_for_pending_turn_uses_display_label(monkeypatch):
     ctx = {
         "memory_isolated": False,
         "systems": {"memory": True},
-        "user_character_label": "Jack Doyle",
+        "user_character_label": "Jordan Reed",
         "turn_count": 1,
         "characters": [],
     }
-    set_pending_turn(ctx, '"I don\'t get it..."', "Kim looks away.", turn_number=1)
+    set_pending_turn(ctx, '"I don\'t get it..."', "Ren looks away.", turn_number=1)
     assert commit_episodic_for_pending_turn(ctx) is True
-    assert stored["content"].startswith('Jack Doyle: "I don\'t get it..."')
+    assert stored["content"].startswith('Jordan Reed: "I don\'t get it..."')
     assert "User:" not in stored["content"]

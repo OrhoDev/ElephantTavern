@@ -281,7 +281,7 @@ export function buildParameterSuggestions(input, {
 
     if (command === '/spawn') {
         // Suggest every world roster match (Minecraft-style). Tag ones already present
-        // instead of hiding them — otherwise /spawn K looks "broken" when Kim is on stage.
+        // instead of hiding them — otherwise /spawn K looks "broken" when Ren is on stage.
         const available = spawnNamePool(roster, worldConfig).map((n) => {
             const present = inScene.has(String(n).toLowerCase());
             return asSuggest(n, { tag: present ? 'In scene' : 'Character' });

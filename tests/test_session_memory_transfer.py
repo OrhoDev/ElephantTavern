@@ -23,8 +23,8 @@ from engine.memory_store import (
 from engine.session_store import persist_session
 import engine.session_store as session_store
 
-TURN_QUOTE = "Player: I bought the Ethiopian blend.\nNarrator: Kim took the cup without thanking him."
-OATH = "Costco coffee betrayal oath sealed the pact"
+TURN_QUOTE = "Player: I bought the Ethiopian blend.\nNarrator: Ren took the cup without thanking him."
+OATH = "Crossing Gate coffee betrayal oath sealed the pact"
 MEMO = "Talks too much, but at least he bought the Ethiopian blend."
 
 
@@ -51,17 +51,17 @@ def _kitchen_save(save_id: str = "graph-kitchen"):
         "world": "scenario_world",
         "scene": "Kitchen",
         "user_character": "jack",
-        "user_character_label": "Jack Doyle",
+        "user_character_label": "Jordan Reed",
         "characters": [
-            {"name": "Jack Doyle", "character_id": "jack"},
-            {"name": "Kim Pine", "character_id": "kim"},
+            {"name": "Jordan Reed", "character_id": "jack"},
+            {"name": "Ren Carver", "character_id": "kim"},
         ],
         "turn_count": 4,
     }
     enable_event_sourced_mode(ctx)
     sid = normalize_memory_event_id(save_id, ctx)
-    kim = create_entity("Kim Pine", "character", world_id="scenario_world")
-    jack = create_entity("Jack Doyle", "character", world_id="scenario_world")
+    kim = create_entity("Ren Carver", "character", world_id="scenario_world")
+    jack = create_entity("Jordan Reed", "character", world_id="scenario_world")
     set_relation(
         kim,
         "tolerates",
@@ -71,8 +71,8 @@ def _kitchen_save(save_id: str = "graph-kitchen"):
         memo=MEMO,
         session_id=sid,
     )
-    log_event(sid, 4, "milestone", OATH, is_milestone=True, witnesses=["Kim Pine", "Jack Doyle"])
-    replace_turn_episodic_event(sid, 4, TURN_QUOTE, witnesses=["Kim Pine", "Jack Doyle"])
+    log_event(sid, 4, "milestone", OATH, is_milestone=True, witnesses=["Ren Carver", "Jordan Reed"])
+    replace_turn_episodic_event(sid, 4, TURN_QUOTE, witnesses=["Ren Carver", "Jordan Reed"])
     write_checkpoint(ctx, turn_number=4)
     persist_session(
         _pkg(
@@ -82,7 +82,7 @@ def _kitchen_save(save_id: str = "graph-kitchen"):
                 {
                     "turn": 4,
                     "user_input": "I bought the Ethiopian blend",
-                    "panels": [{"type": "narration", "text": "Kim took the cup without thanking him."}],
+                    "panels": [{"type": "narration", "text": "Ren took the cup without thanking him."}],
                 }
             ],
         )
@@ -105,24 +105,24 @@ def test_graph_round_trip_new_ids_keep_turn_memo_checkpoint():
     assert loaded is not None
     assert not (loaded.get("metadata") or {}).get("parent_session_id")
     orig_hits = retrieve_memory_context(
-        "Costco coffee betrayal oath",
+        "Crossing Gate coffee betrayal oath",
         session_id=orig_sid,
         include_graph=False,
         total_limit=5,
         limit_per_source=5,
-        scene_names=["Kim Pine", "Jack Doyle"],
+        scene_names=["Ren Carver", "Jordan Reed"],
     )
     assert "Ethiopian blend" in " ".join(str(h.get("content") or "") for h in orig_hits)
     new_ctx = loaded["context"]
     new_sid = resolve_memory_event_id(new_ctx)
     assert new_sid != orig_sid
     new_hits = retrieve_memory_context(
-        "Costco coffee betrayal oath",
+        "Crossing Gate coffee betrayal oath",
         session_id=new_sid,
         include_graph=False,
         total_limit=5,
         limit_per_source=5,
-        scene_names=["Kim Pine", "Jack Doyle"],
+        scene_names=["Ren Carver", "Jordan Reed"],
     )
     injectable = filter_episodic_hits_for_prompt(new_hits)
     assert 4 in injectable

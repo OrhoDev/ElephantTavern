@@ -251,7 +251,7 @@ def test_paraphrase_needle_survives_full_bm25_fill(fresh_db):
 
 def test_witnessed_rrf_always_calls_semantic():
     bm25_rows = [
-        {"id": 1, "content": "Scott bass rehearsal", "turn_number": 3, "type": "turn"}
+        {"id": 1, "content": "Mira bass rehearsal", "turn_number": 3, "type": "turn"}
     ]
     sem_rows = [
         {"id": 2, "content": "paraphrased rehearsal", "turn_number": 4, "type": "turn"}
@@ -269,7 +269,7 @@ def test_witnessed_rrf_always_calls_semantic():
         out = retrieve_witnessed_episodic(
             "rehearsal",
             9,
-            "Scott Pilgrim",
+            "Mira Ashford",
             limit=3,
         )
     mock_bm25.assert_called_once()
@@ -363,7 +363,7 @@ def test_cap_hits_to_current_turn_drops_in_progress_regen_draft():
     rows = [
         {"id": 41, "turn_number": 41, "type": "turn", "content": "I'll go get you your socks."},
         {"id": 43, "turn_number": 43, "type": "turn", "content": "You going to bed?"},
-        {"id": "graph", "turn_number": None, "type": "relation", "content": "Kim-knows-Jack"},
+        {"id": "graph", "turn_number": None, "type": "relation", "content": "Ren-knows-Jordan"},
     ]
     out = cap_hits_to_current_turn(rows, 42)
     assert [row["id"] for row in out] == [41, "graph"]

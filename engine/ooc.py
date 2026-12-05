@@ -39,9 +39,9 @@ def split_player_ooc(raw: str) -> Tuple[str, str]:
     """Split player text into (in_character, ooc_directive).
 
     Supported forms (can combine; OOC chunks are joined):
-    - ``(OOC: ignore Ramona this turn)``
+    - ``(OOC: ignore Sera this turn)``
     - ``[[ooc: keep the fight off-screen]]``
-    - ``/ooc ignore Ramona`` (alone, trailing line, or after IC on same line)
+    - ``/ooc ignore Sera`` (alone, trailing line, or after IC on same line)
     """
     text = str(raw or "")
     if not text.strip():
@@ -126,8 +126,7 @@ def author_note_prompt_block(context) -> str:
 
     return (
         "<author_note>\n"
-        "Standing instruction for this session. It is not spoken in-world. "
-        "Follow it on every turn. A <player_directive> on this turn overrides it where they conflict.\n"
+        "Standing session note (not spoken in-world; a same-turn <player_directive> takes priority where they conflict):\n"
         f"{_escape_xml_text(note)}\n"
         "</author_note>\n"
     )

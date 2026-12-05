@@ -26,84 +26,84 @@ def test_mixed_prose_splits_dialogue_and_narration():
 
 
 def test_post_quote_she_resolves_to_last_mentioned():
-    raw = 'Julie: "Told you, Reed. The Guild doesn\'t do fair."'
+    raw = 'Lane: "Told you, Reed. The Guild doesn\'t do fair."'
     panels = narration_to_panels(raw)
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Julie"
+    assert dlg.get("speaker") == "Lane"
 
 
 def test_julie_paragraph_same_line_she_says():
     raw = (
-        'Julie Powers stands in the doorway, glaring at the pair. '
-        '"You think you\'re so special, don\'t you, Jack?" she says, her voice loud.'
+        'Lane Ash stands in the doorway, glaring at the pair. '
+        '"You think you\'re so special, don\'t you, Jordan?" she says, her voice loud.'
     )
     panels = narration_to_panels(
         raw,
-        characters=[{"name": "Julie Powers"}, {"name": "Kim Pine"}, {"name": "Jack Doyle"}],
-        player_name="Jack Doyle",
+        characters=[{"name": "Lane Ash"}, {"name": "Ren Carver"}, {"name": "Jordan Reed"}],
+        player_name="Jordan Reed",
     )
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Julie Powers"
+    assert dlg.get("speaker") == "Lane Ash"
 
 
 def test_kim_speaks_up_attribution():
     raw = (
-        'Kim Pine, sitting on the couch behind Jack, speaks up in a monotone drawl, '
+        'Ren Carver, sitting on the couch behind Jordan, speaks up in a monotone drawl, '
         '"Oh, great, here we go again."'
     )
     panels = narration_to_panels(
         raw,
-        characters=[{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        characters=[{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     )
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Kim Pine"
+    assert dlg.get("speaker") == "Ren Carver"
 
 
 def test_cross_line_solo_quote_after_julie_narration():
     raw = (
-        "Julie Powers stands in the doorway, glaring at Jack and Kim.\n"
-        '"You think you\'re so special, don\'t you, Jack?"\n'
+        "Lane Ash stands in the doorway, glaring at Jordan and Ren.\n"
+        '"You think you\'re so special, don\'t you, Jordan?"\n'
         "she says, her voice loud and aggressive."
     )
     panels = narration_to_panels(
         raw,
-        characters=[{"name": "Julie Powers"}, {"name": "Kim Pine"}, {"name": "Jack Doyle"}],
-        player_name="Jack Doyle",
+        characters=[{"name": "Lane Ash"}, {"name": "Ren Carver"}, {"name": "Jordan Reed"}],
+        player_name="Jordan Reed",
     )
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Julie Powers"
+    assert dlg.get("speaker") == "Lane Ash"
 
 
 def test_novel_dialogue_not_attributed_to_prior_mention():
     raw = (
-        'Kim Pine raises an eyebrow, unimpressed.\n'
-        '"This isn\'t over, Jack," she snarls, her voice dripping with venom.'
+        'Ren Carver raises an eyebrow, unimpressed.\n'
+        '"This isn\'t over, Jordan," she snarls, her voice dripping with venom.'
     )
     panels = narration_to_panels(
         raw,
-        characters=[{"name": "Kim Pine"}, {"name": "Julie Powers"}, {"name": "Jack Doyle"}],
-        player_name="Jack Doyle",
+        characters=[{"name": "Ren Carver"}, {"name": "Lane Ash"}, {"name": "Jordan Reed"}],
+        player_name="Jordan Reed",
     )
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg["text"] == "This isn't over, Jack."
+    assert dlg["text"] == "This isn't over, Jordan."
     # Single roster mention in previous line attributes solo dialogue.
-    assert dlg.get("speaker") == "Kim Pine"
+    assert dlg.get("speaker") == "Ren Carver"
 
 
 def test_strict_name_prefix_after_action_line():
-    raw = 'Kim Pine raises an eyebrow.\nJulie: "This isn\'t over, Jack."'
+    raw = 'Ren Carver raises an eyebrow.\nLane: "This isn\'t over, Jordan."'
     panels = narration_to_panels(raw)
     dlg = next(p for p in panels if p["type"] == "dialogue")
-    assert dlg.get("speaker") == "Julie"
-    assert dlg["text"] == "This isn't over, Jack."
+    assert dlg.get("speaker") == "Lane"
+    assert dlg["text"] == "This isn't over, Jordan."
 
 
 def test_pending_speaker_label_multiline():
-    raw = 'Julie:\n"This isn\'t over, Jack."'
+    raw = 'Lane:\n"This isn\'t over, Jordan."'
     panels = narration_to_panels(raw)
     assert len(panels) == 1
-    assert panels[0]["speaker"] == "Julie"
-    assert panels[0]["text"] == "This isn't over, Jack."
+    assert panels[0]["speaker"] == "Lane"
+    assert panels[0]["text"] == "This isn't over, Jordan."
 
 
 def test_attribution_does_not_use_pronoun_speaker():
@@ -152,7 +152,7 @@ def test_officer_dialogue_not_attributed_to_pc():
 def test_validate_patched_panels_rejects_unknown_speaker():
     roster = [{"name": "Jordan Reed"}, {"name": "Mira Ashford"}]
     _ok, err = validate_patched_panels(
-        [{"type": "dialogue", "speaker": "Scott Pilgrim", "text": "Hello."}],
+        [{"type": "dialogue", "speaker": "Lane Ash", "text": "Hello."}],
         active_roster=roster,
     )
     assert err and "not on active roster" in err

@@ -19,7 +19,7 @@ def _ctx():
                 {
                     "id": "eviction",
                     "body": KITCHEN_BODY,
-                    "audiences": ["Kim Pine"],
+                    "audiences": ["Ren Carver"],
                 }
             ],
             "characters": {},
@@ -31,7 +31,7 @@ def _ctx():
         "state_manager": sm,
         "characters": [
             {"name": "Joh", "character_id": "joh", "is_player": True, "state": {}},
-            {"name": "Kim Pine", "character_id": "kim", "state": {}},
+            {"name": "Ren Carver", "character_id": "kim", "state": {}},
         ],
         "user_character": "joh",
         "scene": "Hallway",
@@ -46,7 +46,7 @@ def test_unrevealed_holder_secret_is_detected():
 def test_social_turn_still_skips_intent_when_a_holder_secret_is_unrevealed():
     ctx = _ctx()
     tc = TurnContextState(
-        user_input="Hey Kim, what's going on?",
+        user_input="Hey Ren, what's going on?",
         context=ctx,
     )
     _apply_dpr_to_context(tc)
@@ -67,7 +67,7 @@ def test_disclose_token_unlocks_body_for_narrator():
             "actions": [
                 {
                     "actor_id": "kim",
-                    "actor_name": "Kim Pine",
+                    "actor_name": "Ren Carver",
                     "action": "looks at Joh",
                     "beat": "finally tells the truth",
                     "target": "Joh",
@@ -85,14 +85,14 @@ def test_disclose_token_unlocks_body_for_narrator():
 
 def test_non_holder_cannot_disclose():
     ctx = _ctx()
-    ctx["characters"].append({"name": "Maki Zenin", "character_id": "maki", "state": {}})
+    ctx["characters"].append({"name": "Guild Officer Kesh", "character_id": "maki", "state": {}})
     unlocked = apply_intent_discloses(
         ctx,
         {
             "actions": [
                 {
                     "actor_id": "maki",
-                    "actor_name": "Maki Zenin",
+                    "actor_name": "Guild Officer Kesh",
                     "action": "shrugs",
                     "beat": "guessing",
                     "disclose": "s1",

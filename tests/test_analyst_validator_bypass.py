@@ -8,9 +8,9 @@ from engine.analyst import (
 
 
 def test_physical_validator_bypass_gate():
-    assert _physical_validator_bypass({"type": "vitals_delta", "entity": "Kim"}) is True
+    assert _physical_validator_bypass({"type": "vitals_delta", "entity": "Ren"}) is True
     assert _physical_validator_bypass(
-        {"type": "attribute", "attribute": "location.current", "new_value": "Costco"}
+        {"type": "attribute", "attribute": "location.current", "new_value": "Crossing Gate"}
     ) is True
     assert _physical_validator_bypass(
         {"type": "attribute", "attribute": "inventory.hot_dog", "new_value": True}
@@ -30,8 +30,8 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
         if "Extract durable" in prompt:
             return (
                 '{"changes": ['
-                '{"type": "vitals_delta", "entity": "Kim Pine", "impact_severity": "minor", "confidence": 0.7},'
-                '{"type": "attribute", "entity": "Kim Pine", "attribute": "location.current", "new_value": "Costco", "confidence": 0.75}'
+                '{"type": "vitals_delta", "entity": "Ren Carver", "impact_severity": "minor", "confidence": 0.7},'
+                '{"type": "attribute", "entity": "Ren Carver", "attribute": "location.current", "new_value": "Crossing Gate", "confidence": 0.75}'
                 "]}",
                 0,
                 0,
@@ -44,7 +44,7 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
         "scene": "Apartment",
         "characters": [
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "character_id": "kim",
                 "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100}},
             }
@@ -52,7 +52,7 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
         "turn_count": 2,
         "memory_session_id": "1",
     }
-    out = execute_analyst_pipeline("Kim drives to Costco.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Ren drives to Crossing Gate.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == []
     bypass = out.get("validation_bypass") or {}
@@ -69,8 +69,8 @@ def test_pipeline_validates_semantic_changes_only():
         if "Extract durable" in prompt:
             return (
                 '{"changes": ['
-                '{"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood", "new_value": "annoyed", "confidence": 0.7},'
-                '{"type": "relation", "subject": "Kim Pine", "predicate": "trusts", "object": "Jack Doyle", "confidence": 0.7}'
+                '{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "new_value": "annoyed", "confidence": 0.7},'
+                '{"type": "relation", "subject": "Ren Carver", "predicate": "trusts", "object": "Jordan Reed", "confidence": 0.7}'
                 "]}",
                 0,
                 0,
@@ -81,12 +81,12 @@ def test_pipeline_validates_semantic_changes_only():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
         "turn_count": 2,
         "memory_session_id": "1",
         "systems": {"analyst_strict": True},
     }
-    out = execute_analyst_pipeline("Kim softens a little.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Ren softens a little.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["validate"]
     bypass = out.get("validation_bypass") or {}
@@ -101,7 +101,7 @@ def test_pipeline_skips_validator_for_mood_only():
         if "Extract durable" in prompt:
             return (
                 '{"changes": ['
-                '{"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood", "new_value": "annoyed", "confidence": 0.7}'
+                '{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "new_value": "annoyed", "confidence": 0.7}'
                 "]}",
                 0,
                 0,
@@ -112,11 +112,11 @@ def test_pipeline_skips_validator_for_mood_only():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Kim Pine", "character_id": "kim", "state": {}}],
+        "characters": [{"name": "Ren Carver", "character_id": "kim", "state": {}}],
         "turn_count": 2,
         "memory_session_id": "1",
     }
-    out = execute_analyst_pipeline("Kim scowls.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Ren scowls.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "skipped"
     assert calls == []
     bypass = out.get("validation_bypass") or {}

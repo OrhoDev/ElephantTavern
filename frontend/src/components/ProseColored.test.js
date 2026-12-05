@@ -21,9 +21,9 @@ describe('tokenizeProseRich single-quoted thought', () => {
     });
 
     it('does not treat possessives as thought wrappers', () => {
-        const segs = kinds("Kim's office lamp.");
+        const segs = kinds("Ren's office lamp.");
         expect(segs.filter((s) => s.type === 'squote')).toEqual([]);
-        expect(segs.map((s) => s.text).join('')).toBe("Kim's office lamp.");
+        expect(segs.map((s) => s.text).join('')).toBe("Ren's office lamp.");
     });
 
     it('simple mode leaves single quotes plain in narration', () => {

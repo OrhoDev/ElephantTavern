@@ -1,4 +1,4 @@
-"""Clean-save probe: Scott's own relationship lines, then a pronoun follow-up.
+"""Clean-save probe: Mira's own relationship lines, then a pronoun follow-up.
 
 Run: python tests/live_fact_save.py
 
@@ -20,7 +20,7 @@ import httpx
 
 from engine.keys import load_keys
 
-TURN1 = "Kim, what's the deal with Scott?"
+TURN1 = "Ren, what's the deal with Mira?"
 TURN2 = "He's got an ex?"
 
 
@@ -60,7 +60,7 @@ def _facts(diag: dict) -> list[dict]:
     return [row for row in (mem.get("facts") or []) if isinstance(row, dict)]
 
 
-def _own_records_first(facts: list[dict], owner: str = "Scott Pilgrim") -> bool:
+def _own_records_first(facts: list[dict], owner: str = "Mira Ashford") -> bool:
     seen_other = False
     for row in facts:
         text = str(row.get("snippet") or "")
@@ -113,16 +113,16 @@ async def main() -> int:
             client,
             "/api/init",
             {
-                "world": "scott_pilgrim",
+                "world": "mira_ashford",
                 "mode": "api",
-                "characters": ["jack_doyle", "kim_pine"],
-                "user_character": "jack_doyle",
-                "persona_id": "jack_doyle",
+                "characters": ["jordan_reed", "ren_carver"],
+                "user_character": "jordan_reed",
+                "persona_id": "jordan_reed",
                 "scene": "Queen Street",
                 "play_profile": "casual",
                 "starting_scenario": (
-                    "Jack's day off. Kim is in the passenger seat of his truck, "
-                    "heading toward a show. Scott is not in the truck."
+                    "Jordan's day off. Ren is in the passenger seat of his truck, "
+                    "heading toward a show. Mira is not in the truck."
                 ),
                 "systems": {"techniques": False, "lore": True},
             },
@@ -145,12 +145,12 @@ async def main() -> int:
             print(turn1.text[:800])
             return 1
         p1 = turn1.json()
-        mem1 = _print_turn("turn 1 (Scott named)", p1)
+        mem1 = _print_turn("turn 1 (Mira named)", p1)
         facts1 = _facts(_diag(p1))
         blob1 = " ".join(str(row.get("snippet") or "") for row in facts1)
         own_first = _own_records_first(facts1)
-        has_knives = "Knives Chau" in blob1 and "Scott Pilgrim \u2192 Knives" in blob1
-        has_ramona = "Scott Pilgrim \u2192 Ramona" in blob1 and "Girlfriend" in blob1
+        has_knives = "Young Courier" in blob1 and "Mira Ashford \u2192 Young" in blob1
+        has_ramona = "Mira Ashford \u2192 Sera" in blob1 and "Girlfriend" in blob1
         has_seven = "seven evil exes" in blob1
 
         t0 = time.time()
@@ -170,19 +170,19 @@ async def main() -> int:
         narr2 = _narration(p2).lower()
 
         print("\n=== Clean save ===")
-        print(f"  turn1 Scott's own lines come first: {own_first}")
-        print(f"  turn1 includes Knives as his ex:    {has_knives}")
-        print(f"  turn1 includes Ramona as girlfriend: {has_ramona}")
+        print(f"  turn1 Mira's own lines come first: {own_first}")
+        print(f"  turn1 includes Young as his ex:    {has_knives}")
+        print(f"  turn1 includes Sera as girlfriend: {has_ramona}")
         print(f"  turn1 keeps the seven on that line: {has_seven}")
         print(f"  turn1 subjects: {mem1.get('fact_subjects')}")
         print(f"  turn2 subjects: {(_diag(p2).get('memory_retrieval') or {}).get('fact_subjects')}")
         print(f"  turn2 own-lines first: {_own_records_first(facts2)}")
         turn2_subjects = (_diag(p2).get("memory_retrieval") or {}).get("fact_subjects") or []
-        turn2_scott = turn2_subjects == ["Scott Pilgrim"] and _own_records_first(facts2)
-        print(f"  turn2 stayed on Scott: {turn2_scott}")
-        print(f"  turn2 narration says Knives: {'knives' in narr2}")
+        turn2_scott = turn2_subjects == ["Mira Ashford"] and _own_records_first(facts2)
+        print(f"  turn2 stayed on Mira: {turn2_scott}")
+        print(f"  turn2 narration says Young: {'knives' in narr2}")
         print(f"  turn2 narration says Envy: {'envy' in narr2}")
-        print(f"  turn2 narration says Ramona: {'ramona' in narr2}")
+        print(f"  turn2 narration says Sera: {'ramona' in narr2}")
 
         if not (own_first and has_knives and has_ramona and has_seven and turn2_scott):
             print("FAIL: fact order on the clean save")

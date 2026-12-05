@@ -8,7 +8,7 @@ from engine.state_manager import StateManager
 def test_should_conjoin_when_pc_and_persona_differ():
     body = {
         "character_id": "yuji",
-        "name": "Yuji Itadori",
+        "name": "Jordan Reed",
         "type": "character",
         "base_techniques": ["divergent-fist"],
         "state": {"stats": {"hp": 100, "max_hp": 100}},
@@ -35,7 +35,7 @@ def test_should_not_conjoin_persona_only_token():
 def test_conjoin_keeps_body_mechanics_and_mind_voice():
     body = {
         "character_id": "yuji",
-        "name": "Yuji Itadori",
+        "name": "Jordan Reed",
         "personality": "World-default upbeat",
         "speech_style": "Casual",
         "base_techniques": ["divergent-fist"],
@@ -56,7 +56,7 @@ def test_conjoin_keeps_body_mechanics_and_mind_voice():
     merged = conjoin_persona_and_character(body, mind, persona_id="joh_persona")
 
     assert merged["character_id"] == "yuji"
-    assert merged["name"] == "Yuji Itadori"
+    assert merged["name"] == "Jordan Reed"
     assert merged["personality"] == "Dry, clinical"
     assert merged["speech_style"] == "Deadpan drawl"
     assert merged["mes_example"] == '{{user}}: "Sit down."'
@@ -73,7 +73,7 @@ def test_conjoin_player_persona_on_roster_updates_active_chars():
     state = StateManager(world_name="ashfall_crossing")
     body = {
         "character_id": "yuji",
-        "name": "Yuji Itadori",
+        "name": "Jordan Reed",
         "base_techniques": ["divergent-fist"],
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }

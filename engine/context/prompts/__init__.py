@@ -42,7 +42,6 @@ from engine.chrono import (  # noqa: F401
 )
 from engine.context.roster_labels import (  # noqa: F401
     _defeated_npcs,
-    _dialogue_bank_active_ids,
     _eligible_npcs,
     _scene_npcs,
     _sort_scene_characters,

@@ -75,35 +75,35 @@ describe('parseNarration', () => {
     });
 
     it('attributes dialogue after a standalone first-name speaker label', () => {
-        const raw = 'Kim:\n"Do me a favor and keep the engine running."';
+        const raw = 'Ren:\n"Do me a favor and keep the engine running."';
         const panels = parseNarration(raw, {
-            characters: [{ name: 'Kim Pine' }],
+            characters: [{ name: 'Ren Carver' }],
         });
         const dialogue = panels.filter((p) => p.type === 'dialogue');
         expect(dialogue.length).toBe(1);
-        expect(dialogue[0].speaker).toBe('Kim Pine');
-        expect(panels.some((p) => p.type === 'explanation' && /^Kim:/.test(p.text))).toBe(false);
+        expect(dialogue[0].speaker).toBe('Ren Carver');
+        expect(panels.some((p) => p.type === 'explanation' && /^Ren:/.test(p.text))).toBe(false);
     });
 
-    it('attributes Julie when she says follows a Julie paragraph on the same line', () => {
+    it('attributes Lane when she says follows a Lane paragraph on the same line', () => {
         const raw =
-            'Julie Powers stands in the doorway, glaring at the pair. "You think you\'re so special?" she says.';
+            'Lane Ash stands in the doorway, glaring at the pair. "You think you\'re so special?" she says.';
         const panels = parseNarration(raw, {
-            characters: [{ name: 'Julie Powers' }, { name: 'Kim Pine' }],
+            characters: [{ name: 'Lane Ash' }, { name: 'Ren Carver' }],
         });
         const dialogue = panels.filter((p) => p.type === 'dialogue');
-        expect(dialogue[0].speaker).toBe('Julie Powers');
+        expect(dialogue[0].speaker).toBe('Lane Ash');
     });
 
     it('attributes solo quote on next line after single-speaker narration', () => {
         const raw =
-            'Julie Powers stands in the doorway, glaring at Jack and Kim.\n"You think you\'re so special?"\nshe says loudly.';
+            'Lane Ash stands in the doorway, glaring at Jordan and Ren.\n"You think you\'re so special?"\nshe says loudly.';
         const panels = parseNarration(raw, {
-            characters: [{ name: 'Julie Powers' }, { name: 'Kim Pine' }, { name: 'Jack Doyle' }],
-            userCharacterName: 'Jack Doyle',
+            characters: [{ name: 'Lane Ash' }, { name: 'Ren Carver' }, { name: 'Jordan Reed' }],
+            userCharacterName: 'Jordan Reed',
         });
         const dialogue = panels.filter((p) => p.type === 'dialogue');
-        expect(dialogue[0].speaker).toBe('Julie Powers');
+        expect(dialogue[0].speaker).toBe('Lane Ash');
     });
 });
 

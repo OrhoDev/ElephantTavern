@@ -11,7 +11,7 @@ def test_run_extractor_prompt_mentions_canonical_frame_and_prose_moves():
         return '{"changes": []}', 0, 0, ""
 
     message = (
-        "<canonical_frame>\nScene: Kim's Apartment\n</canonical_frame>\n\n"
+        "<canonical_frame>\nScene: Ren's Apartment\n</canonical_frame>\n\n"
         "Alex: I walk out.\nNarrator: The sidewalk is icy."
     )
     run_extractor(message, "{}", fake_ask, roster=["Alex"])

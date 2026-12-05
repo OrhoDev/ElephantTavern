@@ -71,12 +71,12 @@ def test_extract_visible_text_skips_thought_parts_without_sdk_text():
             raise AssertionError("response.text must not be used")
 
     part_thought = SimpleNamespace(text="secret reasoning", thought=True, thought_signature=b"x")
-    part_visible = SimpleNamespace(text="Hello Kim.", thought=False, thought_signature=b"sig")
+    part_visible = SimpleNamespace(text="Hello Ren.", thought=False, thought_signature=b"sig")
     response = _BoomText()
     response.candidates = [
         SimpleNamespace(content=SimpleNamespace(parts=[part_thought, part_visible]))
     ]
-    assert _extract_visible_text(response) == "Hello Kim."
+    assert _extract_visible_text(response) == "Hello Ren."
 
 
 def test_gemini_part_warning_filter_drops_thought_signature_noise():

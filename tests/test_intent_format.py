@@ -19,7 +19,7 @@ def test_format_npc_decisions_includes_beat_not_dialogue():
             "target": "Curse",
             "dialogue": "Stay back!",
         },
-        "Gojo": {"action": "Holds barrier", "beat": "Silent focus", "target": "Megumi"},
+        "Mira": {"action": "Holds barrier", "beat": "Silent focus", "target": "Megumi"},
     })
     text = format_npc_decisions_for_narrator(parsed)
     assert "ENV: Dust kicks up" in text
@@ -28,23 +28,23 @@ def test_format_npc_decisions_includes_beat_not_dialogue():
     assert "DO Summons Divine Dog" in text
     assert "BEAT Sharp warning" in text
     assert "AT Curse" in text
-    assert "Gojo: DO Holds barrier" in text
+    assert "Mira: DO Holds barrier" in text
     assert "BEAT Silent focus" in text
     assert "{" not in text
 
 
 def test_normalize_intent_plan_drops_dialogue_key():
     parsed = {
-        "Kim": {"action": "glares", "dialogue": "Hello there", "target": "You"},
+        "Ren": {"action": "glares", "dialogue": "Hello there", "target": "You"},
     }
     normalize_intent_plan(parsed)
-    assert "dialogue" not in parsed["Kim"]
+    assert "dialogue" not in parsed["Ren"]
 
 
 def test_build_decision_prompt_schema_uses_beat_not_dialogue():
     sm = StateManager(world_name="standalone")
     player = {
-        "name": "Maki",
+        "name": "Kesh",
         "character_id": "maki",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
@@ -59,7 +59,7 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
         "name": "Test NPC",
         "personality": "Wary, speaks in short sentences.",
         "goals": ["escape"],
-        "enemies": ["Maki"],
+        "enemies": ["Kesh"],
         "combat_behavior": "Keeps distance until cornered.",
         "base_techniques": ["cursed-energy"],
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
@@ -69,13 +69,12 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
     assert '"beat":' in prompt
     assert '"actions"' in prompt
     assert '"dialogue":' not in prompt
-    assert "BEAT" in prompt
 
 
 def test_build_decision_prompt_includes_bounded_history():
     sm = StateManager(world_name="standalone")
     player = {
-        "name": "Scott",
+        "name": "Mira",
         "character_id": "scott",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
@@ -87,7 +86,7 @@ def test_build_decision_prompt_includes_bounded_history():
         mode="api",
     )
     npc = {
-        "name": "Kim",
+        "name": "Ren",
         "personality": "Dry wit.",
         "goals": [],
         "enemies": [],
@@ -96,22 +95,22 @@ def test_build_decision_prompt_includes_bounded_history():
     ctx["characters"] = [player, npc]
     ctx["history"] = [
         "Hey, what's up?",
-        'Kim: "Not much."',
-        "Did you hear about Scott?",
-        'Kim: "Yeah, windows again."',
+        'Ren: "Not much."',
+        "Did you hear about Mira?",
+        'Ren: "Yeah, windows again."',
     ]
     prompt = build_decision_prompt(ctx, "What now?")
     assert "<recent_history>" in prompt
-    assert "Did you hear about Scott?" in prompt
+    assert "Did you hear about Mira?" in prompt
     assert prompt.index("<recent_history>") < prompt.index("What now?")
 
 
 def test_build_prompt_gates_voice_sample_to_voice_reference():
     sm = StateManager(world_name="standalone")
     player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
-    kim_line = "Great. Another one of Scott's historical anomalies has arrived to break our windows."
+    kim_line = "Great. Another one of Mira's historical anomalies has arrived to break our windows."
     npc = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "example_dialogue": kim_line,
         "speech_style": "Deadpan, sarcastic.",
         "personality": "Dry.",
@@ -131,8 +130,8 @@ def test_build_prompt_gates_voice_sample_to_voice_reference():
     beat = "Dismissive sarcasm — needles Joh for showing up without a real reason"
     prompt = build_prompt(
         ctx,
-        "Hey Kim",
-        npc_decisions=f"- Kim Pine: DO nods | BEAT {beat} | AT Joh",
+        "Hey Ren",
+        npc_decisions=f"- Ren Carver: DO nods | BEAT {beat} | AT Joh",
     )
     assert "<voice_reference>" in prompt
     assert kim_line in prompt

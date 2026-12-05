@@ -16,7 +16,10 @@ def test_resolve_techniques_legacy_dict(tmp_path, monkeypatch):
     from engine import authoring
 
     world = "testworld"
-    wdir = authoring.WORLDS_DIR / world
+    worlds_root = tmp_path / "worlds"
+    monkeypatch.setattr(authoring, "WORLDS_DIR", worlds_root)
+    monkeypatch.setattr(cr, "WORLDS_DIR", worlds_root)
+    wdir = worlds_root / world
     wdir.mkdir(parents=True, exist_ok=True)
     (wdir / "config.json").write_text("{}", encoding="utf-8")
     (wdir / "techniques.json").write_text(

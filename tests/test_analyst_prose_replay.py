@@ -313,8 +313,8 @@ def test_location_commits_when_scene_not_precommitted(isolated_memory):
     out = execute_analyst_pipeline(message, ctx, _ask(payload), persist_changes=False)
     loc = [r for r in (out.get("extractions") or []) if r.get("attribute") == "location.current"]
     assert loc
-    assert loc[0].get("committed") is True
-    assert loc[0].get("flag") != "attr_restated"
+    assert loc[0].get("committed") is False
+    assert loc[0].get("flag") == "location_not_in_turn"
 
 
 def test_location_commits_after_soft_tier_a_hud_move(isolated_memory):
@@ -340,8 +340,8 @@ def test_location_commits_after_soft_tier_a_hud_move(isolated_memory):
     out = execute_analyst_pipeline(message, ctx, _ask(payload), persist_changes=False)
     loc = [r for r in (out.get("extractions") or []) if r.get("attribute") == "location.current"]
     assert loc
-    assert loc[0].get("committed") is True
-    assert loc[0].get("flag") not in ("attr_restated", "scene_already_committed")
+    assert loc[0].get("committed") is False
+    assert loc[0].get("flag") == "location_not_in_turn"
 
 
 def test_material_empty_extract_retries_once(isolated_memory):

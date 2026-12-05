@@ -180,7 +180,7 @@ def resolve_runtime_character_token(state: StateManager, token: str) -> Optional
     - canonical key / character_id / char_key
     - exact display name
     - loose contains match
-    Worlds like jjk keep empty {} stubs in characters.json; those must hydrate from library.
+    Worlds like ashfall_crossing keep empty {} stubs in characters.json; those must hydrate from library.
     """
     t = str(token or "").strip().lower()
     if not t:

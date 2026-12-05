@@ -19,8 +19,8 @@ def _tc(
     combat_active: bool = False,
 ) -> TurnContextState:
     chars = characters or [
-        {"name": "Kim Pine", "id": "kim"},
-        {"name": "Maki", "id": "maki"},
+        {"name": "Ren Carver", "id": "kim"},
+        {"name": "Kesh", "id": "maki"},
     ]
     tc = TurnContextState(
         user_input=user_input,
@@ -28,7 +28,7 @@ def _tc(
             "systems": systems or {"rules_validation": True, "npc_intent": True},
             "characters": chars,
             "user_character": "you",
-            "user_character_label": "Jack",
+            "user_character_label": "Jordan",
             "scene": "test",
             "combat_active": combat_active,
             "state_manager": type("SM", (), {"techniques": {}})(),
@@ -40,7 +40,7 @@ def _tc(
 
 
 def test_social_turn_skips_referee_when_no_rule_is_triggered():
-    tc = _tc("Hey Kim, want to go to Costco?")
+    tc = _tc("Hey Ren, want to go to Crossing Gate?")
     assert tc.diagnostics["dpr"]["mode"] == "social"
     skip_ref, ref_reason = _should_skip_referee(tc, "")
     skip_intent, intent_reason = _should_skip_intent(tc)
@@ -52,7 +52,7 @@ def test_social_turn_skips_referee_when_no_rule_is_triggered():
 
 def test_social_turn_still_skips_referee_llm_with_triggered_rule():
     """Hard rules enforce via narrator; pre-narration referee LLM removed."""
-    tc = _tc("Hey Kim, want to go to Costco?")
+    tc = _tc("Hey Ren, want to go to Crossing Gate?")
     assert tc.diagnostics["dpr"]["mode"] == "social"
     skip_ref, ref_reason = _should_skip_referee(tc, "No flying.")
     assert skip_ref is True
@@ -67,49 +67,26 @@ def test_talking_about_fighting_stays_social_without_combat_active():
     assert reason == "dpr_social_mode"
 
 
-def test_kinetic_input_stays_social_until_analyst_or_sticky_combat():
-    tc = _tc("I drive my elbow into his ribs.")
-    assert tc.diagnostics["dpr"]["mode"] == "combat"
-    assert tc.diagnostics["dpr"]["kinetic_input"] is True
-    assert tc.diagnostics["dpr"]["combat_active"] is False
-    skip_intent, reason = _should_skip_intent(tc)
-    assert skip_intent is True
-    assert reason == "kinetic_only_no_intent"
+def test_a_punch_elbow_shove_or_kick_stays_social():
+    for line in (
+        "I drive my elbow into his ribs.",
+        "*I punch the guard in the throat.*",
+        "I shove him into the wall.",
+        "I kick him in the shin.",
+        "*Kicks a pebble off the curb.*",
+        "*hands shoved in his hoodie pocket.*",
+    ):
+        tc = _tc(line)
+        assert tc.diagnostics["dpr"]["mode"] == "social", line
+        assert "kinetic_input" not in tc.diagnostics["dpr"]
+        assert tc.diagnostics["dpr"]["combat_active"] is False
+        skip_intent, reason = _should_skip_intent(tc)
+        assert skip_intent is True
+        assert reason == "dpr_social_mode"
 
 
 def test_threat_in_dialogue_stays_social():
     tc = _tc('"I will punch you," I say, not moving.')
-    assert tc.diagnostics["dpr"]["mode"] == "social"
-
-
-def test_plain_attack_is_kinetic():
-    tc = _tc("*I punch the guard in the throat.*")
-    assert tc.diagnostics["dpr"]["mode"] == "combat"
-
-
-def test_body_part_elbow_is_not_kinetic():
-    tc = _tc(
-        "*I hold my elbow out a half inch, not quite offering it.* "
-        '"Stay behind me."'
-    )
-    assert tc.diagnostics["dpr"]["mode"] == "social"
-    assert tc.diagnostics["dpr"]["kinetic_input"] is False
-
-
-def test_drive_elbow_into_ribs_is_still_kinetic():
-    tc = _tc("I drive my elbow into his ribs.")
-    assert tc.diagnostics["dpr"]["kinetic_input"] is True
-
-
-def test_boots_hitting_gravel_is_not_kinetic():
-    tc = _tc("*boots hitting gravel on the path*")
-    assert tc.diagnostics["dpr"]["kinetic_input"] is False
-    assert tc.diagnostics["dpr"]["mode"] == "social"
-
-
-def test_sound_of_boots_hitting_gravel_is_not_kinetic():
-    tc = _tc("the sound of boots hitting gravel")
-    assert tc.diagnostics["dpr"]["kinetic_input"] is False
     assert tc.diagnostics["dpr"]["mode"] == "social"
 
 
@@ -122,9 +99,9 @@ def test_combat_active_enables_combat_gear():
 
 def test_combat_active_skips_intent_with_single_npc():
     tc = _tc(
-        "Kim swings.",
+        "Ren swings.",
         combat_active=True,
-        characters=[{"name": "Kim Pine", "id": "kim"}],
+        characters=[{"name": "Ren Carver", "id": "kim"}],
     )
     skip_intent, reason = _should_skip_intent(tc)
     assert skip_intent is True
@@ -140,15 +117,15 @@ def test_combat_active_runs_intent_with_two_npcs():
 
 def test_defeated_npc_is_not_an_intent_actor():
     chars = [
-        {"name": "Jack", "is_player": True, "state": {"stats": {"hp": 10}}},
+        {"name": "Jordan", "is_player": True, "state": {"stats": {"hp": 10}}},
         {
-            "name": "Kim Pine",
+            "name": "Ren Carver",
             "id": "kim",
             "state": {"stats": {"hp": 0}, "conditions": ["Incapacitated"]},
         },
-        {"name": "Maki", "id": "maki", "state": {"stats": {"hp": 10}}},
+        {"name": "Kesh", "id": "maki", "state": {"stats": {"hp": 10}}},
     ]
-    tc = _tc("I punch Maki.", characters=chars, combat_active=True)
+    tc = _tc("I punch Kesh.", characters=chars, combat_active=True)
     assert tc.diagnostics["dpr"]["npc_count"] == 1
     skip_intent, reason = _should_skip_intent(tc)
     assert skip_intent is True
@@ -163,7 +140,7 @@ def test_named_technique_forces_combat_mode():
 
 
 def test_combat_referee_llm_removed_even_with_hard_rules():
-    tc = _tc("Kim attacks.", combat_active=True)
+    tc = _tc("Ren attacks.", combat_active=True)
     skip_ref, reason = _should_skip_referee(tc, "Characters cannot fly.")
     assert skip_ref is True
     assert reason == "narrator_enforced"

@@ -705,25 +705,25 @@ def test_a_numbered_card_relationship_opens_a_beat_when_the_save_is_empty():
 def test_a_hot_rivalry_can_clash_and_a_cooler_number_cannot():
     def _pair(strength, valence=None):
         row = {
-            "subject": "Knives Chau",
-            "object": "Ramona Flowers",
+            "subject": "Young Courier",
+            "object": "Sera Voss",
             "predicate": "Romantic rival",
             "strength": strength,
-            "note": "Blames her for Scott leaving.",
+            "note": "Blames her for Mira leaving.",
         }
         if valence is not None:
             row["valence"] = valence
         people = [
-            {"name": "Knives Chau", "stats": {"hp": 100, "max_hp": 100}},
-            {"name": "Ramona Flowers", "stats": {"hp": 100, "max_hp": 100}},
+            {"name": "Young Courier", "stats": {"hp": 100, "max_hp": 100}},
+            {"name": "Sera Voss", "stats": {"hp": 100, "max_hp": 100}},
         ]
         seeds = find_event_seeds(
             people=people,
             relations=[row],
-            places={"Knives Chau": "Second Cup", "Ramona Flowers": "Second Cup"},
-            scene_names=["Scott Pilgrim"],
-            player_names=["Scott Pilgrim"],
-            player_place="Scott and Wallace's Apartment",
+            places={"Young Courier": "Second Cup", "Sera Voss": "Second Cup"},
+            scene_names=["Mira Ashford"],
+            player_names=["Mira Ashford"],
+            player_place="Mira and Kesh's Apartment",
         )
         return seeds[0]
 
@@ -735,7 +735,7 @@ def test_a_hot_rivalry_can_clash_and_a_cooler_number_cannot():
     cool = _pair(0.4)
     assert cool["tone"] == "cooled"
     assert "Heat: 0.40, cooled." in cool["guides"]
-    assert cool["result"] == "Knives Chau and Ramona Flowers met at Second Cup."
+    assert cool["result"] == "Young Courier and Sera Voss met at Second Cup."
     assert fallback_sentence(cool).endswith("The heat had gone out of it.")
     warm = _pair(0.9, "positive")
     assert warm["tone"] == "warm"

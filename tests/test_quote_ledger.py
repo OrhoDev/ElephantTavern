@@ -31,10 +31,14 @@ def test_now_read_states_the_clock_without_a_ban():
         assert "do not name" not in text.lower()
         assert "no in-world clock" not in text
         assert "in-world calendar" not in text
-    assert "Day 1" in still
-    assert "Day 2" in moving
-    assert "Monday" in moving
-    assert "Place, clock, and who is here in this block are the record." in still
+    assert "Time: Morning." in still
+    assert "Time: Late Night." in moving
+    assert "Day 1" not in still
+    assert "Day 2" not in moving
+    assert "Monday" not in moving
+    assert "09:00" not in still
+    assert "01:30" not in moving
+    assert "Authoritative live state" in still
 
 
 def test_fallback_take_is_not_indexed(monkeypatch):
@@ -53,14 +57,14 @@ def test_fallback_take_is_not_indexed(monkeypatch):
 
     ctx = {
         "systems": {"memory": True},
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "turn_count": 1,
         "characters": [],
         "_narration_fallback_used": True,
     }
-    set_pending_turn(ctx, "Hey, Kim.", "Kim nods.", turn_number=1)
+    set_pending_turn(ctx, "Hey, Ren.", "Ren nods.", turn_number=1)
     assert ctx["_pending_turn"]["degraded"] is True
-    assert ctx["_pending_turn"]["narration"] == "Kim nods."
+    assert ctx["_pending_turn"]["narration"] == "Ren nods."
     assert "_narration_fallback_used" not in ctx
     assert commit_episodic_for_pending_turn(ctx) is False
     assert deleted == {"session_id": 42, "turn_number": 1}
@@ -82,20 +86,20 @@ def test_primary_take_after_fallback_is_indexed(monkeypatch):
     ctx = {
         "systems": {"memory": True},
         "memory_embeddings_enabled": False,
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "turn_count": 1,
         "characters": [],
     }
-    set_pending_turn(ctx, "Hey, Kim.", "Kim nods.", turn_number=1)
+    set_pending_turn(ctx, "Hey, Ren.", "Ren nods.", turn_number=1)
     assert ctx["_pending_turn"]["degraded"] is False
     assert commit_episodic_for_pending_turn(ctx) is True
-    assert "Kim nods." in called["content"]
+    assert "Ren nods." in called["content"]
 
 
 def test_retrieved_quote_drops_unheld_time_and_bond():
     raw = (
         "See you Thursday. The drums stayed in the corner. "
-        "Kim said they were dating. She kept the sticks."
+        "Ren said they were dating. She kept the sticks."
     )
     cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
     assert "Thursday" not in cleaned
@@ -107,9 +111,9 @@ def test_retrieved_quote_drops_unheld_time_and_bond():
 def test_retrieved_quote_keeps_matching_weekday_and_ledger_bond(monkeypatch):
     monkeypatch.setattr(
         "engine.memory.attributes.get_active_relations",
-        lambda *_args, **_kwargs: [{"predicate": "dating", "subject": "Jack", "object": "Kim"}],
+        lambda *_args, **_kwargs: [{"predicate": "dating", "subject": "Jordan", "object": "Ren"}],
     )
-    raw = "See you Thursday. Kim said they were dating."
+    raw = "See you Thursday. Ren said they were dating."
     cleaned = scrub_retrieved_quote(
         raw,
         {
@@ -128,9 +132,9 @@ def test_retrieved_quote_keeps_matching_weekday_and_ledger_bond(monkeypatch):
     assert "dating" in cleaned
 
 
-def test_retrieved_quote_drops_arrival_at_another_place():
+def test_retrieved_quote_keeps_a_place_sentence():
     raw = "They walk to the park. The park was loud. She kept talking."
     cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
-    assert "walk to the park" not in cleaned.lower()
-    assert "park was loud" in cleaned
-    assert "talking" in cleaned
+    assert "walk to the park" in cleaned.lower()
+    assert "park was loud" in cleaned.lower()
+    assert "talking" in cleaned.lower()

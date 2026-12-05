@@ -46,7 +46,7 @@ def test_authored_secret_catalog_is_token_only():
         "state_manager": type(
             "SM",
             (),
-            {"secrets": [{"id": "kitchen-stash", "body": body, "audiences": ["Kim Pine"]}]},
+            {"secrets": [{"id": "kitchen-stash", "body": body, "audiences": ["Ren Carver"]}]},
         )(),
         "characters": [],
     }
@@ -65,7 +65,7 @@ def test_knowledge_freeform_not_secret_slug():
                 "changes": [
                     {
                         "type": "attribute",
-                        "entity": "Kim Pine",
+                        "entity": "Ren Carver",
                         "attribute": "knowledge.favorite_sweater",
                         "new_value": "red wool",
                         "confidence": 0.85,
@@ -73,7 +73,7 @@ def test_knowledge_freeform_not_secret_slug():
                 ]
             }
         ),
-        known_entities=["Kim Pine"],
+        known_entities=["Ren Carver"],
         context={"state_manager": type("SM", (), {"secrets": []})()},
     )
     assert len(rows) == 1

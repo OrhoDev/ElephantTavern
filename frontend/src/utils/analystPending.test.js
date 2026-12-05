@@ -29,7 +29,7 @@ describe('isDeferredAnalystDiagnostics', () => {
         // payload even when this returns true (regen would otherwise keep prior HP).
         expect(isDeferredAnalystDiagnostics({
             analyst_pipeline: { deferred: true, reason: 'queued_background' },
-            vitals_applied: { 'kim pine': ['hp'] },
+            vitals_applied: { 'ren carver': ['hp'] },
         })).toBe(true);
     });
 });

@@ -20,7 +20,7 @@ def _narrator_llm(text: str) -> tuple:
 
 def _opponent():
     return {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "state": {
             "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
@@ -33,7 +33,7 @@ def _opponent():
 
 def _player():
     return {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
@@ -71,19 +71,19 @@ class TestNarratorGhostRetired(unittest.TestCase):
             "Hit! [SYS_COMMAND: /damage 20 maki]",
         )
         initial_hp = self.maki["state"]["stats"]["hp"]
-        process_turn("I look at Maki.", self.context)
+        process_turn("I look at Kesh.", self.context)
         self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
 
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_unnamed_attack_applies_python_kinetic_vitals(self, mock_llm_ask):
+    def test_unnamed_punch_does_not_apply_python_vitals(self, mock_llm_ask):
         mock_llm_ask.return_value = _narrator_llm("The punch connects.")
         initial_hp = self.maki["state"]["stats"]["hp"]
-        result = process_turn("I punch Maki in the jaw.", self.context)
-        self.assertLess(self.maki["state"]["stats"]["hp"], initial_hp)
+        result = process_turn("I punch Kesh in the jaw.", self.context)
+        self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
         diag = result.get("diagnostics") or {}
         py = diag.get("python_vitals") or {}
         self.assertNotIn("ghost_fallback_applied", diag)
-        self.assertTrue(py.get("applied"))
+        self.assertFalse(py.get("applied"))
 
 
 class TestNarratorCannotSummonViaGhost(unittest.TestCase):

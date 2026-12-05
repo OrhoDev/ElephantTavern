@@ -6,17 +6,17 @@ from engine.context import _build_scene_social_map, build_decision_prompt
 def _ctx(characters, user_character="sukuna"):
     return {
         "user_character": user_character,
-        "user_character_label": "Ryomen Sukuna",
+        "user_character_label": "Gate Rival",
         "characters": characters,
         "scene": "Shibuya",
-        "state_manager": type("SM", (), {"world_name": "jjk", "config": {}})(),
+        "state_manager": type("SM", (), {"world_name": "ashfall_crossing", "config": {}})(),
     }
 
 
 def test_social_map_marks_yuta_hostile_to_sukuna_pc():
     chars = [
         {
-            "name": "Ryomen Sukuna",
+            "name": "Gate Rival",
             "character_id": "sukuna",
             "enemies": ["Yuta Okkotsu"],
             "state": {"relationships": {"Yuta Okkotsu": "Annoying modern sorcerer to crush (Enemy)"}},
@@ -24,31 +24,30 @@ def test_social_map_marks_yuta_hostile_to_sukuna_pc():
         {
             "name": "Yuta Okkotsu",
             "character_id": "yuta",
-            "enemies": ["Ryomen Sukuna"],
-            "personality": "Treats Sukuna as existential threat.",
-            "state": {"relationships": {"Ryomen Sukuna": "Existential threat (Enemy)"}},
+            "enemies": ["Gate Rival"],
+            "personality": "Treats Rival as existential threat.",
+            "state": {"relationships": {"Gate Rival": "Existential threat (Enemy)"}},
         },
     ]
     smap = _build_scene_social_map(_ctx(chars))
-    assert "Ryomen Sukuna" in smap
+    assert "Gate Rival" in smap
     assert "Yuta Okkotsu" in smap
     assert "Enemy" in smap or "enemy" in smap.lower()
 
 
 def test_decision_prompt_includes_social_map_block():
     chars = [
-        {"name": "Ryomen Sukuna", "character_id": "sukuna", "state": {}},
+        {"name": "Gate Rival", "character_id": "sukuna", "state": {}},
         {
             "name": "Yuta Okkotsu",
             "character_id": "yuta",
             "goals": ["Protect friends"],
-            "state": {"relationships": {"Ryomen Sukuna": "Existential threat (Enemy)"}},
+            "state": {"relationships": {"Gate Rival": "Existential threat (Enemy)"}},
         },
     ]
     prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")
     assert "<social_map>" in prompt
-    assert "Ryomen Sukuna" in prompt
-    assert "Enemies / <social_map>" in prompt
+    assert "Gate Rival" in prompt
 
 
 def test_scene_map_shows_a_second_live_predicate(monkeypatch):
@@ -56,15 +55,15 @@ def test_scene_map_shows_a_second_live_predicate(monkeypatch):
         "engine.context.prompts.blocks.get_active_relations",
         lambda *args, **kwargs: [
             {
-                "subject": "Kim Pine",
-                "object": "Jack Doyle",
+                "subject": "Ren Carver",
+                "object": "Jordan Reed",
                 "predicate": "wary",
                 "valence": "neutral",
                 "visibility": "public",
             },
             {
-                "subject": "Kim Pine",
-                "object": "Jack Doyle",
+                "subject": "Ren Carver",
+                "object": "Jordan Reed",
                 "predicate": "trusts",
                 "valence": "friendly",
                 "visibility": "public",
@@ -77,8 +76,8 @@ def test_scene_map_shows_a_second_live_predicate(monkeypatch):
     )
     ctx = {
         "characters": [
-            {"name": "Jack Doyle", "is_player": True, "type": "persona", "state": {}},
-            {"name": "Kim Pine", "state": {}},
+            {"name": "Jordan Reed", "is_player": True, "type": "persona", "state": {}},
+            {"name": "Ren Carver", "state": {}},
         ],
         "user_character": "jack",
         "memory_session_id": "map",
@@ -91,7 +90,7 @@ def test_scene_map_shows_a_second_live_predicate(monkeypatch):
 
 def test_decision_prompt_omits_empty_social_map():
     chars = [
-        {"name": "Ryomen Sukuna", "character_id": "sukuna", "state": {}},
+        {"name": "Gate Rival", "character_id": "sukuna", "state": {}},
         {"name": "Yuta Okkotsu", "character_id": "yuta", "state": {}},
     ]
     prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")

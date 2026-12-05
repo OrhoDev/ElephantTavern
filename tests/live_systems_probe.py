@@ -1,4 +1,4 @@
-"""Live DeepSeek systems probe on a clean Scott/Kim save.
+"""Live DeepSeek systems probe on a clean Mira/Ren save.
 
 Covers named-person facts, pronoun follow-up, continuation packet memory,
 dialogue panels (no leaked wire tags), occupancy, and a short episodic callback.
@@ -23,11 +23,11 @@ import httpx
 
 from engine.keys import load_keys
 
-TURN_SCOTT = "Kim, what's the deal with Scott?"
+TURN_SCOTT = "Ren, what's the deal with Mira?"
 TURN_EX = "He's got an ex?"
 TURN_CONTINUE = "__continue_scene__"
 TURN_PLANT = (
-    'I tell Kim, quiet so the heater covers it: "If we get separated, '
+    'I tell Ren, quiet so the heater covers it: "If we get separated, '
     'the meet code is plum-wire. Don\'t write it down."'
 )
 TURN_RECALL = "What meet code did I just give you?"
@@ -159,16 +159,16 @@ async def main() -> int:
             client,
             "/api/init",
             {
-                "world": "scott_pilgrim",
+                "world": "mira_ashford",
                 "mode": "api",
-                "characters": ["jack_doyle", "kim_pine"],
-                "user_character": "jack_doyle",
-                "persona_id": "jack_doyle",
+                "characters": ["jordan_reed", "ren_carver"],
+                "user_character": "jordan_reed",
+                "persona_id": "jordan_reed",
                 "scene": "Driveway",
                 "play_profile": "casual",
                 "starting_scenario": (
-                    "Jack is driving. Kim Pine is in the passenger seat. "
-                    "Scott is not in the truck."
+                    "Jordan is driving. Ren Carver is in the passenger seat. "
+                    "Mira is not in the truck."
                 ),
                 "systems": {"techniques": False, "lore": True, "memory": True},
             },
@@ -197,14 +197,14 @@ async def main() -> int:
                 raise SystemExit(1)
             return _print_turn(label, payload)
 
-        r1 = await turn("turn1 Scott named", TURN_SCOTT, "sys-1")
+        r1 = await turn("turn1 Mira named", TURN_SCOTT, "sys-1")
         facts_blob = " ".join(str(row.get("snippet") or "") for row in r1["facts"])
         subjects1 = r1["mem"].get("fact_subjects") or []
-        checks["t1_scott_subject"] = subjects1 == ["Scott Pilgrim"] or (
-            isinstance(subjects1, list) and "Scott Pilgrim" in subjects1 and len(subjects1) <= 2
+        checks["t1_scott_subject"] = subjects1 == ["Mira Ashford"] or (
+            isinstance(subjects1, list) and "Mira Ashford" in subjects1 and len(subjects1) <= 2
         )
-        checks["t1_knives"] = "Knives Chau" in facts_blob and "Scott Pilgrim" in facts_blob
-        checks["t1_ramona"] = "Ramona" in facts_blob
+        checks["t1_knives"] = "Young Courier" in facts_blob and "Mira Ashford" in facts_blob
+        checks["t1_ramona"] = "Sera" in facts_blob
         checks["t1_seven"] = "seven evil exes" in facts_blob.lower()
         checks["t1_panels_clean"] = (
             r1["panels"]["dialogue_count"] > 0
@@ -214,7 +214,7 @@ async def main() -> int:
 
         r2 = await turn("turn2 pronoun ex", TURN_EX, "sys-2")
         subjects2 = r2["mem"].get("fact_subjects") or []
-        checks["t2_scott_subject"] = "Scott Pilgrim" in (
+        checks["t2_scott_subject"] = "Mira Ashford" in (
             subjects2 if isinstance(subjects2, list) else []
         )
         checks["t2_facts"] = int(r2["mem"].get("fact_count") or 0) > 0
@@ -226,7 +226,7 @@ async def main() -> int:
 
         r3 = await turn("turn3 continue", TURN_CONTINUE, "sys-3")
         subjects3 = r3["mem"].get("fact_subjects") or []
-        checks["t3_continue_keeps_scott"] = "Scott Pilgrim" in (
+        checks["t3_continue_keeps_scott"] = "Mira Ashford" in (
             subjects3 if isinstance(subjects3, list) else []
         ) or int(r3["mem"].get("fact_count") or 0) > 0
         checks["t3_panels_clean"] = not r3["panels"]["leaked_open_tag"] and not r3["panels"][

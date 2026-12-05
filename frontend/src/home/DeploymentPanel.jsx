@@ -1635,7 +1635,7 @@ export default function DeploymentPanel({
                             <section className="et-home-deploy-section et-home-deploy-section--scene">
                                 {renderSessionFields(
                                     'et-deploy-dm-name',
-                                    `e.g. ${charLabel(persona) || 'Maki'}, late night`,
+                                    `e.g. ${charLabel(persona) || 'Kesh'}, late night`,
                                     'et-deploy-chapter-name',
                                     'et-deploy-author-note',
                                 )}

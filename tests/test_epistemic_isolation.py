@@ -24,8 +24,8 @@ def test_log_event_persists_witnesses_json():
         42,
         1,
         "turn",
-        "Kim and Scott argued in the garage.",
-        witnesses=["Kim Pine", "Scott Pilgrim"],
+        "Ren and Mira argued in the garage.",
+        witnesses=["Ren Carver", "Mira Ashford"],
     )
     conn = ms._connect()
     try:
@@ -37,42 +37,42 @@ def test_log_event_persists_witnesses_json():
         conn.close()
     assert row is not None
     stored = json.loads(row["witnesses_json"])
-    assert stored == ["Kim Pine", "Scott Pilgrim"]
+    assert stored == ["Mira Ashford", "Ren Carver"]
 
 
 def test_witnesses_from_context():
     ctx = {
         "characters": [
-            {"name": "Kim Pine"},
-            {"name": "Scott Pilgrim"},
+            {"name": "Ren Carver"},
+            {"name": "Mira Ashford"},
         ],
     }
-    assert witnesses_from_context(ctx) == ["Kim Pine", "Scott Pilgrim"]
+    assert witnesses_from_context(ctx) == ["Mira Ashford", "Ren Carver"]
 
 
 def test_live_roster_witnesses_ignores_stale_turn_pin():
     """Prior-turn _turn_witnesses must not latch onto persist/spawn refresh."""
     ctx = {
         "characters": [
-            {"name": "Jack Doyle"},
-            {"name": "Kim Pine"},
+            {"name": "Jordan Reed"},
+            {"name": "Ren Carver"},
         ],
-        "_turn_witnesses": ["Jack Doyle", "Kim Pine"],
+        "_turn_witnesses": ["Jordan Reed", "Ren Carver"],
     }
-    assert witnesses_from_context(ctx) == ["Jack Doyle", "Kim Pine"]
+    assert witnesses_from_context(ctx) == ["Jordan Reed", "Ren Carver"]
     # Cast grows (spawn) then shrinks — live roster follows characters, not the pin.
-    ctx["characters"].append({"name": "Scott Pilgrim"})
-    assert live_roster_witnesses(ctx) == ["Jack Doyle", "Kim Pine", "Scott Pilgrim"]
-    assert witnesses_from_context(ctx) == ["Jack Doyle", "Kim Pine"]  # pin still stale
+    ctx["characters"].append({"name": "Mira Ashford"})
+    assert live_roster_witnesses(ctx) == ["Jordan Reed", "Mira Ashford", "Ren Carver"]
+    assert witnesses_from_context(ctx) == ["Jordan Reed", "Ren Carver"]  # pin still stale
     ctx["characters"] = [
-        {"name": "Jack Doyle"},
-        {"name": "Knives Chau"},
-        {"name": "Stephen Stills"},
+        {"name": "Jordan Reed"},
+        {"name": "Young Courier"},
+        {"name": "Toll Clerk"},
     ]
-    assert live_roster_witnesses(ctx) == ["Jack Doyle", "Knives Chau", "Stephen Stills"]
+    assert live_roster_witnesses(ctx) == ["Jordan Reed", "Toll Clerk", "Young Courier"]
     # Persist path refreshes the pin from live roster.
     ctx["_turn_witnesses"] = live_roster_witnesses(ctx)
-    assert witnesses_from_context(ctx) == ["Jack Doyle", "Knives Chau", "Stephen Stills"]
+    assert witnesses_from_context(ctx) == ["Jordan Reed", "Toll Clerk", "Young Courier"]
 
 
 def test_witnessed_bm25_hides_events_from_non_witnesses():
@@ -80,19 +80,19 @@ def test_witnessed_bm25_hides_events_from_non_witnesses():
         7,
         1,
         "turn",
-        "Kim secret kitchen betrayal argument",
-        witnesses=["Kim Pine"],
+        "Ren secret kitchen betrayal argument",
+        witnesses=["Ren Carver"],
     )
     kim_hits = search_events_bm25_witnessed(
         "kitchen betrayal kim secret",
         7,
-        "Kim Pine",
+        "Ren Carver",
         limit=5,
     )
     maki_hits = search_events_bm25_witnessed(
         "kitchen betrayal kim secret",
         7,
-        "Maki Zenin",
+        "Guild Officer Kesh",
         limit=5,
     )
     assert len(kim_hits) >= 1
@@ -120,7 +120,7 @@ def test_legacy_null_witnesses_visible_to_all():
     hits = search_events_bm25_witnessed(
         "legacy kitchen secret meeting",
         7,
-        "Maki Zenin",
+        "Guild Officer Kesh",
         limit=5,
     )
     assert len(hits) >= 1
@@ -130,12 +130,12 @@ def test_filter_extractions_blocks_off_witness_attribute():
     extractions = [
         {
             "type": "attribute",
-            "entity": "Maki Zenin",
+            "entity": "Guild Officer Kesh",
             "attribute": "status.mood",
             "new_value": "angry",
         },
     ]
-    out = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    out = filter_extractions_by_witnesses(extractions, ["Ren Carver"])
     assert out[0].get("flag") == "witness_blocked"
     assert out[0].get("committed") is False
 
@@ -150,11 +150,11 @@ def test_filter_extractions_allows_state_on_scene_objects():
             "new_value": "sealed",
         },
     ]
-    blocked = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    blocked = filter_extractions_by_witnesses(extractions, ["Ren Carver"])
     assert blocked[0].get("flag") == "witness_blocked"
 
     allowed = filter_extractions_by_witnesses(
-        extractions, ["Kim Pine"], exempt_entities=["The Vault"]
+        extractions, ["Ren Carver"], exempt_entities=["The Vault"]
     )
     assert allowed[0].get("flag") != "witness_blocked"
 
@@ -163,12 +163,12 @@ def test_filter_extractions_allows_relation_from_witness():
     extractions = [
         {
             "type": "relation",
-            "subject": "Kim Pine",
+            "subject": "Ren Carver",
             "predicate": "hostile_toward",
-            "object": "Maki Zenin",
+            "object": "Guild Officer Kesh",
         },
     ]
-    out = filter_extractions_by_witnesses(extractions, ["Kim Pine"])
+    out = filter_extractions_by_witnesses(extractions, ["Ren Carver"])
     assert out[0].get("flag") != "witness_blocked"
 
 
@@ -177,19 +177,19 @@ def test_retrieve_witnessed_episodic_per_npc():
         9,
         3,
         "turn",
-        "Scott Pilgrim bass rehearsal noise",
-        witnesses=["Scott Pilgrim"],
+        "Mira Ashford bass rehearsal noise",
+        witnesses=["Mira Ashford"],
     )
     scott = retrieve_witnessed_episodic(
-        "bass rehearsal scott",
+        "bass rehearsal mira",
         9,
-        "Scott Pilgrim",
+        "Mira Ashford",
         limit=3,
     )
     kim = retrieve_witnessed_episodic(
-        "bass rehearsal scott",
+        "bass rehearsal mira",
         9,
-        "Kim Pine",
+        "Ren Carver",
         limit=3,
     )
     assert len(scott) >= 1
@@ -203,16 +203,16 @@ def test_build_decision_prompt_includes_witnessed_memory():
         11,
         4,
         "turn",
-        "Kim Pine sarcastic drumstick practice rehearsal garage",
-        witnesses=["Kim Pine"],
+        "Ren Carver sarcastic drumstick practice rehearsal garage",
+        witnesses=["Ren Carver"],
     )
     ctx = {
         "scene": "Garage",
         "user_character": "scott",
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "goals": [],
                 "state": {},
                 "personality": "Sarcastic drummer.",
@@ -222,8 +222,8 @@ def test_build_decision_prompt_includes_witnessed_memory():
         "memory_session_id": "11",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Kim drumstick practice rehearsal in the garage?")
-    assert "Kim Pine" in prompt
+    prompt = build_decision_prompt(ctx, "Ren drumstick practice rehearsal in the garage?")
+    assert "Ren Carver" in prompt
     assert "Witnessed memory" in prompt or "drumstick" in prompt.lower()
 
 
@@ -234,22 +234,22 @@ def test_build_decision_prompt_omits_private_memory_with_two_npcs():
         12,
         4,
         "turn",
-        "Kim Pine sarcastic drumstick practice rehearsal garage",
-        witnesses=["Kim Pine"],
+        "Ren Carver sarcastic drumstick practice rehearsal garage",
+        witnesses=["Ren Carver"],
     )
     ctx = {
         "scene": "Garage",
         "user_character": "scott",
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "goals": [],
                 "state": {},
                 "personality": "Sarcastic drummer.",
             },
             {
-                "name": "Ramona Flowers",
+                "name": "Sera Voss",
                 "goals": [],
                 "state": {},
                 "personality": "Cool and distant.",
@@ -259,9 +259,9 @@ def test_build_decision_prompt_omits_private_memory_with_two_npcs():
         "memory_session_id": "12",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Kim drumstick practice rehearsal in the garage?")
-    assert "Kim Pine" in prompt
-    assert "Ramona Flowers" in prompt
+    prompt = build_decision_prompt(ctx, "Ren drumstick practice rehearsal in the garage?")
+    assert "Ren Carver" in prompt
+    assert "Sera Voss" in prompt
     assert "Witnessed memory" not in prompt
 
 
@@ -272,22 +272,22 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
         "scene": "Garage",
         "user_character": "scott",
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "goals": [],
                 "state": {},
                 "personality": "Sarcastic drummer.",
                 "secrets": [
                     {
                         "id": "kim-watchword",
-                        "body": "cinder-nine is Kim's private watchword",
-                        "audiences": ["Kim Pine"],
+                        "body": "cinder-nine is Ren's private watchword",
+                        "audiences": ["Ren Carver"],
                     }
                 ],
             },
             {
-                "name": "Ramona Flowers",
+                "name": "Sera Voss",
                 "goals": [],
                 "state": {},
                 "personality": "Cool and distant.",
@@ -296,9 +296,9 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
         "history": [],
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Kim, cover me.")
-    assert "Kim Pine" in prompt
-    assert "Ramona Flowers" in prompt
+    prompt = build_decision_prompt(ctx, "Ren, cover me.")
+    assert "Ren Carver" in prompt
+    assert "Sera Voss" in prompt
     assert "cinder-nine" not in prompt.lower()
     assert "Private knowledge" not in prompt
 
@@ -310,17 +310,17 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
         "scene": "Garage",
         "user_character": "scott",
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "goals": [],
                 "state": {},
                 "personality": "Sarcastic drummer.",
                 "secrets": [
                     {
                         "id": "kim-watchword",
-                        "body": "cinder-nine is Kim's private watchword",
-                        "audiences": ["Kim Pine"],
+                        "body": "cinder-nine is Ren's private watchword",
+                        "audiences": ["Ren Carver"],
                     }
                 ],
             },
@@ -328,7 +328,7 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
         "history": [],
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Kim, cover me.")
+    prompt = build_decision_prompt(ctx, "Ren, cover me.")
     assert "cinder-nine" in prompt.lower()
 
 
@@ -345,17 +345,17 @@ def test_event_is_scene_public_aside_vs_full_scene():
     # Solo on stage: the only present person witnessed → public for that scene.
     assert event_is_scene_public(["Jordan Reed"], ["Jordan Reed"]) is True
     # No overlap with current scene → private.
-    assert event_is_scene_public(["Scott Pilgrim"], scene) is False
+    assert event_is_scene_public(["Mira Ashford"], scene) is False
 
 
 def test_event_is_scene_public_keeps_shared_plant_when_cast_grows():
-    """Jack+Kim plant stays Lane-B public after Scott arrives; Kim-only does not."""
+    """Jordan+Ren plant stays Lane-B public after Mira arrives; Ren-only does not."""
     from engine.witness_utils import event_is_scene_public
 
-    grown = ["Jack Doyle", "Kim Pine", "Scott Pilgrim"]
-    assert event_is_scene_public(["Jack Doyle", "Kim Pine"], grown) is True
-    assert event_is_scene_public(["Kim Pine"], grown) is False
-    assert event_is_scene_public(["Jack Doyle", "Kim Pine", "Scott Pilgrim"], grown) is True
+    grown = ["Jordan Reed", "Ren Carver", "Mira Ashford"]
+    assert event_is_scene_public(["Jordan Reed", "Ren Carver"], grown) is True
+    assert event_is_scene_public(["Ren Carver"], grown) is False
+    assert event_is_scene_public(["Jordan Reed", "Ren Carver", "Mira Ashford"], grown) is True
 
 
 def test_narrator_lane_b_keeps_shared_plant_drops_private_aside():
@@ -395,20 +395,20 @@ def test_narrator_lane_b_keeps_shared_plant_drops_private_aside():
 
 
 def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
-    """Jack+Kim plum-wire plant must survive Scott joining the scene."""
+    """Jordan+Ren plum-wire plant must survive Mira joining the scene."""
     log_event(
         51,
         3,
         "turn",
-        'Jack told Kim the meet code is plum-wire and the passphrase is zx9q-blade.',
-        witnesses=["Jack Doyle", "Kim Pine"],
+        'Jordan told Ren the meet code is plum-wire and the passphrase is zx9q-blade.',
+        witnesses=["Jordan Reed", "Ren Carver"],
     )
     log_event(
         51,
         4,
         "turn",
-        "Kim muttered a private aside about the heater with nobody else listening.",
-        witnesses=["Kim Pine"],
+        "Ren muttered a private aside about the heater with nobody else listening.",
+        witnesses=["Ren Carver"],
     )
     debug = {}
     hits = retrieve_memory_context(
@@ -419,7 +419,7 @@ def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
         include_graph=False,
         config={"memory_retrieval_mode": "legacy_fill"},
         current_turn=20,
-        scene_names=["Jack Doyle", "Kim Pine", "Scott Pilgrim"],
+        scene_names=["Jordan Reed", "Ren Carver", "Mira Ashford"],
         out_debug=debug,
     )
     turns = []
@@ -439,13 +439,13 @@ def test_narrator_lane_b_keeps_meet_code_plant_after_cast_grows():
 
 
 def test_meet_code_plant_hidden_when_co_witness_absent_reports_witness_dropped():
-    """When Kim leaves, Jack+Kim plant is not Lane-B public; debug shows the filter."""
+    """When Ren leaves, Jordan+Ren plant is not Lane-B public; debug shows the filter."""
     log_event(
         52,
         3,
         "turn",
-        'Jack told Kim the meet code is plum-wire and the passphrase is zx9q-blade.',
-        witnesses=["Jack Doyle", "Kim Pine"],
+        'Jordan told Ren the meet code is plum-wire and the passphrase is zx9q-blade.',
+        witnesses=["Jordan Reed", "Ren Carver"],
     )
     debug = {}
     hits = retrieve_memory_context(
@@ -456,7 +456,7 @@ def test_meet_code_plant_hidden_when_co_witness_absent_reports_witness_dropped()
         include_graph=False,
         config={"memory_retrieval_mode": "legacy_fill"},
         current_turn=20,
-        scene_names=["Jack Doyle", "Knives Chau"],
+        scene_names=["Jordan Reed", "Young Courier"],
         out_debug=debug,
     )
     turns = [
@@ -480,15 +480,15 @@ def test_empty_witness_plant_zeroed_for_narrator_lane(tmp_path, monkeypatch):
         41,
         2,
         "turn",
-        "Kim was told the meet code is plum-wire and the passphrase is zx9q-blade.",
+        "Ren was told the meet code is plum-wire and the passphrase is zx9q-blade.",
         witnesses=[],
     )
     log_event(
         41,
         3,
         "turn",
-        "Kim was told the meet code is plum-wire with Jack listening.",
-        witnesses=["Kim Pine", "Jack Doyle"],
+        "Ren was told the meet code is plum-wire with Jordan listening.",
+        witnesses=["Ren Carver", "Jordan Reed"],
     )
     hits = retrieve_memory_context(
         "What meet code did I give you plum-wire",
@@ -498,7 +498,7 @@ def test_empty_witness_plant_zeroed_for_narrator_lane(tmp_path, monkeypatch):
         include_graph=False,
         config={"memory_retrieval_mode": "legacy_fill"},
         current_turn=20,
-        scene_names=["Kim Pine", "Jack Doyle"],
+        scene_names=["Ren Carver", "Jordan Reed"],
     )
     turns = []
     blob = ""
@@ -521,19 +521,19 @@ def test_empty_array_witnesses_are_nobody(tmp_path, monkeypatch):
         21,
         1,
         "turn",
-        "Kim secret kitchen betrayal argument empty witnesses",
+        "Ren secret kitchen betrayal argument empty witnesses",
         witnesses=[],
     )
     kim_hits = search_events_bm25_witnessed(
         "kitchen betrayal kim secret empty",
         21,
-        "Kim Pine",
+        "Ren Carver",
         limit=5,
     )
     maki_hits = search_events_bm25_witnessed(
         "kitchen betrayal kim secret empty",
         21,
-        "Maki Zenin",
+        "Guild Officer Kesh",
         limit=5,
     )
     assert len(kim_hits) == 0
@@ -563,7 +563,7 @@ def test_legacy_null_witnesses_visible_on_temp_db(tmp_path, monkeypatch):
     hits = search_events_bm25_witnessed(
         "legacy kitchen secret meeting temp",
         22,
-        "Maki Zenin",
+        "Guild Officer Kesh",
         limit=5,
     )
     assert len(hits) >= 1

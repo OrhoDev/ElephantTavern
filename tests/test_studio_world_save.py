@@ -41,7 +41,7 @@ def test_studio_world_save_lore_sections(tmp_path, monkeypatch):
 def test_studio_world_save_body_model_import():
     body = api_mod.StudioWorldSaveBody.model_validate(
         {
-            "world_id": "jjk",
+            "world_id": "ashfall_crossing",
             "lore_sections": [{"key": "physics", "text": "Rules of combat."}],
         }
     )

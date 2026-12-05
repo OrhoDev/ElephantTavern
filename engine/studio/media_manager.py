@@ -315,7 +315,7 @@ def set_track_mood_tags(world_id: str, filename: str, tags: List[str]) -> None:
 def _portrait_stem_candidates(char_id: str) -> List[str]:
     """
   Generate filename stems to try when resolving library/world portraits.
-  Handles clone suffixes (`jack_doyle_2`) and standalone slugs (`geto_jjk_standalone`).
+  Handles clone suffixes (`jordan_reed_2`) and standalone slugs (`geto_jjk_standalone`).
   """
     cid = (char_id or "").strip()
     if not cid:

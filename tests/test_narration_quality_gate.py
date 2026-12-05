@@ -40,10 +40,10 @@ def test_narrator_quality_gate_retries_before_fail():
     tc.turn_p_tokens = 0
     tc.turn_c_tokens = 0
 
-    short = "Kim gives"
+    short = "Ren gives"
     long_ok = (
-        "Kim finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
         "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
         "wide open outside the venue doors."
     )
@@ -80,7 +80,7 @@ def test_narrator_quality_gate_fails_after_max_attempts():
     tc = _tc()
 
     async def fake_llm(_prompt, _system, _kw):
-        raw = '{"narration": "Kim gives", "dialogue": []}'
+        raw = '{"narration": "Ren gives", "dialogue": []}'
         tc.response = raw
         from engine.llm_router.structured_output import parse_narration_response
 
@@ -101,13 +101,13 @@ def test_narrator_quality_gate_fails_after_max_attempts():
     assert len(tc.diagnostics.get("narration_quality_retries") or []) == 3
 
 
-def test_narrator_quality_gate_tagged_format_repair_retry():
+def test_narrator_quality_gate_shows_prose_when_tags_cannot():
     from unittest.mock import patch
 
     tc = _tc()
     long_ok = (
-        "Kim finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
         "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
         "wide open outside the venue doors."
     )
@@ -122,10 +122,9 @@ def test_narrator_quality_gate_tagged_format_repair_retry():
     stages = _stages(tc)
     stages._narrator_llm_call = fake_llm  # type: ignore[method-assign]
 
-    accept_outcomes = [(False, "tagged_format_unparsed"), (True, "")]
     with patch(
         "engine.narration_quality.narration_turn_acceptance",
-        side_effect=lambda *a, **k: accept_outcomes.pop(0),
+        return_value=(False, "tagged_format_unparsed"),
     ):
         accepted, reason = asyncio.run(
             stages._narrator_with_quality_gate("prompt", "sys", {}, 8192)
@@ -133,5 +132,7 @@ def test_narrator_quality_gate_tagged_format_repair_retry():
 
     assert accepted is True
     assert reason == ""
-    assert calls == 2
-    assert len(tc.diagnostics.get("narration_quality_retries") or []) == 1
+    assert calls == 1
+    assert tc.diagnostics.get("narration_display_fallback") == "prose"
+    assert tc.narration_segments and tc.narration_segments[0]["type"] == "narration"
+    assert "Ren finishes the riff" in tc.final_output

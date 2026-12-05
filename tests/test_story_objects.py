@@ -34,7 +34,7 @@ def _ctx(session_key: str, *, names=None):
         ),
         "characters": [
             {"name": name, "state": {"inventory": []}}
-            for name in (names or ["Kim", "Ramona"])
+            for name in (names or ["Ren", "Sera"])
         ],
     }
 
@@ -109,12 +109,12 @@ def test_missed_correction_stays_off_the_block(fresh_db):
     eid = ensure_item_card(ctx, slug="necklace", label="Sister gift", catalog_id="necklace")
     set_card_fact(ctx, eid, "material", "silver", turn_number=1)
     set_card_fact(ctx, eid, "material", "gold", turn_number=4)
-    log_event(sid, 1, "turn", "It is silver.", witnesses=["Kim", "Ramona"])
-    log_event(sid, 4, "turn", "It is gold.", witnesses=["Kim"])
+    log_event(sid, 1, "turn", "It is silver.", witnesses=["Ren", "Sera"])
+    log_event(sid, 4, "turn", "It is gold.", witnesses=["Ren"])
     block = render_story_objects_block(
         ctx,
         "",
-        scene_names=["Kim", "Ramona"],
+        scene_names=["Ren", "Sera"],
         current_turn=4,
     )
     assert "silver" in block
@@ -122,10 +122,10 @@ def test_missed_correction_stays_off_the_block(fresh_db):
 
 
 def test_inventory_add_writes_holds_and_the_pocket(fresh_db):
-    ctx = _ctx("save-pocket", names=["Kim"])
+    ctx = _ctx("save-pocket", names=["Ren"])
     change = {
         "type": "attribute",
-        "entity": "Kim",
+        "entity": "Ren",
         "attribute": "inventory.necklace",
         "new_value": 1,
     }
@@ -150,16 +150,16 @@ def test_inventory_add_writes_holds_and_the_pocket(fresh_db):
 
 
 def test_a_new_holder_replaces_the_old_one_and_a_drop_clears_the_edge(fresh_db):
-    ctx = _ctx("save-transfer", names=["Jack", "Kim"])
+    ctx = _ctx("save-transfer", names=["Jordan", "Ren"])
     assert _apply_inventory_attribute(
-        {"entity": "Jack", "attribute": "inventory.necklace", "new_value": 1},
+        {"entity": "Jordan", "attribute": "inventory.necklace", "new_value": 1},
         "inventory.necklace",
         ctx,
         [],
         turn_number=1,
     )
     assert _apply_inventory_attribute(
-        {"entity": "Kim", "attribute": "inventory.necklace", "new_value": 1},
+        {"entity": "Ren", "attribute": "inventory.necklace", "new_value": 1},
         "inventory.necklace",
         ctx,
         [],
@@ -175,11 +175,11 @@ def test_a_new_holder_replaces_the_old_one_and_a_drop_clears_the_edge(fresh_db):
             if str(row.get("predicate") or "") == "holds"
         ]
 
-    assert _holders() == ["Kim"]
+    assert _holders() == ["Ren"]
     set_relation(
-        _holder_entity(ctx, {"name": "Jack"}),
+        _holder_entity(ctx, {"name": "Jordan"}),
         "promised",
-        _holder_entity(ctx, {"name": "Kim"}),
+        _holder_entity(ctx, {"name": "Ren"}),
         strength=0.0,
         valence="neutral",
         memo="open promise: rent",
@@ -187,7 +187,7 @@ def test_a_new_holder_replaces_the_old_one_and_a_drop_clears_the_edge(fresh_db):
         session_id=_sid(ctx),
     )
     assert _apply_inventory_attribute(
-        {"entity": "Kim", "attribute": "inventory.necklace", "new_value": 0},
+        {"entity": "Ren", "attribute": "inventory.necklace", "new_value": 0},
         "inventory.necklace",
         ctx,
         [],
@@ -249,7 +249,7 @@ def test_loss_of_a_stored_attribute_does_not_need_a_catalog_id(fresh_db):
 def test_unknown_item_does_not_mint_a_card(fresh_db):
     ctx = _ctx("save-bare")
     change = {
-        "entity": "Kim",
+        "entity": "Ren",
         "attribute": "inventory.this",
         "new_value": 1,
     }
@@ -304,7 +304,7 @@ def test_apply_joins_gift_and_rewind_restores_silver(fresh_db):
     apply_ese_ops(
         [{
             "type": "attribute",
-            "entity": "Kim",
+            "entity": "Ren",
             "attribute": "inventory.sister_gift",
             "new_value": True,
             "committed": True,

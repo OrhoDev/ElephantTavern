@@ -16,8 +16,8 @@ def test_dpr_unnamed_attack_does_not_set_combat_active_without_extract():
         diagnostics={},
     )
     dpr = _apply_dpr_to_context(tc)
-    assert dpr["mode"] == "combat"
-    assert dpr["kinetic_input"] is True
+    assert dpr["mode"] == "social"
+    assert "kinetic_input" not in dpr
     assert tc.context.get("combat_active") is not True
 
 
@@ -31,7 +31,7 @@ def test_sync_combat_active_manual_lock_survives_banter():
         ctx,
         [],
         user_input="How much does membership cost?",
-        narration="Kim shrugs and quotes a price.",
+        narration="Ren shrugs and quotes a price.",
     )
     assert write is None
     assert ctx["combat_active"] is True
@@ -60,7 +60,7 @@ def test_sync_combat_active_clears_on_social_banter():
         ctx,
         [],
         user_input="How much does membership cost?",
-        narration="Kim shrugs and quotes a price.",
+        narration="Ren shrugs and quotes a price.",
     )
     assert cleared is False
     assert ctx["combat_active"] is False
@@ -75,7 +75,7 @@ def test_sync_combat_active_clears_when_dpr_mode_still_combat():
         ctx,
         [],
         user_input="How much does membership cost?",
-        narration="Kim shrugs and quotes a price.",
+        narration="Ren shrugs and quotes a price.",
     )
     assert cleared is False
     assert ctx["combat_active"] is False
@@ -107,10 +107,10 @@ def test_run_extractor_prompt_omits_python_owned_types():
         return '{"changes": []}', 0, 0, ""
 
     run_extractor(
-        "Kim listens.",
-        '{"Kim Pine": {"status.mood": "guarded"}}',
+        "Ren listens.",
+        '{"Ren Carver": {"status.mood": "guarded"}}',
         fake_ask,
-        roster=["Kim Pine"],
+        roster=["Ren Carver"],
         world_roster=["Tollkeep Vane"],
     )
     prompt = captured.get("prompt") or ""
@@ -132,21 +132,21 @@ def test_run_extractor_dynamic_schema_includes_entity_enum():
     from engine.analyst.schema_context import AnalystSchemaContext
 
     ctx = AnalystSchemaContext(
-        db_state={"Kim Pine": {"status.mood": "guarded"}},
-        scene_roster=["Kim Pine"],
+        db_state={"Ren Carver": {"status.mood": "guarded"}},
+        scene_roster=["Ren Carver"],
     )
     run_extractor(
-        "Kim listens.",
-        '{"Kim Pine": {"status.mood": "guarded"}}',
+        "Ren listens.",
+        '{"Ren Carver": {"status.mood": "guarded"}}',
         fake_ask,
-        roster=["Kim Pine"],
+        roster=["Ren Carver"],
         schema_context=ctx,
         extraction_mode="social",
     )
     schema = captured.get("schema") or {}
     any_of = schema.get("properties", {}).get("changes", {}).get("items", {}).get("anyOf") or []
     attr = next(r for r in any_of if r.get("properties", {}).get("type", {}).get("const") == "attribute")
-    assert attr["properties"]["entity"].get("enum") == ["Kim Pine"]
+    assert attr["properties"]["entity"].get("enum") == ["Ren Carver"]
 
 
 def test_mood_extract_does_not_require_spawn_entity():

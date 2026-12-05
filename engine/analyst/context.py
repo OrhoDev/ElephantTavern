@@ -26,18 +26,9 @@ def _chrono_line(context: Dict[str, Any]) -> str:
     from engine.chrono.bands import CHRONO_BANDS, band_index_for_minutes
 
     ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
-    day = int(ch.get("day") or 1)
     minutes = int(ch.get("minutes") or 0)
-    hh, mm = divmod(max(0, minutes), 60)
-    weekday_names = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
-    try:
-        start_wd = int(ch.get("start_weekday") or 0)
-    except (TypeError, ValueError):
-        start_wd = 0
-    wd_idx = (start_wd + max(0, day - 1)) % 7
-    wd = weekday_names[wd_idx] if 0 <= wd_idx < 7 else "?"
     band = CHRONO_BANDS[band_index_for_minutes(minutes)]
-    return f"Day {day} ({wd}) band {band.label} ({band.id}) clock {hh:02d}:{mm:02d}"
+    return band.label
 
 
 def _char_location_current(char: dict) -> str:

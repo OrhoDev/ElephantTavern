@@ -52,7 +52,6 @@ def assemble_retrieval_lanes(
                 nce_budget_tokens=nce_budget_tokens,
                 forced_entry_ids=forced_nce_ids or None,
                 muted_entry_ids=muted_nce_ids or None,
-                include_dialogue=False,
                 present_character_ids=_lore_present,
                 mention_text=_lore_mention,
             )
@@ -61,8 +60,6 @@ def assemble_retrieval_lanes(
                 "retrieved": [],
                 "retrieval_debug": {},
                 "nce_result": None,
-                "exchanges": [],
-                "dialogue_debug": {},
             }
             context["_last_nce_debug"] = {"path": "nce", "error": str(ex)}
     else:
@@ -101,13 +98,10 @@ def assemble_retrieval_lanes(
                 present_character_ids=_lore_present,
                 mention_text=_lore_mention,
             ),
-            "exchanges": [],
-            "dialogue_debug": {"skipped": "unused"},
         }
 
     retrieved = retrieval_bundle.get("retrieved") or []
     retrieval_debug = retrieval_bundle.get("retrieval_debug") or {}
-    dialogue_debug = retrieval_bundle.get("dialogue_debug") or {}
     _nce_result = retrieval_bundle.get("nce_result")
     world_text = ""
     if retrieved:
@@ -218,8 +212,6 @@ def assemble_retrieval_lanes(
 
     if wrmc_i is not None and (world_text or "").strip():
         world_text = _clamp_plain_text(world_text, wrmc_i)
-
-    context["_last_dialogue_bank_debug"] = dialogue_debug
 
     return {
         "world_text": world_text,

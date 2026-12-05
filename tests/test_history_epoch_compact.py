@@ -90,7 +90,7 @@ def test_after_compact_the_new_head_stays_while_we_fill_again():
 def test_narrator_render_uses_the_live_list_as_is():
     ctx = _ctx(4, 3)
     compact_live_history(ctx)
-    text = format_role_tagged_history(ctx["history"], player_label="Jack")
+    text = format_role_tagged_history(ctx["history"], player_label="Jordan")
     assert "p2" in text
     assert "p0" not in text
     assert "p1" not in text

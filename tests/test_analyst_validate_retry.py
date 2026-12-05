@@ -7,7 +7,7 @@ from engine.analyst import execute_analyst_pipeline
 
 def _mood_change(conf=0.7):
     return (
-        '{"changes": [{"type": "attribute", "entity": "Maki", "attribute": "status.mood",'
+        '{"changes": [{"type": "attribute", "entity": "Kesh", "attribute": "status.mood",'
         ' "old_value": "calm", "new_value": "hostile", "confidence": '
         + str(conf)
         + "}]}"
@@ -17,12 +17,12 @@ def _mood_change(conf=0.7):
 def _run(ask_fn, te):
     ctx = {
         "scene": "hall",
-        "characters": [{"name": "Maki", "character_id": "maki", "state": {"stats": {}}}],
+        "characters": [{"name": "Kesh", "character_id": "maki", "state": {"stats": {}}}],
         "turn_count": 2,
         "memory_session_id": "1",
         "token_economy": te,
         "_dpr_mode": "social",
-        "_turn_witnesses": ["Maki"],
+        "_turn_witnesses": ["Kesh"],
     }
 
     def fake_eid(name, world_id=None):
@@ -38,7 +38,7 @@ def _run(ask_fn, te):
         return_value={42: {}, 7: {}},
     ), patch("engine.ese_apply.apply_ese_ops", return_value={"vitals_applied": {}}):
         return execute_analyst_pipeline(
-            "User: I glare.\nNarrator: Maki looks wary.",
+            "User: I glare.\nNarrator: Kesh looks wary.",
             ctx,
             ask_fn,
             persist_changes=False,
@@ -53,7 +53,7 @@ def test_analyst_does_not_reextract_on_validate_retry_flag():
         if "Extract durable" in text or "TYPE FIELD" in text:
             calls.append("extractor")
             return (
-                '{"changes": [{"type": "attribute", "entity": "Maki", '
+                '{"changes": [{"type": "attribute", "entity": "Kesh", '
                 '"attribute": "location.current", "new_value": "Training hall", "confidence": 0.9}]}',
                 0,
                 0,

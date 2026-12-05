@@ -22,7 +22,7 @@ def _ctx(session_id: str, scene: str, *, turn: int = 0) -> dict:
         "scene": scene,
         "memory_isolated": False,
         "world": "test",
-        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     }
 
 
@@ -31,8 +31,8 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    create_entity("Jack Doyle", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    create_entity("Jordan Reed", "character", world_id="test")
 
     old_ctx = _ctx("session_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
@@ -50,12 +50,12 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
         ]
     )
 
-    new_ctx = _ctx("session_new", "Jack and Kim's apartment")
+    new_ctx = _ctx("session_new", "Jordan and Ren's apartment")
     new_sid = ensure_memory_event_id(new_ctx)
     seed_session_roster_locations(new_ctx)
 
     new_attrs = resolve_entity_attributes_bulk([kim], session_event_id=new_sid, max_turn=0)
-    assert new_attrs[kim].get("location.current") == "Jack and Kim's apartment"
+    assert new_attrs[kim].get("location.current") == "Jordan and Ren's apartment"
 
     old_attrs = get_session_attributes_bulk([kim], old_sid, 3)
     assert old_attrs[kim].get("location.current") == "parking lot"
@@ -65,10 +65,10 @@ def test_new_session_does_not_inherit_old_location(tmp_path, monkeypatch):
         "scott",
         play_context=new_ctx,
     )
-    kim_row = next(r for r in out if r["name"] == "Kim Pine")
-    assert kim_row.get("current_location") == "Jack and Kim's apartment"
-    kim_live = next(c for c in new_ctx["characters"] if c["name"] == "Kim Pine")
-    assert (kim_live.get("location") or {}).get("current") == "Jack and Kim's apartment"
+    kim_row = next(r for r in out if r["name"] == "Ren Carver")
+    assert kim_row.get("current_location") == "Jordan and Ren's apartment"
+    kim_live = next(c for c in new_ctx["characters"] if c["name"] == "Ren Carver")
+    assert (kim_live.get("location") or {}).get("current") == "Jordan and Ren's apartment"
 
 
 def test_scene_commit_does_not_drag_someone_who_already_has_a_place(tmp_path, monkeypatch):
@@ -81,11 +81,11 @@ def test_scene_commit_does_not_drag_someone_who_already_has_a_place(tmp_path, mo
     ctx["characters"][0]["location"] = {"current": "Kitchen"}
     ensure_memory_event_id(ctx)
     seed_session_roster_locations(ctx)
-    kim = next(c for c in ctx["characters"] if c["name"] == "Kim Pine")
+    kim = next(c for c in ctx["characters"] if c["name"] == "Ren Carver")
     assert kim["location"]["current"] == "Kitchen"
     commit_scene_move(ctx, "The Park")
     assert kim["location"]["current"] == "Kitchen"
-    jack = next(c for c in ctx["characters"] if c["name"] == "Jack Doyle")
+    jack = next(c for c in ctx["characters"] if c["name"] == "Jordan Reed")
     assert jack["location"]["current"] == "Apartment"
 
 
@@ -95,7 +95,7 @@ def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    create_entity("Kim Pine", "character", world_id="test")
+    create_entity("Ren Carver", "character", world_id="test")
     new_ctx = {
         "memory_session_id": "session_cast",
         "turn_count": 0,
@@ -103,9 +103,9 @@ def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):
         "memory_isolated": False,
         "world": "test",
         "characters": [
-            {"name": "Kim Pine"},
-            {"name": "Knives Chau"},
-            {"name": "Ramona Flowers"},
+            {"name": "Ren Carver"},
+            {"name": "Young Courier"},
+            {"name": "Sera Voss"},
         ],
     }
     new_sid = ensure_memory_event_id(new_ctx)
@@ -117,14 +117,14 @@ def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):
         play_context=new_ctx,
     )
     by_name = {r["name"]: r.get("current_location") for r in out}
-    assert by_name["Kim Pine"] == "Toronto house party"
-    assert by_name["Knives Chau"] == "Toronto house party"
-    assert by_name["Ramona Flowers"] == "Toronto house party"
+    assert by_name["Ren Carver"] == "Toronto house party"
+    assert by_name["Young Courier"] == "Toronto house party"
+    assert by_name["Sera Voss"] == "Toronto house party"
 
     from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_bulk
 
     ids = get_entity_ids_by_names(
-        ["Kim Pine", "Knives Chau", "Ramona Flowers"],
+        ["Ren Carver", "Young Courier", "Sera Voss"],
         world_id="test",
     )
     assert len(ids) == 3
@@ -138,7 +138,7 @@ def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
     old_ctx = _ctx("know_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
     bulk_set_attributes(
@@ -146,7 +146,7 @@ def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
             {
                 "entity_id": kim,
                 "key": "knowledge.julie_secret",
-                "value": "Julie hates coffee",
+                "value": "Lane hates coffee",
                 "value_type": "text",
                 "source": "analyst",
                 "session_id": old_sid,
@@ -184,7 +184,7 @@ def test_knowledge_and_inventory_are_session_scoped(tmp_path, monkeypatch):
     assert new_attrs[kim].get("location.current") == "Apartment"
 
     old_attrs = resolve_entity_attributes_bulk([kim], session_event_id=old_sid, max_turn=2)
-    assert old_attrs[kim].get("knowledge.julie_secret") == "Julie hates coffee"
+    assert old_attrs[kim].get("knowledge.julie_secret") == "Lane hates coffee"
     assert old_attrs[kim].get("inventory.drums") is True
     assert old_attrs[kim].get("status.mood") == "irritable"
 
@@ -195,12 +195,12 @@ def test_architect_baseline_survives_into_a_fresh_session(tmp_path, monkeypatch)
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
     set_attribute(kim, "inventory.drumsticks", 2, "int", source="architect")
     set_attribute(kim, "status.mood", "wary", "text", source="architect")
     # An analyst write that never got tagged with a session must not become a
     # world default visible to every playthrough.
-    set_attribute(kim, "knowledge.julie_secret", "Julie hates coffee", "text", source="analyst")
+    set_attribute(kim, "knowledge.julie_secret", "Lane hates coffee", "text", source="analyst")
 
     ctx = _ctx("fresh_session", "Apartment")
     sid = ensure_memory_event_id(ctx)
@@ -218,8 +218,8 @@ def test_relations_are_session_scoped(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
 
-    kim = create_entity("Kim Pine", "character", world_id="test")
-    julie = create_entity("Julie Powers", "character", world_id="test")
+    kim = create_entity("Ren Carver", "character", world_id="test")
+    julie = create_entity("Lane Ash", "character", world_id="test")
     old_ctx = _ctx("rel_old", "parking lot")
     old_sid = ensure_memory_event_id(old_ctx)
     bulk_set_relations(
@@ -248,12 +248,12 @@ def test_sanitize_without_session_context_ignores_other_session_dynamic_attrs(tm
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    eid = create_entity("Kim Pine", "character", world_id="jjk")
+    eid = create_entity("Ren Carver", "character", world_id="ashfall_crossing")
     set_attribute(eid, "location.current", "Living Room", "text", source="analyst")
 
     out = sanitize_characters_for_client(
-        [{"name": "Kim Pine", "state": {}}],
-        "jjk",
+        [{"name": "Ren Carver", "state": {}}],
+        "ashfall_crossing",
         memory_isolated=False,
     )
     assert out[0].get("current_location") == "Living Room"

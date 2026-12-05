@@ -31,20 +31,20 @@ def test_bond_attribute_between_roster_names_becomes_a_relation():
       "changes": [
         {
           "type": "attribute",
-          "entity": "Jack Doyle",
+          "entity": "Jordan Reed",
           "attribute": "trusts",
-          "new_value": "Kim Pine",
+          "new_value": "Ren Carver",
           "confidence": 0.9
         }
       ]
     }"""
     parsed = parse_analyst_extraction(
-        raw, known_entities=["Jack Doyle", "Kim Pine"]
+        raw, known_entities=["Jordan Reed", "Ren Carver"]
     )
     assert len(parsed) == 1
     assert parsed[0]["type"] == "relation"
-    assert parsed[0]["subject"] == "Jack Doyle"
-    assert parsed[0]["object"] == "Kim Pine"
+    assert parsed[0]["subject"] == "Jordan Reed"
+    assert parsed[0]["object"] == "Ren Carver"
     assert parsed[0]["predicate"] == "trusts"
 
 
@@ -53,7 +53,7 @@ def test_invented_inventory_phrase_stays_dropped():
       "changes": [
         {
           "type": "attribute",
-          "entity": "Kim Pine",
+          "entity": "Ren Carver",
           "attribute": "inventory.apartment key",
           "new_value": true,
           "confidence": 0.9
@@ -63,7 +63,7 @@ def test_invented_inventory_phrase_stays_dropped():
     drops = []
     parsed = parse_analyst_extraction(
         raw,
-        known_entities=["Jack Doyle", "Kim Pine"],
+        known_entities=["Jordan Reed", "Ren Carver"],
         drop_reasons_out=drops,
     )
     assert parsed == []
@@ -75,9 +75,9 @@ def test_relation_numeric_valence_becomes_a_label():
       "changes": [
         {
           "type": "relation",
-          "subject": "Jack Doyle",
+          "subject": "Jordan Reed",
           "predicate": "trusts",
-          "object": "Kim Pine",
+          "object": "Ren Carver",
           "strength": 0.6,
           "valence": 0.7,
           "visibility": "acknowledged",
@@ -85,7 +85,7 @@ def test_relation_numeric_valence_becomes_a_label():
         }
       ]
     }"""
-    parsed = parse_analyst_extraction(raw, known_entities=["Jack Doyle", "Kim Pine"])
+    parsed = parse_analyst_extraction(raw, known_entities=["Jordan Reed", "Ren Carver"])
     assert len(parsed) == 1
     assert parsed[0]["predicate"] == "trusts"
     assert parsed[0]["strength"] == 0.6
@@ -98,15 +98,15 @@ def test_relation_with_word_strength_survives():
       "changes": [
         {
           "type": "relation",
-          "subject": "Jack Doyle",
+          "subject": "Jordan Reed",
           "predicate": "trusts",
-          "object": "Kim Pine",
+          "object": "Ren Carver",
           "strength": "high",
           "confidence": 0.9
         }
       ]
     }"""
-    parsed = parse_analyst_extraction(raw, known_entities=["Jack Doyle", "Kim Pine"])
+    parsed = parse_analyst_extraction(raw, known_entities=["Jordan Reed", "Ren Carver"])
     assert len(parsed) == 1
     assert parsed[0]["type"] == "relation"
     assert parsed[0]["predicate"] == "trusts"
@@ -152,7 +152,7 @@ def test_keeps_valid_items_and_drops_invalid_ones():
       "changes": [
         {
           "type": "attribute",
-          "entity": "Maki",
+          "entity": "Kesh",
           "attribute": "inventory.sword",
           "new_value": true,
           "confidence": 0.9
@@ -166,7 +166,7 @@ def test_keeps_valid_items_and_drops_invalid_ones():
     drops = []
     parsed = parse_analyst_extraction(raw, drop_reasons_out=drops)
     assert len(parsed) == 1
-    assert parsed[0]["entity"] == "Maki"
+    assert parsed[0]["entity"] == "Kesh"
     assert any(d.get("reason") in ("normalize_failed", "validate_failed") for d in drops)
 
 
@@ -176,7 +176,7 @@ def test_itinerary_survives_parse_validation():
         {
           "type": "itinerary",
           "action": "set_stops",
-          "stops": [{"id": "stop-a", "label": "Chaos Theatre"}],
+          "stops": [{"id": "stop-a", "label": "Ember Market"}],
           "confidence": 0.9
         }
       ]
@@ -220,25 +220,25 @@ def test_skip_validator_llm_high_confidence_world():
 def test_player_owned_mood_skips_inner_state_keeps_inventory():
     ctx = {
         "characters": [
-            {"name": "Jack", "is_player": True, "character_id": "jack"},
-            {"name": "Kim Pine"},
+            {"name": "Jordan", "is_player": True, "character_id": "jack"},
+            {"name": "Ren Carver"},
         ],
-        "user_character": "Jack",
+        "user_character": "Jordan",
     }
     assert _is_player_owned_mood(
-        {"type": "attribute", "entity": "Jack", "attribute": "status.mood"}, ctx
+        {"type": "attribute", "entity": "Jordan", "attribute": "status.mood"}, ctx
     )
     assert _is_player_owned_mood(
-        {"type": "attribute", "entity": "Jack", "attribute": "status.emotional_state"}, ctx
+        {"type": "attribute", "entity": "Jordan", "attribute": "status.emotional_state"}, ctx
     )
     assert not _is_player_owned_mood(
-        {"type": "attribute", "entity": "Jack", "attribute": "inventory.wallet"}, ctx
+        {"type": "attribute", "entity": "Jordan", "attribute": "inventory.wallet"}, ctx
     )
     assert not _is_player_owned_mood(
-        {"type": "attribute", "entity": "Jack", "attribute": "location.current"}, ctx
+        {"type": "attribute", "entity": "Jordan", "attribute": "location.current"}, ctx
     )
     assert not _is_player_owned_mood(
-        {"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood"}, ctx
+        {"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood"}, ctx
     )
 
 
@@ -246,19 +246,19 @@ def test_restated_and_ungrounded_player_location_are_dropped():
     ctx = {
         "scene": "Burger joint",
         "characters": [
-            {"name": "Jack", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan", "is_player": True, "character_id": "jack"},
         ],
-        "user_character": "Jack",
+        "user_character": "Jordan",
     }
     loc = {
         "type": "attribute",
-        "entity": "Jack",
+        "entity": "Jordan",
         "attribute": "location.current",
         "new_value": "Door",
     }
     assert _player_location_ungrounded(loc, ctx, "Noted. Dig in.")
     # A restaurant door is a fixture, not a site — even with travel language.
-    assert _player_location_ungrounded(loc, ctx, "*Jack goes to the door.*")
+    assert _player_location_ungrounded(loc, ctx, "*Jordan goes to the door.*")
     assert _location_extract_is_interior(loc, ctx)
     bathroom = dict(loc, new_value="Bathroom")
     assert _location_extract_is_interior(bathroom, ctx)
@@ -358,7 +358,7 @@ def test_estimate_explicit_time_skip_spend_the_week():
 
     msg = (
         '"Alright, alright. No salads, got it."\n'
-        "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday."
+        "With that, Jordan and Ren spend the week as usual, preparing themselves for Saturday."
     )
     ctx = {"chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0}}
     # Sunday → Saturday is 6 days; named weekday wins over a flat +7.
@@ -372,7 +372,7 @@ def test_invitation_does_not_skip_clock():
     )
 
     msg = (
-        "Kim, would you like to go to a restaurant next week? Maybe...Thursday? "
+        "Ren, would you like to go to a restaurant next week? Maybe...Thursday? "
         "I should be free on Thursday."
     )
     ctx = {
@@ -434,10 +434,10 @@ def test_elapsed_skip_lands_on_named_weekday_and_clock():
     info = resolve_and_apply_time_skip(
         ctx,
         user_input=(
-            "With that, Kim and Jack spend the week in quiet anticipation "
+            "With that, Ren and Jordan spend the week in quiet anticipation "
             "for their so-called outing. Until it's finally Thursday."
         ),
-        narration="Seven o'clock, Jack. Don't make me wait.",
+        narration="Seven o'clock, Jordan. Don't make me wait.",
         apply_commit=True,
         analyst_affirmed=True,
     )
@@ -467,7 +467,7 @@ def test_elapsed_skip_reads_spoken_clock_and_evening():
         user_input="They spend the week, until it's finally Thursday.",
         narration=(
             "The Thursday evening air in Cabbagetown is sharp. "
-            '"Seven-oh-two. You\'re losing your medical precision, Jack."'
+            '"Seven-oh-two. You\'re losing your medical precision, Jordan."'
         ),
         apply_commit=True,
         analyst_affirmed=True,
@@ -483,7 +483,7 @@ def test_extract_clock_minutes_spoken_seven_oh_two():
 
     blob = (
         "The Thursday evening air in Cabbagetown is sharp. "
-        '"Seven-oh-two. You\'re losing your medical precision, Jack."'
+        '"Seven-oh-two. You\'re losing your medical precision, Jordan."'
     )
     assert _extract_clock_minutes(blob) == 19 * 60 + 2
 
@@ -501,13 +501,13 @@ def test_apply_explicit_time_skip_advances_live_chrono_once():
     }
     assert apply_explicit_time_skip_to_context(
         ctx,
-        user_input="With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        user_input="With that, Jordan and Ren spend the week as usual, preparing themselves for Saturday.",
         narration="Saturday arrives.",
     ) is None
     ctx.pop("_time_skip_gate", None)
     info = resolve_and_apply_time_skip(
         ctx,
-        user_input="With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        user_input="With that, Jordan and Ren spend the week as usual, preparing themselves for Saturday.",
         narration="Saturday arrives.",
         apply_commit=True,
         analyst_affirmed=True,
@@ -533,14 +533,14 @@ def test_python_injects_time_skip_when_extractor_empty():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
         "turn_count": 6,
         "memory_session_id": "1",
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
         "_dpr_mode": "social",
     }
     out = execute_analyst_pipeline(
-        "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday.",
+        "With that, Jordan and Ren spend the week as usual, preparing themselves for Saturday.",
         ctx,
         ask_fn,
         persist_changes=False,
@@ -560,7 +560,7 @@ def test_python_injects_time_skip_when_extractor_raises():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Kim Pine"}],
+        "characters": [{"name": "Ren Carver"}],
         "turn_count": 6,
         "memory_session_id": "1",
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
@@ -595,7 +595,7 @@ def test_time_skip_bypasses_validator_and_commits():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
         "turn_count": 5,
         "memory_session_id": "1",
         "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60},
@@ -627,13 +627,13 @@ def test_no_delta_analyst_prose_is_empty_skip():
 
     ctx = {
         "scene": "Lee's Palace",
-        "characters": [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
         "turn_count": 20,
         "memory_session_id": "1",
         "_dpr_mode": "social",
     }
     out = execute_analyst_pipeline(
-        "I show Kim the text.",
+        "I show Ren the text.",
         ctx,
         ask_fn,
         persist_changes=False,
@@ -647,12 +647,12 @@ def test_analyst_prose_paragraph_stays_invalid_json():
 
     def ask_fn(prompt, system="", **kw):
         if "Extract durable" in prompt:
-            return "No durable state changes. Kim took the parka and left for Cabbagetown.", 0, 0, ""
+            return "No durable state changes. Ren took the parka and left for Cabbagetown.", 0, 0, ""
         return '{"validations":[]}', 0, 0, ""
 
     ctx = {
         "scene": "Lee's Palace",
-        "characters": [{"name": "Kim Pine"}],
+        "characters": [{"name": "Ren Carver"}],
         "turn_count": 23,
         "memory_session_id": "1",
         "_dpr_mode": "social",

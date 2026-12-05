@@ -43,30 +43,30 @@ def test_save_and_load_locations(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
 
     saved = save_locations(world_id, [
-        {"name": "Kitchen", "parent": "Jack and Kim's Apartment", "description": "Galley kitchen."},
-        {"name": "Living Room", "parent": "Jack and Kim's Apartment"},
+        {"name": "Kitchen", "parent": "Jordan and Ren's Apartment", "description": "Galley kitchen."},
+        {"name": "Living Room", "parent": "Jordan and Ren's Apartment"},
     ])
     assert len(saved) == 2
     loaded = load_locations(world_id)
-    assert loaded[0]["parent"] == "Jack and Kim's Apartment"
+    assert loaded[0]["parent"] == "Jordan and Ren's Apartment"
     assert (world_dir / "locations.json").is_file()
 
     parent_map = get_location_parent_map(world_id=world_id)
-    assert parent_map.get("kitchen") == "Jack and Kim's Apartment"
+    assert parent_map.get("kitchen") == "Jordan and Ren's Apartment"
 
 
 def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    eid = create_entity("Kim Pine", "character", world_id="test")
+    eid = create_entity("Ren Carver", "character", world_id="test")
     ctx = {
         "memory_session_id": "sess_ui",
         "turn_count": 1,
         "scene": "Apartment",
         "memory_isolated": False,
         "world": "test",
-        "characters": [{"name": "Kim Pine"}],
+        "characters": [{"name": "Ren Carver"}],
     }
     sid = ensure_memory_event_id(ctx)
     bulk_set_attributes(
@@ -84,8 +84,8 @@ def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
     )
 
     out = sanitize_characters_for_client(
-        [{"name": "Kim Pine", "state": {}}],
-        "jjk",
+        [{"name": "Ren Carver", "state": {}}],
+        "ashfall_crossing",
         memory_isolated=False,
         play_context=ctx,
     )
@@ -97,14 +97,14 @@ def test_sanitize_present_cast_does_not_show_other_site(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
-    eid = create_entity("Kim Pine", "character", world_id="test")
+    eid = create_entity("Ren Carver", "character", world_id="test")
     ctx = {
         "memory_session_id": "sess_ui_site",
         "turn_count": 4,
         "scene": "Apartment",
         "memory_isolated": False,
         "world": "test",
-        "characters": [{"name": "Kim Pine"}],
+        "characters": [{"name": "Ren Carver"}],
     }
     sid = ensure_memory_event_id(ctx)
     bulk_set_attributes(
@@ -121,8 +121,8 @@ def test_sanitize_present_cast_does_not_show_other_site(tmp_path, monkeypatch):
         ]
     )
     out = sanitize_characters_for_client(
-        [{"name": "Kim Pine", "state": {}}],
-        "jjk",
+        [{"name": "Ren Carver", "state": {}}],
+        "ashfall_crossing",
         memory_isolated=False,
         play_context=ctx,
     )
@@ -131,8 +131,8 @@ def test_sanitize_present_cast_does_not_show_other_site(tmp_path, monkeypatch):
 
 def test_sanitize_skips_location_when_memory_isolated():
     out = sanitize_characters_for_client(
-        [{"name": "Kim Pine", "state": {}}],
-        "jjk",
+        [{"name": "Ren Carver", "state": {}}],
+        "ashfall_crossing",
         memory_isolated=True,
     )
     assert "current_location" not in out[0]

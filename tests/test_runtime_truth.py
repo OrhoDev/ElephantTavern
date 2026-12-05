@@ -54,8 +54,8 @@ def test_compact_narration_system_shortens_compiled_prompt():
         economy={"compact_narration_system": True},
     )
     assert "Write what these people do next." in full
-    assert "Idle roster can stay silent" in full
-    assert "Idle roster can stay silent" not in compact
+    assert "<style_constraints>" in full
+    assert "<style_constraints>" not in compact
     assert "Write what these people do next." in compact
     assert "Do not copy <voice_reference>" not in compact
     assert len(compact) < len(full)
@@ -119,15 +119,15 @@ def test_turn_commit_embeds_when_embedder_enabled(monkeypatch):
     ctx = {
         "systems": {"memory": True},
         "memory_embeddings_enabled": True,
-        "user_character_label": "Jack",
+        "user_character_label": "Jordan",
         "turn_count": 1,
         "characters": [],
     }
-    set_pending_turn(ctx, '"Wait."', "Kim nods.", turn_number=1)
+    set_pending_turn(ctx, '"Wait."', "Ren nods.", turn_number=1)
     assert commit_episodic_for_pending_turn(ctx) is True
     assert called["event_id"] == 17
     assert called["enabled"] is True
-    assert "Jack:" in called["content"]
+    assert "Jordan:" in called["content"]
 
 
 def test_enqueue_event_embedding_gates_on_flag(monkeypatch):

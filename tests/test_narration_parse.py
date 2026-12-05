@@ -3,11 +3,11 @@ from engine.pipeline import _extract_narration_from_response, wrap_narration_pro
 
 def test_extract_narration_strips_trailing_stream_error():
     raw = (
-        "<narration>\nKim stands in the kitchen.\n</narration>\n"
+        "<narration>\nRen stands in the kitchen.\n</narration>\n"
         "[Stream Error: list index out of range]"
     )
     text, diag = _extract_narration_from_response(raw)
-    assert text == "Kim stands in the kitchen."
+    assert text == "Ren stands in the kitchen."
     assert diag == {}
 
 
@@ -19,28 +19,28 @@ def test_extract_narration_surfaces_rate_limit_error():
 
 
 def test_extract_narration_plain_prose():
-    text, diag = _extract_narration_from_response("Kim stands in the kitchen.")
-    assert text == "Kim stands in the kitchen."
+    text, diag = _extract_narration_from_response("Ren stands in the kitchen.")
+    assert text == "Ren stands in the kitchen."
     assert diag.get("source") == "plain_prose"
 
 
 def test_extract_narration_plain_prose_strips_auxiliary_tags():
-    raw = "Jack nods.\n<scene_update>quiet</scene_update>"
+    raw = "Jordan nods.\n<scene_update>quiet</scene_update>"
     text, diag = _extract_narration_from_response(raw)
-    assert text == "Jack nods."
+    assert text == "Jordan nods."
     assert diag.get("source") == "plain_prose"
 
 
 def test_extract_narration_strips_echoed_resolved_npc_actions():
     raw = (
         "<narration>\n"
-        "<resolved_npc_actions>- Kim Pine: stays put.</resolved_npc_actions> "
-        "Kim stays by the counter.\n"
+        "<resolved_npc_actions>- Ren Carver: stays put.</resolved_npc_actions> "
+        "Ren stays by the counter.\n"
         "</narration>"
     )
     text, diag = _extract_narration_from_response(raw)
     assert "resolved_npc_actions" not in text
-    assert "Kim stays by the counter." in text
+    assert "Ren stays by the counter." in text
     assert diag == {}
 
 

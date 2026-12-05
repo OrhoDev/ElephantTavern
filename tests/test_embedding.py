@@ -100,7 +100,7 @@ def test_lane_r_no_embed_on_lexical_hit():
     from engine.referenced_entities import ReferencedEntityIndex, build_referenced_entities_block
 
     state = MagicMock()
-    state.characters = {"gojo": {"name": "Gojo Satoru", "appearance": "White hair."}}
+    state.characters = {"gojo": {"name": "Mira Ashford", "appearance": "White hair."}}
     state.techniques = {}
     state.items_catalog = {}
     state.world_rules = {}
@@ -111,11 +111,11 @@ def test_lane_r_no_embed_on_lexical_hit():
     with patch("engine.referenced_entities.embed_text") as mock_embed:
         context = {
             "state_manager": state,
-            "characters": [{"name": "Yuji Itadori"}],
+            "characters": [{"name": "Jordan Reed"}],
             "systems": {"referenced_entities": True, "referenced_entities_semantic": True},
             "token_economy": {},
         }
-        build_referenced_entities_block(context, "We need Gojo Satoru.")
+        build_referenced_entities_block(context, "We need Mira Ashford.")
         mock_embed.assert_not_called()
 
 

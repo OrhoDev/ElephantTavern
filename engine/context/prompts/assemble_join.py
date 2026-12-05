@@ -74,8 +74,8 @@ def join_and_cap_prompt(
         _t_name = str(tech_rejection.get("tech") or "the technique").strip()
         _t_reason = str(tech_rejection.get("reason") or "").strip()
         tech_rejection_rule = (
-            f"0a. TECHNIQUE BLOCKED: {_t_reason} Narrate the attempt to use {_t_name} "
-            "failing or fizzling; do not land its effect.\n"
+            f"Blocked technique: {_t_reason} Show the attempt at {_t_name} "
+            "fizzling or failing cleanly without landing its effect.\n"
         )
 
     from engine.secrets import narrator_secret_lines
@@ -102,11 +102,10 @@ def join_and_cap_prompt(
             f"{_forbidden_speak_line(user_cn)}"
         )
         turn_frame_rules = (
-            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{tech_rejection_rule}{player_directive_rule}{encounter_rule}{site_move_rule}"
             f"{social_stage_rule_line}{opening_guidance_rule}{time_cut_directive}"
-            f"1. Honor{(' <scene_social_map> and' if str(scene_social_map or '').strip() else '')} <user_action>.\n"
-            f"2. {length_hint}\n"
-            f"3. {compact_cast_line_fn(context)}\n"
+            f"{length_hint}\n"
+            f"{compact_cast_line_fn(context)}\n"
             f"{_wording_beat}"
         )
     else:
@@ -114,20 +113,14 @@ def join_and_cap_prompt(
             f"{act_speak_line}{roster_focus}\n"
             f"{_forbidden_speak_line(user_cn)}"
         )
-        _has_rule_2 = bool(
-            (npc_decisions and not solo_scene)
-            or decision_rule
-            or kinetic_directive
-        )
-        _style_rule_n = "3" if _has_rule_2 else "2"
         turn_frame_rules = (
-            f"{player_directive_rule}{encounter_rule}{site_move_rule}"
+            f"{tech_rejection_rule}{player_directive_rule}{encounter_rule}{site_move_rule}"
             f"{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
             f"{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}"
             f"{npc_dialogue_rule}{prose_variety_rule}{decision_rule}"
             f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"
             f"{kinetic_directive}"
-            f"{_style_rule_n}. {length_hint}\n"
+            f"{length_hint}\n"
         )
 
     from engine.private_knowledge import narrator_private_knowledge
@@ -179,10 +172,8 @@ turn={turn_count}
 <user_action>
 {user_action_block}
 </user_action>
-{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}
-{voice_reference_block}{resolved_block}
-
-{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
+{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
+{voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap
 

@@ -10,9 +10,9 @@ class _FakeState:
 
 def test_bootstrap_first_message_expands_user_and_char():
     target = {
-        "name": "Jack Doyle",
-        "character_id": "jack_doyle",
-        "first_message": '*Jack looked up.* "{{user}}, what\'s up?"',
+        "name": "Jordan Reed",
+        "character_id": "jordan_reed",
+        "first_message": '*Jordan looked up.* "{{user}}, what\'s up?"',
     }
     out = _derive_bootstrap_messages(
         state=_FakeState(),
@@ -25,7 +25,7 @@ def test_bootstrap_first_message_expands_user_and_char():
     assert "Alex" in msg
     assert "{{user}}" not in msg
     assert "{{char}}" not in msg
-    assert out["character_first_speaker"] == "Jack Doyle"
+    assert out["character_first_speaker"] == "Jordan Reed"
     assert out["world_intro"] == ""
 
 

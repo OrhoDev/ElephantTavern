@@ -17,7 +17,7 @@ def _live_ctx(turn: int = 3):
         "memory_mode": "event_sourced",
         "world": "test",
         "world_id": "test",
-        "characters": [{"name": "Kim Pine", "character_id": "kim_pine", "state": {"stats": {}}}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren_carver", "state": {"stats": {}}}],
         "scene": "Practice room",
         "combat_active": False,
         "chrono": {},
@@ -25,7 +25,7 @@ def _live_ctx(turn: int = 3):
         "world_state": "",
         "nce_muted_entries": {},
         "event_log": [],
-        "user_character": "Jack Doyle",
+        "user_character": "Jordan Reed",
     }
 
 
@@ -39,12 +39,12 @@ def test_coerce_fallback_keeps_per_draft_characters(isolated_mem, monkeypatch):
     live = _live_ctx(3)
     enable_event_sourced_mode(live)
     ensure_memory_event_id(live)
-    create_entity("Kim Pine", "character", world_id="test")
-    create_entity("Wallace Wells", "character", world_id="test")
+    create_entity("Ren Carver", "character", world_id="test")
+    create_entity("Guild Officer Kesh", "character", world_id="test")
 
     wallace_chars = [
-        {"name": "Kim Pine", "character_id": "kim_pine", "state": {"stats": {}}},
-        {"name": "Wallace Wells", "character_id": "wallace", "state": {"stats": {}}},
+        {"name": "Ren Carver", "character_id": "ren_carver", "state": {"stats": {}}},
+        {"name": "Guild Officer Kesh", "character_id": "wallace", "state": {"stats": {}}},
     ]
     kim_only = [copy.deepcopy(wallace_chars[0])]
 
@@ -78,8 +78,8 @@ def test_coerce_fallback_keeps_per_draft_characters(isolated_mem, monkeypatch):
     assert len(dcs) == 2
     names0 = {str(c.get("name") or "") for c in (dcs[0].get("characters") or [])}
     names1 = {str(c.get("name") or "") for c in (dcs[1].get("characters") or [])}
-    assert "Wallace Wells" in names0
-    assert "Wallace Wells" not in names1
+    assert "Guild Officer Kesh" in names0
+    assert "Guild Officer Kesh" not in names1
     assert str(dcs[0].get("scene") or "") == "Kitchen"
 
     GAME_SESSION.clear()

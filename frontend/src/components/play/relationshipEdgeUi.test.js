@@ -26,16 +26,16 @@ describe('parseRelationshipLabel', () => {
 describe('relationshipsFromCharacter', () => {
     it('maps character relationships to target rows', () => {
         const rows = relationshipsFromCharacter({
-            name: 'Kim Pine',
+            name: 'Ren Carver',
             state: {
                 relationships: {
-                    'Scott Pilgrim': 'Ex-boyfriend/Bandmate (Aggressive annoyance)',
-                    'Stephen Stills': 'Bandmate (Sardonic solidarity)',
+                    'Mira Ashford': 'Ex-boyfriend/Bandmate (Aggressive annoyance)',
+                    'Toll Clerk': 'Bandmate (Sardonic solidarity)',
                 },
             },
         });
         expect(rows).toHaveLength(2);
-        expect(rows[0].target).toBe('Scott Pilgrim');
+        expect(rows[0].target).toBe('Mira Ashford');
         expect(rows[0].role).toBe('Ex-boyfriend / Bandmate');
         expect(rows[0].stance).toBe('Aggressive annoyance');
     });
@@ -45,16 +45,16 @@ describe('parseRelationshipEdges', () => {
     it('keeps only character relationship edges', () => {
         const rows = parseRelationshipEdges({
             nodes: [
-                { id: 'char:jack_doyle', label: 'Jack Doyle' },
-                { id: 'char:maki_zenin', label: 'Maki Zenin' },
+                { id: 'char:jordan_reed', label: 'Jordan Reed' },
+                { id: 'char:guild_officer_kesh', label: 'Guild Officer Kesh' },
             ],
             edges: [
-                { source: 'char:jack_doyle', target: 'scene:current', label: 'present' },
-                { source: 'char:jack_doyle', target: 'char:maki_zenin', label: 'Cautious' },
+                { source: 'char:jordan_reed', target: 'scene:current', label: 'present' },
+                { source: 'char:jordan_reed', target: 'char:guild_officer_kesh', label: 'Cautious' },
             ],
         });
         expect(rows).toEqual([
-            { from: 'Jack Doyle', to: 'Maki Zenin', label: 'Cautious' },
+            { from: 'Jordan Reed', to: 'Guild Officer Kesh', label: 'Cautious' },
         ]);
     });
 });
@@ -62,11 +62,11 @@ describe('parseRelationshipEdges', () => {
 describe('incomingViewsForSubject', () => {
     it('indexes other characters views toward the subject', () => {
         const rows = [
-            { from: 'Scott Pilgrim', to: 'Kim Pine', label: "Friend (She's chronically grumpy)" },
+            { from: 'Mira Ashford', to: 'Ren Carver', label: "Friend (She's chronically grumpy)" },
         ];
-        const map = incomingViewsForSubject(rows, 'Kim Pine');
-        expect(map.get('scott pilgrim')).toEqual({
-            from: 'Scott Pilgrim',
+        const map = incomingViewsForSubject(rows, 'Ren Carver');
+        expect(map.get('mira ashford')).toEqual({
+            from: 'Mira Ashford',
             role: 'Friend',
             stance: "She's chronically grumpy",
         });

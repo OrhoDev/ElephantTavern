@@ -10,8 +10,8 @@ def _ctx_normal():
 def test_kim_gives_fails_normal_tier():
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
-        final_output="Kim gives",
-        raw_response='{"narration": "Kim gives", "dialogue": []}',
+        final_output="Ren gives",
+        raw_response='{"narration": "Ren gives", "dialogue": []}',
         structured_diag={"mode": "repair_fallback"},
     )
     assert ok is False
@@ -20,8 +20,8 @@ def test_kim_gives_fails_normal_tier():
 
 def test_complete_paragraph_passes():
     prose = (
-        "Kim finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
         "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
         "wide open outside the venue doors."
     )
@@ -37,10 +37,10 @@ def test_complete_paragraph_passes():
 
 
 def test_truncated_json_fails():
-    raw = '{"narration": "Kim delivers a single'
+    raw = '{"narration": "Ren delivers a single'
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
-        final_output="Kim delivers a single",
+        final_output="Ren delivers a single",
         raw_response=raw,
     )
     assert ok is False
@@ -60,8 +60,8 @@ def test_empty_narration_parse_error():
 def test_prose_incomplete_short_fragment():
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
-        final_output="Kim gives",
-        raw_response="plain prose Kim gives",
+        final_output="Ren gives",
+        raw_response="plain prose Ren gives",
     )
     assert ok is False
     assert reason in ("below_min_chars", "prose_incomplete")
@@ -69,8 +69,8 @@ def test_prose_incomplete_short_fragment():
 
 def test_plain_prose_passes_quality_gate_without_structured_diag():
     prose = (
-        "Kim finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Scott adjusts his bass strap and checks the "
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
         "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
         "wide open outside the venue doors."
     )

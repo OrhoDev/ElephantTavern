@@ -158,7 +158,7 @@ export default function SecretsEditor({ secrets, onChange }) {
                                                     className="et-studio-input"
                                                     value={row.audiences || ''}
                                                     onChange={(e) => update(i, 'audiences', e.target.value)}
-                                                    placeholder="Kim Pine, world"
+                                                    placeholder="Ren Carver, world"
                                                 />
                                             </label>
                                         </div>
@@ -169,7 +169,7 @@ export default function SecretsEditor({ secrets, onChange }) {
                                                 rows={2}
                                                 value={row.body || ''}
                                                 onChange={(e) => update(i, 'body', e.target.value)}
-                                                placeholder="Kim hid Scott's bass in the kitchen."
+                                                placeholder="Ren hid the silver cord under the counter."
                                             />
                                         </label>
                                         <label className="et-studio-field">

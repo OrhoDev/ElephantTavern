@@ -11,30 +11,30 @@ from engine.memory.campaign_facts import (
 
 
 SCOTT = {
-    "name": "Scott Pilgrim",
+    "name": "Mira Ashford",
     "relationship_triples": [
         {
-            "object": "Knives Chau",
+            "object": "Young Courier",
             "predicate": "Ex / Complicated",
             "context": "High-schooler he dated poorly; still cares.",
         },
         {
-            "object": "Ramona Flowers",
+            "object": "Sera Voss",
             "predicate": "Girlfriend / Obsession",
             "context": "Moved for her; fighting her seven evil exes.",
         },
         {
-            "object": "Kim Pine",
+            "object": "Ren Carver",
             "predicate": "Ex / Bandmate",
-            "context": "Shared history; low tolerance for Scott's nonsense.",
+            "context": "Shared history; low tolerance for Mira's nonsense.",
         },
     ],
 }
 
 PLAYER = {
     "memory_session_id": "save-a",
-    "user_character": "Jack Doyle",
-    "characters": [{"name": "Jack Doyle", "is_player": True}],
+    "user_character": "Jordan Reed",
+    "characters": [{"name": "Jordan Reed", "is_player": True}],
 }
 
 TRUCK = "The truck idled at the stop sign, wipers dragging a wet arc across the glass."
@@ -57,38 +57,38 @@ def _packet(characters, subjects, scene, ledger_rows=None):
 def test_card_lines_and_ledger_replaces_the_same_pair():
     facts = _packet(
         {"scott": SCOTT},
-        ["Scott Pilgrim"],
-        ["Jack Doyle"],
+        ["Mira Ashford"],
+        ["Jordan Reed"],
         ledger_rows=[
             {
-                "subject": "Scott Pilgrim",
-                "object": "Knives Chau",
+                "subject": "Mira Ashford",
+                "object": "Young Courier",
                 "predicate": "Ex",
                 "memo": "They broke up last winter.",
                 "visibility": "public",
             }
         ],
     )
-    knives = [row for row in facts if "Knives Chau" in row["text"]]
+    knives = [row for row in facts if "Young Courier" in row["text"]]
     assert len(knives) == 1
     assert knives[0]["kind"] == "ledger"
     assert "last winter" in knives[0]["text"]
     assert "dated poorly" not in knives[0]["text"]
     blob = " ".join(_texts(facts))
-    assert "Ramona Flowers" in blob
-    assert "Kim Pine" in blob
+    assert "Sera Voss" in blob
+    assert "Ren Carver" in blob
     assert "seven evil exes" in blob
 
 
 def test_secret_relation_is_omitted():
     facts = _packet(
         {"scott": SCOTT},
-        ["Scott Pilgrim"],
-        ["Jack Doyle"],
+        ["Mira Ashford"],
+        ["Jordan Reed"],
         ledger_rows=[
             {
-                "subject": "Scott Pilgrim",
-                "object": "Knives Chau",
+                "subject": "Mira Ashford",
+                "object": "Young Courier",
                 "predicate": "Ex",
                 "memo": "still a secret between them",
                 "visibility": "secret",
@@ -103,57 +103,57 @@ def test_secret_relation_is_omitted():
 def test_continuation_keeps_the_named_person():
     from engine.memory.campaign_facts import packet_subjects_for_turn
 
-    assert packet_subjects_for_turn([], ["Scott Pilgrim"], continuation=True) == ["Scott Pilgrim"]
-    assert packet_subjects_for_turn([], ["Scott Pilgrim"], continuation=False) == []
-    assert packet_subjects_for_turn(["Ramona Flowers"], ["Scott Pilgrim"], continuation=True) == [
-        "Ramona Flowers"
+    assert packet_subjects_for_turn([], ["Mira Ashford"], continuation=True) == ["Mira Ashford"]
+    assert packet_subjects_for_turn([], ["Mira Ashford"], continuation=False) == []
+    assert packet_subjects_for_turn(["Sera Voss"], ["Mira Ashford"], continuation=True) == [
+        "Sera Voss"
     ]
-    roster = ["Kim Pine", "Scott Pilgrim", "Jack Doyle", "Wallace Wells"]
+    roster = ["Ren Carver", "Mira Ashford", "Jordan Reed", "Guild Officer Kesh"]
     subjects = resolve_fact_subjects(
-        "Kim, what's the deal with Scott?",
+        "Ren, what's the deal with Mira?",
         "",
         roster,
-        ["Kim Pine", "Jack Doyle"],
+        ["Ren Carver", "Jordan Reed"],
     )
-    assert subjects == ["Scott Pilgrim"]
+    assert subjects == ["Mira Ashford"]
 
 
 def test_sticky_subjects_clear_on_nameless_non_continue():
     """Mirrors assemble: nameless non-continue clears; continue keeps remembered."""
     from engine.memory.campaign_facts import packet_subjects_for_turn, resolve_fact_subjects
 
-    roster = ["Kim Pine", "Scott Pilgrim", "Jack Doyle"]
-    scene = ["Kim Pine", "Jack Doyle"]
-    remembered = ["Scott Pilgrim"]
+    roster = ["Ren Carver", "Mira Ashford", "Jordan Reed"]
+    scene = ["Ren Carver", "Jordan Reed"]
+    remembered = ["Mira Ashford"]
     resolved = resolve_fact_subjects("I nod and sip my coffee.", "", roster, scene)
     assert resolved == []
     # Non-continue with empty resolve → clear remembered (assemble pops).
     remembered = [] if not resolved else list(resolved)
     assert packet_subjects_for_turn(resolved, remembered, continuation=False) == []
     # Continue with empty resolve keeps prior remembered.
-    remembered = ["Scott Pilgrim"]
-    assert packet_subjects_for_turn([], remembered, continuation=True) == ["Scott Pilgrim"]
+    remembered = ["Mira Ashford"]
+    assert packet_subjects_for_turn([], remembered, continuation=True) == ["Mira Ashford"]
 
 
 def test_continuation_soft_subjects_prefer_offstage_from_last_narration():
     """When sticky was cleared, continue prefers off-scene names from the last beat."""
     from engine.memory.campaign_facts import names_in_text, packet_subjects_for_turn
 
-    roster = ["Kim Pine", "Jack Doyle", "Scott Pilgrim"]
-    scene = ["Kim Pine", "Jack Doyle"]
+    roster = ["Ren Carver", "Jordan Reed", "Mira Ashford"]
+    scene = ["Ren Carver", "Jordan Reed"]
     last_narr = (
-        "Kim watches Scott on stage miss the crash while Jack stays quiet."
+        "Ren watches Mira on stage miss the crash while Jordan stays quiet."
     )
     sticky = packet_subjects_for_turn([], [], continuation=True)
     assert sticky == []
     named = names_in_text(last_narr, roster)
     scene_l = {n.lower() for n in scene}
     offstage = [n for n in named if n.lower() not in scene_l]
-    assert offstage == ["Scott Pilgrim"]
+    assert offstage == ["Mira Ashford"]
 
 
 def test_wheel_wells_does_not_mean_wallace():
-    roster = ["Wallace Wells", "Scott Pilgrim"]
+    roster = ["Guild Officer Kesh", "Mira Ashford"]
     assert names_in_text(
         "Snow sloshed against the wheel wells every time the tires dropped.",
         roster,
@@ -161,61 +161,61 @@ def test_wheel_wells_does_not_mean_wallace():
 
 
 def test_pronoun_stays_on_the_person_just_asked_about():
-    roster = ["Kim Pine", "Scott Pilgrim", "Jack Doyle", "Wallace Wells"]
+    roster = ["Ren Carver", "Mira Ashford", "Jordan Reed", "Guild Officer Kesh"]
     subjects = resolve_fact_subjects(
         "He's got an ex?",
-        "He lives in Wallace's apartment and plays bass badly.",
+        "He lives in Kesh's apartment and plays bass badly.",
         roster,
-        ["Kim Pine", "Jack Doyle"],
-        previous_player_line="Kim, what's the deal with Scott?",
+        ["Ren Carver", "Jordan Reed"],
+        previous_player_line="Ren, what's the deal with Mira?",
     )
-    assert subjects == ["Scott Pilgrim"]
-    roster = ["Kim Pine", "Scott Pilgrim", "Jack Doyle"]
-    last = f"{TRUCK} Because he's Scott. If he starts talking about his ex, leave."
+    assert subjects == ["Mira Ashford"]
+    roster = ["Ren Carver", "Mira Ashford", "Jordan Reed"]
+    last = f"{TRUCK} Because he's Mira. If he starts talking about his ex, leave."
     player = "He's got an ex?\n*I ask while making a right turn.*"
-    subjects = resolve_fact_subjects(player, last, roster, ["Kim Pine", "Jack Doyle"])
-    assert subjects == ["Scott Pilgrim"]
+    subjects = resolve_fact_subjects(player, last, roster, ["Ren Carver", "Jordan Reed"])
+    assert subjects == ["Mira Ashford"]
     query = build_subject_query(player, subjects)
-    assert "Scott Pilgrim" in query
+    assert "Mira Ashford" in query
     assert "wipers" not in query
     assert "truck" not in query
 
 
 def test_ramona_packet_keeps_her_relationships_and_drops_other_cards():
     ramona = {
-        "name": "Ramona Flowers",
+        "name": "Sera Voss",
         "appearance": "Dyed hair and a delivery jacket.",
         "personality": "Wry and guarded.",
         "background": "Trying to outrun her exes.",
         "relationship_triples": [
             {
-                "object": "Scott Pilgrim",
+                "object": "Mira Ashford",
                 "predicate": "Boyfriend / Project",
                 "context": "Curious if he is worth the League gauntlet.",
             },
             {
-                "object": "Gideon Graves",
+                "object": "Guild Warden",
                 "predicate": "Dangerous Ex",
                 "context": "Founded the League.",
             },
         ],
     }
     gideon = {
-        "name": "Gideon Graves",
+        "name": "Guild Warden",
         "appearance": "Club owner in a sharp coat.",
         "relationship_triples": [
             {
-                "object": "Ramona Flowers",
+                "object": "Sera Voss",
                 "predicate": "Ex",
                 "context": "GIDEON_CARD_SHOULD_STAY_OUT",
             }
         ],
     }
     jack = {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "relationship_triples": [
             {
-                "object": "Ramona Flowers",
+                "object": "Sera Voss",
                 "predicate": "Curious",
                 "context": "JACK_KNOWS_HER_FROM_THE_HOSPITAL",
             }
@@ -223,15 +223,15 @@ def test_ramona_packet_keeps_her_relationships_and_drops_other_cards():
     }
     facts = _packet(
         {"ramona": ramona, "gideon": gideon, "jack": jack},
-        ["Ramona Flowers"],
-        ["Jack Doyle", "Kim Pine"],
+        ["Sera Voss"],
+        ["Jordan Reed", "Ren Carver"],
     )
     blob = " ".join(_texts(facts))
-    assert "Ramona Flowers — Appearance: Dyed hair" in blob
+    assert "Sera Voss — Appearance: Dyed hair" in blob
     assert "Wry and guarded" in blob
     assert "outrun her exes" in blob
-    assert "Ramona Flowers → Gideon Graves" in blob
-    assert "Ramona Flowers → Scott Pilgrim" in blob
+    assert "Sera Voss → Guild Warden" in blob
+    assert "Sera Voss → Mira Ashford" in blob
     assert "JACK_KNOWS_HER_FROM_THE_HOSPITAL" in blob
     assert "GIDEON_CARD_SHOULD_STAY_OUT" not in blob
     assert "Club owner" not in blob
@@ -244,15 +244,15 @@ def test_loader_asks_only_this_session(monkeypatch):
         seen["session_id"] = session_id
         if session_id != "save-a":
             return [{
-                "subject": "Scott Pilgrim",
-                "object": "Envy Adams",
+                "subject": "Mira Ashford",
+                "object": "Envy Ash",
                 "predicate": "Ex",
                 "memo": "other save",
                 "visibility": "public",
             }]
         return [{
-            "subject": "Scott Pilgrim",
-            "object": "Knives Chau",
+            "subject": "Mira Ashford",
+            "object": "Young Courier",
             "predicate": "Ex",
             "memo": "this save",
             "visibility": "public",
@@ -265,8 +265,8 @@ def test_loader_asks_only_this_session(monkeypatch):
     rows = load_session_ledger({"memory_session_id": "save-a"})
     facts = _packet(
         {},
-        ["Scott Pilgrim"],
-        ["Jack Doyle"],
+        ["Mira Ashford"],
+        ["Jordan Reed"],
         ledger_rows=rows,
     )
     assert seen["session_id"] == "save-a"
@@ -285,8 +285,8 @@ class _RosterState:
         self.nce = None
         self.characters = {
             "scott": SCOTT,
-            "kim": {"name": "Kim Pine", "relationship_triples": []},
-            "jack": {"name": "Jack Doyle", "relationship_triples": []},
+            "kim": {"name": "Ren Carver", "relationship_triples": []},
+            "jack": {"name": "Jordan Reed", "relationship_triples": []},
         }
 
     def retrieve_knowledge(self, *args, **kwargs):
@@ -307,15 +307,15 @@ def test_narrator_prompt_includes_scott_card_lines_for_a_pronoun():
         {
             "state_manager": _RosterState(),
             "characters": [
-                {"name": "Kim Pine", "state": {"stats": {}, "relationships": {}}},
-                {"name": "Jack Doyle", "is_player": True, "state": {"stats": {}, "relationships": {}}},
+                {"name": "Ren Carver", "state": {"stats": {}, "relationships": {}}},
+                {"name": "Jordan Reed", "is_player": True, "state": {"stats": {}, "relationships": {}}},
             ],
             "history": [
-                {"role": "narrator", "content": f"{TRUCK} Because he's Scott."},
+                {"role": "narrator", "content": f"{TRUCK} Because he's Mira."},
             ],
             "scene": "Truck",
             "important": [],
-            "user_character": "Jack Doyle",
+            "user_character": "Jordan Reed",
             "max_his_size": 5,
             "turn_count": 9,
         },
@@ -324,8 +324,8 @@ def test_narrator_prompt_includes_scott_card_lines_for_a_pronoun():
     assert "[FACTS]" in prompt
     assert "public record for this beat" in prompt
     assert "Do not invent extra named people" in prompt
-    assert "Scott Pilgrim → Knives Chau" in prompt
-    assert "Scott Pilgrim → Ramona Flowers" in prompt
+    assert "Mira Ashford → Young Courier" in prompt
+    assert "Mira Ashford → Sera Voss" in prompt
     assert "seven evil exes" in prompt
     assert "wipers dragging" not in prompt.split("[FACTS]", 1)[1].split("[EPISODIC]", 1)[0]
 

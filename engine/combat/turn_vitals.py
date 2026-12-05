@@ -153,7 +153,7 @@ def _apply_vitals_row(
 
 
 def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
-    """Apply catalog/kinetic combat vitals in memory. Returns diagnostics payload."""
+    """Apply named-technique and NPC-intent vitals in memory. Returns diagnostics payload."""
     out: Dict[str, Any] = {"applied": [], "skipped": "not_combat"}
     if not _combat_turn_active(tc):
         return out
@@ -163,9 +163,6 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
     vitals_applied: Dict[str, Set[str]] = {}
     turn_events = getattr(tc, "turn_events", None)
     applied_entities: Set[str] = set()
-
-    dpr = (tc.diagnostics or {}).get("dpr") or {}
-    kinetic = bool(dpr.get("kinetic_input"))
 
     if getattr(tc, "is_combat", False) and getattr(tc, "tech_name", ""):
         target = _infer_player_attack_target(tc)
@@ -177,17 +174,6 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
                     applied_entities.add(name_key)
                     out["applied"].append(
                         {"entity": target.get("name"), "severity": sev, "source": "player_technique"}
-                    )
-    elif kinetic:
-        # Kinetic HP needs a named roster target in the player line — no first-NPC fallback.
-        target = _infer_player_attack_target(tc, allow_fallback=False)
-        if target:
-            name_key = str(target.get("name") or "").strip().lower()
-            if name_key and name_key not in applied_entities:
-                if _apply_vitals_row(target, "minor", context, turn_events, vitals_applied):
-                    applied_entities.add(name_key)
-                    out["applied"].append(
-                        {"entity": target.get("name"), "severity": "minor", "source": "player_kinetic"}
                     )
 
     for row in _iter_intent_rows(tc):

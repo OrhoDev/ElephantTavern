@@ -382,12 +382,9 @@ def _relation_step_rule(extract_context: Optional[Dict[str, Any]]) -> str:
 
     line = quiet_below_from_context(extract_context)
     return (
-        "RELATION STEPS: if a pair already has a tie, a different predicate replaces it. "
-        "A hostile tie (hate, enemy, rival, or fear) may become neutral only when its strength "
-        f"is below {line:.2f}. "
-        "Until then, keep that hostile word and lower the strength if it cooled. "
-        "Any other existing tie may take the new word you propose. "
-        "Do not invent a long-term bond for a pair with no tie.\n"
+        "RELATION STEPS: a new predicate replaces an existing tie for the same pair, except that "
+        f"a hostile tie (hate, enemy, rival, fear) cools to neutral only once its strength drops below {line:.2f} "
+        "(until then, keep the hostile predicate and lower its strength). Record ties only when the turn establishes them.\n"
     )
 
 
@@ -607,10 +604,8 @@ def build_extractor_prompt(
     if isinstance(extract_context, dict) and str(extract_context.get("_ledger_callback") or "").strip():
         ledger_hint = (
             "\nNARRATOR LEDGER missed part of this turn. "
-            "A spoken bond between two roster names is a relation: subject, one predicate word, object. "
-            "If the named party is not on the roster, emit knowledge.<predicate> on the subject "
-            "with that party as the value. Do not point the bond at someone else in the scene. "
-            "Do not invent inventory.<id> from a phrase.\n"
+            "For a spoken bond involving someone off the roster, emit knowledge.<predicate> on the "
+            "subject with that party as the value rather than redirecting the bond onto a scene character.\n"
         )
 
     relations_block = _active_relations_prompt_block(extract_context)
@@ -628,15 +623,14 @@ def build_extractor_prompt(
     if isinstance(committed, dict) and committed and not social_turn:
         vitals_hint = (
             "\nPYTHON VITALS: Combat math already committed this turn for "
-            f"{committed}. Do not emit vitals_delta for those entity/kind pairs "
-            "unless prose shows additional injury not covered by combat resolution.\n"
+            f"{committed}. Emit vitals_delta for those entity/kind pairs only for "
+            "additional prose injury beyond combat resolution.\n"
         )
 
     # Bytes before ``Message:`` are the prefix-cache head. Per-turn hints
     # and the material empty-extract nudge stay in the volatile tail.
     # Types, keys, and time_skip shape live in the JSON schema, not here.
-    prompt = f"""Extract durable world-state deltas. Return ONLY {{"changes":[...]}}.
-Names from the roster or this turn. Never TargetNPC or Player. Empty when nothing durable moved.
+    prompt = f"""Extract durable world-state deltas as {{"changes":[...]}}.
 {mood_rule}
 {relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
 Known Schema:

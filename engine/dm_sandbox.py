@@ -235,7 +235,6 @@ def provision_dm_sandbox(
             characters.json
             techniques.json
             items.json
-            examples.json
             meta.json
     """
     src_w = (source_world_id or "").strip().lower() or "standalone"
@@ -269,7 +268,6 @@ def provision_dm_sandbox(
     _write_json(char_dir / f"{char_key}.json", forked)
     _write_json(root / "techniques.json", techniques)
     _write_json(root / "items.json", items)
-    _write_json(root / "examples.json", {})
     _write_json(
         root / "meta.json",
         {

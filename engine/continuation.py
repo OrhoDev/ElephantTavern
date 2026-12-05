@@ -54,8 +54,8 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
     anchor = str(anchor or "").strip()
     player = str(player_name or "the player character").strip()
     autonomy = (
-        f"CRITICAL: {player} is still in the scene and took no new turn. "
-        "Continue from the anchor: NPC speech, reactions, and the room."
+        f"{player} is still present and listening without taking a new turn. "
+        "Continue directly from the anchor with NPC speech, reactions, the room, or a quiet beat."
     )
     if anchor:
         return (
@@ -64,16 +64,14 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
             f"{_escape_xml_text(anchor)}\n"
             "</anchor_narration>\n"
             f"{autonomy}\n"
-            "Pick up unfinished address to the PC, ongoing speeches, or tension "
-            "and land them. Environment and silence are valid beats (kernel rule 5). "
-            "Write the next moment after the anchor.\n"
+            "Carry forward any unfinished address, ongoing conversation, or tension into the next moment.\n"
             "</continuation>"
         )
     return (
         "<continuation>\n"
         f"{autonomy}\n"
-        "Continue from the last narrator line in <history>. Unfinished speech to the "
-        "PC may keep going or conclude. Reactions, the room, and silence are valid.\n"
+        "Continue directly from the last narrator beat in <history>, carrying forward any unfinished "
+        "address, reaction, or quiet moment.\n"
         "</continuation>"
     )
 
@@ -81,9 +79,8 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
 def continuation_directive_block(player_name: str = "") -> str:
     player = str(player_name or "the player character").strip()
     return (
-        f"0c. CONTINUATION: {player} is listening and sent no new action. "
-        "Finish the address to them, continue the speech, or land the beat. "
-        "The room and silence count (kernel rule 5). Write the next moment.\n"
+        f"Continuation beat: {player} is listening without taking a new action; "
+        "carry forward the unfinished address, reaction, or quiet moment.\n"
     )
 
 
@@ -102,16 +99,15 @@ _TIME_CUT_TRIGGERS = (
 
 
 def time_cut_directive_block(user_input: str | None = None) -> str:
-    """Hint so the narrator does not linger after a cut, or invent a skip.
+    """Hint so the narrator closes the beat cleanly without inventing a clock jump.
 
     With no ``user_input`` (continuation / tests), always emit. On a normal
     turn, only emit when the line looks like a cut.
     """
     body = (
-        "0d. TIME CUTS: If the player character has gone to sleep, left, or otherwise "
-        "ended the waking moment, do not linger watching them. Close the scene. Do not "
-        "write the next morning or a dream unless the player used skip language "
-        "(/pass, /time, 'the next morning'). Python owns the clock.\n"
+        "Closing beat: when the player character goes to sleep, leaves, or ends the waking moment, "
+        "close the scene cleanly instead of lingering or skipping ahead to a dream or the next morning "
+        "(Python owns the clock unless the player explicitly requested a time skip).\n"
     )
     if user_input is None:
         return body

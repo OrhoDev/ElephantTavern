@@ -20,13 +20,11 @@ from engine.world_events.blocks import (
 DEFAULT_OFFSCREEN_EVERY_TURNS = 12
 
 _SYSTEM = (
-    "Write one or two short past-tense sentences about what these two people did. "
-    "Name both of them and the place. "
-    "The facts are fixed. The label and the note are color for those facts. "
-    "Hostile or soured heat can be a clash. Cooled, faded, or warm heat is not a fight. "
-    "Do not invent a relationship, a wound, or another person. "
-    "A name in a note can be the reason. Do not put that person in the scene. "
-    "Do not list the facts back. No dialogue."
+    "Write one or two grounded past-tense sentences describing what these two people did at the "
+    "named place, naming both people and the location. Treat the facts as fixed and use any label "
+    "or note only for tone (hostile or soured heat can spark a clash; cooled, faded, or warm heat "
+    "stays nonviolent). Keep strictly to these two people and the given facts, as plain narration "
+    "without dialogue."
 )
 
 

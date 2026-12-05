@@ -579,7 +579,7 @@ def _derive_bootstrap_messages(
 
 
 def _world_label_for_session(state: Any, world_slug: str) -> str:
-    """Short world label for saved session titles (e.g. jjk -> JJK)."""
+    """Short world label for saved session titles."""
     slug = str(world_slug or "").strip().lower()
     if not slug or slug == "standalone":
         return "Standalone"
@@ -596,8 +596,6 @@ def _world_label_for_session(state: Any, world_slug: str) -> str:
         except Exception:
             cfg = {}
     long_name = str(cfg.get("world_name") or "").strip()
-    if slug == "jjk":
-        return "JJK"
     if long_name:
         return long_name
     if len(slug) <= 6:

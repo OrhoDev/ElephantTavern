@@ -67,7 +67,7 @@ def test_block_includes_bullets_and_raw_example():
         }],
     )
     assert "<style_steering>" in block
-    assert "WRITE LIKE" in block
+    assert "Player style preferences:" in block
     assert "EXAMPLES" not in block
     assert "Order the dark roast." not in block
     assert "Do not stack three-word zingers." in block
@@ -160,7 +160,7 @@ def test_feedback_arg_split():
 
 
 def test_summarizer_hook_runs_after_analyst_idle():
-    src = Path("api/play_runtime.py").read_text(encoding="utf-8")
+    src = Path("api/deferred_analyst.py").read_text(encoding="utf-8")
     idle = src.index("mark_analyst_idle(job_id)")
     steer = src.index("schedule_style_steering_refresh")
     assert idle < steer

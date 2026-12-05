@@ -107,11 +107,11 @@ def test_live_necklace_query_needs_the_word_in_the_turn():
 
 def test_live_watchword_paraphrase_beats_unrelated_turn():
     secret = embed_bundled(
-        "Jack leans in. The watchword is cinder-nine. Kim nods once.",
+        "Jordan leans in. The watchword is cinder-nine. Ren nods once.",
         purpose="document",
     )
     weather = embed_bundled(
-        "Rain sheets the Video Store windows. Kim flips a tape.",
+        "Rain sheets the Video Store windows. Ren flips a tape.",
         purpose="document",
     )
     query = embed_bundled("What was the passphrase they agreed on?", purpose="query")
@@ -135,7 +135,7 @@ def test_live_vault_code_paraphrase():
 
 def test_live_long_turn_still_embeds_768():
     body = (
-        "Kim Pine sets her drumsticks on the radiator and tells Jack the "
+        "Ren Carver sets her drumsticks on the radiator and tells Jordan the "
         "necklace from her sister is in the left coat pocket. "
     ) * 20
     assert len(body) > 1200

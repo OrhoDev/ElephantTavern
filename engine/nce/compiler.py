@@ -66,8 +66,8 @@ def _strip_possessive(token: str) -> str:
 def _name_keys_from_text(text: str) -> List[str]:
     """Capitalized name spans inside canon text, for keyword activation.
 
-    Field names like ``factions`` never appear in play. ``League`` and
-    ``Sex Bob-Omb`` do. Sentence starters ``The`` / ``A`` / ``An`` are dropped,
+    Field names like ``factions`` never appear in play. ``Guild`` and
+    ``Free Company`` do. Sentence starters ``The`` / ``A`` / ``An`` are dropped,
     and tokens shorter than 3 characters are skipped.
     """
     keys: List[str] = []
@@ -193,7 +193,7 @@ def _load_world_section_entries(world_path: Path) -> List[LoreEntry]:
     # Top-level string fields:
     # - `setting` and `description` are world premise → constant.
     # - Everything else is keyword-gated on the field name plus the names
-    #   written in the text (League, Sex Bob-Omb), not the field name alone.
+    #   written in the text (Guild, Free Company), not the field name alone.
     constant_top_level = {"setting", "description"}
     for key, val in data.items():
         if key in {"sections", "intro_message", "world_name"}:

@@ -34,8 +34,8 @@ def _npc(energy=50, techniques=("ember-lance",)):
 
 def _pipeline(npc):
     context = {
-        "characters": [{"name": "Jack", "state": {}}, npc],
-        "user_character": "Jack",
+        "characters": [{"name": "Jordan", "state": {}}, npc],
+        "user_character": "Jordan",
         "scene": "Gatehouse",
         "state_manager": _SM(),
     }
@@ -88,7 +88,7 @@ def test_npc_without_the_technique_cannot_use_it():
 def test_invented_npc_technique_is_aborted_quietly():
     npc = _npc()
     pipe = _pipeline(npc)
-    plan = {"Rook": {"action": "uses Crushing Fist on Baki", "beat": "finisher"}}
+    plan = {"Rook": {"action": "uses Crushing Fist on Kesh", "beat": "finisher"}}
 
     pipe._apply_npc_technique_rules(plan)
 

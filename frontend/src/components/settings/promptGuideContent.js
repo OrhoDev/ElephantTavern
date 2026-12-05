@@ -18,7 +18,7 @@ export const PROMPT_GUIDE_SECTIONS = [
             'The narrator writes the scene after your line. One system message is built from these blocks, in order: Kernel, your writing markers, one scene protocol, Style, then the world’s narrator orders.',
         ],
         bullets: [
-            'Kernel is who the narrator is and the hard rules: the player’s character is already acted, gear comes from the scene, resolved NPC outcomes stand, and private thoughts are not heard. Craft lines under those rules cover answering the topic, following the world’s narrator orders, and moving the story. {user_character} is filled with the active character’s name.',
+            'Kernel is the storyteller identity and core rules: the player’s character is already acted, live gear and state come from <now>, resolved NPC outcomes stand, and private thoughts stay unspoken. Craft rules cover answering on topic, following the world’s narrator orders, and continuing from history. {user_character} is filled with the active character’s name.',
             'Style is a short guardrail. Voice and density come from the world’s narrator orders.',
             'Combat, Dramatic, and Social are the scene protocol. Only one is sent. Combat is the default kinetic scene. Dramatic is used when techniques and inventory are both off. Social is conversation with no fight.',
             'A blank block is left out. Reset puts the shipped text back. On a small model, an unedited Style block is shortened automatically. Once you edit Style, your text is sent even on that shorter path.',

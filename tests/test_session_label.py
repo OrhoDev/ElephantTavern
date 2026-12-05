@@ -10,22 +10,22 @@ from api.init_runtime import (
 class _Req:
     session_label = None
     user_character = "joh_persona"
-    world = "jjk"
-    scene = "Copy shop"
+    world = "ashfall_crossing"
+    scene = "Crossing Gate"
 
 
 def test_compose_session_label():
-    assert _compose_session_label("Kim Pine", "Copy shop") == "Kim Pine - Copy shop"
+    assert _compose_session_label("Ren Carver", "Crossing Gate") == "Ren Carver - Crossing Gate"
     assert _compose_session_label("", "Alley") == "Alley"
 
 
 def test_compose_character_dm_session_label():
-    assert _compose_character_dm_session_label("Late night", "Maki Zenin") == "Late night - Maki Zenin"
-    assert _compose_character_dm_session_label("", "Choso") == "Choso"
+    assert _compose_character_dm_session_label("Late night", "Guild Officer Kesh") == "Late night - Guild Officer Kesh"
+    assert _compose_character_dm_session_label("", "Ren Carver") == "Ren Carver"
 
 
 def test_character_dm_label_uses_rp_and_character():
-    target = {"name": "Maki Zenin", "character_id": "maki"}
+    target = {"name": "Guild Officer Kesh", "character_id": "maki"}
     active = [target, {"name": "JOH PERSONA", "character_id": "joh_persona"}]
     req = _Req()
     req.session_label = "Late night"
@@ -36,11 +36,11 @@ def test_character_dm_label_uses_rp_and_character():
         target_seed=target,
         target_char_id="maki",
     )
-    assert label == "Late night - Maki Zenin"
+    assert label == "Late night - Guild Officer Kesh"
 
 
 def test_character_dm_label_without_rp_uses_character_only():
-    target = {"name": "Maki Zenin", "character_id": "maki"}
+    target = {"name": "Guild Officer Kesh", "character_id": "maki"}
     active = [target]
     label = _default_session_label_for_init(
         _Req(),
@@ -49,17 +49,17 @@ def test_character_dm_label_without_rp_uses_character_only():
         target_seed=target,
         target_char_id="maki",
     )
-    assert label == "Maki Zenin"
+    assert label == "Guild Officer Kesh"
 
 
 def test_world_session_label_prefers_player_name_and_scene():
     active = [
-        {"name": "Yuji Itadori", "character_id": "yuji"},
-        {"name": "Megumi Fushiguro", "character_id": "megumi"},
+        {"name": "Jordan Reed", "character_id": "yuji"},
+        {"name": "Ren Carver", "character_id": "megumi"},
     ]
     req = _Req()
     req.user_character = "yuji"
-    req.scene = "Tokyo alley"
+    req.scene = "Caldera Rim"
     label = _default_session_label_for_init(
         req,
         active,
@@ -67,15 +67,15 @@ def test_world_session_label_prefers_player_name_and_scene():
         target_seed=None,
         target_char_id="",
     )
-    assert label == "Yuji Itadori - Tokyo alley"
+    assert label == "Jordan Reed - Caldera Rim"
 
 
 def test_world_session_label_uses_explicit_player_label():
-    active = [{"name": "Yuji Itadori", "character_id": "yuji"}]
+    active = [{"name": "Jordan Reed", "character_id": "yuji"}]
     req = _Req()
     req.user_character = "yuji"
-    req.user_character_label = "Jack Doyle"
-    req.scene = "Second Cup"
+    req.user_character_label = "Jordan Reed"
+    req.scene = "Ember Market"
     label = _default_session_label_for_init(
         req,
         active,
@@ -83,13 +83,13 @@ def test_world_session_label_uses_explicit_player_label():
         target_seed=None,
         target_char_id="",
     )
-    assert label == "Jack Doyle - Second Cup"
+    assert label == "Jordan Reed - Ember Market"
 
 
 def test_world_session_label_falls_back_to_world_without_player():
     req = _Req()
     req.user_character = ""
-    req.scene = "Tokyo alley"
+    req.scene = "Caldera Rim"
     label = _default_session_label_for_init(
         req,
         [],
@@ -97,4 +97,4 @@ def test_world_session_label_falls_back_to_world_without_player():
         target_seed=None,
         target_char_id="",
     )
-    assert label == "JJK - Tokyo alley"
+    assert label == "Ashfall Crossing - Caldera Rim"

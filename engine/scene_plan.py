@@ -12,11 +12,10 @@ SCENE_PLAN_MAX_CHARS = 700
 _SOURCE_CHARS = 4000
 
 _INSTRUCTION = (
-    "Plan THIS beat only. The people and place below are the scene. "
-    "Write 3 to 6 short plain sentences. "
-    "Cover what the player just did, what each named person wants, and one thing that must not happen. "
-    "Use only names listed under present. Do not invent people, places, or a different scene. "
-    "Do not write the scene, dialogue, a table, markdown, headings, or a template."
+    "Plan this beat only using the people and place listed below. "
+    "Write 3 to 6 plain sentences covering what the player just did, what each present "
+    "character wants next, and one boundary to keep in mind. "
+    "Stick strictly to the listed names and current place, returning plain prose only."
 )
 
 _FENCE_OPEN_RE = re.compile(r"^```(?:\w+)?\s*", re.IGNORECASE)

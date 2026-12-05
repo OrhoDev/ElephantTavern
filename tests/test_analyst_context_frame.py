@@ -9,18 +9,18 @@ from engine.analyst.context import (
 
 def _minimal_context(**overrides):
     ctx = {
-        "scene": "Kim's Apartment",
+        "scene": "Ren's Apartment",
         "turn_count": 4,
         "chrono": {"day": 2, "minutes": 540, "start_weekday": 0},
         "characters": [
             {
                 "name": "Alex",
-                "state": {"attributes": {"location.current": "Kim's Apartment"}},
+                "state": {"attributes": {"location.current": "Ren's Apartment"}},
             }
         ],
         "history": [
             {"role": "user", "content": "We talk in the kitchen."},
-            {"role": "assistant", "content": "Kim pours coffee."},
+            {"role": "assistant", "content": "Ren pours coffee."},
             {"role": "user", "content": "I head out."},
             {"role": "assistant", "content": "Cold air hits the stoop."},
         ],
@@ -31,7 +31,7 @@ def _minimal_context(**overrides):
 
 def test_canonical_frame_includes_scene_chrono_and_roster():
     frame = build_analyst_canonical_frame(_minimal_context())
-    assert "Scene: Kim's Apartment" in frame
+    assert "Scene: Ren's Apartment" in frame
     assert "Chrono:" in frame
     assert "Alex:" in frame
     assert "LocationLocked:" not in frame
@@ -80,7 +80,7 @@ def test_assemble_always_keeps_canonical_frame_and_turn_lines():
         diagnostics={"recall": [{"turn": 3, "text": "Sunday morning"}]},
     )
     assert "<canonical_frame>" in msg
-    assert "Scene: Kim's Apartment" in msg
+    assert "Scene: Ren's Apartment" in msg
     assert "Alex:" in msg or "Player:" in msg or "I step outside" in msg
     assert "<current_turn>" in msg
     assert "Gray air on the sidewalk." in msg

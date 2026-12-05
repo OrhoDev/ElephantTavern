@@ -51,7 +51,7 @@ def assemble_profile_blocks(
     npc_string = ", ".join(npc_names) if npc_names else "None"
     present_string = ", ".join(present_names) if present_names else "None"
     defeated_note = (
-        f" Defeated/incapacitated (present, cannot act or speak): {', '.join(defeated_names)}."
+        f" Incapacitated (present, unable to act or speak): {', '.join(defeated_names)}."
         if defeated_names
         else ""
     )
@@ -63,44 +63,31 @@ def assemble_profile_blocks(
         from engine.narration_pacing import narration_cast_directives
 
         cast_act_focus, _ = narration_cast_directives(context)
-        act_speak_line = (
-            f"SCENE ROSTER (not a speaking checklist): {present_string}.{defeated_note}"
-        )
+        act_speak_line = f"Scene cast: {present_string}.{defeated_note}"
         _roster_focus = (
             f" {cast_act_focus}" if int(turn_count or 0) == 0 else ""
         )
         decision_rule = (
-            "2. DECISION: If <user_action> asks go/stay/yes-no or presses to move on, "
-            "the NPCs choose in this beat, and the narration shows that choice.\n"
+            "Resolve any direct go/stay or yes/no choice in <user_action> during this beat "
+            "and show the NPCs' decision on screen.\n"
         )
     else:
-        act_speak_line = f"ALLOWED TO ACT/SPEAK: {npc_string}"
-        if defeated_names:
-            act_speak_line += (
-                f". PRESENT BUT DEFEATED (cannot act or speak): {', '.join(defeated_names)}"
-            )
+        act_speak_line = f"Active cast: {npc_string}.{defeated_note}"
         _roster_focus = ""
         decision_rule = ""
     critical_directive = (
-        "CRITICAL: Every NPC is defeated. Write injury, silence, the room, "
-        "or the consequence already in motion.\n"
+        "Every NPC in the scene is incapacitated; focus on injury, silence, the room, "
+        "or consequences already in motion.\n"
         if all_npc_down
         else ""
     )
     intent_follow_rule = (
-        "2. In <resolved_npc_actions>, BEAT is the want behind the line. Write a new spoken line. "
-        "When DO is an aborted mid-motion reset or a NOTE technique gate is present, "
-        "show a stumble, a mistimed swing, or an empty miss in ordinary physical words.\n"
+        "Stage <resolved_npc_actions> using each BEAT as the want behind fresh spoken lines; "
+        "depict aborted resets or blocked techniques as an ordinary stumble, mistimed swing, "
+        "or miss.\n"
     )
-    # Solo beats use <solo_scene>. Autonomy is kernel rule 1.
-    npc_dialogue_rule = (
-        ""
-        if solo_scene
-        else (
-            "1. When <player_dialogue> is present, the spoken reply answers it "
-            "or dodges it on that topic.\n"
-        )
-    )
+    # Answering <player_dialogue> lives in kernel rule 5 (single source of truth).
+    npc_dialogue_rule = ""
 
     from engine.prompt_markup import prompt_xml_block
 
@@ -137,13 +124,12 @@ def assemble_profile_blocks(
     solo_scene_block = ""
     if solo_scene:
         solo_scene_block = (
-            f"<solo_scene>\n"
-            f"The scene roster has no NPCs yet.\n"
-            f"Write the world and the consequence of <user_action>: a knock, a text, an arrival, "
-            f"a rumor, a hazard, or a discovery.\n"
-            f"{user_cn} continues only through what <user_action> already did.\n"
-            f"A named person can appear in third person. Spoken lines wait until they are on the roster.\n"
-            f"</solo_scene>\n\n"
+            "<solo_scene>\n"
+            "No NPCs are on the scene roster yet. Carry the beat forward through the room "
+            "and what follows from <user_action>: a knock, a message, an arrival, a rumor, "
+            "a hazard, or a discovery. Describe any newly glimpsed person in third person; "
+            "spoken tags wait until they join the roster.\n"
+            "</solo_scene>\n\n"
         )
 
     # Example lines stay out of per-NPC profiles; gated <voice_reference> holds cadence.

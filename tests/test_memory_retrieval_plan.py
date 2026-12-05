@@ -11,20 +11,20 @@ def test_memory_query_anchors_on_last_narration_not_stale_scene():
         "scene": "Hardware store",
         "history": [
             ingest_player_turn("Where are we going?"),
-            ingest_narrator_turn("Kim mentions the second-hand shop on Bloor."),
+            ingest_narrator_turn("Ren mentions the second-hand shop on Bloor."),
         ],
     }
     plan = _build_turn_retrieval_plan(
         ctx,
         "Where are we going again?",
         "",
-        [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     )
     mq = plan["memory_query"].lower()
     assert "bloor" in mq or "second-hand" in mq
     assert not mq.startswith("hardware store")
     assert plan["recall_query"] != plan["memory_query"]
-    assert "kim pine" in plan["recall_query"].lower()
+    assert "ren carver" in plan["recall_query"].lower()
 
 
 def test_memory_query_does_not_inject_itinerary_stops():
@@ -37,7 +37,7 @@ def test_memory_query_does_not_inject_itinerary_stops():
         ctx,
         "Where are we going to the place we agreed on next?",
         "",
-        [{"name": "Kim Pine"}],
+        [{"name": "Ren Carver"}],
     )
     mq = plan["memory_query"].lower()
     assert "hardware store" not in mq
@@ -58,22 +58,22 @@ def test_continuation_plan_keeps_memory_query_when_primary_empty():
     from engine.continuation import CONTINUATION_SENTINEL
 
     ctx = {
-        "scene": "Chaos Theatre",
+        "scene": "Ember Market",
         "history": [
             ingest_player_turn("This it?"),
-            ingest_narrator_turn("Kim watches the opening band miss the crash."),
+            ingest_narrator_turn("Ren watches the opening band miss the crash."),
         ],
         "_pending_turn": {
-            "narration": "Kim leans on the booth and keeps talking about the third song.",
+            "narration": "Ren leans on the booth and keeps talking about the third song.",
         },
     }
     plan = _build_turn_retrieval_plan(
         ctx,
         CONTINUATION_SENTINEL,
         "",
-        [{"name": "Kim Pine"}, {"name": "Jack Doyle"}],
+        [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     )
     assert plan["primary_query"] == ""
     assert "third song" in plan["memory_query"].lower() or "kim" in plan["memory_query"].lower()
-    assert "kim pine" in plan["recall_query"].lower()
-    assert "chaos" in plan["recall_query"].lower()
+    assert "ren carver" in plan["recall_query"].lower()
+    assert "ember" in plan["recall_query"].lower()

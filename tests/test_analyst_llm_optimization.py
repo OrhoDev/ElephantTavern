@@ -104,7 +104,7 @@ def test_material_signal_ignores_never_quite_leaves():
         user_input="I sit on the couch playing a game.",
         narration=(
             "A streetcar hisses in the distance and never quite leaves the city's edge. "
-            "Kim stays on the couch."
+            "Ren stays on the couch."
         ),
         diagnostics={"dpr": {"mode": "social"}},
     )
@@ -115,7 +115,7 @@ def test_material_signal_ignores_never_quite_leaves():
 def test_material_signal_detects_clear_beat_and_skips_banter():
     hit, reason = _turn_has_material_state_signal(
         user_input="I wait.",
-        narration="Kim listened to the rain. The radiator knocked once.",
+        narration="Ren listened to the rain. The radiator knocked once.",
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is False
@@ -123,7 +123,7 @@ def test_material_signal_detects_clear_beat_and_skips_banter():
 
     hit, reason = _turn_has_material_state_signal(
         user_input="We're going?",
-        narration="Kim slammed the door. [[D1:Kim]]",
+        narration="Ren slammed the door. [[D1:Ren]]",
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is False
@@ -131,7 +131,7 @@ def test_material_signal_detects_clear_beat_and_skips_banter():
 
     hit, reason = _turn_has_material_state_signal(
         user_input="We're going?",
-        narration=_narr_pad("Kim grabbed her coat and headed for the door."),
+        narration=_narr_pad("Ren grabbed her coat and headed for the door."),
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is True
@@ -150,7 +150,7 @@ def test_material_signal_detects_explicit_time_skip_language():
     hit, reason = _turn_has_material_state_signal(
         user_input=(
             '"Alright, alright. No salads, got it."\n'
-            "With that, Jack and Kim spend the week as usual, preparing themselves for Saturday."
+            "With that, Jordan and Ren spend the week as usual, preparing themselves for Saturday."
         ),
         narration=_narr_pad("The work week stretches out."),
         diagnostics={"dpr": {"mode": "social"}},
@@ -169,7 +169,7 @@ def test_material_signal_detects_explicit_time_skip_language():
 
 def test_material_signal_detects_enter_travel():
     hit, reason = _turn_has_material_state_signal(
-        user_input="Whatever you say, man. We're close anyways.\n*Kim and I enter the burger joint.*",
+        user_input="Whatever you say, man. We're close anyways.\n*Ren and I enter the burger joint.*",
         narration=_narr_pad("The bell above the diner door jingled."),
         diagnostics={"dpr": {"mode": "social"}},
     )
@@ -194,7 +194,7 @@ def test_material_signal_detects_trek_to_hospital():
 def test_material_signal_ignores_bathroom_and_door_inside_site():
     hit, reason = _turn_has_material_state_signal(
         user_input="*I go to the bathroom.*",
-        narration="Kim stays in the booth.",
+        narration="Ren stays in the booth.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
     )
@@ -202,7 +202,7 @@ def test_material_signal_ignores_bathroom_and_door_inside_site():
     assert reason == "stable_turn"
 
     hit, reason = _turn_has_material_state_signal(
-        user_input="*Jack goes to the door.*",
+        user_input="*Jordan goes to the door.*",
         narration="The diner door is right there.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
@@ -214,7 +214,7 @@ def test_material_signal_ignores_bathroom_and_door_inside_site():
 def test_material_signal_ignores_same_site_booth_and_diner_nouns():
     hit, reason = _turn_has_material_state_signal(
         user_input="Noted. Dig in.",
-        narration="Kim sits in the booth. The diner fridge hums.",
+        narration="Ren sits in the booth. The diner fridge hums.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
     )
@@ -225,7 +225,7 @@ def test_material_signal_ignores_same_site_booth_and_diner_nouns():
 def test_material_signal_ignores_eating_and_look_collocations():
     hit, reason = _turn_has_material_state_signal(
         user_input="Noted. Dig in.",
-        narration="Kim took a bite and gave him a look. She agreed.",
+        narration="Ren took a bite and gave him a look. She agreed.",
         diagnostics={"dpr": {"mode": "social"}},
         context={"scene": "Burger joint"},
     )
@@ -247,10 +247,10 @@ def test_material_signal_bar_is_not_the_diner():
 def test_material_signal_ignores_invitation_next_week():
     hit, reason = _turn_has_material_state_signal(
         user_input=(
-            "Kim, would you like to go to a restaurant next week? Maybe...Thursday? "
+            "Ren, would you like to go to a restaurant next week? Maybe...Thursday? "
             "I should be free on Thursday."
         ),
-        narration="Kim stops mid-stroke and looks at him.",
+        narration="Ren stops mid-stroke and looks at him.",
         diagnostics={"dpr": {"mode": "social"}},
     )
     assert hit is False
@@ -266,19 +266,19 @@ def test_social_extractor_prompt_requires_clear_mood_beat():
         return '{"changes": []}', 0, 0, None
 
     run_extractor(
-        "Kim listens to the rain.",
-        '{"Kim Pine": {"status.mood": "guarded"}}',
+        "Ren listens to the rain.",
+        '{"Ren Carver": {"status.mood": "guarded"}}',
         _ask,
-        roster=["Kim Pine"],
+        roster=["Ren Carver"],
         extraction_mode="social",
     )
     prompt = captured["prompt"]
     assert "do not emit status.mood" in prompt.lower()
-    assert "tone stays in the turn text" in prompt.lower()
+    assert "tone stays in the prose" in prompt.lower()
     assert '"new_value": "furious"' not in prompt
     assert "macro-site" in prompt.lower() or "macro-scale" in prompt.lower()
-    assert "bathroom" in prompt.lower()
-    assert "signpost" in prompt.lower()
+    assert "doorways" in prompt.lower()
+    assert "signs" in prompt.lower()
 
 
 def test_deferred_stable_social_skips_analyst():
@@ -320,7 +320,7 @@ def test_analyst_extractor_only_unless_strict():
             return (
                 '{"changes": ['
                 '{"type": "attribute", "entity": "Mira", "attribute": "status.mood", "new_value": "calm", "confidence": 0.7},'
-                '{"type": "relation", "subject": "Mira", "predicate": "trusts", "object": "Jack", "confidence": 0.7}'
+                '{"type": "relation", "subject": "Mira", "predicate": "trusts", "object": "Jordan", "confidence": 0.7}'
                 "]}",
                 0,
                 0,
@@ -330,18 +330,18 @@ def test_analyst_extractor_only_unless_strict():
 
     ctx = {
         "scene": "Tavern",
-        "characters": [{"name": "Mira"}, {"name": "Jack"}],
+        "characters": [{"name": "Mira"}, {"name": "Jordan"}],
         "turn_count": 2,
         "memory_session_id": "1",
         "systems": {},
     }
-    out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Mira smiles at Jordan.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["extract"]
 
     calls.clear()
     ctx["systems"] = {"analyst_strict": True}
-    out = execute_analyst_pipeline("Mira smiles at Jack.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Mira smiles at Jordan.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "success"
     assert calls == ["extract", "validate"]
 
@@ -354,8 +354,8 @@ def test_player_mood_is_dropped_npc_mood_commits():
             calls.append("extract")
             return (
                 '{"changes": ['
-                '{"type": "attribute", "entity": "Jack", "attribute": "status.mood", "new_value": "anxious", "confidence": 0.95},'
-                '{"type": "attribute", "entity": "Kim Pine", "attribute": "status.mood", "new_value": "irritated", "confidence": 0.9}'
+                '{"type": "attribute", "entity": "Jordan", "attribute": "status.mood", "new_value": "anxious", "confidence": 0.95},'
+                '{"type": "attribute", "entity": "Ren Carver", "attribute": "status.mood", "new_value": "irritated", "confidence": 0.9}'
                 "]}",
                 0,
                 0,
@@ -367,14 +367,14 @@ def test_player_mood_is_dropped_npc_mood_commits():
     ctx = {
         "scene": "Street",
         "characters": [
-            {"name": "Jack", "is_player": True, "character_id": "jack"},
-            {"name": "Kim Pine"},
+            {"name": "Jordan", "is_player": True, "character_id": "jack"},
+            {"name": "Ren Carver"},
         ],
-        "user_character": "Jack",
+        "user_character": "Jordan",
         "turn_count": 2,
         "memory_session_id": "1",
     }
-    out = execute_analyst_pipeline("Jack stamps his feet in the cold.", ctx, ask_fn, persist_changes=False)
+    out = execute_analyst_pipeline("Jordan stamps his feet in the cold.", ctx, ask_fn, persist_changes=False)
     assert out.get("status") == "skipped"
     assert (out.get("extractions") or []) == []
     assert calls[0] == "extract"

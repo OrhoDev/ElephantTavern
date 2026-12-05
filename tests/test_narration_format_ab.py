@@ -46,5 +46,5 @@ def test_ab_builds_system_and_user_prompt():
     tagged = _system_for_variant("tagged", meta, roster)
     screenplay = _system_for_variant("screenplay", meta, roster)
     assert "roster element tags" in tagged
-    assert 'Kim Pine: "Spoken words here."' in screenplay
+    assert 'Name: "Spoken words here."' in screenplay
     assert tagged != screenplay

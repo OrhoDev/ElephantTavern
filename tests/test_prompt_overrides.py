@@ -31,7 +31,7 @@ def _fingerprint() -> str:
 
 def _decision_context():
     player = {
-        "name": "Maki",
+        "name": "Kesh",
         "character_id": "maki",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }

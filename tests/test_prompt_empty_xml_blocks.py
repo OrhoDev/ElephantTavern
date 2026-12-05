@@ -31,10 +31,10 @@ def test_prompt_xml_block_omits_empty_body():
     named = prompt_xml_block(
         "character",
         "**Psychology:** Dry.",
-        attrs={"name": 'Kim "Pine"'},
+        attrs={"name": 'Ren "Pine"'},
         trailing_newlines=0,
     )
-    assert named.startswith('<character name="Kim &quot;Pine&quot;">')
+    assert named.startswith('<character name="Ren &quot;Pine&quot;">')
     assert "**Psychology:** Dry." in named
 
 

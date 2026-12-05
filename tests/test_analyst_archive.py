@@ -282,7 +282,7 @@ def test_commit_writes_archive_and_sandbox_does_not(tmp_path, monkeypatch):
         changes.append(
             {
                 "type": "attribute",
-                "entity": "Jack",
+                "entity": "Jordan",
                 "attribute": f"knowledge.fact_{idx}",
                 "new_value": token if conf == 0.1 else f"kept-{idx}",
                 "confidence": conf,
@@ -310,10 +310,10 @@ def test_commit_writes_archive_and_sandbox_does_not(tmp_path, monkeypatch):
         "memory_event_id": 9,
         "turn_count": 2,
         "scene": "Shrine",
-        "characters": [{"name": "Jack"}],
+        "characters": [{"name": "Jordan"}],
         "world": "archive-world",
     }
-    out = execute_analyst_pipeline("Jack mentions five facts.", sandbox, _ask, persist_changes=False)
+    out = execute_analyst_pipeline("Jordan mentions five facts.", sandbox, _ask, persist_changes=False)
     assert out.get("status") == "success"
     assert writes == []
     overflow = (out.get("ese_ledger") or {}).get("archive_overflow") or []
@@ -321,7 +321,7 @@ def test_commit_writes_archive_and_sandbox_does_not(tmp_path, monkeypatch):
     assert overflow[0]["new_value"] == token
 
     committed = execute_analyst_pipeline(
-        "Jack mentions five facts.",
+        "Jordan mentions five facts.",
         dict(sandbox),
         _ask,
         persist_changes=True,

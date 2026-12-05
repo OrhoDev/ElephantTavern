@@ -39,7 +39,7 @@ def test_store_live_on_active_draft_updates_only_that_slot():
         entry = _runtime_entry(turn=4, scenes=["Driveway", "Driveway", "Driveway"], active=2)
         live = {
             "characters": [{"name": "Hero", "state": {"stats": {"hp": 7, "max_hp": 20}}}],
-            "scene": "Cameron House",
+            "scene": "Crossing Gate",
             "chrono": {"enabled": True, "day": 2, "minutes": 1080},
             "session_prefs": {"hp_color": "#c44536"},
         }
@@ -53,11 +53,11 @@ def test_store_live_on_active_draft_updates_only_that_slot():
         dcs = runtime["draft_contexts"]
         assert dcs[0]["scene"] == "Driveway"
         assert dcs[1]["scene"] == "Driveway"
-        assert dcs[2]["scene"] == "Cameron House"
+        assert dcs[2]["scene"] == "Crossing Gate"
         assert dcs[2]["chrono"]["day"] == 2
         assert dcs[2]["chrono"]["minutes"] == 1080
-        assert GAME_SESSION["turn_log"][-1]["drafts"][2]["scene"] == "Cameron House"
-        assert GAME_SESSION["turn_log"][-1]["scene"] == "Cameron House"
+        assert GAME_SESSION["turn_log"][-1]["drafts"][2]["scene"] == "Crossing Gate"
+        assert GAME_SESSION["turn_log"][-1]["scene"] == "Crossing Gate"
     finally:
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)
@@ -125,7 +125,7 @@ def test_draft_select_keeps_unlock_location_on_outgoing_take(monkeypatch):
         entry = _runtime_entry(turn=5, scenes=["Driveway", "Driveway", "Driveway"], active=2)
         # Live RAM already reflects Unlock edit on draft 3 (index 2), but slot not flushed yet.
         live = copy.deepcopy(entry["_runtime"]["draft_contexts"][2])
-        live["scene"] = "Cameron House"
+        live["scene"] = "Crossing Gate"
         live["chrono"] = {"enabled": True, "day": 3, "minutes": 660}
         GAME_SESSION["context"] = live
         GAME_SESSION["turn_log"] = [entry]
@@ -150,12 +150,12 @@ def test_draft_select_keeps_unlock_location_on_outgoing_take(monkeypatch):
         assert GAME_SESSION["context"]["chrono"]["minutes"] == 480
 
         dcs = GAME_SESSION["turn_log"][-1]["_runtime"]["draft_contexts"]
-        assert dcs[2]["scene"] == "Cameron House"
+        assert dcs[2]["scene"] == "Crossing Gate"
         assert dcs[2]["chrono"]["day"] == 3
         assert dcs[1]["scene"] == "Driveway"
 
         _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=2))
-        assert GAME_SESSION["context"]["scene"] == "Cameron House"
+        assert GAME_SESSION["context"]["scene"] == "Crossing Gate"
         assert GAME_SESSION["context"]["chrono"]["day"] == 3
         assert GAME_SESSION["context"]["chrono"]["minutes"] == 660
     finally:
@@ -194,15 +194,15 @@ def test_play_prefs_scene_writes_active_draft_slot(monkeypatch):
         )
 
         client = TestClient(api_mod.app)
-        r = client.post("/api/session/play_prefs", json={"scene": "Cameron House", "day": 4, "minutes": 840})
+        r = client.post("/api/session/play_prefs", json={"scene": "Crossing Gate", "day": 4, "minutes": 840})
 
         assert r.status_code == 200, r.text
         dcs = GAME_SESSION["turn_log"][-1]["_runtime"]["draft_contexts"]
         assert dcs[0]["scene"] == "Driveway"
-        assert dcs[1]["scene"] == "Cameron House"
+        assert dcs[1]["scene"] == "Crossing Gate"
         assert dcs[1]["chrono"]["day"] == 4
         assert dcs[1]["chrono"]["minutes"] == 840
-        assert GAME_SESSION["turn_log"][-1]["drafts"][1]["scene"] == "Cameron House"
+        assert GAME_SESSION["turn_log"][-1]["drafts"][1]["scene"] == "Crossing Gate"
     finally:
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)

@@ -5,18 +5,18 @@ from api.play_runtime import sanitize_turn_log_for_persistence
 def test_sanitize_strips_placeholder_portrait():
     chars = [
         {
-            "name": "Maki Zenin",
+            "name": "Guild Officer Kesh",
             "character_id": "maki",
             "portrait": "https://via.placeholder.com/64x64/228B22/FFFFFF?text=MA",
         }
     ]
-    out = sanitize_characters_for_client(chars, "jjk")
+    out = sanitize_characters_for_client(chars, "ashfall_crossing")
     assert out[0]["portrait"] == ""
 
 
 def test_sanitize_turn_log_strips_runtime():
     log = [{"turn": 1, "_runtime": {"draft_contexts": [{"nce_active": []}]}}]
-    out = sanitize_turn_log_for_client(log, "jjk")
+    out = sanitize_turn_log_for_client(log, "ashfall_crossing")
     assert "_runtime" not in out[0]
 
 
@@ -26,14 +26,14 @@ def test_sanitize_turn_log_strips_placeholder_portraits():
             "turn": 1,
             "characters": [
                 {
-                    "name": "Maki Zenin",
+                    "name": "Guild Officer Kesh",
                     "character_id": "maki",
                     "portrait": "https://via.placeholder.com/64x64/228B22/FFFFFF?text=MA",
                 }
             ],
         }
     ]
-    out = sanitize_turn_log_for_client(log, "jjk")
+    out = sanitize_turn_log_for_client(log, "ashfall_crossing")
     assert out[0]["characters"][0]["portrait"] == ""
 
 
@@ -94,7 +94,7 @@ def test_public_turn_payload_drops_assembled_prompts_keeps_prompt_blocks():
             "narration_prompt": "<known_secrets>hidden</known_secrets>",
             "decision_prompt": "Only this person knows:\nGAUNTLET_KIM_BASS_STASH_ZX9",
             "system_prompt": "compiled",
-            "prompt_blocks": {"history": "Kim bought coffee."},
+            "prompt_blocks": {"history": "Ren bought coffee."},
             "waterfall": {"cap_chars": 24000},
         },
         "drafts": [
@@ -103,7 +103,7 @@ def test_public_turn_payload_drops_assembled_prompts_keeps_prompt_blocks():
                 "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
                 "diagnostics": {
                     "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
-                    "prompt_blocks": {"active_entities": "## Kim Pine"},
+                    "prompt_blocks": {"active_entities": "## Ren Carver"},
                     "analyst_pipeline": {"extractions": []},
                 },
             }
@@ -117,9 +117,9 @@ def test_public_turn_payload_drops_assembled_prompts_keeps_prompt_blocks():
     assert "decision_prompt" not in out["diagnostics"]
     assert "narration_prompt" not in out["diagnostics"]
     assert "system_prompt" not in out["diagnostics"]
-    assert out["diagnostics"]["prompt_blocks"] == {"active_entities": "## Kim Pine"}
+    assert out["diagnostics"]["prompt_blocks"] == {"active_entities": "## Ren Carver"}
     draft = out["drafts"][0]
     assert "decision_prompt" not in draft
     assert "decision_prompt" not in draft["diagnostics"]
-    assert draft["diagnostics"]["prompt_blocks"] == {"active_entities": "## Kim Pine"}
+    assert draft["diagnostics"]["prompt_blocks"] == {"active_entities": "## Ren Carver"}
     assert entry["diagnostics"]["decision_prompt"]  # live copy is untouched

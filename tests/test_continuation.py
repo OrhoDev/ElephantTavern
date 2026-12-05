@@ -18,12 +18,12 @@ def test_is_continuation_turn():
 
 
 def test_format_continuation_user_action_includes_anchor():
-    block = format_continuation_user_action("Kim waits. [[D1:Julie]]")
+    block = format_continuation_user_action("Ren waits. [[D1:Lane]]")
     assert "<continuation>" in block
     assert "<anchor_narration>" in block
-    assert "Kim waits" in block
-    assert "took no new turn" in block.lower()
-    assert "next moment after the anchor" in block.lower()
+    assert "Ren waits" in block
+    assert "without taking a new turn" in block.lower()
+    assert "next moment" in block.lower()
 
 
 def test_commit_pending_skips_player_line_for_continuation():
@@ -32,7 +32,7 @@ def test_commit_pending_skips_player_line_for_continuation():
         "max_his_size": 20,
         "_pending_turn": {
             "user_input": "",
-            "narration": "Julie glares.",
+            "narration": "Lane glares.",
             "turn_number": 1,
         },
     }
@@ -47,7 +47,7 @@ def test_commit_pending_keeps_player_line_for_normal_turn():
         "max_his_size": 20,
         "_pending_turn": {
             "user_input": "I wait.",
-            "narration": "Julie glares.",
+            "narration": "Lane glares.",
             "turn_number": 1,
         },
     }
@@ -84,7 +84,7 @@ def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
     pre = {
         "turn_count": 4,
         "scene": "Bar",
-        "history": [ingest_narrator_turn("Stephen tunes his guitar.")],
+        "history": [ingest_narrator_turn("Toll tunes his guitar.")],
         "state_manager": _FakeSM(),
         "_rehydrate_world": "test",
     }
@@ -102,8 +102,8 @@ def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
             "turn": 5,
             "user_input": "",
             "continuation": True,
-            "continuation_anchor": "Stephen tunes his guitar.",
-            "drafts": [{"panels": [], "narration_text": "Kim sighs."}],
+            "continuation_anchor": "Toll tunes his guitar.",
+            "drafts": [{"panels": [], "narration_text": "Ren sighs."}],
             "_runtime": runtime,
         }
     ]
@@ -114,7 +114,7 @@ def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
     )
     assert user_input == CONTINUATION_SENTINEL
     assert base_ctx.get("_continuation_turn") is True
-    assert "Stephen tunes" in str(base_ctx.get("_continuation_anchor") or "")
+    assert "Toll tunes" in str(base_ctx.get("_continuation_anchor") or "")
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
@@ -129,13 +129,13 @@ def test_build_prompt_continuation_includes_engagement_and_time_cut():
         state_manager=sm,
         characters=[
             {
-                "name": "Kim Pine",
+                "name": "Ren Carver",
                 "character_id": "kim",
                 "is_player": False,
                 "state": {"stats": {}, "inventory": []},
             },
             {
-                "name": "Jack Doyle",
+                "name": "Jordan Reed",
                 "character_id": "jack",
                 "type": "persona",
                 "is_player": True,
@@ -146,23 +146,23 @@ def test_build_prompt_continuation_includes_engagement_and_time_cut():
         scene="Apartment",
         mode="api",
     )
-    begin_continuation_turn(ctx, "Kim pulls the duvet up.")
+    begin_continuation_turn(ctx, "Ren pulls the duvet up.")
     prompt = build_prompt(ctx, CONTINUATION_SENTINEL)
     blob = prompt.lower()
     assert "continuation" in blob
-    assert "time cuts" in blob
-    assert "do not force banter" in blob or "did not speak aloud" in blob
-    assert "listening" in blob or "no new action" in blob
+    assert "closing beat" in blob
+    assert "did not speak aloud" in blob
+    assert "listening" in blob
 
 
 def test_time_cut_directive_does_not_invent_a_skip():
     from engine.continuation import time_cut_directive_block
 
     block = time_cut_directive_block()
-    assert "TIME CUTS" in block
+    assert "Closing beat:" in block
     assert "Python owns the clock" in block
-    assert "do not linger" in block.lower()
-    assert "skip language" in block
+    assert "instead of lingering" in block.lower()
+    assert "explicitly requested a time skip" in block.lower()
     assert "Morning/Dream" not in block
 
 

@@ -662,8 +662,6 @@ export function isWorldBundleJson(obj) {
         'world',
         'world_rules',
         'world_lore',
-        'examples',
-        'dialogue_exchanges',
         'universe',
         'characters',
         'technique_patches',
@@ -673,32 +671,9 @@ export function isWorldBundleJson(obj) {
     return isConfigJson(obj) && isLoreJson(obj);
 }
 
-/** Normalize dialogue import: JSON array, { exchanges: [] }, or JSONL string. */
-export function normalizeDialogueExchangesImport(raw) {
-    if (typeof raw === 'string') {
-        const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean);
-        return lines.map((line, i) => {
-            try {
-                const obj = JSON.parse(line);
-                if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-                    throw new Error(`line ${i + 1}: expected an object`);
-                }
-                return obj;
-            } catch (e) {
-                throw new Error(e?.message || `line ${i + 1}: invalid JSON`);
-            }
-        });
-    }
-    if (Array.isArray(raw)) return raw;
-    if (raw && typeof raw === 'object' && Array.isArray(raw.exchanges)) return raw.exchanges;
-    throw new Error('Expected a JSON array, { exchanges: [] }, or JSONL text');
-}
-
 export async function postWorldJsonLayer(base, layer, worldId, data) {
     const routes = {
         world_lore: 'world-lore',
-        examples: 'examples',
-        dialogue_exchanges: 'dialogue-exchanges',
         universe: 'universe',
     };
     const path = routes[layer];
@@ -752,16 +727,6 @@ export const WORLD_JSON_EXAMPLES = {
       "content": "Open-air stalls. Guild officers patrol at noon."
     }
   ]
-}`,
-    examples: `{
-  "downtime": {
-    "input": "The player asks about prices at the market.",
-    "output": "<narration>\\nThe stallkeeper weighs a pinch on brass scales.\\n</narration>"
-  },
-  "tier1": {
-    "input": "A guard challenges the player's papers.",
-    "output": "<narration>\\nThe guard taps the ledger twice before waving you through.\\n</narration>"
-  }
 }`,
     schema: `[
   { "name": "curse_grade", "type": "enum", "values": ["Grade 4", "Grade 2", "Grade 1"] },

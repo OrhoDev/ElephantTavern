@@ -7,9 +7,9 @@ from engine.pipeline.dpr import _applied_ops_signal_combat
 from engine.relation_visibility import relations_for_character
 
 
-SECRET = "Kim hides a one-sided crush."
-MUTUAL = "Kim and Jack both know they are uneasy."
-PUBLIC = "Kim and Jack are openly wary."
+SECRET = "Ren hides a one-sided crush."
+MUTUAL = "Ren and Jordan both know they are uneasy."
+PUBLIC = "Ren and Jordan are openly wary."
 
 
 def _isolate(tmp_path, monkeypatch):
@@ -21,9 +21,9 @@ def _isolate(tmp_path, monkeypatch):
 def _people():
     world = "vis-world"
     return (
-        create_entity("Kim Pine", "character", world_id=world),
-        create_entity("Jack Doyle", "character", world_id=world),
-        create_entity("Maki Zenin", "character", world_id=world),
+        create_entity("Ren Carver", "character", world_id=world),
+        create_entity("Jordan Reed", "character", world_id=world),
+        create_entity("Guild Officer Kesh", "character", world_id=world),
     )
 
 
@@ -34,9 +34,9 @@ def _ctx(session_id):
         "memory_event_id": int(session_id) if str(session_id).isdigit() else None,
         "scene": "Kitchen",
         "characters": [
-            {"name": "Jack Doyle", "character_id": "jack", "is_player": True, "state": {"relationships": {}}},
-            {"name": "Kim Pine", "character_id": "kim", "state": {"relationships": {}}},
-            {"name": "Maki Zenin", "character_id": "maki", "state": {"relationships": {}}},
+            {"name": "Jordan Reed", "character_id": "jack", "is_player": True, "state": {"relationships": {}}},
+            {"name": "Ren Carver", "character_id": "kim", "state": {"relationships": {}}},
+            {"name": "Guild Officer Kesh", "character_id": "maki", "state": {"relationships": {}}},
         ],
         "state_manager": type("SM", (), {"world_name": "vis-world", "config": {}})(),
         "history": [],
@@ -57,11 +57,17 @@ def test_shared_prompts_hide_edges_the_player_is_not_audience_of(tmp_path, monke
     prompt = build_decision_prompt(ctx, "What now?")
     assert SECRET not in social
     assert SECRET not in offscene
-    kim_at = prompt.find("## Kim Pine")
-    maki_at = prompt.find("## Maki Zenin")
-    assert kim_at != -1 and maki_at > kim_at
-    assert SECRET in prompt[kim_at:maki_at]
-    assert SECRET not in prompt[maki_at:]
+    kim_at = prompt.find("## Ren Carver")
+    maki_at = prompt.find("## Guild Officer Kesh")
+    assert kim_at != -1 and maki_at != -1
+    if kim_at < maki_at:
+        ren_slice = prompt[kim_at:maki_at]
+        kesh_slice = prompt[maki_at:]
+    else:
+        kesh_slice = prompt[maki_at:kim_at]
+        ren_slice = prompt[kim_at:]
+    assert SECRET in ren_slice
+    assert SECRET not in kesh_slice
     assert MUTUAL in social
     assert PUBLIC in social
 
@@ -73,9 +79,9 @@ def test_character_read_follows_the_audience(tmp_path, monkeypatch):
     set_relation(kim, "adores", maki, memo=SECRET, session_id=sid, visibility="secret")
     set_relation(kim, "trusts", jack, memo=MUTUAL, session_id=sid, visibility="acknowledged")
     rows = get_active_relations(sid)
-    kim_c = {"name": "Kim Pine", "character_id": "kim"}
-    jack_c = {"name": "Jack Doyle", "character_id": "jack", "is_player": True}
-    maki_c = {"name": "Maki Zenin", "character_id": "maki"}
+    kim_c = {"name": "Ren Carver", "character_id": "kim"}
+    jack_c = {"name": "Jordan Reed", "character_id": "jack", "is_player": True}
+    maki_c = {"name": "Guild Officer Kesh", "character_id": "maki"}
     kim_memos = {row.get("memo") for row in relations_for_character(rows, kim_c)}
     jack_memos = {row.get("memo") for row in relations_for_character(rows, jack_c)}
     maki_memos = {row.get("memo") for row in relations_for_character(rows, maki_c)}

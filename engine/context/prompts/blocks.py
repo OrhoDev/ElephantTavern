@@ -828,29 +828,25 @@ def _status_phrase(character: dict) -> str:
 
 
 _RECORD_WINS_LINE = (
-    "Place, clock, and who is here in this block are the record. "
-    "Remembered dialogue does not change them."
+    "Authoritative live state for this beat (place, time of day, and starting company)."
 )
 
 
 def _time_line(context: dict) -> str:
-    """Day and hour as a fact. No ban, and no separate wording when the clock is still."""
+    """The time-of-day band only. Day number and clock stay out of the prompt."""
     ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else None
     if not ch:
         return ""
-    from engine.chrono.display import _DOW_NAMES, format_clock, get_fuzzy_time_string
+    from engine.chrono.display import get_fuzzy_time_string
 
     try:
-        day = max(1, int(ch.get("day", 1) or 1))
         minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))
-        start_weekday = int(ch.get("start_weekday", 0) or 0) % 7
     except (TypeError, ValueError):
         return ""
-    dow = _DOW_NAMES[(start_weekday + day - 1) % 7]
-    return (
-        f"Time: Day {day} ({dow}), {get_fuzzy_time_string(minutes)} "
-        f"(about {format_clock(minutes)})."
-    )
+    band = str(get_fuzzy_time_string(minutes) or "").strip()
+    if not band:
+        return ""
+    return f"Time: {band}."
 
 
 def build_now_read(

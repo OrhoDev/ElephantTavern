@@ -13,6 +13,7 @@ from engine.player_suggest import (
     build_suggest_system,
     generate_suggested_reply,
     is_mechanical_slash,
+    opening_from_turn_log,
     player_perceivable_narration,
     routing_for_suggest,
     sanitize_suggested_reply,
@@ -51,7 +52,7 @@ def test_sanitize_rejects_slash_commands():
 
 
 KIM_THOUGHT_NARRATION = (
-    "Kim watches his back as he retreats into the small, cramped office. The doorway "
+    "Ren watches his back as he retreats into the small, cramped office. The doorway "
     "swallows him whole, leaving only the dull glow of his desk lamp to seep out. "
     "'Yeah, won't be long,' she thought, her internal monologue heavy with cynicism, "
     "'Just until he passes out from exhaustion, man.'"
@@ -60,7 +61,7 @@ KIM_THOUGHT_NARRATION = (
 
 def test_player_perceivable_narration_strips_npc_thoughts():
     out = player_perceivable_narration(KIM_THOUGHT_NARRATION)
-    assert "Kim watches" in out
+    assert "Ren watches" in out
     assert "desk lamp" in out
     assert "won't be long" not in out
     assert "passes out from exhaustion" not in out
@@ -70,29 +71,29 @@ def test_player_perceivable_narration_strips_npc_thoughts():
 
 def test_snapshot_drops_pending_npc_thoughts():
     snap = snapshot_suggest_context({
-        "user_character_label": "Jack Doyle",
+        "user_character_label": "Jordan Reed",
         "history": [{"role": "narrator", "content": KIM_THOUGHT_NARRATION}],
         "_pending_turn": {"narration": KIM_THOUGHT_NARRATION},
-        "characters": [{"name": "Jack Doyle", "is_player": True}, {"name": "Kim", "present": True}],
+        "characters": [{"name": "Jordan Reed", "is_player": True}, {"name": "Ren", "present": True}],
     })
     blob = snap["history"] + "\n" + snap["pending_narration"]
     assert "won't be long" not in blob
     assert "passes out from exhaustion" not in blob
-    assert "Kim watches" in blob
+    assert "Ren watches" in blob
 
 
 def test_reroll_avoid_is_not_a_draft():
     snap = snapshot_suggest_context({
-        "user_character_label": "Jack Doyle",
-        "history": [{"role": "narrator", "content": "Kim stays on the couch."}],
-        "characters": [{"name": "Jack Doyle", "is_player": True}],
+        "user_character_label": "Jordan Reed",
+        "history": [{"role": "narrator", "content": "Ren stays on the couch."}],
+        "characters": [{"name": "Jordan Reed", "is_player": True}],
     })
     prior = "'She's probably right, man.' *I sigh.*"
     prompt = build_suggest_prompt(snap, draft=prior, avoid=prior, seed=3)
     assert "<draft>" not in prompt
     assert "<avoid>" in prompt
     assert "She's probably right" in prompt
-    assert "different player line" in prompt
+    assert "different from every line" in prompt
     assert "<angle>" in prompt
     assert "physical action" in prompt or "spoken dialogue" in prompt or "internal thought" in prompt or "tactic" in prompt
 
@@ -107,16 +108,42 @@ def test_opening_guidance_is_instruction_not_draft():
     assert "<draft>" not in prompt
     assert "I am already in this place" not in prompt
     assert "First line in this scene" in prompt
-    assert "mission briefing" in prompt
+    assert "<angle>" not in prompt
 
     continue_prompt = build_suggest_prompt(snap, draft="", opening=False, seed=1)
-    assert "continues from the scene and history" in continue_prompt
+    assert "next thing they do" in continue_prompt
+    assert "React only" not in continue_prompt
+    assert "<angle>" not in continue_prompt
     assert "First line in this scene" not in continue_prompt
 
     drafted = build_suggest_prompt(snap, draft='*checks the chit*', opening=True, seed=1)
     assert "<draft>" in drafted
     assert "*checks the chit*" in drafted
     assert "First line in this scene" not in drafted
+
+
+def test_opening_panel_appears_once():
+    snap = snapshot_suggest_context({
+        "user_character_label": "Jordan Reed",
+        "scene": "Crossing Gate",
+        "characters": [{"name": "Jordan Reed", "is_player": True}],
+    })
+    snap["opening"] = "The club is dark."
+    prompt = build_suggest_prompt(snap, "")
+    assert prompt.count("The club is dark.") == 1
+    assert "<opening>" in prompt
+    shown = opening_from_turn_log([
+        {
+            "bootstrap": True,
+            "panels": [
+                {"type": "system", "text": "The club is dark."},
+                {"type": "dialogue", "speaker": "Ren", "text": "You're late."},
+            ],
+        },
+        {"bootstrap": False, "panels": [{"type": "narration", "text": "Later."}]},
+    ])
+    assert shown == "The club is dark.\n\nRen: You're late."
+    assert opening_from_turn_log([]) == ""
 
 
 def test_snapshot_is_strings_only_and_skips_absent_npcs():
@@ -193,7 +220,8 @@ def test_suggest_system_blends_voice_and_player_style():
     system = build_suggest_system(snap)
     assert "player_style" in system.lower()
     assert "voice" in system.lower()
-    assert "verbatim" in system.lower()
+    assert "natural next move or reply" in system
+    assert "<example>" in system
 
 
 def test_prompt_writes_as_player_not_storyteller():
@@ -207,7 +235,7 @@ def test_prompt_writes_as_player_not_storyteller():
     prompt = build_suggest_prompt(snap, draft='*taps the rail*')
     assert "STORYTELLER" not in system
     assert "composer" in system.lower()
-    assert "could perceive" in system
+    assert "natural next move or reply" in system
     assert "<player>Ren</player>" in prompt
     assert "<draft>" in prompt
     assert "*taps the rail*" in prompt

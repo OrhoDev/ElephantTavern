@@ -54,19 +54,19 @@ def test_provision_compiles_structured_technique_without_llm(temp_world, monkeyp
     out = provision_world_assets(
         wid,
         techniques=[{
-            "name": "The Glow",
-            "root_concept": "Locks a target in apathy.",
-            "mechanism": "Projects a cold psychic pulse.",
-            "output": "Target skips their next action.",
-            "limitation": "40 Willpower; line of sight required.",
-            "cost": "40 Willpower",
+            "name": "Ember Lance",
+            "root_concept": "A short ash-rite strike.",
+            "mechanism": "Channels ember-salt along a blade.",
+            "output": "Piercing heat in a short line.",
+            "limitation": "15 Stamina; needs ember-salt.",
+            "cost": "15 Stamina",
             "requirements": "Line of sight",
             "tags": ["debuff"],
         }],
         items=[{
-            "name": "Canadian Coin",
-            "description": "Dropped after defeats.",
-            "prompt_blurb": "A cold Canadian coin.",
+            "name": "Ember Salt",
+            "description": "A pinch of gray salt.",
+            "prompt_blurb": "A pinch of gray salt.",
             "slot": "currency",
             "effects": "Loot currency",
             "tags": ["loot"],
@@ -82,12 +82,12 @@ def test_provision_compiles_structured_technique_without_llm(temp_world, monkeyp
     desc = tech[tid]["description"]
     assert "ROOT." not in desc
     assert "MECHANISM:" not in desc
-    assert "apathy" in desc.lower()
-    assert "psychic pulse" in desc.lower()
-    assert tech[tid]["cost"] == "40 Willpower"
+    assert "ash-rite" in desc.lower()
+    assert "ember-salt" in desc.lower()
+    assert tech[tid]["cost"] == "15 Stamina"
 
     items = json.loads((lib_dir / "items.json").read_text(encoding="utf-8"))
-    assert items[out["created_items"][0]["id"]]["prompt_blurb"] == "A cold Canadian coin."
+    assert items[out["created_items"][0]["id"]]["prompt_blurb"] == "A pinch of gray salt."
 
     cfg = json.loads((worlds / wid / "config.json").read_text(encoding="utf-8"))
     assert tid in cfg["techniques"]

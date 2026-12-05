@@ -12,16 +12,16 @@ def test_chrono_block_always_when_enabled():
     ctx = {
         "chrono": {"enabled": True, "day": 2, "minutes": 90, "start_weekday": 0},
     }
-    for user_line in ("Where's Scott?", "hello", "What time is it?"):
+    for user_line in ("Where's Mira?", "hello", "What time is it?"):
         block = _chrono_prompt_block(ctx, user_line, "")
         assert "<world_time>" in block
-        assert "Day: 2" in block
-        assert "Monday" in block
-        assert "01:30 AM" in block
+        assert "Late Night" in block
+        assert "Day:" not in block
+        assert "Monday" not in block
+        assert "01:30" not in block
     salient = _chrono_prompt_block(ctx, "What time is it?", "")
-    assert "asked about time" in salient.lower()
     mundane = _chrono_prompt_block(ctx, "hello", "")
-    assert "Do not contradict this clock" in mundane
+    assert salient == mundane
 
 
 def test_should_surface_time_ignores_broad_false_positives():
@@ -57,5 +57,7 @@ def test_cast_directives_in_hint():
 
     act, _ = narration_cast_directives({"session_prefs": {"narration_cast": "ensemble"}})
     assert "four" in act.lower()
+    act_min, _ = narration_cast_directives({"session_prefs": {"narration_cast": "minimal"}})
+    assert "one" in act_min.lower()
     rule = prose_variety_cast_rule({"session_prefs": {"narration_cast": "minimal"}})
-    assert "one" in rule.lower()
+    assert "brief" in rule.lower()

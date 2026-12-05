@@ -14,7 +14,7 @@ def _ctx():
         "scene": "The garage",
         "combat_active": False,
         "_dpr_mode": "social",
-        "user_character": "jack_doyle",
+        "user_character": "jordan_reed",
         "systems": {
             "social_stage": True,
             "analyst": True,
@@ -37,14 +37,14 @@ def _ctx():
                     {
                         "id": "kitchen-stash",
                         "body": SECRET_BODY,
-                        "audiences": ["Kim Pine"],
+                        "audiences": ["Ren Carver"],
                     }
                 ]
             },
         )(),
         "characters": [
-            {"name": "Jack Doyle", "char_key": "jack_doyle"},
-            {"name": "Kim Pine", "char_key": "kim_pine"},
+            {"name": "Jordan Reed", "char_key": "jordan_reed"},
+            {"name": "Ren Carver", "char_key": "ren_carver"},
         ],
         "_secret_discoveries": {},
     }
@@ -68,7 +68,7 @@ def test_systems_projection_is_id_only():
     rows = snap["secrets"]
     assert rows[0]["id"] == "kitchen-stash"
     assert rows[0]["guarded"] is True
-    assert "Kim Pine" in rows[0]["holders"]
+    assert "Ren Carver" in rows[0]["holders"]
     assert rows[0]["player_knows"] is False
     assert "body" not in rows[0]
 

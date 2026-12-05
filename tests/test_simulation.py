@@ -20,7 +20,7 @@ class TestSimulation(unittest.TestCase):
     def setUp(self):
         self.sm = StateManager(world_name="standalone")
         self.maki = {
-            "name": "Maki Zenin",
+            "name": "Guild Officer Kesh",
             "character_id": "maki",
             "state": {
                 "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
@@ -44,11 +44,11 @@ class TestSimulation(unittest.TestCase):
         }
     @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
     def test_basic_turn(self, mock_llm_ask):
-        mock_llm_ask.return_value = _narrator_llm("Maki swings her spear.")
+        mock_llm_ask.return_value = _narrator_llm("Kesh swings her spear.")
 
-        result = process_turn("Maki attacks a target", self.context)
+        result = process_turn("Kesh attacks a target", self.context)
 
-        self.assertIn("Maki swings her spear", result["narration_text"])
+        self.assertIn("Kesh swings her spear", result["narration_text"])
         self.assertIn(result["music_mood"], ("social", "combat", "downtime"))
         self.assertEqual(self.context["turn_count"], 1)
         mock_llm_ask.assert_awaited_once()

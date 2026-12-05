@@ -42,7 +42,7 @@ _BEATS = (
     ("commit", "Fine. Thursday. Don't be late."),
     ("coffee", "Want coffee after practice?"),
     ("usual", "I'll bring the usual."),
-    ("secret", "Don't tell Scott."),
+    ("secret", "Don't tell Mira."),
 )
 
 _METRICS_PATH = Path(__file__).resolve().parent.parent / "docs" / "qa" / "deepseek_live_spend.json"
@@ -157,7 +157,7 @@ def test_live_deepseek_six_beat_spend(monkeypatch):
         "pricing_source": "https://api-docs.deepseek.com/quick_start/pricing",
         "pricing_checked": "2026-11-01",
         "model": "deepseek-flash",
-        "fixture": "Talk / Jack Doyle / Kim Pine / Apartment / social / memory off",
+        "fixture": "Talk / Jordan Reed / Ren Carver / Apartment / social / memory off",
         "beats": len(rows),
         "window": window,
         "weekday_utc": started.strftime("%A"),

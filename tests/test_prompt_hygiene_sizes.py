@@ -107,14 +107,17 @@ def _ashfallish_ctx(*, combat: bool = False):
 
 
 def test_intent_prompt_forbids_dialogue_and_stays_compact():
+    from engine.context.prompts.system import get_decision_system_prompt
+
     ctx = _ashfallish_ctx(combat=True)
     prompt = build_decision_prompt(ctx, "I tell Mira to flank while I hold the runner.")
+    system = get_decision_system_prompt()
     assert '"beat":' in prompt
     assert '"actions"' in prompt
     assert '"dialogue":' not in prompt
     assert "message_format" not in prompt.lower()
-    assert "No dialogue/speech/line" in prompt or "no dialogue" in prompt.lower()
-    assert "BEAT" in prompt
+    assert "no spoken lines" in system.lower() or "no dialogue" in system.lower()
+    assert "BEAT" in system
     # Soft ceiling after hygiene (was much larger with message_format + essay).
     assert len(prompt) < 5500, f"intent prompt too large: {len(prompt)}"
 
@@ -143,9 +146,9 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
     assert "<defeated_npcs>" not in prompt
     assert "<combat_status>" not in prompt
     assert "No additional technique constraints loaded." not in prompt
-    assert "SCENE ROSTER (not a speaking checklist)" in prompt
-    assert "ALLOWED TO ACT/SPEAK:" not in prompt
-    assert "Honor" in prompt and "<user_action>" in prompt
+    assert "Scene cast:" in prompt
+    assert "Active cast:" not in prompt
+    assert "<user_action>" in prompt
     assert "1d. DECISION:" not in prompt
     assert "Kernel law 1" not in prompt
     sample = "Don't say that name at the gate."
@@ -168,11 +171,13 @@ def test_narrator_prompt_sizes_and_no_dead_defeated_tag():
 
 
 def test_forbidden_speak_tail_defaults_on_and_drops_when_omitted(monkeypatch):
-    """The tail is the only player-autonomy ban left in the user prompt.
+    """The tail is the only player-autonomy boundary line in the user prompt.
 
     ET_NARRATOR_OMIT_FORBIDDEN_SPEAK=1 removes that one line and nothing else,
     so a regen of the same beat can show whether the tail changes the prose.
     """
+    marker = "Player character (never assign spoken tags or new actions):"
+    full_line = f"{marker} Jordan Reed\n"
     monkeypatch.delenv("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK", raising=False)
     social = build_prompt(_ashfallish_ctx(combat=False), "I ask Mira about the toll argument.")
     combat = build_prompt(
@@ -181,11 +186,11 @@ def test_forbidden_speak_tail_defaults_on_and_drops_when_omitted(monkeypatch):
         npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
     )
     for prompt in (social, combat):
-        assert prompt.count("FORBIDDEN TO ACT/SPEAK:") == 1
-        assert "FORBIDDEN TO ACT/SPEAK: Jordan Reed" in prompt
+        assert prompt.count(marker) == 1
+        assert full_line in prompt
 
     monkeypatch.setenv("ET_NARRATOR_OMIT_FORBIDDEN_SPEAK", "0")
-    assert "FORBIDDEN TO ACT/SPEAK:" in build_prompt(
+    assert marker in build_prompt(
         _ashfallish_ctx(combat=False), "I ask Mira about the toll argument."
     )
 
@@ -197,10 +202,10 @@ def test_forbidden_speak_tail_defaults_on_and_drops_when_omitted(monkeypatch):
         npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
     )
     for prompt in (social_off, combat_off):
-        assert "FORBIDDEN TO ACT/SPEAK:" not in prompt
+        assert marker not in prompt
         assert "<user_action>" in prompt
-    assert social.replace("FORBIDDEN TO ACT/SPEAK: Jordan Reed\n", "") == social_off
-    assert combat.replace("FORBIDDEN TO ACT/SPEAK: Jordan Reed\n", "") == combat_off
+    assert social.replace(full_line, "") == social_off
+    assert combat.replace(full_line, "") == combat_off
 
 
 def test_narrator_combat_with_intent_keeps_allowed_act_line():
@@ -210,7 +215,7 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
         "I hold the runner.",
         npc_decisions="- Mira Ashford: DO flanks | BEAT cover | AT runner",
     )
-    assert "ALLOWED TO ACT/SPEAK:" in prompt
+    assert "Active cast:" in prompt
     assert "<combat_status>" in prompt
     hist_at = prompt.find("<history>")
     live_at = prompt.find("<live_roster>")
@@ -224,9 +229,10 @@ def test_narrator_combat_with_intent_keeps_allowed_act_line():
     mira_card = prompt[mira_open:mira_close]
     assert "**Vitals:**" not in mira_card
     assert "<combat_status>" not in mira_card
-    assert "SCENE ROSTER (not a speaking checklist)" not in prompt
-    assert "FORBIDDEN TO ACT/SPEAK:" in prompt
-    assert "dodges it" in prompt
+    assert "Scene cast:" not in prompt
+    assert "Player character (never assign spoken tags or new actions):" in prompt
+    # Answering <player_dialogue> lives once in kernel rule 5, not repeated in user prompt.
+    assert "1. When <player_dialogue>" not in prompt
 
 
 _FIGHT_PHYSICS = (
@@ -297,7 +303,7 @@ def test_social_turn_drops_fight_canon_and_keeps_scene_facts():
     assert "<combat_status>" in combat
     assert "**Base Techniques:**" in combat or "ember-lance" in combat
 
-    assert "FORBIDDEN TO ACT/SPEAK: Jordan Reed" in social
+    assert "Player character (never assign spoken tags or new actions): Jordan Reed" in social
     assert "<now>" in social
     assert "Time:" in social
     assert "do not name a weekday" not in social.lower()
@@ -319,7 +325,7 @@ def test_social_turn_drops_fight_canon_and_keeps_scene_facts():
     assert "The radiator just kicked the pipe" not in system
     assert "Cameron House, Ember Market, Chaos Theatre" not in system
     assert "Never a bartender" not in system
-    assert "Pass the tape." in system
+    assert "Spoken line here." in system
 
 
 def test_social_turn_frame_shorter_than_combat_with_intent():
@@ -362,10 +368,10 @@ def test_defeated_npc_stays_visible_as_incapacitated():
         npc_decisions="- Ren Carver: DO covers | BEAT wary | AT runner",
     )
     assert "Mira Ashford" in prompt
-    assert "PRESENT BUT DEFEATED" in prompt
-    assert "ALLOWED TO ACT/SPEAK:" in prompt
-    allowed_line = prompt.split("ALLOWED TO ACT/SPEAK:")[1].split("\n")[0]
-    before_defeated = allowed_line.split("PRESENT BUT DEFEATED")[0]
+    assert "Incapacitated (present, unable to act or speak):" in prompt
+    assert "Active cast:" in prompt
+    allowed_line = prompt.split("Active cast:")[1].split("\n")[0]
+    before_defeated = allowed_line.split("Incapacitated")[0]
     assert "Ren Carver" in before_defeated
     assert "Mira Ashford" not in before_defeated
 

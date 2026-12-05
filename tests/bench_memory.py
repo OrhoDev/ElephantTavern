@@ -47,15 +47,15 @@ SCENARIOS = [
         "seed": "A tense political drama.",
         "setup_entities": [
             {"name": "Kento", "type": "character", "attrs": {"vitals.hp": 100}},
-            {"name": "Maki", "type": "character", "attrs": {"vitals.hp": 100}}
+            {"name": "Kesh", "type": "character", "attrs": {"vitals.hp": 100}}
         ],
         "setup_agendas": [
-            {"entity": "Kento", "goal": "Determine if Maki is a spy", "priority": 4}
+            {"entity": "Kento", "goal": "Determine if Kesh is a spy", "priority": 4}
         ],
-        "setup_turns": ["Maki shows the Encoded_Ledger to Kento in secret."],
+        "setup_turns": ["Kesh shows the Encoded_Ledger to Kento in secret."],
         "noise_turns": ["They talk about the weather.", "Kento sips his tea.", "A bird flies by."],
         "verification_type": "agenda_progress",
-        "verification": {"goal": "Determine if Maki is a spy", "min_progress": 0.1}
+        "verification": {"goal": "Determine if Kesh is a spy", "min_progress": 0.1}
     }
 ]
 

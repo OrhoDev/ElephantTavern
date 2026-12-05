@@ -93,16 +93,9 @@ def _bond_conflicts(sentence: str, bonds: set[str]) -> bool:
 
 
 def _arrival_conflicts(sentence: str, context: dict, scene: str) -> bool:
-    try:
-        from engine.location.travel import extract_explicit_location_label, same_location_label
-    except Exception:
-        return False
-    label = extract_explicit_location_label(sentence, context)
-    if not label:
-        return False
-    if scene and same_location_label(label, scene):
-        return False
-    return True
+    """A memory sentence is not dropped for naming a place."""
+    del sentence, context, scene
+    return False
 
 
 def _committed_weekday(context: dict) -> Optional[str]:

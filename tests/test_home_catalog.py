@@ -5,9 +5,9 @@ from engine.studio.media_manager import find_portrait_path, _portrait_stem_candi
 
 
 def test_portrait_stem_candidates_clone_suffix():
-    stems = _portrait_stem_candidates("jack_doyle_2")
-    assert "jack_doyle_2" in stems
-    assert "jack_doyle" in stems
+    stems = _portrait_stem_candidates("jordan_reed_2")
+    assert "jordan_reed_2" in stems
+    assert "jordan_reed" in stems
 
 
 def test_portrait_stem_candidates_standalone_slug():
@@ -16,10 +16,8 @@ def test_portrait_stem_candidates_standalone_slug():
     assert "geto" in stems
 
 
-def test_find_portrait_path_alias_matches_library_file():
-  p = find_portrait_path("imported", "jack_doyle_2")
-  assert p is not None
-  assert p.stem.lower() == "jack_doyle"
+def test_find_portrait_path_missing_returns_none():
+    assert find_portrait_path("imported", "jordan_reed_2") is None
 
 
 def test_library_key_already_listed_prefix():

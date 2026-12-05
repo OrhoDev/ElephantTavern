@@ -21,21 +21,21 @@ from engine.narration_panels.splice import (
 from engine.pipeline.narration import _extract_narration_from_response
 
 ROSTER = [
-    {"name": "Jack Doyle", "is_player": True},
-    {"name": "Julie Powers"},
-    {"name": "Kim Pine"},
+    {"name": "Jordan Reed", "is_player": True},
+    {"name": "Lane Ash"},
+    {"name": "Ren Carver"},
 ]
 
 NARRATION = (
-    "Julie Powers stands in the doorway, clipboard clutched in both hands, "
-    "glaring at everyone who dares to look up. [[D1:Julie Powers]] "
-    "Kim Pine rolls her eyes from the couch. [[D2:Kim Pine]]"
+    "Lane Ash stands in the doorway, clipboard clutched in both hands, "
+    "glaring at everyone who dares to look up. [[D1:Lane Ash]] "
+    "Ren Carver rolls her eyes from the couch. [[D2:Ren Carver]]"
 )
 DOC = {
     "narration": NARRATION,
     "dialogue": [
-        {"id": "D1", "speaker": "Julie Powers", "text": "You think you're so special?"},
-        {"id": "D2", "speaker": "Kim Pine", "text": "Here we go again."},
+        {"id": "D1", "speaker": "Lane Ash", "text": "You think you're so special?"},
+        {"id": "D2", "speaker": "Ren Carver", "text": "Here we go again."},
     ],
 }
 
@@ -51,7 +51,7 @@ def test_parse_strips_json_fence():
     raw = "```json\n" + json.dumps(DOC) + "\n```"
     doc = parse_narration_with_repair(raw, active_roster=ROSTER)
     assert doc is not None
-    assert doc["dialogue"][1]["speaker"] == "Kim Pine"
+    assert doc["dialogue"][1]["speaker"] == "Ren Carver"
 
 
 def test_parse_ignores_prose_preamble_and_trailing_junk():
@@ -62,10 +62,10 @@ def test_parse_ignores_prose_preamble_and_trailing_junk():
 
 
 def test_off_roster_partial_name_is_remapped():
-    doc = dict(DOC, dialogue=[dict(DOC["dialogue"][0], speaker="Julie"), DOC["dialogue"][1]])
+    doc = dict(DOC, dialogue=[dict(DOC["dialogue"][0], speaker="Lane"), DOC["dialogue"][1]])
     validated, err = validate_narration_document(doc, active_roster=ROSTER)
     assert err is None
-    assert validated["dialogue"][0]["speaker"] == "Julie Powers"
+    assert validated["dialogue"][0]["speaker"] == "Lane Ash"
     assert "dropped_dialogue" not in validated
 
 
@@ -85,24 +85,24 @@ def test_off_roster_speaker_row_and_marker_dropped_rest_kept():
 
 def test_player_is_not_a_schema_speaker_and_player_rows_drop():
     enum = build_narration_schema(ROSTER)["properties"]["dialogue"]["items"]["properties"]["speaker"]["enum"]
-    assert "Jack Doyle" not in enum
-    assert "Kim Pine" in enum
-    doc = dict(DOC, dialogue=DOC["dialogue"] + [{"id": "D3", "speaker": "Jack Doyle", "text": "Hey."}])
+    assert "Jordan Reed" not in enum
+    assert "Ren Carver" in enum
+    doc = dict(DOC, dialogue=DOC["dialogue"] + [{"id": "D3", "speaker": "Jordan Reed", "text": "Hey."}])
     validated, _ = validate_narration_document(doc, active_roster=ROSTER)
-    assert all(r["speaker"] != "Jack Doyle" for r in validated["dialogue"])
+    assert all(r["speaker"] != "Jordan Reed" for r in validated["dialogue"])
 
 
 def test_patched_panels_still_accept_player_speaker():
     from engine.narration_panels.schemas import validate_patched_panels
 
     panels, err = validate_patched_panels(
-        [{"type": "dialogue", "speaker": "Jack Doyle", "text": "Hi."}], active_roster=ROSTER
+        [{"type": "dialogue", "speaker": "Jordan Reed", "text": "Hi."}], active_roster=ROSTER
     )
-    assert err is None and panels[0]["speaker"] == "Jack Doyle"
+    assert err is None and panels[0]["speaker"] == "Jordan Reed"
 
 
 def test_raw_json_never_becomes_plain_prose():
-    raw = json.dumps({"narration": "Kim looks up. [[D1:Mystery]]", "dialogue": [{"id": "D1", "speaker": "Mystery", "text": "Hi."}]})
+    raw = json.dumps({"narration": "Ren looks up. [[D1:Mystery]]", "dialogue": [{"id": "D1", "speaker": "Mystery", "text": "Hi."}]})
     text, diag = _extract_narration_from_response(raw)
     assert diag.get("source") != "plain_prose"
     assert "{" not in text and "[[" not in text
@@ -114,31 +114,31 @@ def test_truncated_json_salvages_narration_and_complete_rows():
     assert doc is not None
     text = extract_narration_text_fallback(raw, active_roster=ROSTER)
     _assert_player_safe(text)
-    assert "Julie Powers stands" in text
+    assert "Lane Ash stands" in text
 
 
 def test_truncated_mid_marker_leaves_no_partial_marker():
-    raw = '{"narration": "Kim looks up from the amp, unimpressed and tired. [[D1:Ki'
+    raw = '{"narration": "Ren looks up from the amp, unimpressed and tired. [[D1:Ki'
     text = extract_narration_text_fallback(raw, active_roster=ROSTER)
     _assert_player_safe(text)
-    assert text.startswith("Kim looks up")
+    assert text.startswith("Ren looks up")
 
 
 def test_prose_markers_are_replaced_or_stripped():
     out = strip_dialogue_markers(
-        "Kim looks up. [[D1:Kim Pine]] She waits. [[D2:Kim Pine]]",
+        "Ren looks up. [[D1:Ren Carver]] She waits. [[D2:Ren Carver]]",
         [{"id": "D1", "text": "Late again."}],
     )
-    assert out == 'Kim looks up. "Late again." She waits.'
-    text, diag = _extract_narration_from_response("Kim looks up. [[D1:Kim Pine]] She waits.")
-    assert text == "Kim looks up. She waits."
+    assert out == 'Ren looks up. "Late again." She waits.'
+    text, diag = _extract_narration_from_response("Ren looks up. [[D1:Ren Carver]] She waits.")
+    assert text == "Ren looks up. She waits."
     assert diag["source"] == "structured_fallback"
 
 
 def test_legacy_text_carries_speaker_names():
     legacy = format_narration_document_as_legacy_text(DOC)
-    assert 'Julie Powers: "You think you\'re so special?"' in legacy
-    assert 'Kim Pine: "Here we go again."' in legacy
+    assert 'Lane Ash: "You think you\'re so special?"' in legacy
+    assert 'Ren Carver: "Here we go again."' in legacy
 
 
 def test_legacy_text_is_readable_by_defeated_dialogue_filter():
@@ -146,10 +146,10 @@ def test_legacy_text_is_readable_by_defeated_dialogue_filter():
 
     legacy = format_narration_document_as_legacy_text(DOC)
     ctx = {
-        "characters": [{"name": "Kim Pine", "state": {"conditions": ["defeated"]}, "defeated": True}],
+        "characters": [{"name": "Ren Carver", "state": {"conditions": ["defeated"]}, "defeated": True}],
         "user_character": "",
     }
-    with patch("engine.combat_state.incapacitation.is_defeated", side_effect=lambda c: c.get("name") == "Kim Pine"):
+    with patch("engine.combat_state.incapacitation.is_defeated", side_effect=lambda c: c.get("name") == "Ren Carver"):
         out = suppress_defeated_dialogue(legacy, ctx)
     assert "Here we go again." not in out
     assert "You think you're so special?" in out
@@ -157,24 +157,24 @@ def test_legacy_text_is_readable_by_defeated_dialogue_filter():
 
 def test_duplicate_marker_does_not_replay_line():
     segs = splice_narration_and_dialogue(
-        "Kim sighs. [[D1:Kim Pine]] Nobody moves. [[D1:Kim Pine]] The amp hums.",
-        [{"id": "D1", "speaker": "Kim Pine", "text": "Great."}],
+        "Ren sighs. [[D1:Ren Carver]] Nobody moves. [[D1:Ren Carver]] The amp hums.",
+        [{"id": "D1", "speaker": "Ren Carver", "text": "Great."}],
     )
     assert [s["type"] for s in segs] == ["narration", "dialogue", "narration"]
     assert segs[2]["text"] == "Nobody moves. The amp hums."
 
 
 def test_missing_marker_row_keeps_sentence_flow():
-    segs = splice_narration_and_dialogue("Kim says [[D4:Kim Pine]] and walks out.", [])
-    assert segs == [{"type": "narration", "text": "Kim says and walks out."}]
+    segs = splice_narration_and_dialogue("Ren says [[D4:Ren Carver]] and walks out.", [])
+    assert segs == [{"type": "narration", "text": "Ren says and walks out."}]
 
 
 def test_orphan_rows_already_quoted_in_narration_not_duplicated():
     segs = splice_narration_and_dialogue(
-        'Kim leans back. "Hello there," she says, and leaves.',
+        'Ren leans back. "Hello there," she says, and leaves.',
         [
-            {"id": "D1", "speaker": "Kim Pine", "text": "Hello there."},
-            {"id": "D2", "speaker": "Julie Powers", "text": "Rude."},
+            {"id": "D1", "speaker": "Ren Carver", "text": "Hello there."},
+            {"id": "D2", "speaker": "Lane Ash", "text": "Rude."},
         ],
     )
     dialogue = [s for s in segs if s["type"] == "dialogue"]
@@ -219,7 +219,7 @@ def _run_stream(first_stream):
 
 def test_short_partial_is_discarded_and_the_next_hop_starts_clean():
     async def partial_then_error():
-        yield "Kim steps forward."
+        yield "Ren steps forward."
         yield "\n[Stream Error: 500 upstream]"
 
     chunks, diag = _run_stream(partial_then_error)
@@ -230,7 +230,7 @@ def test_short_partial_is_discarded_and_the_next_hop_starts_clean():
 
 def test_stream_exception_after_short_output_starts_the_next_hop_clean():
     async def partial_then_raise():
-        yield "Kim steps forward."
+        yield "Ren steps forward."
         raise ConnectionError("socket closed")
 
     chunks, diag = _run_stream(partial_then_raise)
@@ -240,7 +240,7 @@ def test_stream_exception_after_short_output_starts_the_next_hop_clean():
 
 
 def test_acceptable_partial_is_kept_and_does_not_splice():
-    prose = ("Kim steps into the hall and the room goes quiet. " * 6).strip()
+    prose = ("Ren steps into the hall and the room goes quiet. " * 6).strip()
 
     async def partial_then_raise():
         yield prose
@@ -299,14 +299,14 @@ def test_hard_cap_split_mid_user_action_closes_it_before_marker():
 def test_system_contract_matches_tagged_mode():
     from engine.context.prompt_system import compile_system_prompt
 
-    tagged = compile_system_prompt("tier3", "Jack Doyle", context={})
+    tagged = compile_system_prompt("tier3", "Jordan Reed", context={})
     assert "roster element tags" in tagged
     assert "Reply with one JSON object only" not in tagged
     assert "hazelnut" not in tagged
 
     light = compile_system_prompt(
         "tier3",
-        "Jack Doyle",
+        "Jordan Reed",
         context={},
         economy={"light_dialogue_contract": True},
     )
@@ -314,21 +314,21 @@ def test_system_contract_matches_tagged_mode():
     assert "Write what these people do next." in light
     assert "<world_narrator_orders>" not in light
     assert "The radiator just kicked the pipe" not in tagged
-    assert "Pass the tape." in tagged
-    assert "Pass the tape." not in light
+    assert "<Exact display name>Spoken line here.</Exact display name>" in tagged
+    assert "<Exact display name>Spoken line here.</Exact display name>" in light
     assert len(light) < len(tagged)
 
 
-GARAGE_ROSTER = ROSTER + [{"name": "Scott Pilgrim"}]
+GARAGE_ROSTER = ROSTER + [{"name": "Mira Ashford"}]
 
 MIXED_LEGACY_NARRATION = (
-    "Kim stares at the open suitcase, her face a mask of practiced annoyance as she heaves a sigh "
+    "Ren stares at the open suitcase, her face a mask of practiced annoyance as she heaves a sigh "
     "and clambers over a stray amp cord. She doesn't offer a thank-you, but the way she shoves her "
-    "drumsticks into her back pocket before sliding into the passenger seat tells Jack everything "
+    "drumsticks into her back pocket before sliding into the passenger seat tells Jordan everything "
     "he needs to know about her stance on his logistical meddling.\n\n"
-    'Kim Pine: "Don\'t get used to me being easy to manage."\n\n'
-    "Scott, you heard the man. Get in before he decides to leave us here to rot in the garage.\n\n"
-    'Scott Pilgrim: "Nobody\'s rotting, Kim. We\'re just... taking a minute."\n\n'
+    'Ren Carver: "Don\'t get used to me being easy to manage."\n\n'
+    "Mira, you heard the man. Get in before he decides to leave us here to rot in the garage.\n\n"
+    'Mira Ashford: "Nobody\'s rotting, Ren. We\'re just... taking a minute."\n\n'
     "Yeah, yeah, I'm going. Just let me grab my bass."
 )
 
@@ -338,15 +338,15 @@ def test_normalize_hoists_mixed_legacy_dialogue_in_narration_field():
     validated, err = validate_narration_document(doc, active_roster=GARAGE_ROSTER)
     assert err is None, err
     assert len(validated["dialogue"]) == 4
-    assert "Kim Pine:" not in validated["narration"]
-    assert "Scott Pilgrim:" not in validated["narration"]
+    assert "Ren Carver:" not in validated["narration"]
+    assert "Mira Ashford:" not in validated["narration"]
     segs = splice_narration_and_dialogue(validated["narration"], validated["dialogue"])
     dialogue = [s for s in segs if s["type"] == "dialogue"]
     assert len(dialogue) == 2
-    assert dialogue[0]["speaker"] == "Kim Pine"
+    assert dialogue[0]["speaker"] == "Ren Carver"
     assert "Don't get used" in dialogue[0]["text"]
-    assert "Scott, you heard" in dialogue[0]["text"]
-    assert dialogue[1]["speaker"] == "Scott Pilgrim"
+    assert "Mira, you heard" in dialogue[0]["text"]
+    assert dialogue[1]["speaker"] == "Mira Ashford"
     assert "Nobody's rotting" in dialogue[1]["text"]
     assert "grab my bass" in dialogue[1]["text"]
 
@@ -368,7 +368,7 @@ def test_normalize_dialogue_row_strips_wrapping_quotes():
     from engine.narration_panels.schemas import normalize_dialogue_row
 
     row, err = normalize_dialogue_row(
-        {"id": "D1", "speaker": "Kim Pine", "text": '"Deal."'},
+        {"id": "D1", "speaker": "Ren Carver", "text": '"Deal."'},
         active_roster=GARAGE_ROSTER,
     )
     assert err is None

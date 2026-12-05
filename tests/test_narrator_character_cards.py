@@ -26,7 +26,7 @@ def test_two_cast_psychology_stays_inside_the_named_card():
         },
     }
     kim = {
-        "name": "Kim Pine",
+        "name": "Ren Carver",
         "character_id": "kim",
         "personality": "KIM_ONLY_DRY_PSYCH",
         "speech_style": "Dry.",
@@ -37,7 +37,7 @@ def test_two_cast_psychology_stays_inside_the_named_card():
         },
     }
     maki = {
-        "name": "Maki Zenin",
+        "name": "Guild Officer Kesh",
         "character_id": "maki",
         "personality": "MAKI_ONLY_BLUNT_PSYCH",
         "speech_style": "Flat.",
@@ -56,9 +56,9 @@ def test_two_cast_psychology_stays_inside_the_named_card():
     )
     ctx["characters"] = [joh, kim, maki]
     ctx["_dpr_mode"] = "social"
-    prompt = build_prompt(ctx, "Hey Kim")
-    kim_card = _slice_named_card(prompt, "Kim Pine")
-    maki_card = _slice_named_card(prompt, "Maki Zenin")
+    prompt = build_prompt(ctx, "Hey Ren")
+    kim_card = _slice_named_card(prompt, "Ren Carver")
+    maki_card = _slice_named_card(prompt, "Guild Officer Kesh")
     assert "KIM_ONLY_DRY_PSYCH" in kim_card
     assert "KIM_ONLY_DRY_PSYCH" not in maki_card
     assert "MAKI_ONLY_BLUNT_PSYCH" in maki_card

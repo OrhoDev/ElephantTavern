@@ -69,7 +69,7 @@ def test_prepare_and_restated_maintain_irritated():
     ext = {
         "type": "attribute",
         "attribute": "status.mood",
-        "entity": "Kim",
+        "entity": "Ren",
         "new_value": "annoyed",
         "old_value": None,
     }
@@ -103,11 +103,11 @@ def test_same_tier_different_label_is_restated():
 
 
 def test_ese_apply_mood_unchanged_after_clamp():
-    context = {"world_id": "standalone", "characters": [{"name": "Kim Pine", "id": 7}]}
+    context = {"world_id": "standalone", "characters": [{"name": "Ren Carver", "id": 7}]}
     changes = [
         {
             "type": "attribute",
-            "entity": "Kim Pine",
+            "entity": "Ren Carver",
             "attribute": "status.mood",
             "new_value": "annoyed",
             "_db_old_value": "irritated",
@@ -147,9 +147,9 @@ def test_extractor_schema_lists_mood_tier_and_map():
 
     run_extractor(
         "Banter.",
-        '{"Kim Pine": {"status.mood": "irritated", "location.current": "Diner"}}',
+        '{"Ren Carver": {"status.mood": "irritated", "location.current": "Diner"}}',
         _ask,
-        roster=["Kim Pine"],
+        roster=["Ren Carver"],
         extraction_mode="social",
     )
     prompt = captured["prompt"]

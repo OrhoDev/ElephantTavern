@@ -361,6 +361,7 @@ async def suggest_player_reply(req: SuggestReplyRequest):
     from engine.player_suggest import (
         SuggestReplyError,
         generate_suggested_reply,
+        opening_from_turn_log,
         snapshot_suggest_context,
     )
 
@@ -370,6 +371,7 @@ async def suggest_player_reply(req: SuggestReplyRequest):
         raise HTTPException(status_code=409, detail=str(ex))
     try:
         snapshot = snapshot_suggest_context(GAME_SESSION.get("context") or {})
+        snapshot["opening"] = opening_from_turn_log(GAME_SESSION.get("turn_log"))
     finally:
         release_session_mutation()
 
@@ -398,6 +400,7 @@ async def story_choices(req: StoryChoicesRequest):
     from engine.player_suggest import (
         SuggestReplyError,
         generate_story_choices,
+        opening_from_turn_log,
         snapshot_suggest_context,
     )
 
@@ -418,6 +421,7 @@ async def story_choices(req: StoryChoicesRequest):
             return {"status": "ok", "choices": []}
         avoid = list(latest.get("story_choices") or []) if req.reroll else []
         snapshot = snapshot_suggest_context(ctx)
+        snapshot["opening"] = opening_from_turn_log(turn_log)
         turn_no = latest.get("turn")
     finally:
         release_session_mutation()

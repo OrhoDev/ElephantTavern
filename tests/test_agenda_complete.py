@@ -15,23 +15,23 @@ from engine.memory_store import _connect, create_entity, ensure_schema
 
 def test_apply_complete_agenda_writes_milestone():
     ensure_schema()
-    eid = create_entity("Baki", "character", world_id="baki_world")
+    eid = create_entity("Kesh", "character", world_id="gate_world")
     seed_entity_agendas(
         eid,
         [{"goal": "Surpass father", "priority": 5, "agenda_key": "surpass_father"}],
     )
     context = {
-        "world": "baki_world",
-        "memory_session_id": "baki-mem-1",
+        "world": "gate_world",
+        "memory_session_id": "gate-mem-1",
         "turn_count": 2,
-        "characters": [{"name": "Baki"}],
+        "characters": [{"name": "Kesh"}],
     }
     sid = int(ensure_memory_event_id(context))
-    hydrate_session_agendas(sid, "baki_world")
+    hydrate_session_agendas(sid, "gate_world")
 
     change = {
         "type": "complete_agenda",
-        "entity": "Baki",
+        "entity": "Kesh",
         "agenda_key": "surpass_father",
         "confidence": 0.9,
         "committed": True,
@@ -45,7 +45,7 @@ def test_apply_complete_agenda_writes_milestone():
         persist_changes=True,
     )
 
-    rows = get_session_agendas(sid, "baki_world", include_done=True)
+    rows = get_session_agendas(sid, "gate_world", include_done=True)
     assert rows[0]["status"] == "done"
 
     conn = _connect()

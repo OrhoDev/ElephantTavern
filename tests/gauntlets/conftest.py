@@ -38,9 +38,9 @@ WORLD_ROSTER = {
         "location": "Second Cup",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
-    "kim_pine": {
-        "character_id": "kim_pine",
-        "name": "Kim Pine",
+    "ren_carver": {
+        "character_id": "ren_carver",
+        "name": "Ren Carver",
         "location": "Apartment",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 40, "max_energy": 40}},
     },
@@ -50,9 +50,9 @@ WORLD_ROSTER = {
         "location": "The Gatehouse",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
-    "scott_pilgrim": {
-        "character_id": "scott_pilgrim",
-        "name": "Scott Pilgrim",
+    "mira_ashford": {
+        "character_id": "mira_ashford",
+        "name": "Mira Ashford",
         "location": "Apartment",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
@@ -98,7 +98,7 @@ def pytest_configure(config):
 
 def player_jack():
     return {
-        "name": "Jack Doyle",
+        "name": "Jordan Reed",
         "character_id": "jack",
         "type": "persona",
         "is_player": True,
@@ -155,10 +155,10 @@ def _base_sm():
 
 
 def scott_mini_context():
-    """Jack + Kim + Scott in the apartment. Memory on, combat off."""
+    """Jordan + Ren + Mira in the apartment. Memory on, combat off."""
     sm = _base_sm()
-    kim = copy.deepcopy(WORLD_ROSTER["kim_pine"])
-    scott = copy.deepcopy(WORLD_ROSTER["scott_pilgrim"])
+    kim = copy.deepcopy(WORLD_ROSTER["ren_carver"])
+    scott = copy.deepcopy(WORLD_ROSTER["mira_ashford"])
     ctx = create_context(
         state_manager=sm,
         characters=[player_jack(), kim, scott],
@@ -191,7 +191,7 @@ def ashfall_mini_context(*, scene="Second Cup", characters=None, **system_overri
         characters = [
             player_jack(),
             copy.deepcopy(WORLD_ROSTER["clerk"]),
-            copy.deepcopy(WORLD_ROSTER["kim_pine"]),
+            copy.deepcopy(WORLD_ROSTER["ren_carver"]),
         ]
     ctx = create_context(
         state_manager=sm,

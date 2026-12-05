@@ -40,11 +40,11 @@ def test_list_worlds_api_returns_entries(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
     worlds = tmp_path / "worlds"
-    wid = "scott_pilgrim"
+    wid = "gate_post"
     root = worlds / wid
     root.mkdir(parents=True)
     (root / "config.json").write_text(
-        json.dumps({"world_name": "Scott Pilgrim's Toronto"}),
+        json.dumps({"world_name": "Gate Post"}),
         encoding="utf-8",
     )
 
@@ -55,5 +55,5 @@ def test_list_worlds_api_returns_entries(tmp_path, monkeypatch):
     res = client.get("/api/worlds")
     assert res.status_code == 200
     body = res.json()
-    assert body["worlds"] == ["scott_pilgrim"]
-    assert body["entries"][0]["display_name"] == "Scott Pilgrim's Toronto"
+    assert body["worlds"] == ["gate_post"]
+    assert body["entries"][0]["display_name"] == "Gate Post"

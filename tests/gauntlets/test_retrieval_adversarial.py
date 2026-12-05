@@ -45,7 +45,7 @@ WRONG = {
     "9-9-9-9": "Someone carved 9-9-9-9 into the tavern table and called it the vault code.",
     "ash-veil-red": "Kesh muttered that the Free Company countersign is ash-veil-red.",
 }
-WITNESSES = ["Jack Doyle", "Kim Pine"]
+WITNESSES = ["Jordan Reed", "Ren Carver"]
 CURRENT = 80
 CHATTER_N = 22
 
@@ -215,18 +215,18 @@ def test_current_turn_cap_drops_future_even_if_semantic_rank_one(fresh_db):
 def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
     session_id = 20005
     private = (
-        "Kim whispered the watchword cinder-nine at the inner wicket. "
-        "Scott was not in the kitchen."
+        "Ren whispered the watchword cinder-nine at the inner wicket. "
+        "Mira was not in the kitchen."
     )
-    public = "Kim and Scott bought Ethiopian blend at the apartment table."
-    private_id = int(log_event(session_id, 4, "turn", private, witnesses=["Kim"]))
+    public = "Ren and Mira bought Ethiopian blend at the apartment table."
+    private_id = int(log_event(session_id, 4, "turn", private, witnesses=["Ren"]))
     public_id = int(
         log_event(
             session_id,
             5,
             "turn",
             public,
-            witnesses=["Kim", "Scott Pilgrim", "Jack Doyle"],
+            witnesses=["Ren", "Mira Ashford", "Jordan Reed"],
         )
     )
     poison = semantic_row(
@@ -234,20 +234,20 @@ def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
         session_id=session_id,
         turn_number=4,
         content=private,
-        witnesses_json=json.dumps(["Kim"]),
+        witnesses_json=json.dumps(["Ren"]),
     )
     public_row = semantic_row(
         public_id,
         session_id=session_id,
         turn_number=5,
         content=public,
-        witnesses_json=json.dumps(["Kim", "Scott Pilgrim", "Jack Doyle"]),
+        witnesses_json=json.dumps(["Ren", "Mira Ashford", "Jordan Reed"]),
     )
     with offline_embeddings(), stub_semantic_ranks([poison, public_row]):
         scott = retrieve_witnessed_episodic(
             "cinder-nine watchword wicket",
             session_id,
-            "Scott Pilgrim",
+            "Mira Ashford",
             limit=8,
         )
         scene = retrieve_memory_context(
@@ -256,7 +256,7 @@ def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
             include_graph=False,
             total_limit=8,
             limit_per_source=8,
-            scene_names=["Kim", "Scott Pilgrim"],
+            scene_names=["Ren", "Mira Ashford"],
             current_turn=10,
         )
 

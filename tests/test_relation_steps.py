@@ -79,25 +79,25 @@ def test_the_analyst_hears_the_player_line():
 
 
 def test_a_live_row_hides_the_card_tie():
-    live = [{"subject": "Knives Chau", "predicate": "trusts", "object": "Ramona Flowers", "strength": 0.5}]
+    live = [{"subject": "Young Courier", "predicate": "trusts", "object": "Sera Voss", "strength": 0.5}]
     cards = [{
-        "name": "Knives Chau",
+        "name": "Young Courier",
         "relationship_triples": [{
-            "object": "Ramona Flowers",
+            "object": "Sera Voss",
             "predicate": "Romantic rival",
             "strength": 0.8,
         }],
     }]
-    ties = ties_for_pair(live, cards, "Knives Chau", "Ramona Flowers")
+    ties = ties_for_pair(live, cards, "Young Courier", "Sera Voss")
     assert [row["predicate"] for row in ties] == ["trusts"]
     assert judge_label_step(ties, "neutral") == "proposed"
 
 
 def test_replace_pair_retires_the_old_predicate_only(isolated_memory):
     world = "steps"
-    knives = create_entity("Knives Chau", "character", world_id=world)
-    ramona = create_entity("Ramona Flowers", "character", world_id=world)
-    scott = create_entity("Scott Pilgrim", "character", world_id=world)
+    knives = create_entity("Young Courier", "character", world_id=world)
+    ramona = create_entity("Sera Voss", "character", world_id=world)
+    scott = create_entity("Mira Ashford", "character", world_id=world)
     set_relation(knives, "rivals", ramona, strength=0.8, session_id=4)
     set_relation(knives, "promised", ramona, strength=0.0, session_id=4, source="social_stage")
     set_relation(knives, "rivals", scott, strength=0.7, session_id=4)
@@ -109,15 +109,15 @@ def test_replace_pair_retires_the_old_predicate_only(isolated_memory):
     pair = {
         (row["predicate"], row["object"])
         for row in active
-        if row["subject"] == "Knives Chau" and row["object"] == "Ramona Flowers"
+        if row["subject"] == "Young Courier" and row["object"] == "Sera Voss"
     }
-    assert pair == {("neutral", "Ramona Flowers"), ("promised", "Ramona Flowers")}
-    assert any(row["predicate"] == "rivals" and row["object"] == "Scott Pilgrim" for row in active)
+    assert pair == {("neutral", "Sera Voss"), ("promised", "Sera Voss")}
+    assert any(row["predicate"] == "rivals" and row["object"] == "Mira Ashford" for row in active)
     baseline = [
         row for row in get_active_relations(None)
-        if row["subject"] == "Knives Chau"
+        if row["subject"] == "Young Courier"
         and row["predicate"] == "rivals"
-        and row["object"] == "Ramona Flowers"
+        and row["object"] == "Sera Voss"
     ]
     assert len(baseline) == 1
 
@@ -140,12 +140,12 @@ def _play_context():
         "persona_id": "scott",
         "play_profile": "simulation",
         "memory_session_id": "steps-play",
-        "world": "scott_pilgrim",
+        "world": "mira_ashford",
         "systems": {"analyst": True},
         "characters": [
-            {"name": "Scott Pilgrim", "character_id": "scott", "is_player": True, "state": {}},
-            {"name": "Knives Chau", "character_id": "knives", "state": {}},
-            {"name": "Ramona Flowers", "character_id": "ramona", "state": {}},
+            {"name": "Mira Ashford", "character_id": "scott", "is_player": True, "state": {}},
+            {"name": "Young Courier", "character_id": "knives", "state": {}},
+            {"name": "Sera Voss", "character_id": "ramona", "state": {}},
         ],
     }
     enable_event_sourced_mode(ctx)
@@ -155,7 +155,7 @@ def _play_context():
             char["name"],
             "character",
             is_player=bool(char.get("is_player")),
-            world_id="scott_pilgrim",
+            world_id="mira_ashford",
         )
     return ctx
 
@@ -186,21 +186,21 @@ def _flags(ctx, change):
 def test_a_raised_player_line_lets_a_warmer_rivalry_become_neutral(isolated_memory):
     ctx = _play_context()
     ctx["session_prefs"] = {"relation_neutral_below": 0.6}
-    knives = create_entity("Knives Chau", "character", world_id="scott_pilgrim")
-    ramona = create_entity("Ramona Flowers", "character", world_id="scott_pilgrim")
+    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
+    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.5, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Knives Chau", "neutral", "Ramona Flowers", 0.4))
+    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.4))
     assert rels[0]["committed"] is True
-    predicates = [row["predicate"] for row in active if row["subject"] == "Knives Chau"]
+    predicates = [row["predicate"] for row in active if row["subject"] == "Young Courier"]
     assert predicates == ["neutral"]
 
 
 def test_a_hot_rivalry_keeps_its_label(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Knives Chau", "character", world_id="scott_pilgrim")
-    ramona = create_entity("Ramona Flowers", "character", world_id="scott_pilgrim")
+    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
+    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.8, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Knives Chau", "neutral", "Ramona Flowers", 0.2))
+    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.2))
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "relation_heat"
     assert any(row["predicate"] == "rivals" for row in active)
@@ -208,29 +208,29 @@ def test_a_hot_rivalry_keeps_its_label(isolated_memory):
 
 def test_a_cooled_rivalry_becomes_neutral_and_the_old_word_retires(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Knives Chau", "character", world_id="scott_pilgrim")
-    ramona = create_entity("Ramona Flowers", "character", world_id="scott_pilgrim")
+    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
+    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.3, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Knives Chau", "neutral", "Ramona Flowers", 0.4))
+    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.4))
     assert rels[0]["committed"] is True
-    predicates = [row["predicate"] for row in active if row["subject"] == "Knives Chau"]
+    predicates = [row["predicate"] for row in active if row["subject"] == "Young Courier"]
     assert predicates == ["neutral"]
 
 
 def test_a_crush_can_become_lover_when_the_analyst_says_so(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Knives Chau", "character", world_id="scott_pilgrim")
-    scott = create_entity("Scott Pilgrim", "character", world_id="scott_pilgrim")
+    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
+    scott = create_entity("Mira Ashford", "character", world_id="mira_ashford")
     set_relation(knives, "crush", scott, strength=0.8, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Knives Chau", "lover", "Scott Pilgrim", 0.7))
+    rels, active = _flags(ctx, _relation("Young Courier", "lover", "Mira Ashford", 0.7))
     assert rels[0]["committed"] is True
-    predicates = [row["predicate"] for row in active if row["object"] == "Scott Pilgrim"]
+    predicates = [row["predicate"] for row in active if row["object"] == "Mira Ashford"]
     assert predicates == ["lover"]
 
 
 def test_a_new_lover_with_no_tie_is_still_refused(isolated_memory):
     ctx = _play_context()
-    rels, _active = _flags(ctx, _relation("Knives Chau", "lover", "Ramona Flowers", 0.7))
+    rels, _active = _flags(ctx, _relation("Young Courier", "lover", "Sera Voss", 0.7))
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "social_stage_veto"
 
@@ -239,44 +239,44 @@ def test_an_unnumbered_card_rivalry_cannot_skip_to_neutral(isolated_memory):
     ctx = _play_context()
     ctx["characters"] = [ctx["characters"][0]]
     ctx["state_manager"] = type("SM", (), {
-        "world_name": "scott_pilgrim",
+        "world_name": "mira_ashford",
         "characters": {
             "knives": {
-                "name": "Knives Chau",
+                "name": "Young Courier",
                 "relationship_triples": [{
-                    "object": "Ramona Flowers",
+                    "object": "Sera Voss",
                     "predicate": "Romantic rival",
-                    "context": "Blames her for Scott leaving",
+                    "context": "Blames her for Mira leaving",
                 }],
             },
-            "ramona": {"name": "Ramona Flowers", "relationship_triples": []},
+            "ramona": {"name": "Sera Voss", "relationship_triples": []},
         },
     })()
-    rels, active = _flags(ctx, _relation("Knives Chau", "neutral", "Ramona Flowers", 0.2))
+    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.2))
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "relation_heat"
     assert active == []
 
 
 def test_the_scene_shows_the_live_label_instead_of_the_card(isolated_memory):
-    world = "scott_pilgrim"
-    knives = create_entity("Knives Chau", "character", world_id=world)
-    ramona = create_entity("Ramona Flowers", "character", world_id=world)
+    world = "mira_ashford"
+    knives = create_entity("Young Courier", "character", world_id=world)
+    ramona = create_entity("Sera Voss", "character", world_id=world)
     set_relation(knives, "neutral", ramona, strength=0.4, session_id=9)
     chars = [
         {
-            "name": "Knives Chau",
-            "enemies": ["Ramona Flowers"],
+            "name": "Young Courier",
+            "enemies": ["Sera Voss"],
             "relationship_triples": [{
-                "object": "Ramona Flowers",
+                "object": "Sera Voss",
                 "predicate": "Romantic rival",
-                "context": "Blames her for Scott leaving",
+                "context": "Blames her for Mira leaving",
             }],
-            "state": {"relationships": {"Ramona Flowers": "Romantic rival"}},
+            "state": {"relationships": {"Sera Voss": "Romantic rival"}},
         },
         {
-            "name": "Ramona Flowers",
-            "state": {"relationships": {"Knives Chau": "Rival for Scott's attention"}},
+            "name": "Sera Voss",
+            "state": {"relationships": {"Young Courier": "Rival for Mira's attention"}},
         },
     ]
     ctx = {
@@ -289,15 +289,15 @@ def test_the_scene_shows_the_live_label_instead_of_the_card(isolated_memory):
     social = _build_scene_social_map(ctx)
     assert "neutral" in social
     assert "Romantic rival" not in social
-    assert "Blames her for Scott leaving" not in social
+    assert "Blames her for Mira leaving" not in social
     assert "declared enemy" not in social
     stance = _character_scene_stance_line(chars[0], ctx)
     assert "neutral" in stance
     assert "Romantic rival" not in stance
     bridge = relationship_bridge_suffix(
-        "Ramona Flowers",
+        "Sera Voss",
         [chars[0]],
         live_rows=get_active_relations(9),
     )
     assert "neutral" in bridge
-    assert "Blames her for Scott leaving" not in bridge
+    assert "Blames her for Mira leaving" not in bridge

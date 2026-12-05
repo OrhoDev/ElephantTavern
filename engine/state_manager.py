@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 
 from engine.technique_retrieval import TechniqueRetriever
-from engine.dialogue_bank import DialogueExchangeBank
 from engine.catalog_resolve import (
     resolve_items_catalog,
     resolve_status_catalog,
@@ -52,7 +51,7 @@ def _flatten_world_json_sections(wr: dict) -> dict:
 
 
 class StateManager:
-    def __init__(self, world_name="jjk", enable_retriever=True):
+    def __init__(self, world_name="ashfall_crossing", enable_retriever=True):
         self.world_name = world_name
         self.world_path = ROOT_DIR / "worlds" / world_name
         
@@ -80,7 +79,6 @@ class StateManager:
             if enable_retriever
             else None
         )
-        self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         self._referenced_entity_index = None
 
         # Lane A - NCE
@@ -237,16 +235,6 @@ class StateManager:
             return {}
         return self.retriever.last_debug
 
-    def select_dialogue_exchanges(self, active_ids, state, tier, query_text, economy=None):
-        if not self.dialogue_bank:
-            return []
-        return self.dialogue_bank.select(active_ids, state, tier, query_text, economy=economy)
-
-    def get_dialogue_bank_debug(self):
-        if not self.dialogue_bank:
-            return {}
-        return self.dialogue_bank.last_debug
-
     def run_lore_context(
         self,
         history,
@@ -284,10 +272,6 @@ class StateManager:
         allowed_techniques,
         rag_top_k=None,
         rag_max_chars=None,
-        active_ids=None,
-        dialogue_state="downtime",
-        dialogue_tier="tier3",
-        dialogue_economy=None,
         history=None,
         scene="",
         extras=None,
@@ -295,7 +279,6 @@ class StateManager:
         nce_budget_tokens=None,
         forced_entry_ids=None,
         muted_entry_ids=None,
-        include_dialogue=True,
         present_character_ids=None,
         mention_text=None,
     ):
@@ -325,25 +308,10 @@ class StateManager:
             mention_text=mention_text,
         )
 
-        if include_dialogue:
-            exchanges = self.select_dialogue_exchanges(
-                active_ids=active_ids or [],
-                state=dialogue_state,
-                tier=dialogue_tier,
-                query_text=query_text,
-                economy=dialogue_economy or {},
-            )
-            dialogue_debug = self.get_dialogue_bank_debug()
-        else:
-            exchanges = []
-            dialogue_debug = {"skipped": "unused"}
-
         return {
             "retrieved": retrieved,
             "retrieval_debug": retrieval_debug,
             "nce_result": nce_result,
-            "exchanges": exchanges,
-            "dialogue_debug": dialogue_debug,
         }
 
     @property
@@ -382,10 +350,8 @@ class StateManager:
 
     def reload_from_disk(self) -> None:
         """Re-read authored JSON and rebuild FTS in place. Keeps this object identity."""
-        self.examples = self._load_json("examples.json")
         self.config = self._load_json("config.json")
         self.reload_lore_index()
-        self.dialogue_bank = DialogueExchangeBank(self.world_path, self.characters, self.config)
         from engine.studio.world_authoring import (
             load_hard_rules,
             load_locations,

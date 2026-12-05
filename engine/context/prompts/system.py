@@ -57,7 +57,6 @@ def apply_token_budget(context: dict) -> None:
     """Apply DB token-budget caps to context before prompt assembly."""
     te = context.get("token_economy") or {}
     te.setdefault("always_pruned_character_profiles", True)
-    te.setdefault("skip_narration_few_shot", True)
     context["token_economy"] = te
 
     budget = _load_budget()
@@ -181,34 +180,26 @@ def _output_contract_narration(
     scene_json = ""
     if allow_scene_update:
         scene_json = (
-            '- scene_update: required string when this turn arrives at a new macro site '
-            '(building, street, venue); empty string when unchanged. Prefer a named place. '
-            'A bare kind (cafe, road, sidewalk) names that kind, not a second cafe. '
-            'Python commits the place from this field only — prose arrival is not enough.\n'
-            '- present: array of world-roster names who are actually in this beat. '
-            'Required for every roster speaker you invent who is not already on-scene, '
-            'and for every roster name the player named for this place. '
-            'On a non-move party split, this array is who remains (omit leavers). '
-            'One name each. Never "a bartender" or "some guy". Empty when nobody new is there.\n'
+            '- scene_update: authored place name when this beat moves to a different establishment '
+            'than <now>; empty string when they remain at the same place. The curb, sidewalk, alley, '
+            'and street right outside a place keep its name, and a generic kind (cafe, road) names '
+            'that kind. Python commits location strictly from this field.\n'
+            '- present: omit when company is unchanged. On a stay, list everyone still with the '
+            'player so omitted names leave. On a move, list who came along (empty leaves the player '
+            'alone). Use exact roster names only.\n'
         )
     scene_tag = ""
     if allow_scene_update:
         scene_tag = (
-            "SITE MOVE (required when the beat arrives somewhere new): after the prose, "
-            "append on its own line <scene_update>Site name</scene_update>. "
-            "That tag is the only place commit — describing the venue, saying you arrived, "
-            "or having a character confirm it does not move the scene. "
-            "Prefer a named place. A bare kind (cafe, road, sidewalk) names that kind, "
-            "not a second cafe. Omit only when the macro site is unchanged.\n"
-            "When a set character is actually there, append one tag per person, roster name only: "
-            "<present>Scott Pilgrim</present>. If the player named a set character "
-            "for this place or beat, emit present for them — do not invent them as missing. "
-            "Never a bartender, a bouncer, or some guy.\n"
-            "If you put speech on a roster character who is not already in the scene cast, "
-            "emit <present> for that name this turn — dialogue alone does not spawn them.\n"
-            "Party split (player stays, others leave): omit scene_update. Emit <present> "
-            "only for who remains with the player; listing someone keeps them, omitting "
-            "them removes them. Never list a person the player said left.\n"
+            "Commit a move to a different establishment than <now> by ending with "
+            "<scene_update>Exact site name</scene_update> using an authored place name (the curb, "
+            "sidewalk, alley, and street right outside keep that place's name, and a generic kind "
+            "names that kind). Python commits location from that tag alone; omit it while staying "
+            "at the same place.\n"
+            "Emit one <present>Roster Name</present> per roster character only when company changes: "
+            "on a stay, list everyone still with the player (including any newly speaking roster "
+            "character); on a move, list who came along (omitting <present> on a move leaves the "
+            "player alone). Use exact roster names only.\n"
         )
     if structured:
         # One reply shape for every model: markers in narration, words in dialogue[].
@@ -224,7 +215,7 @@ def _output_contract_narration(
             craft = f"{staging} No labels, headers, or meta commentary.\n"
         return f"""<output_contract>
 Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
-- narration: staging and timing. Each spoken line is a marker [[D1:Name]], [[D2:Name]], counting from 1; Name must match the roster speaker string exactly (e.g. [[D1:Kim Pine]]). Spoken words do not go in narration.
+- narration: staging and timing. Each spoken line is a marker [[D1:Name]], [[D2:Name]], counting from 1; Name must match the roster speaker string exactly (e.g. [[D1:Name]]). Spoken words do not go in narration.
 - dialogue: one row per marker, same order — {{"id": "D1", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
 {scene_json}FORBIDDEN inside narration: screenplay lines (a name, a colon, then a quote) and standalone quoted speech.
 {craft}
@@ -275,8 +266,8 @@ def _protocol_key_for_turn(tier: str, context: Optional[dict]) -> str:
 
 
 _KERNEL_VOICE_LAW = re.compile(
-    r"6\.\s+VOICE\.\s+Follow <world_narrator_orders> for how the prose should sound\."
-    r"(?:\s+Use <style_constraints> only for what those orders do not cover\.)?",
+    r"6\.\s+VOICE\.\s+(?:Let|Follow) <world_narrator_orders> (?:set the voice and texture of the prose|for how the prose should sound)\."
+    r"(?:\s+Use <style_constraints> (?:for anything those orders leave open|only for what those orders do not cover)\.)?",
     re.MULTILINE,
 )
 
@@ -288,9 +279,9 @@ def _voice_law_for_injected_blocks(kernel: str, *, brief: bool, inject_style: bo
     if brief and inject_style:
         return kernel
     if brief:
-        replacement = "6. VOICE. Follow <world_narrator_orders> for how the prose should sound."
+        replacement = "6. VOICE. Let <world_narrator_orders> set the voice and texture of the prose."
     elif inject_style:
-        replacement = "6. VOICE. Use <style_constraints> for how the prose should sound."
+        replacement = "6. VOICE. Let <style_constraints> set the voice and texture of the prose."
     else:
         replacement = ""
     updated, n = _KERNEL_VOICE_LAW.subn(replacement, kernel, count=1)
@@ -422,7 +413,12 @@ def compile_system_prompt(
         prose_markers_fingerprint(markers),
         allow_scene_update,
         bool(economy.get("light_dialogue_contract")) or bool(economy.get("compact_narration_system")),
-        34,  # bump when narration output contract / library.yaml revision changes
+        tuple(
+            str(row.get("name") or "").strip()
+            for row in ((context or {}).get("characters") or [])
+            if isinstance(row, dict) and not row.get("is_player") and str(row.get("name") or "").strip()
+        ),
+        39,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 
@@ -607,12 +603,12 @@ def get_prompt_library_section(name: str, *, default: str = "") -> str:
 
 
 def get_prose_craft_authoring_prompt() -> str:
-    """Anti-slop craft for Studio Architect (writer). Not for analyst or intent."""
+    """Craft guidance for Studio Architect (writer). Not for analyst or intent."""
     return get_prompt_library_section(
         "prose_craft_authoring",
         default=(
-            "PROSE CRAFT: Ban antithesis (not X but Y), three-beat mic-drop dialogue, "
-            "em-dash stacking, and staccato noun fragments. Prefer concrete verbs and uneven speech."
+            "PROSE CRAFT: Write direct, varied sentences with active verbs and plain "
+            "punctuation. Give each character distinct vocabulary, motives, and uneven human speech."
         ),
     )
 
@@ -621,12 +617,9 @@ def get_analyst_extractor_system_prompt() -> str:
     return get_prompt_library_section(
         "analyst_extractor",
         default=(
-            "You are a state extraction analyst. Read the turn message and return ONLY a valid JSON object "
-            "matching the requested schema.\n"
-            "Record durable facts (inventory, relations, knowledge, itinerary, time skips), "
-            "not who is physically present in the room.\n"
-            "CRITICAL: Never output placeholder names like 'TargetNPC' or 'Player'. "
-            "Use real names from SCENE ROSTER and the message."
+            "You are a state extraction analyst. Return ONLY a valid JSON object matching "
+            "the requested schema. Record durable state changes (inventory, relations, "
+            "knowledge, itinerary, time skips) using real names from SCENE ROSTER and the turn."
         ),
     )
 
@@ -634,7 +627,10 @@ def get_analyst_extractor_system_prompt() -> str:
 def get_analyst_validator_system_prompt() -> str:
     return get_prompt_library_section(
         "analyst_validator",
-        default="You are a transition logic validator. Return ONLY valid JSON.",
+        default=(
+            "You are a transition logic validator. Return ONLY valid JSON. "
+            "Flag proposed changes that contradict the turn or ground truth, and ignore emotional tone."
+        ),
     )
 
 
@@ -642,8 +638,8 @@ def get_time_elapsed_classifier_system_prompt() -> str:
     return get_prompt_library_section(
         "time_elapsed_classifier",
         default=(
-            "Affirm only when the prose performs a time cut or montage. "
-            "Reject plans, invitations, hypotheticals, questions, and scheduling."
+            "Confirm elapsed time only for a performed time cut or montage that already "
+            "happened in the prose. Exclude plans, invitations, questions, and scheduling."
         ),
     )
 
@@ -665,10 +661,8 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
     from engine.prompt_markup import prompt_xml_block
 
     preamble = (
-        "This opening was already shown to the player as the session start. "
-        "Continue from that situation; do not reprint or re-stage it.\n"
-        "Honor the place in <now> for continuity. "
-        "If the beat clearly happens elsewhere, describe that place consistently in your narration."
+        "The player has already seen this opening. Continue forward from it without "
+        "re-staging it, anchored to the place in <now> (or the new place if the beat moves)."
     )
     return prompt_xml_block("starting_scenario", text, preamble=preamble, trailing_newlines=2)
 

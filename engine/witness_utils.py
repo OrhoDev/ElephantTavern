@@ -224,8 +224,8 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
 
     - Full scene was there (``scene ⊆ witnesses``) → public.
     - Multi-person beat among people still present (``len(witnesses) >= 2``) →
-      public even if a later arrival joined (Jack+Kim plant survives Scott).
-    - Solo witness while others are on stage → private (Kim-only aside).
+      public even if a later arrival joined (Jordan+Ren plant survives Mira).
+    - Solo witness while others are on stage → private (Ren-only aside).
     - Solo witness alone on stage → public.
 
     Witnesses who left the scene drop the row from shared Lane B; they still

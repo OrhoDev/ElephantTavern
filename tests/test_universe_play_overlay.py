@@ -27,10 +27,10 @@ def test_character_load_ignores_world_play_state():
     payload = json.dumps(
         {
             "character_overrides": {
-                "kim_pine": {"unlocked_techniques": ["overlay_tech"], "form": "titan"},
+                "ren_carver": {"unlocked_techniques": ["overlay_tech"], "form": "titan"},
             },
-            "relationship_updates": {"kim_pine": {"Scott": "ex"}},
-            "dead_characters": ["kim_pine"],
+            "relationship_updates": {"ren_carver": {"Mira": "ex"}},
+            "dead_characters": ["ren_carver"],
         }
     )
     conn = get_db_connection()
@@ -50,22 +50,22 @@ def test_character_load_ignores_world_play_state():
         conn.close()
 
     sm = StateManager(world_name="standalone", enable_retriever=False)
-    sm.characters["kim_pine"] = {
-        "name": "Kim Pine",
+    sm.characters["ren_carver"] = {
+        "name": "Ren Carver",
         "state": {"unlocked_techniques": ["pack_only"]},
     }
-    char = sm.get_character("Kim Pine")
+    char = sm.get_character("Ren Carver")
     state = char["state"]
     assert state["unlocked_techniques"] == ["pack_only"]
     assert state.get("form") != "titan"
-    assert "Scott" not in (state.get("relationships") or {})
+    assert "Mira" not in (state.get("relationships") or {})
 
 
 def test_dead_does_not_write_world_play_state():
     sm = StateManager(world_name="standalone", enable_retriever=False)
     kim = {
-        "name": "Kim Pine",
-        "character_id": "kim_pine",
+        "name": "Ren Carver",
+        "character_id": "ren_carver",
         "state": {
             "stats": {"hp": 100, "max_hp": 100},
             "conditions": [],
@@ -80,7 +80,7 @@ def test_dead_does_not_write_world_play_state():
     )
     before = _play_rows()
     events = []
-    handle_command("/dead Kim Pine", context, events)
+    handle_command("/dead Ren Carver", context, events)
     assert kim["state"]["stats"]["hp"] == 0
     assert "Incapacitated" in kim["state"]["conditions"]
     assert kim not in context["characters"]

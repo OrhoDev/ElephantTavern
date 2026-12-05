@@ -104,8 +104,8 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
         lambda *_a, **_k: None,
     )
 
-    jack = {"name": "Jack Doyle", "character_id": "jack_doyle"}
-    kim = {"name": "Kim Pine", "character_id": "kim_pine"}
+    jack = {"name": "Jordan Reed", "character_id": "jordan_reed"}
+    kim = {"name": "Ren Carver", "character_id": "ren_carver"}
     slot = {
         "scene": "Second Cup",
         "characters": [jack, kim],
@@ -126,7 +126,7 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
         "event_log": [],
         "scene": "Sidewalk",
         "chrono": {"phase": "night"},
-        "world_state": "Kim is gone.",
+        "world_state": "Ren is gone.",
         "global_inventory": [],
         "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
     }
@@ -165,13 +165,13 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
         GAME_SESSION.clear()
 
     names = [c.get("name") for c in payload["characters"]]
-    assert "Kim Pine" in names
+    assert "Ren Carver" in names
     assert payload["scene"] == "Second Cup"
     assert payload["scene_display"]
     assert payload["world_state"] == "Coffee paid."
     assert payload["chrono"]["phase"] == "afternoon"
     assert replaced and replaced[0]["turn_no"] == 5
-    assert "Jack Doyle" in names
+    assert "Jordan Reed" in names
 
 
 def test_snapshot_rewind_does_not_persist_when_purge_fails(mem, monkeypatch):
