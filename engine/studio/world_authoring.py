@@ -285,7 +285,6 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "track_ids": list(track_ids) if isinstance(track_ids, list) else [],
         "world_rules": wr if isinstance(wr, dict) else {},
         "world_lore": load_world_lore_bundle(world_id),
-        "dialogue_exchanges": load_dialogue_exchanges(world_id),
         "locations": load_locations(world_id),
         "secrets": load_secrets(world_id),
         "starting_scenarios": load_scenarios(world_id),
@@ -332,7 +331,7 @@ def merge_world_lore_sections(
     sections: Dict[str, str],
     intro_message: Optional[str] = None,
 ) -> None:
-    """Write keyed lore sections to world.json (top-level keys, jjk-style)."""
+    """Write keyed lore sections to world.json (top-level keys, ashfall_crossing-style)."""
     path = world_dir(world_id) / "world.json"
     data: Dict[str, Any] = {}
     if path.is_file():
@@ -605,74 +604,6 @@ def save_world_lore_bundle(world_id: str, data: Dict[str, Any]) -> None:
     path = world_dir(world_id) / "world_lore.json"
     write_json_atomic(path, data)
     _recompile_nce(world_id)
-
-
-def load_examples(world_id: str) -> Dict[str, Any]:
-    data = _read_world_json_file(world_id, "examples.json", {})
-    return data if isinstance(data, dict) else {}
-
-
-def save_examples(world_id: str, data: Dict[str, Any]) -> None:
-    if not isinstance(data, dict):
-        raise ValueError("examples must be a JSON object")
-    path = world_dir(world_id) / "examples.json"
-    write_json_atomic(path, data)
-
-
-def normalize_dialogue_exchanges_input(raw: Any) -> List[Dict[str, Any]]:
-    if isinstance(raw, str):
-        out: List[Dict[str, Any]] = []
-        for idx, line in enumerate(raw.splitlines(), start=1):
-            chunk = line.strip()
-            if not chunk:
-                continue
-            try:
-                obj = json.loads(chunk)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"line {idx}: invalid JSON") from exc
-            if not isinstance(obj, dict):
-                raise ValueError(f"line {idx}: each JSONL row must be an object")
-            out.append(obj)
-        return out
-    if isinstance(raw, list):
-        return [x for x in raw if isinstance(x, dict)]
-    if isinstance(raw, dict) and isinstance(raw.get("exchanges"), list):
-        return [x for x in raw["exchanges"] if isinstance(x, dict)]
-    raise ValueError("dialogue_exchanges must be a JSON array or JSONL text")
-
-
-def load_dialogue_exchanges(world_id: str) -> List[Dict[str, Any]]:
-    path = world_dir(world_id) / "dialogue_exchanges.jsonl"
-    if not path.is_file():
-        return []
-    out: List[Dict[str, Any]] = []
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            for line in f:
-                chunk = line.strip()
-                if not chunk:
-                    continue
-                try:
-                    obj = json.loads(chunk)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(obj, dict):
-                    out.append(obj)
-    except OSError:
-        return []
-    return out
-
-
-def save_dialogue_exchanges(world_id: str, entries: List[Dict[str, Any]]) -> None:
-    if not isinstance(entries, list):
-        raise ValueError("dialogue_exchanges must be an array")
-    path = world_dir(world_id) / "dialogue_exchanges.jsonl"
-    body = "".join(
-        json.dumps(ent, ensure_ascii=False) + "\n"
-        for ent in entries
-        if isinstance(ent, dict)
-    )
-    write_text_atomic(path, body)
 
 
 def _slug_location_id(name: str) -> str:

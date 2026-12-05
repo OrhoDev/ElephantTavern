@@ -169,6 +169,35 @@ def voice_sample_without_player_lines(text: str, user: str) -> str:
     return "\n".join(kept).strip()
 
 
+def _trim_voice_sample(text: str, max_chars: int) -> str:
+    """Trim dialogue samples on a line, sentence, or word boundary — never mid-word."""
+    raw = str(text or "").strip()
+    if max_chars <= 0 or len(raw) <= max_chars:
+        return raw
+    # Prefer keeping whole example lines when they fill a reasonable share of the budget.
+    kept_lines: List[str] = []
+    used = 0
+    for line in raw.splitlines():
+        add_len = len(line) + (1 if kept_lines else 0)
+        if used + add_len > max_chars:
+            break
+        kept_lines.append(line)
+        used += add_len
+    whole_lines = "\n".join(kept_lines).strip()
+    if whole_lines and len(whole_lines) >= int(max_chars * 0.45):
+        return whole_lines
+    head = raw[:max_chars].rstrip()
+    sentence_end = -1
+    for i, ch in enumerate(head):
+        if ch in ".!?" and (i + 1 == len(head) or head[i + 1] in " \n\"'”’)"):
+            sentence_end = i + 1 if (i + 1 < len(head) and head[i + 1] in "\"'”’") else i
+    if sentence_end >= max(0, int(max_chars * 0.45) - 1):
+        return head[: sentence_end + 1].rstrip()
+    if " " in head:
+        head = head.rsplit(" ", 1)[0].rstrip()
+    return head.rstrip(".,;:-") + "…"
+
+
 def character_example_dialogue_for_prompt(
     character: Dict[str, Any],
     *,
@@ -200,7 +229,7 @@ def character_example_dialogue_for_prompt(
         if voice_anchor_only:
             ss = (character.get("speech_style") or "").strip()
             if ss:
-                return ss[:100].rstrip() + ("…" if len(ss) > 100 else "")
+                return _trim_voice_sample(ss, 100)
         return ""
     merged = "\n\n".join(parts)
     expanded = expand_dialogue_placeholders(
@@ -216,11 +245,10 @@ def character_example_dialogue_for_prompt(
             if line and not line.startswith("<") and not line.startswith("[") and not line.startswith("#"):
                 if cadence:
                     line = narration_cadence_line(line)
-                anchor = line[:100].rstrip() + ("…" if len(line) > 100 else "")
-                return anchor
-        return expanded[:100].rstrip() + ("…" if len(expanded) > 100 else "")
+                return _trim_voice_sample(line, 100)
+        return _trim_voice_sample(expanded, 100)
     if max_chars is not None and max_chars > 0 and len(expanded) > max_chars:
-        expanded = expanded[: max_chars - 1].rstrip() + "…"
+        expanded = _trim_voice_sample(expanded, max_chars)
     if cadence:
         return narration_cadence_block(expanded)
     return expanded
@@ -289,6 +317,40 @@ def npc_named_in_narrator_history(character_name: str, history: Optional[List[An
     return False
 
 
+_NON_SPEAKER_TAGS = frozenset({
+    "narration",
+    "scene_update",
+    "present",
+    "ledger",
+    "world_update",
+    "analysis",
+    "player_action",
+    "narrator_response",
+    "user_action",
+    "turn_frame",
+    "output_contract",
+    "social_take",
+    "social_stage",
+    "voice_reference",
+    "player_dialogue",
+    "player_narration",
+    "player_prose",
+    "player_thought",
+    "continuation",
+    "anchor_narration",
+    "solo_scene",
+    "now",
+    "history",
+    "canon",
+    "start",
+})
+
+_TAGGED_PROSE_SPEAKER_RE = re.compile(
+    r"<\s*([^<>/\n]{1,64}?)\s*>.*?(?:</\s*\1\s*>|&?</\s*>)",
+    re.DOTALL,
+)
+
+
 def _recent_narrator_speakers(history: Optional[List[Any]], *, limit: int = 2) -> List[str]:
     """Most recent NPC display names that spoke in narrator history (newest first)."""
     from engine.turn_history import ROLE_NARRATOR, history_entry_content, history_entry_role
@@ -299,7 +361,7 @@ def _recent_narrator_speakers(history: Optional[List[Any]], *, limit: int = 2) -
     def _push(name: str) -> bool:
         n = str(name or "").strip()
         key = n.lower()
-        if not n or key == "narrator" or key in seen:
+        if not n or key == "narrator" or key in _NON_SPEAKER_TAGS or key in seen:
             return False
         seen.add(key)
         found.append(n)
@@ -310,15 +372,22 @@ def _recent_narrator_speakers(history: Optional[List[Any]], *, limit: int = 2) -
         if history_entry_role(rows[idx], index=idx) != ROLE_NARRATOR:
             continue
         content = history_entry_content(rows[idx], index=idx)
-        for m in re.finditer(r'"speaker"\s*:\s*"([^"]+)"', content):
+        for m in reversed(list(_TAGGED_PROSE_SPEAKER_RE.finditer(content))):
             if _push(m.group(1)):
                 return found
-        for m in re.finditer(r"\[\[D\d+:([^\]]+)\]\]", content):
+        for m in reversed(list(re.finditer(r'"speaker"\s*:\s*"([^"]+)"', content))):
             if _push(m.group(1)):
                 return found
-        for m in re.finditer(
-            r"(?m)^([A-Z][\w'\-]+(?:\s+[A-Z][\w'\-]+){0,3})\s*:\s*[\"“]",
-            content,
+        for m in reversed(list(re.finditer(r"\[\[D\d+:([^\]]+)\]\]", content))):
+            if _push(m.group(1)):
+                return found
+        for m in reversed(
+            list(
+                re.finditer(
+                    r"(?m)^([A-Z][\w'\-]+(?:\s+[A-Z][\w'\-]+){0,3})\s*:\s*[\"“]",
+                    content,
+                )
+            )
         ):
             if _push(m.group(1)):
                 return found
@@ -419,7 +488,7 @@ def build_npc_voice_reference_block(
     *,
     user: str = "",
     world: str = "",
-    max_chars_per_npc: int = 240,
+    max_chars_per_npc: int = 480,
     cadence: bool = True,
 ) -> str:
     """
@@ -452,7 +521,7 @@ def build_npc_voice_reference_block(
         return ""
     header = (
         "<voice_reference>\n"
-        "Cadence only. Write new lines. Do not copy these.\n\n"
+        "Voice reference for rhythm and vocabulary; write fresh lines for this beat.\n\n"
     )
     return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
 

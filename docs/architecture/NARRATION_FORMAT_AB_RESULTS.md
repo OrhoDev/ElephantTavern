@@ -14,7 +14,7 @@
 
 | Arm | Raw quality (manual) | adopt_ok | format_ok | Notes |
 |-----|----------------------|----------|-----------|--------|
-| **tagged** | Two `<Kim Pine>…</Kim Pine>` blocks, staging outside tags | yes | yes | Matches contract; 2 dialogue panels. |
+| **tagged** | Two `<Ren Carver>…</Ren Carver>` blocks, staging outside tags | yes | yes | Matches contract; 2 dialogue panels. |
 | **screenplay** | Pure narration, **no** `Name: "…"` lines | no | no | Model ignored screenplay contract for this call (also provider_error). |
 
 **Artifacts:** [`logs/narration_ab/report_20261023T172122Z.md`](../../logs/narration_ab/report_20261023T172122Z.md), [`.json`](../../logs/narration_ab/report_20261023T172122Z.json).

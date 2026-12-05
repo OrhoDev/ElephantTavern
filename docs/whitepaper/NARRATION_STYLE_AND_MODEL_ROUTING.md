@@ -12,7 +12,7 @@ Early worlds shipped `worlds/<id>/examples.json` with keys such as `downtime`, `
 - A separate keyword tier detector (`_detect_tier`) in the system prompt path was never wired to the live pipeline; play tier comes from **DPR** (`tier2` combat / `tier3` social) only.
 - Runtime few-shot was later restricted to a **generic format-only** example; world entries became Studio-only baggage.
 
-Archived samples live in [`retired-tier-narrator-examples.json`](./retired-tier-narrator-examples.json). Existing `worlds/*/examples.json` files may remain on disk but are **ignored** at runtime.
+Archived samples live in [`retired-tier-narrator-examples.json`](./retired-tier-narrator-examples.json). The `examples.json` file and its Studio load path are gone.
 
 **Do not confuse with prompt-budget “tier1/2/3”** in `engine/prompt_budget.py`: those names measure **token waterfall** slices (history vs dialogue bank vs remainder), not combat intensity.
 
@@ -25,7 +25,7 @@ Archived samples live in [`retired-tier-narrator-examples.json`](./retired-tier-
 | House constraints | `library.yaml` kernel + style | Player autonomy, state grounding, anti-inventory prose |
 | Per-NPC diction | `speech_style` on profile | Always on for roster members in `<active_entities>` |
 | Spoken cadence | `mes_example` / `example_dialogue` | `<voice_reference>`: always on for Character DM; gated in world Play (addressed, intent plan, recent, or unheard) |
-| Format demo | Generic spliced few-shot | Marker + `dialogue[]` shape only; optional on repetition reprime |
+| Format demo | Tagged prose contract | `<Name>…</>` is the live wire. World few-shot pairs are not injected. |
 | Continuity | Role-tagged `<history>` | Strongest style signal; replaces frozen “style_sample” |
 | Player steering | `/good` `/bad` → `style_steering_cache` | `<style_steering>`: summarizer bullets plus raw liked pairs. `/bad` excerpts are summarizer input only |
 
