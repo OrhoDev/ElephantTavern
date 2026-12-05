@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import time
+from contextvars import ContextVar
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 import requests
@@ -21,6 +22,34 @@ from engine.openai_compat_config import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Set by a successful chat completion. The router copies it out before the
+# next hop. Empty when the provider sent no scratchpad.
+_pending_reasoning: ContextVar[str] = ContextVar("openai_compat_reasoning", default="")
+
+
+def take_reasoning() -> str:
+    """Return and clear the scratchpad from the latest completion in this context."""
+    text = str(_pending_reasoning.get() or "")
+    _pending_reasoning.set("")
+    return text
+
+
+def _message_reasoning(message: Any) -> str:
+    """DeepSeek and similar compat models put the scratchpad beside content."""
+    if message is None:
+        return ""
+    for attr in ("reasoning_content", "reasoning"):
+        raw = getattr(message, attr, None)
+        if isinstance(raw, str) and raw.strip():
+            return raw
+    extra = getattr(message, "model_extra", None)
+    if isinstance(extra, dict):
+        for key in ("reasoning_content", "reasoning"):
+            raw = extra.get(key)
+            if isinstance(raw, str) and raw.strip():
+                return raw
+    return ""
 
 TEMPERATURE = 0.5
 
@@ -321,7 +350,9 @@ def ask(
         t0 = time.monotonic()
         client = _build_client(spec, key)
         response = client.chat.completions.create(**params)
-        content = response.choices[0].message.content or ""
+        message = response.choices[0].message
+        content = message.content or ""
+        _pending_reasoning.set(_message_reasoning(message))
         usage = response.usage
         p_tok = getattr(usage, "prompt_tokens", 0) or 0
         c_tok = getattr(usage, "completion_tokens", 0) or 0
@@ -345,6 +376,7 @@ def ask(
             logger.warning("[%s] %s: %s", provider.upper(), type(exc).__name__, exc)
         else:
             logger.error("[%s] %s: %s", provider.upper(), type(exc).__name__, exc)
+        _pending_reasoning.set("")
         return f"API Error: {exc}", 0, 0, ""
 
 

@@ -33,6 +33,7 @@ from engine.openai_compat_config import OPENAI_COMPAT_PROVIDERS
 
 logger = logging.getLogger(__name__)
 
+_last_reasoning: ContextVar[str] = ContextVar("last_llm_reasoning", default="")
 _last_llm_route: ContextVar[Optional[dict[str, Any]]] = ContextVar(
     "last_llm_route", default=None
 )
@@ -64,6 +65,20 @@ async def _emit_stream_status(**payload: Any) -> None:
 def _resolved_model(assignment: ModelAssignment, kwargs: dict) -> str:
     override = str(kwargs.get("model") or "").strip()
     return override or assignment.model
+
+
+def get_last_reasoning() -> str:
+    """Scratchpad from the latest routed completion in this context. Empty if none."""
+    return str(_last_reasoning.get() or "")
+
+
+def _capture_provider_reasoning() -> None:
+    try:
+        from engine.providers.openai_compat import take_reasoning
+
+        _last_reasoning.set(take_reasoning())
+    except Exception:
+        _last_reasoning.set("")
 
 
 def get_last_llm_route() -> Optional[dict[str, Any]]:
@@ -540,6 +555,7 @@ def ask_sync(
                     held = (assignment, resolved_model, content, p, c, status, so_mode, schema_dropped)
                 failed.append(f"{assignment.provider}/{resolved_model}: schema_dropped")
                 continue
+            _capture_provider_reasoning()
             return _finish(assignment, resolved_model, content, p, c, status, so_mode, schema_dropped)
         except Exception as e:
             last_error = e
@@ -588,8 +604,20 @@ async def ask(
     """
     Async version - wraps ask_sync in asyncio.to_thread so it doesn't block
     the event loop.  Returns (content, prompt_tokens, completion_tokens, status).
+
+    The worker thread's scratchpad is copied back into this context so the
+    caller can read ``get_last_reasoning`` after the await.
     """
-    return await asyncio.to_thread(ask_sync, task, prompt, system, routing_config, **kwargs)
+    box: dict[str, str] = {}
+
+    def _run():
+        out = ask_sync(task, prompt, system, routing_config, **kwargs)
+        box["reasoning"] = get_last_reasoning()
+        return out
+
+    result = await asyncio.to_thread(_run)
+    _last_reasoning.set(box.get("reasoning") or "")
+    return result
 
 async def _call_provider_stream(assignment, prompt, system, **kwargs):
     result = _invoke_provider(assignment, prompt, system, stream=True, **kwargs)

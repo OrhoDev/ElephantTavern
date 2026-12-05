@@ -27,8 +27,8 @@ def test_is_failed_response_detects_local_and_api_errors():
 
 
 def test_split_stream_chunk_strips_error_suffix():
-    safe, err = _split_stream_chunk('Kim steps forward.\n[Stream Error: 429]')
-    assert safe == "Kim steps forward."
+    safe, err = _split_stream_chunk('Ren steps forward.\n[Stream Error: 429]')
+    assert safe == "Ren steps forward."
     assert err == "[Stream Error: 429]"
 
 
@@ -51,7 +51,7 @@ def test_ask_stream_silent_fallback_on_provider_error_chunk():
         yield "\n[Stream Error: 429 RESOURCE_EXHAUSTED]"
 
     async def groq_ok():
-        yield 'Julie: "This isn\'t over."'
+        yield 'Lane: "This isn\'t over."'
 
     diagnostics: dict = {}
 
@@ -75,7 +75,7 @@ def test_ask_stream_silent_fallback_on_provider_error_chunk():
         return chunks
 
     chunks = asyncio.run(_run())
-    assert chunks == ['Julie: "This isn\'t over."']
+    assert chunks == ['Lane: "This isn\'t over."']
     assert not any("[Stream Error" in c for c in chunks)
     assert len(diagnostics.get("stream_fallback_applied") or []) == 1
 
