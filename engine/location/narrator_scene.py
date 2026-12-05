@@ -81,23 +81,21 @@ def _refuse_narrator_place(label: str, context: dict) -> str:
     )
 
     if location_is_fixture_or_threshold(label) or _is_transit_landmark(label):
-        return "waypoint_or_fixture"
+        # Bare "alley" is a site you can occupy. "On the way" phrases stay waypoints.
+        from engine.location.tree import loose_location_key
+
+        bare = loose_location_key(re.sub(r"(?i)^(?:the|a|an)\s+", "", str(label or "").strip()))
+        if not (bare == "alley" and _is_new_site_label(label)):
+            return "waypoint_or_fixture"
     if _is_interior_room(label) and not _is_new_site_label(label):
-        # Habitable rooms follow a player cue (kitchen/bedroom HUD); fixtures stay refused.
-        cued = (
-            context.get("_narrator_site_move_cued") is True
-            or bool(str(context.get("_pending_site_cue") or "").strip())
-            or bool(str(context.get("_soft_travel_label") or "").strip())
-        )
-        if not (_is_habitable_room(label) and cued):
+        # A kitchen or bedroom commits. A closet that is not a habitable room stays refused.
+        if not _is_habitable_room(label):
             return "interior"
     if not _label_is_acceptable_destination(label, context):
         return "unacceptable_place"
 
-    # Narrator may infer a macro move from the beat and emit <scene_update>.
-    # Travel extract / SITE MOVE cues are a last-defense prompt hammer, not a
-    # commit gate. Still refuse waypoints, fixtures, and unacceptable labels
-    # above. Habitable interiors stay cue-gated (see earlier).
+    # The narrator tag is the place. Waypoints, fixtures, and unacceptable
+    # labels are refused above. A habitable room does not need a player-line cue.
     return ""
 
 
@@ -144,11 +142,19 @@ def apply_narrator_scene_update(
             pass
 
     from engine.location import build_location_index, resolve_location_node
-    from engine.location.travel import commit_scene_move, publish_scene_move, reuse_generic_site
+    from engine.location.travel import (
+        authored_or_current_for_minor,
+        commit_scene_move,
+        publish_scene_move,
+        reuse_generic_site,
+    )
     from engine.presence.boundary import apply_scene_side_effects
 
     sm = context.get("state_manager")
     index = build_location_index(getattr(sm, "locations", None) or [])
+    folded = authored_or_current_for_minor(new_scene, context)
+    if folded:
+        new_scene = folded
     reused = reuse_generic_site(new_scene, context)
     target = reused or new_scene
     if index and not reused:
@@ -190,9 +196,24 @@ def apply_narrator_scene_update(
             info = dict(info)
             info["finalize"] = fin
             if isinstance(diagnostics, dict):
-                departed = fin.get("departed") or fin.get("cast_left_behind") or []
-                if departed:
-                    diagnostics["encounter_departed"] = list(departed)
+                # An earlier occupancy drop already named the locals. A later
+                # cast drop must not replace that list with only the companions.
+                names: list = []
+                prior = diagnostics.get("encounter_departed")
+                if isinstance(prior, list):
+                    names.extend(
+                        str(n).strip() for n in prior if str(n or "").strip()
+                    )
+                for group in (
+                    fin.get("departed") or [],
+                    fin.get("cast_left_behind") or [],
+                ):
+                    for n in group:
+                        shown = str(n or "").strip()
+                        if shown and shown not in names:
+                            names.append(shown)
+                if names:
+                    diagnostics["encounter_departed"] = names
                 enc = fin.get("encounter")
                 if isinstance(enc, dict):
                     diagnostics["encounter"] = enc
@@ -205,11 +226,10 @@ def apply_narrator_scene_update(
                     pass
     context.pop("_pending_site_cue", None)
     context.pop("_vague_site_move_cued", None)
-    # Soft label may finalize player stamp post-analyst; keep if it matches commit.
-    soft = str(context.get("_soft_travel_label") or "").strip()
+    context.pop("_soft_travel_label", None)
+    context.pop("_exterior_leave_cued", None)
+    context.pop("_narrator_site_move_cued", None)
     canonical = str(info.get("label") or target).strip()
-    if soft and soft.lower() != canonical.lower():
-        context["_soft_travel_label"] = canonical
     if turn_events is not None and str(info.get("previous") or "") != canonical:
         turn_events.append({"type": "system", "text": f"SCENE SHIFT: {canonical}"})
     out = {"source": "narrator", "label": canonical, **info}
@@ -249,6 +269,41 @@ def resolve_and_apply_narrator_scene(
     if not names:
         names = present_names_from_raw_response(raw_response)
 
+    stashed = False
+    if isinstance(context, dict) and label:
+        from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
+
+        # Empty list included: a move with no <present> tags is the player alone.
+        context[NARRATOR_TRAVEL_COMPANY] = list(names)
+        stashed = True
+    try:
+        return _resolve_and_apply_narrator_scene(
+            context,
+            label=label,
+            names=names,
+            narration_document=narration_document,
+            raw_response=raw_response,
+            turn_events=turn_events,
+            diagnostics=diagnostics,
+        )
+    finally:
+        if stashed and isinstance(context, dict):
+            from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
+
+            context.pop(NARRATOR_TRAVEL_COMPANY, None)
+
+
+def _resolve_and_apply_narrator_scene(
+    context: dict,
+    *,
+    label: str,
+    names: List[str],
+    narration_document: Optional[dict] = None,
+    raw_response: str = "",
+    turn_events: Optional[List[Dict[str, Any]]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    del narration_document, raw_response
     scene_out = None
     if label:
         scene_out = apply_narrator_scene_update(
@@ -259,11 +314,11 @@ def resolve_and_apply_narrator_scene(
         )
 
     place_ok = not (isinstance(scene_out, dict) and scene_out.get("skipped"))
-    # Same-site <scene_update> reaffirm is not a place move. Remain (exclusive
-    # stay set) applies only on party split; a plain reaffirm must not wipe
-    # companions the narrator omitted from <present>.
+    # No <present> tags: the company stays. A real site change with an empty
+    # keep list is applied in after_scene_commit (the player alone).
+    # Tags while the place stays are who remains. Tags on a real move spawn
+    # anyone the keep list already traveled.
     place_committed = False
-    same_site_reaffirm = False
     if (
         isinstance(scene_out, dict)
         and not scene_out.get("skipped")
@@ -271,8 +326,6 @@ def resolve_and_apply_narrator_scene(
     ):
         prev = str(scene_out.get("previous") or "").strip()
         new = str(scene_out.get("label") or "").strip()
-        if new and prev and prev.lower() == new.lower():
-            same_site_reaffirm = True
         place_committed = bool(new) and (
             not prev or prev.lower() != new.lower()
         )
@@ -282,72 +335,23 @@ def resolve_and_apply_narrator_scene(
         "already": [],
         "left": [],
     }
-    if isinstance(context, dict) and place_ok:
+    if isinstance(context, dict) and place_ok and names:
         from engine.presence.narrator_cast import (
             apply_narrator_present,
             apply_narrator_remain,
-            party_split_signaled,
-            remain_names_from_player_split,
-            roster_names_marked_leaving,
-            roster_names_mentioned_in_text,
         )
-        from engine.presence.roster import resolve_world_entity_key
 
-        user_line = str(
-            context.get("_turn_user_input") or context.get("user_input") or ""
-        )
-        split_remain = None
         if place_committed:
-            for named in roster_names_mentioned_in_text(context, user_line):
-                if named not in names:
-                    names.append(named)
+            cast_out = apply_narrator_present(context, names)
         else:
-            # Player leave language wins over a narrator remain list that
-            # still includes the leaver (common same-site reaffirm miss).
-            if party_split_signaled(user_line):
-                leavers = roster_names_marked_leaving(context, user_line)
-                if leavers:
-                    leave_keys = {
-                        (resolve_world_entity_key(n, context) or n).lower()
-                        for n in leavers
-                    }
-                    names = [
-                        n
-                        for n in names
-                        if (resolve_world_entity_key(n, context) or n).lower()
-                        not in leave_keys
-                    ]
-                    if not names:
-                        split_remain = remain_names_from_player_split(
-                            context, user_line
-                        )
-                        if split_remain is not None:
-                            names = list(split_remain)
-            if not names:
-                # Narrator forgot remain tags: still honor explicit leave language.
-                split_remain = remain_names_from_player_split(context, user_line)
-                if split_remain is not None:
-                    names = list(split_remain)
-        apply_cast = bool(names) or (not place_committed and split_remain is not None)
-        if apply_cast:
-            # Place commit: additive join. Party split / inferred leave: remain.
-            # Same-site reaffirm without split: additive (omit ≠ despawn).
-            use_remain = not place_committed and (
-                party_split_signaled(user_line)
-                or split_remain is not None
-                or not same_site_reaffirm
-            )
-            if place_committed or not use_remain:
-                cast_out = apply_narrator_present(context, names)
-            else:
-                cast_out = apply_narrator_remain(context, names)
-            if isinstance(diagnostics, dict):
-                diagnostics["narrator_present"] = cast_out
-            if turn_events is not None:
-                for spawned in cast_out.get("spawned") or []:
-                    turn_events.append({"type": "system", "text": f"Present: {spawned}."})
-                for left in cast_out.get("left") or []:
-                    turn_events.append({"type": "system", "text": f"Left: {left}."})
+            cast_out = apply_narrator_remain(context, names)
+        if isinstance(diagnostics, dict):
+            diagnostics["narrator_present"] = cast_out
+        if turn_events is not None:
+            for spawned in cast_out.get("spawned") or []:
+                turn_events.append({"type": "system", "text": f"Present: {spawned}."})
+            for left in cast_out.get("left") or []:
+                turn_events.append({"type": "system", "text": f"Left: {left}."})
     elif names and isinstance(diagnostics, dict):
         diagnostics["narrator_present"] = {
             "spawned": [],

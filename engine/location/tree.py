@@ -43,7 +43,7 @@ def resolve_location_node(
     hit = index.get(key)
     if hit:
         return hit
-    # Compound labels like "Chaos Theatre - back alley load-in" → catalog Chaos Theatre.
+    # Compound labels like "Ember Market - back stall" → catalog Ember Market.
     best: Optional[Dict[str, Any]] = None
     best_len = 0
     for node in index.values():

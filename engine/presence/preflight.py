@@ -1,4 +1,4 @@
-"""Travel cue plus occupancy cycle. Scene commit stays with the narrator tag."""
+"""Occupancy cycle before narration. Scene commit stays with the narrator tag."""
 
 from __future__ import annotations
 
@@ -19,39 +19,19 @@ def run_travel_occupancy_cycle(
     tier_a_source: str = "regex_tier_a",
     durable_tier_a: bool = True,
 ) -> Dict[str, Any]:
-    """Drop inject locals, cue a player-line site, optionally schedule an encounter.
+    """Optionally schedule an encounter. A player line does not cue a site.
 
-    ``tier_a_source`` and ``durable_tier_a`` are accepted so existing call sites
-    keep working. They do not commit ``scene``. Narrator ``<scene_update>`` does.
+    ``tier_a_source``, ``durable_tier_a``, ``early_drop_locals``, and
+    ``run_tier_a`` are accepted so existing call sites keep working. They do
+    not commit ``scene`` and they do not drop the cast. Narrator
+    ``<scene_update>`` does.
     """
-    del tier_a_source, durable_tier_a
-    from engine.location.travel import cue_player_site_relocation
-    from engine.presence import drop_locals_before_site_transfer, try_schedule_encounter
+    del tier_a_source, durable_tier_a, early_drop_locals, run_tier_a, user_input, narration
+    from engine.presence import try_schedule_encounter
 
     out: Dict[str, Any] = {}
-    if early_drop_locals:
-        try:
-            departed = drop_locals_before_site_transfer(
-                context, user_input=user_input, narration=narration
-            )
-            if departed:
-                out["early_departed"] = departed
-        except Exception as ex:
-            out["early_departed_error"] = str(ex)
 
-    loc_info: Optional[Dict[str, Any]] = None
-    if run_tier_a:
-        try:
-            loc_info = cue_player_site_relocation(context, user_input=user_input)
-            if loc_info:
-                out["loc_info"] = loc_info
-                fin = loc_info.get("finalize") or {}
-                out["finalize"] = fin
-                out["encounter"] = fin.get("encounter")
-        except Exception as ex:
-            out["tier_a_error"] = str(ex)
-
-    if encounter_if_no_move and not (out.get("loc_info") or {}).get("label"):
+    if encounter_if_no_move:
         try:
             outcome = try_schedule_encounter(context)
             out["encounter"] = outcome

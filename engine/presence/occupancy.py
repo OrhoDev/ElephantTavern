@@ -597,6 +597,25 @@ def _cast_drop_restore_label(
     return departed
 
 
+def _narrator_company_keys(
+    context: Dict[str, Any],
+    names: List[str],
+) -> set[str]:
+    """Display names and roster keys the narrator listed as traveling."""
+    from engine.presence.roster import resolve_world_entity_key
+
+    tokens: set[str] = set()
+    for raw in names or []:
+        name = " ".join(str(raw or "").split())
+        if not name or name.lower() == "none":
+            continue
+        tokens.add(name.lower())
+        key = resolve_world_entity_key(name, context)
+        if key:
+            tokens.add(str(key).strip().lower())
+    return tokens
+
+
 def sync_cast_on_player_site_change(
     context: Dict[str, Any],
     *,
@@ -604,12 +623,17 @@ def sync_cast_on_player_site_change(
     new_label: str,
     applied_ops: Optional[List[Dict[str, Any]]] = None,
     user_input: str = "",
+    narrator_keep: Optional[List[str]] = None,
 ) -> List[str]:
     """Keep people already traveling with the player across a macro site change.
 
     A missing ``location.current`` is not a departure. Occupancy locals and
     characters added at the site being left stay behind unless the line or the
     extract brings them. Interior ``same_site`` moves are a no-op.
+
+    ``narrator_keep`` (including an empty list) is the only travel set for a
+    narrator macro move. Session origin and player-line co-travel do not add
+    anyone. ``None`` keeps the analyst / slash / ensure rule.
     """
     previous = str(previous or "").strip()
     new_label = str(new_label or "").strip()
@@ -619,16 +643,22 @@ def sync_cast_on_player_site_change(
     if same_site(previous, new_label, index):
         return []
     ui = str(user_input or context.get("_turn_user_input") or "")
-    keep = build_travel_keep_names(
-        context,
-        new_label=new_label,
-        applied_ops=applied_ops,
-        user_input=ui,
-    )
-    left_by_line = _left_behind_names(ui, context)
-    elsewhere = _locations_elsewhere(
-        context, applied_ops, dest=new_label, index=index
-    )
+    narrator_owned = narrator_keep is not None
+    if narrator_owned:
+        keep = _narrator_company_keys(context, list(narrator_keep or []))
+        left_by_line: set[str] = set()
+        elsewhere: Dict[str, str] = {}
+    else:
+        keep = build_travel_keep_names(
+            context,
+            new_label=new_label,
+            applied_ops=applied_ops,
+            user_input=ui,
+        )
+        left_by_line = _left_behind_names(ui, context)
+        elsewhere = _locations_elsewhere(
+            context, applied_ops, dest=new_label, index=index
+        )
     from engine.context import get_active_character
 
     sm = context.get("state_manager")
@@ -652,13 +682,15 @@ def sync_cast_on_player_site_change(
                 previous,
                 index,
             )
-        elif low in keep:
+        elif low in keep or (
+            narrator_owned and str(key or "").strip().lower() in keep
+        ):
             if isinstance(row, dict):
                 _stamp_companion_location(
                     context, row, new_label, promote_session=True
                 )
             continue
-        elif origin == "session":
+        elif origin == "session" and not narrator_owned:
             if isinstance(row, dict):
                 _stamp_companion_location(context, row, new_label)
             continue
@@ -705,27 +737,9 @@ def drop_locals_before_site_transfer(
     user_input: str = "",
     narration: str = "",
 ) -> List[str]:
-    if not isinstance(context, dict) or not encounters_enabled(context):
-        return []
-    from engine.location import (
-        extract_explicit_location_label,
-        same_site,
-        should_skip_location_transfer,
-    )
-
-    label = extract_explicit_location_label(
-        f"{user_input or ''}\n{narration or ''}",
-        context,
-    )
-    if not label or should_skip_location_transfer(label, context):
-        return []
-    current = current_location_label(context)
-    if not current:
-        return []
-    index = _location_index(context)
-    if same_site(current, label, index):
-        return []
-    return drop_old_site_occupants(context, current)
+    """A player line does not drop locals. Scene commit does that."""
+    del context, user_input, narration
+    return []
 
 
 def _commit_arrival(
@@ -929,8 +943,8 @@ def pending_encounter_directive(context: Dict[str, Any]) -> str:
     place = str(pending.get("location") or "").strip()
     where = f" at {place}" if place else ""
     return (
-        f"ARRIVAL (already true): {who} is now present{where}. Open on the arrival "
-        "and give them a beat of presence. Do not bring in anyone else."
+        f"Arrival already underway: {who} is now present{where}. Open on their arrival "
+        "and give them a beat of presence, keeping off-scene cast out."
     )
 
 

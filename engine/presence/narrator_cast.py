@@ -28,6 +28,9 @@ def _mention_is_negated(token: str, blob: str) -> bool:
             rf"|no\s+{esc}"
             rf"|(?:leave|leaving|left)(?:\s+behind)?\s+{esc}"
             rf"|{esc}\s+stays?"
+            rf"|{esc}(?:\s+and\s+\w+){{0,3}}\s+stay(?:s|ed)?(?:\s+\w+){{0,4}}\s+(?:inside|in|back|behind|there|out|door)"
+            rf"|{esc}\s+(?:didn'?t|doesn'?t|won'?t|isn'?t)\s+(?:come|follow|here|coming)"
+            rf"|{esc}\s+is\s+still\s+(?:inside|in|there)"
             rf")\b",
             blob,
         )
@@ -199,121 +202,6 @@ def apply_narrator_present(
         else:
             dropped.append({"name": name, "flag": "entity_not_in_scene"})
     return {"spawned": spawned, "dropped": dropped, "already": already, "left": []}
-
-
-_PARTY_SPLIT_SIGNAL_RE = re.compile(
-    r"(?ix)\b(?:"
-    r"peels?\s+off|is\s+gone\s+from\s+this\s+scene|"
-    r"not\s+here\s+anymore|(?:leaves?|left)\s+(?:the\s+)?(?:scene|party)|"
-    r"stays?\s+with\s+me"
-    r")\b"
-)
-
-
-def party_split_signaled(text: str) -> bool:
-    """True when the player line frames a same-site cast split (someone leaves)."""
-    return bool(_PARTY_SPLIT_SIGNAL_RE.search(str(text or "")))
-
-
-def roster_names_marked_leaving(
-    context: Dict[str, Any],
-    text: str,
-) -> List[str]:
-    """Roster display names the player framed as leaving this scene."""
-    if not isinstance(context, dict):
-        return []
-    blob = str(text or "")
-    if not blob.strip():
-        return []
-    sm = context.get("state_manager")
-    chars = getattr(sm, "characters", None) or {}
-    if not isinstance(chars, dict) or not chars:
-        chars = {
-            str(row.get("character_id") or row.get("name") or i): row
-            for i, row in enumerate(context.get("characters") or [])
-            if isinstance(row, dict)
-        }
-    player = str(context.get("user_character") or "").strip().lower()
-    found: List[str] = []
-    claimed: set[str] = set()
-    candidates: List[str] = []
-    for key, data in chars.items():
-        if not isinstance(data, dict):
-            continue
-        name = str(data.get("name") or "").strip()
-        if not name:
-            continue
-        low = name.lower()
-        key_low = str(key or "").strip().lower()
-        if player and (low == player or key_low == player):
-            continue
-        candidates.append(name)
-    candidates.sort(key=len, reverse=True)
-    for name in candidates:
-        low = name.lower()
-        if low in claimed:
-            continue
-        esc = re.escape(name)
-        parts = name.split()
-        first = parts[0] if parts else ""
-        # Name must be the grammatical subject of the leave clause. A loose
-        # window before "not here anymore" false-positives "Kim stays with me".
-        if re.search(rf"(?ix)\b{esc}\s+stays?\b", blob):
-            continue
-        patterns = [
-            rf"(?ix)\b{esc}\s+(?:peels?\s+off|leaves?|left)\b",
-            rf"(?ix)\b{esc}\s+is\s+gone(?:\s+from\s+this\s+scene)?\b",
-            rf"(?ix)\b{esc}\s+is\s+not\s+here(?:\s+anymore)?\b",
-            rf"(?ix)\b(?:without|no)\s+{esc}\b",
-        ]
-        if first and len(first) >= 3:
-            fesc = re.escape(first)
-            if re.search(rf"(?ix)\b{fesc}\s+stays?\b", blob):
-                continue
-            patterns.extend(
-                [
-                    rf"(?ix)\b{fesc}\s+(?:peels?\s+off|leaves?|left)\b",
-                    rf"(?ix)\b{fesc}\s+is\s+gone(?:\s+from\s+this\s+scene)?\b",
-                    rf"(?ix)\b{fesc}\s+is\s+not\s+here(?:\s+anymore)?\b",
-                ]
-            )
-        if any(re.search(pat, blob) for pat in patterns):
-            found.append(name)
-            claimed.add(low)
-    return found
-
-
-def remain_names_from_player_split(
-    context: Dict[str, Any],
-    text: str,
-) -> List[str] | None:
-    """Who stays when the player signals a party split without narrator ``<present>``.
-
-    Returns ``None`` when the line is not a split, or no leaver can be resolved
-    (so we do not wipe the cast on a false positive).
-    """
-    if not isinstance(context, dict) or not party_split_signaled(text):
-        return None
-    leavers = roster_names_marked_leaving(context, text)
-    if not leavers:
-        return None
-    from engine.context import is_session_player
-
-    leave_keys = {
-        (resolve_world_entity_key(name, context) or name).lower() for name in leavers
-    }
-    remain: List[str] = []
-    for row in context.get("characters") or []:
-        if not isinstance(row, dict) or is_session_player(row, context):
-            continue
-        shown = str(row.get("name") or "").strip()
-        if not shown:
-            continue
-        key = (resolve_world_entity_key(shown, context) or shown).lower()
-        if key in leave_keys:
-            continue
-        remain.append(shown)
-    return remain
 
 
 def apply_narrator_remain(

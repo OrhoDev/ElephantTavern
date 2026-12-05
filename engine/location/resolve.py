@@ -1,4 +1,4 @@
-"""Single turn-level scene move resolution (narrator, analyst, closed-form travel)."""
+"""Single turn-level scene move resolution (narrator tag, then analyst stamp)."""
 
 from __future__ import annotations
 
@@ -6,9 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from engine.location.travel import (
     player_location_extract_is_actionable,
-    same_location_label,
     should_skip_location_transfer,
-    turn_establishes_place,
 )
 
 
@@ -45,38 +43,19 @@ def _canonical_narrator_label(label: str, context: dict) -> str:
     return new_scene
 
 
-def _propose_player_travel(
-    context: dict,
-    *,
-    user_input: str,
-    narration: str,
-) -> Optional[Dict[str, Any]]:
-    from engine.session_locks import is_location_locked
-
-    if is_location_locked(context):
-        return None
-    label = turn_establishes_place(str(user_input or ""), context)
-    if not label:
-        return None
-    return {"label": label, "source": "player_travel"}
-
-
 def _propose_narrator_scene(
     context: dict,
     narrator_label: str,
     *,
     user_input: str = "",
 ) -> Optional[Dict[str, Any]]:
+    del user_input
     from engine.session_locks import is_location_locked
 
     if is_location_locked(context):
         return None
     target = _canonical_narrator_label(narrator_label, context)
     if not target or should_skip_location_transfer(target, context):
-        return None
-    user = str(user_input or context.get("_turn_user_input") or "")
-    established = turn_establishes_place(user, context)
-    if not established or not same_location_label(established, target):
         return None
     return {"label": target, "source": "narrator_scene_update"}
 
@@ -107,13 +86,12 @@ def resolve_turn_scene_move(
     narrator_label: str = "",
     analyst_player_label: str = "",
     include_safety_net: bool = False,
-    allow_travel_regex: bool = False,
 ) -> Dict[str, Any]:
     """Collect ordered proposals and pick one winner (no commit).
 
-    Player-line travel regex is a closed-form fallback after an analyst error
-    or a stage that never ran. Narrator ``scene_update`` and analyst
-    ``location.current`` stay ahead of it. Outdoor prose is not a location.
+    A narrator label and an analyst ``location.current`` that matches a scene
+    already committed this turn are the only proposals. A player line does
+    not open a place.
     """
     del include_safety_net, narration
     out: Dict[str, Any] = {"proposals": [], "winner": None, "skipped_commit": None}
@@ -133,12 +111,6 @@ def resolve_turn_scene_move(
             turn_text=str(user_input or ""),
         ),
     ]
-    if allow_travel_regex:
-        builders.append(
-            lambda: _propose_player_travel(
-                context, user_input=user_input, narration=""
-            )
-        )
 
     proposals: List[Dict[str, Any]] = []
     winner: Optional[Dict[str, Any]] = None
@@ -223,7 +195,6 @@ def ensure_scene_commit_after_analyst(
     narration: str = "",
     extractions: Any = None,
     diagnostics: Optional[dict] = None,
-    allow_travel_regex: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Gap-fill scene commit after analyst when ESE follow did not already move.
 
@@ -252,7 +223,6 @@ def ensure_scene_commit_after_analyst(
         user_input=str(user_input or ""),
         narration=str(narration or ""),
         analyst_player_label=analyst_loc,
-        allow_travel_regex=allow_travel_regex,
     )
     move = apply_resolved_turn_scene_move(
         context,
@@ -274,34 +244,22 @@ def close_pending_soft_travel_on_request_path(
     narration: str = "",
     diagnostics: Optional[dict] = None,
 ) -> Dict[str, Any]:
-    """Commit a named soft cue on the HTTP request path when narrator omitted the tag.
+    """A missing narrator tag leaves the place as it was.
 
-    Used while the analyst is deferred so HUD / cast / ``scene_move`` do not lag
-    a background hop behind arrival prose. No-op when the narrator already
-    committed, when no soft cue is pending, or when the live scene already
-    matches the cue.
+    Kept so the request path still has a single tail call. It does not write
+    ``scene`` from a player line.
     """
-    out: Dict[str, Any] = {
+    del user_input, narration, diagnostics
+    if isinstance(context, dict):
+        context.pop("_soft_travel_label", None)
+        context.pop("_pending_site_cue", None)
+        context.pop("_vague_site_move_cued", None)
+        context.pop("_exterior_leave_cued", None)
+    return {
         "scene_move": None,
         "soft_travel_finalize": None,
         "path": "noop",
     }
-    if not isinstance(context, dict):
-        return out
-    soft = str(context.get("_soft_travel_label") or "").strip()
-    if not soft:
-        return out
-    if scene_committed_this_turn(context):
-        return out
-    if same_location_label(context.get("scene"), soft):
-        return out
-    return resolve_scene_after_analyst(
-        context,
-        user_input=str(user_input or ""),
-        narration=str(narration or ""),
-        extractions=[],
-        diagnostics=diagnostics,
-    )
 
 
 def resolve_scene_after_analyst(
@@ -312,24 +270,16 @@ def resolve_scene_after_analyst(
     extractions: Any = None,
     diagnostics: Optional[dict] = None,
     analyst_failed: bool = False,
-    allow_travel_regex: bool = False,
 ) -> Dict[str, Any]:
-    """Single post-analyst scene/travel tail for sync and deferred workers.
+    """Post-analyst scene tail. A missing narrator tag does not move the place.
 
-    Decision tree (identical for both call sites):
-
-    1. Committed ``location.current`` extraction → drop soft label, ensure scene.
-    2. Otherwise try ``finalize_soft_travel_as_durable`` (pending soft HUD travel).
-    3. If soft finalize did nothing and the scene is still uncommitted → ensure scene.
-
-    ``analyst_failed`` is retained for callers/diagnostics; soft-then-ensure is the
-    same whether the analyst errored or merely omitted a location extract.
+    A committed ``location.current`` extraction may stamp a place this turn
+    already stored. It does not open a place from the player line.
     """
-    del analyst_failed  # same soft-then-ensure path either way; kept for API clarity
+    del analyst_failed
     from engine.location.travel import (
         attach_scene_move_diagnostics,
         extractions_committed_location,
-        finalize_soft_travel_as_durable,
     )
 
     out: Dict[str, Any] = {
@@ -348,55 +298,17 @@ def resolve_scene_after_analyst(
             narration=str(narration or ""),
             extractions=extractions,
             diagnostics=diag,
-            allow_travel_regex=allow_travel_regex,
         )
-        # ESE follow may have committed without diagnostics; mirror receipt.
         attach_scene_move_diagnostics(context, diag)
         return move
 
     if extractions_committed_location(extractions):
-        # ESE may already have followed; if not, resolve+apply — never stamp-only.
         context.pop("_soft_travel_label", None)
+        context.pop("_pending_site_cue", None)
         move = _ensure()
         out["scene_move"] = move
         out["path"] = "committed_location"
         return out
-
-    soft_fin = finalize_soft_travel_as_durable(context, diagnostics=diag)
-    if soft_fin:
-        soft_meta = {
-            "label": soft_fin.get("label"),
-            "source": "soft_travel_finalize",
-            "stamp_only": True,
-        }
-        if diag is not None:
-            diag["soft_travel_finalize"] = soft_meta
-        out["soft_travel_finalize"] = soft_meta
-        out["path"] = "soft_travel_finalize"
-        return out
-
-    # Narrator omitted <scene_update> for a named soft cue: commit + occupancy
-    # so authored locals (and player-named cast) still arrive this beat.
-    soft = str(context.get("_soft_travel_label") or "").strip()
-    if (
-        soft
-        and not scene_committed_this_turn(context)
-        and not same_location_label(context.get("scene"), soft)
-    ):
-        from engine.presence.boundary import commit_scene_with_side_effects
-
-        move = commit_scene_with_side_effects(
-            context,
-            soft,
-            source="soft_travel_commit",
-            diagnostics=diag,
-        )
-        if move and not move.get("skipped"):
-            context.pop("_soft_travel_label", None)
-            context.pop("_pending_site_cue", None)
-            out["scene_move"] = move
-            out["path"] = "soft_travel_commit"
-            return out
 
     if not scene_committed_this_turn(context):
         move = _ensure()
@@ -410,7 +322,6 @@ def sync_turn_scene_from_resolve(
     *,
     analyst_player_label: str = "",
     include_safety_net: bool = False,
-    allow_travel_regex: bool = False,
     system_location_event: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Test/tooling wrapper around ``ensure_scene_commit_after_analyst``.
@@ -452,7 +363,6 @@ def sync_turn_scene_from_resolve(
         narration=narration,
         extractions=extractions,
         diagnostics=diag,
-        allow_travel_regex=allow_travel_regex,
     )
     if move and not move.get("skipped") and system_location_event:
         from engine.presence.preflight import apply_location_move_to_turn

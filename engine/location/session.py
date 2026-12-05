@@ -71,7 +71,7 @@ _ABSTRACT_SITE_NOUNS = frozenset({
     "earnestness", "character", "secret", "secrets", "trouble", "pain",
     "sorrow", "grief", "joy", "rage", "fury", "defiance", "denial",
     "little", "bit", "lot", "while", "enough",
-    # Metaphor / situation NPs — not places ("Scott's mess together").
+    # Metaphor / situation NPs — not places ("Mira's mess together").
     "mess", "together", "deal", "situation", "threat", "joke", "song",
     "thing", "stuff", "night", "hostage", "setlist", "problem", "chaos",
     "drama", "story", "life", "past", "future", "truth", "lie", "lies",
@@ -330,6 +330,11 @@ def register_session_location(
     name = _normalize_travel_label(label)
     if not name or not is_location_value_sane(name):
         return None
+    from engine.location.travel import authored_or_current_for_minor
+
+    folded = authored_or_current_for_minor(name, context)
+    if folded:
+        name = folded
     if len(name.split()) > 8:
         return None
     key = loose_location_key(name)

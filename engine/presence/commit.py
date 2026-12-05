@@ -15,6 +15,11 @@ from engine.presence.occupancy import (
 # just-attached named roster person is not treated as a left-behind spawn.
 _PENDING_NAMED_CAST_ON_PLACE = "_pending_named_cast_on_place"
 
+# Set by resolve_and_apply_narrator_scene for the duration of one scene_update.
+# A list, including an empty one, is the only travel company for that narrator
+# move. Absent means analyst, slash, and ensure keep the session-companion rule.
+NARRATOR_TRAVEL_COMPANY = "_narrator_travel_company"
+
 
 def run_named_cast_attach(
     context: Dict[str, Any],
@@ -67,10 +72,18 @@ def after_scene_commit(
     (``_ese_apply_depth > 0``) sync is deferred, so named attach is deferred
     too — otherwise a just-spawned destination arrival is dropped as a
     left-behind ``spawn`` from the old site.
+
+    A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps only that
+    list (empty means the player alone) and does not reattach player-line names.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
     ese_depth = int(context.get("_ese_apply_depth") or 0)
+    src = str(source or "").strip()
+    narrator_keep = None
+    if src == "narrator" and NARRATOR_TRAVEL_COMPANY in context:
+        raw_keep = context.get(NARRATOR_TRAVEL_COMPANY)
+        narrator_keep = list(raw_keep) if isinstance(raw_keep, list) else []
     if prev:
         departed = drop_old_site_occupants(
             context,
@@ -86,6 +99,7 @@ def after_scene_commit(
                 new_label=str(context.get("scene") or "").strip(),
                 applied_ops=None,
                 user_input=str(context.get("_turn_user_input") or ""),
+                narrator_keep=narrator_keep,
             )
             if left:
                 out["cast_left_behind"] = left
@@ -100,12 +114,12 @@ def after_scene_commit(
     except Exception as exc:
         outcome = {"applied": False, "reason": "error", "detail": str(exc)}
     out["encounter"] = outcome
-    # Any place commit (narrator / slash / ensure / travel) attaches roster
-    # people the player already named — same contract as narrator scene_update.
-    if ese_depth > 0:
+    # Slash / ensure / analyst attaches roster people the player already named.
+    # A narrator move's company is the present list only.
+    if narrator_keep is None and ese_depth > 0:
         context[_PENDING_NAMED_CAST_ON_PLACE] = True
         out["named_cast_deferred"] = True
-    else:
+    elif narrator_keep is None:
         try:
             attached = run_named_cast_attach(context)
             if (

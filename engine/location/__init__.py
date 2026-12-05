@@ -1,4 +1,4 @@
-"""Public location API (scene tree, travel extraction, commits)."""
+"""Public location API (scene tree and commits)."""
 
 from engine.location.display import (
     build_session_snapshot_text,
@@ -30,17 +30,11 @@ from engine.location.resolve import (
 )
 from engine.location.travel import (
     analyst_location_corroborated,
-    apply_explicit_location_move,
     commit_scene_move,
-    cue_player_site_relocation,
     extractions_committed_location,
-    extract_explicit_location_label,
-    finalize_soft_travel_as_durable,
     player_location_extract_is_actionable,
     same_location_label,
     should_skip_location_transfer,
-    turn_establishes_place,
-    turn_supports_analyst_location,
 )
 from engine.location.tree import (
     belongs_at_site,
@@ -55,7 +49,6 @@ from engine.location.tree import (
 __all__ = [
     "apply_resolved_turn_scene_move",
     "analyst_location_corroborated",
-    "apply_explicit_location_move",
     "belongs_at_site",
     "build_location_index",
     "build_roster_location_map",
@@ -63,11 +56,8 @@ __all__ = [
     "collect_scene_character_locations",
     "commit_scene_move",
     "close_pending_soft_travel_on_request_path",
-    "cue_player_site_relocation",
     "extractions_committed_location",
     "ensure_scene_commit_after_analyst",
-    "extract_explicit_location_label",
-    "finalize_soft_travel_as_durable",
     "resolve_scene_after_analyst",
     "format_location_display",
     "is_named_site_cue",
@@ -90,6 +80,4 @@ __all__ = [
     "scene_display_from_context",
     "should_skip_location_transfer",
     "site_key",
-    "turn_establishes_place",
-    "turn_supports_analyst_location",
 ]
