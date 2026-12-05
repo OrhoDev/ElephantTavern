@@ -54,6 +54,7 @@ def _narration(
     speaker: str = "Mira Ashford",
     line: str = "Hold the line.",
     scene_update: str = "",
+    present: str = "",
 ) -> str:
     pad = (
         " The ash drifts across the stone threshold while the lanterns hum steadily "
@@ -63,6 +64,9 @@ def _narration(
     site = str(scene_update or "").strip()
     if site:
         body = f"{body}\n<scene_update>{site}</scene_update>"
+    who = str(present or "").strip()
+    if who:
+        body = f"{body}\n<present>{who}</present>"
     return body
 
 
@@ -145,9 +149,11 @@ async def _turn(
     intent_json: Optional[str] = None,
     captured: Optional[Dict[str, str]] = None,
     scene_update: str = "",
+    present: str = "",
 ) -> Tuple[Optional[Dict[str, Any]], Dict[str, Any], List[str]]:
     import engine.llm_router as llm_router_mod
     import engine.pipeline as pipeline_mod
+    import engine.pipeline.turn_post_sync as post_sync_mod
     from engine.context import build_decision_prompt, build_prompt, commit_pending_turn_to_history
     from engine.pipeline import TurnPipeline
 
@@ -156,7 +162,11 @@ async def _turn(
     bag = captured if captured is not None else {}
     intent_blob = intent_json or json.dumps({"environment_event": ""})
     narr_blob = _narration(
-        narration, speaker=speaker, line=line, scene_update=scene_update
+        narration,
+        speaker=speaker,
+        line=line,
+        scene_update=scene_update,
+        present=present,
     )
 
     def spy_build_prompt(context, user_input, npc_decisions="", tier="tier3"):
@@ -194,6 +204,10 @@ async def _turn(
         patch.object(pipeline_mod, "llm_ask", side_effect=fake_llm_ask),
         patch.object(pipeline_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
         patch.object(pipeline_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
+        patch.object(llm_router_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
+        patch.object(llm_router_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
+        patch.object(post_sync_mod, "make_analyst_ask_fns", return_value=fake_analyst_ask),
+        patch.object(post_sync_mod, "make_classifier_ask_fns", return_value=fake_classifier_ask),
         patch.object(llm_router_mod, "ask_sync", side_effect=fake_ask_sync),
     ):
         pipe = TurnPipeline(user_input, ctx, defer_analyst=False)
@@ -272,6 +286,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         speaker="Mira Ashford",
         line="Keep your chit visible.",
         scene_update="Ember Market",
+        present="Mira Ashford",
         analyst_json=_changes(
             {
                 "type": "attribute",
@@ -300,8 +315,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         f"encounter={enc}",
     )
 
-    # 5. Kinetic first strike — combat DPR before analyst flag, skip intent (1 NPC).
-    mira_hp_before = _hp(ctx, "Mira Ashford")
+    # 5. A punch stays social at DPR. The analyst may still propose the fight.
     _, diag, tasks = _run(
         ctx,
         "*I punch Mira.*",
@@ -328,12 +342,10 @@ def _run_long_sim_impl() -> List[BeatResult]:
         captured=captured,
     )
     rec(
-        "t05_kinetic_combat_dpr",
-        (diag.get("dpr") or {}).get("mode") == "combat"
-        and (diag.get("dpr") or {}).get("kinetic_input") is True
-        and "intent" not in tasks
-        and ctx.get("combat_active") is False
-        and _hp(ctx, "Mira Ashford") < mira_hp_before,
+        "t05_punch_stays_social",
+        (diag.get("dpr") or {}).get("mode") == "social"
+        and (diag.get("dpr") or {}).get("combat_active") is False
+        and "intent" not in tasks,
         f"dpr={diag.get('dpr')} tasks={tasks} hp={_hp(ctx, 'Mira Ashford')} combat={ctx.get('combat_active')}",
     )
 
@@ -474,6 +486,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         and (
             "PRESENT BUT DEFEATED" in (captured.get("narrator") or "")
             or "Defeated/incapacitated" in (captured.get("narrator") or "")
+            or "Incapacitated (present, unable to act or speak)" in (captured.get("narrator") or "")
         ),
         f"dialogue_panels={dialogue_panels} structured={diag.get('narration_structured')} "
         f"present_line={'PRESENT BUT DEFEATED' in (captured.get('narrator') or '') or 'Defeated/incapacitated' in (captured.get('narrator') or '')}",
@@ -640,6 +653,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
             "Defeated/incapacitated" in narr
             or "PRESENT BUT DEFEATED" in narr
             or "DEFEATED" in narr
+            or "Incapacitated (present, unable to act or speak)" in narr
         )
         and "<combat_status>" not in narr
         and "intent" not in tasks,
@@ -667,10 +681,11 @@ def _run_long_sim_impl() -> List[BeatResult]:
         captured=captured,
     )
     allowed = ""
-    if "ALLOWED TO ACT/SPEAK:" in (captured.get("narrator") or ""):
-        allowed = (captured.get("narrator") or "").split("ALLOWED TO ACT/SPEAK:")[1].split("\n")[0]
-    elif "SCENE ROSTER" in (captured.get("narrator") or ""):
-        allowed = (captured.get("narrator") or "").split("SCENE ROSTER")[1].split("\n")[0]
+    narr_prompt = captured.get("narrator") or ""
+    for marker in ("Active cast:", "Scene cast:", "ALLOWED TO ACT/SPEAK:", "SCENE ROSTER"):
+        if marker in narr_prompt:
+            allowed = narr_prompt.split(marker, 1)[1].split("\n")[0]
+            break
     rec(
         "t18_mira_recovered_can_act",
         not is_defeated(mira)
@@ -680,7 +695,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
         f"defeated={is_defeated(mira)} hp={_hp(ctx, 'Mira Ashford')} roster_line={allowed[:160]!r}",
     )
 
-    # 19. Referee path on a kinetic line with remaining NPCs (Ren + Mira).
+    # 19. A shove does not flip DPR by itself. The referee stays narrator-enforced.
     _, diag, tasks = _run(
         ctx,
         "*I shove Ren aside as Kesh's men shout from the fog.*",
@@ -691,13 +706,8 @@ def _run_long_sim_impl() -> List[BeatResult]:
         captured=captured,
     )
     rec(
-        "t19_kinetic_referee_or_rules_gate",
-        (diag.get("dpr") or {}).get("mode") == "combat"
-        and (
-            "referee" in tasks
-            or str((diag.get("referee_skip") or {}).get("reason") or "")
-            in ("dpr_social_mode", "no_rules_defined", "rules_present", "hard_rule_triggered", "narrator_enforced")
-        ),
+        "t19_shove_referee_stays_narrator",
+        str((diag.get("referee_skip") or {}).get("reason") or "") == "narrator_enforced",
         f"tasks={tasks} referee_skip={diag.get('referee_skip')} dpr={diag.get('dpr')}",
     )
 
@@ -705,7 +715,7 @@ def _run_long_sim_impl() -> List[BeatResult]:
     hp_before = _hp(ctx, "Ren Carver")
     _, diag, tasks = _run(
         ctx,
-        "I watch Ren's crate.",
+        "*I punch the crate beside Ren.*",
         narration="Ren rights the crate and does not look at Mira.",
         speaker="Ren Carver",
         line="Leave it.",

@@ -94,7 +94,7 @@ def main() -> int:
         "mode": "api",
         "characters": cast,
         "user_character": "scott_pilgrim",
-        "persona_id": "scott_pilgrim",
+        "persona_id": "jack_doyle",
         "scene": "Scott and Wallace's Apartment",
         "session_label": "Scott social playtest",
         "play_profile": "simulation",
