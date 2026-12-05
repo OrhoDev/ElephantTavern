@@ -1,7 +1,7 @@
 {
   "world_name": "Standalone",
-  "system_directive": "Standalone characters not bound to a specific world.",
-  "narrator_style": "Clear, adaptable narrator.",
+  "system_directive": "Grounded, character-focused storytelling for standalone scenes.",
+  "narrator_style": "Clear, adaptable prose that lets each character's own voice carry the scene.",
   "mechanics": false,
   "lore": false,
   "forbidden_words": [],
