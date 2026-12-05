@@ -117,8 +117,8 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/damage <amount> "<Character>"` | Subtract HP (amount first, then name) |
 | `/heal <amount> "<Character>"` | Restore HP |
-| `/stat ce <+/-amount> "<Character>"` | Adjust CE (`/stat ce +5 Maki`) |
-| `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Maki`) |
+| `/stat ce <+/-amount> "<Character>"` | Adjust CE (`/stat ce +5 Kesh`) |
+| `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Kesh`) |
 | `/dead "<Character>"` | Drop to 0 HP and remove from the scene |
 
 **Scene & timing:**
@@ -128,7 +128,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/location "<Place name>"` | Set the **scene** label (aliases `/scene`, `/loc`). This is the shared place, not one person's spot |
 | `/place "<Character>" <place>` | Set that character's place only (`location.current`). The scene label stays |
 | `/mood "<Character>" <label>` | Set mood. Sandbox labels; a phrase that contains a known label folds to it (`quietly furious` → `furious`). Other text is stored as typed |
-| `/rel "<Subject>" "<Object>" <predicate> [memo]` | Record a stance. Valence stays neutral. Anything after the predicate is an optional memo (`/rel "Kim" "Mira" trusts shared the stall`) |
+| `/rel "<Subject>" "<Object>" <predicate> [memo]` | Record a stance. Valence stays neutral. Anything after the predicate is an optional memo (`/rel "Ren" "Mira" trusts shared the stall`) |
 | `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
 | `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
 | `/lock time` or `/lock location` | Pin the clock or scene against automatic narration/analyst updates |
@@ -149,7 +149,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/save` | Force-save the current session (happens automatically each turn) |
 | `/help` | Show all available commands and their syntax |
 
-**OOC / force instruction:** Mix with your action, e.g. `*I wait.* (OOC: Don't give Ramona a reply this turn)`, or send `/ooc …` alone. The note is injected as a hard player directive for that turn only and is not stored as in-character memory.
+**OOC / force instruction:** Mix with your action, e.g. `*I wait.* (OOC: Don't give Sera a reply this turn)`, or send `/ooc …` alone. The note is injected as a hard player directive for that turn only and is not stored as in-character memory.
 
 ---
 
@@ -192,12 +192,12 @@ The narrator can describe the wrong place, cast, clock, mood, or stance. The sen
 | What looks wrong | What writes the truth |
 |------------------|------------------------|
 | Scene name | `/location Market square` (also `/scene`, `/loc`) |
-| One character's place | `/place "Kim Pine" back room` |
+| One character's place | `/place "Ren Carver" back room` |
 | Who is here | `/spawn "Name"` brings them in. `/remove "Name"` takes them out of the scene |
 | Clock | `/time 14:30`, `/pass 8h`, or **Advance phase** beside the time lock |
 | HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
-| Mood | `/mood "Kim Pine" annoyed` |
-| How someone stands toward someone else | `/rel "Kim Pine" "Mira" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
+| Mood | `/mood "Ren Carver" annoyed` |
+| How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
 | Combat flag | `/combat on` or `/combat off` |
 | The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write mood, place, stance, cast, clock, and vitals directly |
 

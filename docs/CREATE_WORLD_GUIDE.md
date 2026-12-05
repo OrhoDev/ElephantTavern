@@ -42,8 +42,6 @@ In-app: Studio **?** opens a guided tour.
     - [Hard rules (referee)](#hard-rules-referee)
     - [Structured locations](#structured-locations-locationsjson)
     - [Starting scenarios](#starting-scenarios-scenariosjson)
-    - [`examples.json` (narrator style samples)](#examplesjson-narrator-style-samples)
-    - [`dialogue_exchanges.jsonl`](#dialogue_exchangesjsonl-one-line--one-json-object)
 13. [Step 8 - Load into ElephantTavern & playtest](#step-8--load-into-elephanttavern--playtest)
 14. [Data shapes (quick reference)](#data-shapes-quick-reference)
 15. [Studio vs JSON files](#studio-vs-json-files)
@@ -117,7 +115,7 @@ Do steps in this order so links never point at missing IDs:
 5. Create **characters** in the library.
 6. **Link** characters into the world cast.
 7. Grant techniques/items on each character.
-8. Optional: tracks, hard rules, `dialogue_exchanges.jsonl`, cover.
+8. Optional: tracks, hard rules, cover.
 9. **Deploy** from Home and playtest.
 
 ### Lazy JSON path (paste-first authors)
@@ -127,10 +125,10 @@ Most authoring happens **outside** the world form UI:
 1. **Library** — paste characters (`library/characters/<id>.json`), techniques, and items (Technique/Item library → JSON, or bulk import).
 2. **World shell** — create slug in Studio; paste `config.json` + `world.json` (Architect buttons or Simulation / Lore JSON).
 3. **Link** — world `config.techniques` / `config.items` lists + **Link library character** for cast; or paste keyed catalog JSON in world Techniques/Items (auto-import + link).
-4. **Optional layers** — `world_lore.json`, patches (Entity triggers, sparse technique/item overrides). (`examples.json` tier few-shots are retired.)
+4. **Optional layers** — `world_lore.json`, patches (Entity triggers, sparse technique/item overrides).
 5. **Persona** — library persona card + provision into world → edit mechanics patch.
 
-Copy the full wired example from `worlds/ashfall_crossing/` or re-seed with `python scripts/seed_ashfall_crossing.py`.
+Copy the wired example from `worlds/ashfall_crossing/`.
 
 ---
 
@@ -425,7 +423,6 @@ Copy the full character JSON into the world file and add `"is_override": true`. 
 | Cover | Studio or `worlds/<id>/cover/` |
 | BGM | `library/tracks/` + `config.tracks` ids |
 | Hard rules | `worlds/<id>/hard_rules.json` (Studio → Hard rules) or character Rules API |
-| Multi-character banter | `worlds/<id>/dialogue_exchanges.jsonl` |
 | Narrator voice | `config.json` `system_directive` / `narrator_style`; character `speech_style` + `mes_example` |
 | Per-world embeddings | `config.rag` (overrides Settings → Embeddings) |
 
@@ -497,18 +494,6 @@ Optional opening presets players can pick from when deploying a world.
 **Studio:** World editor → **Scenarios** panel. Fields: title, characters, location, first message (player panel), context (narrator oil). Character Studio has the same section without cast.
 
 **Deploy usage:** Scenario picker when presets exist. `first_message` → visible `world_intro`; `context` → sticky oil until the first history epoch compact. No pick keeps `world.json` `intro_message`.
-
-### `examples.json` (retired)
-
-Tier-keyed narrator few-shots are no longer read at runtime. See [`docs/whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md`](../whitepaper/NARRATION_STYLE_AND_MODEL_ROUTING.md).
-
-### `dialogue_exchanges.jsonl` (one line = one JSON object)
-
-```json
-{"id":"ex_001","world":"ashfall_crossing","participants":["ren_kade","mika_tanaka"],"participant_mode":"exact","state":"downtime","tier":"any","enabled":true,"lines":[{"speaker":"ren_kade","text":"Guild posted new tolls."},{"speaker":"mika_tanaka","text":"Posted or invented?"}],"directives":{"do_not_copy_verbatim":true}}
-```
-
-Used for **ensemble chemistry** when those characters share a scene - not the same as per-character `mes_example`.
 
 ---
 
@@ -708,32 +693,15 @@ Your `forbidden_words` in config are narrator **style bans**; hard rules are ref
 
 ---
 
-## Worked example: Scott Pilgrim (your data)
+## Worked example: Ashfall Crossing
 
-**Slug suggestion:** `scott_pilgrim` (folder `worlds/scott_pilgrim/`).
+The shipped demo is `worlds/ashfall_crossing/`. Copy that folder's shape when you want a second world.
 
-### Option A - All in Studio (recommended)
-
-1. **Studio → Worlds → New** - id `scott_pilgrim`, display name `Scott Pilgrim's Toronto` → Create.
-2. **Simulation** - paste narrator orders (`system_directive`); forbidden words (one per line); labels: Video Game Physics / Special Attack / Willpower.
-3. **Combat math** - HP / Willpower, bases 100; add tiers Basic Move, Tech Skill, Special Attack with your triggers and costs.
-4. **Lore retrieval** - leave defaults or tune budget.
-5. **Intro message** - paste your opening snow paragraph.
-6. **Mechanics** + **Lore** toggles on.
-7. **Lore sections** - click + Setting, + Factions, etc.; paste each blob from your lore JSON (`setting`, `physics_and_combat`, `subspace`, `factions`, `the_glow`, `items_and_inventory`).
-8. **Character schema** - `level` (number), `band_affiliation` (text), `rating` (text) → Save schema.
-9. **Save world** (top right).
-10. Techniques → library → link → characters → Deploy.
-
-### Option B - You already have two JSON files
-
-| File | Studio action |
-|------|----------------|
-| Config object | **Import JSON** → **Paste config.json** → **Load into form** → **Save world** |
-| Lore object | **Import JSON** → **Paste world.json** → **Load lore sections** → **Save world** (or **JSON** toggle for bulk lore-only save) |
-| `character_schema` object | **Paste config.json** converts object → rows on load; or add three schema rows manually |
-
-No file editor required.
+1. **Studio → Worlds → New** — id `ash_road`, display name `Ash Road` → Create.
+2. **Simulation** — paste narrator orders (`system_directive`). Leave mechanics and lore on.
+3. **Combat math** — HP / Stamina, bases 100. Link library techniques such as Ember Lance.
+4. **Lore sections** — setting, factions, and the places people actually work.
+5. **Save world**, link characters, then Deploy.
 
 ---
 

@@ -653,13 +653,7 @@ epoch compact. Legacy `scenario` fills both. World presets may also set
 ]
 ```
 
-### Narrator examples (`examples.json`) — **retired**
-
-Tier-keyed world few-shots are no longer used at runtime. Use world `system_directive` / `narrator_style` and per-character `speech_style` + `mes_example` instead. Historical samples: [`docs/whitepaper/retired-tier-narrator-examples.json`](whitepaper/retired-tier-narrator-examples.json).
-
-### Dialogue exchanges (`dialogue_exchanges.jsonl`)
-
-One JSON object per line for **ensemble chemistry** when listed participants share a scene. Distinct from per-character `mes_example`.
+Voice for a scene comes from the world `system_directive` and each card's `speech_style` plus `mes_example`. There is no world few-shot file and no ensemble exchange file.
 
 ---
 

@@ -117,14 +117,14 @@ same witness rule:
 `fuse_episodic_hits` keys on `(session_id, turn_number)`, not `events.id`, so a
 milestone BM25 hit and a sqlite-vec turn hit collapse to `source=fused`.
 `retrieve_witnessed_episodic` expands then re-filters on the turn row, so a
-milestone that lists Kim cannot leak a Scott-only turn. `search_session_turns`
+milestone that lists Ren cannot leak a Mira-only turn. `search_session_turns`
 replaces FTS snippets with that same turn quote. Turns with no `events` row are
 dropped from scene-gated recall: missing witness data is not public.
 
 Scene-public (`event_is_scene_public`) for omniscient Lane B: every witness must
 still be on stage (`witnesses ⊆ scene`). A beat stays public when the full scene
 was there (`scene ⊆ witnesses`), when it was a multi-person beat among people
-still present (cast may have grown — Jack+Kim plant survives Scott joining), or
+still present (cast may have grown — Jordan+Ren plant survives Mira joining), or
 when a solo witness is alone on stage. A solo aside while extras are present
 stays private; departed witnesses drop the row from shared Lane B (they still
 recall via `retrieve_witnessed_episodic`).

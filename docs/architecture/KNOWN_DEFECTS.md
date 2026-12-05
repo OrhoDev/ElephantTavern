@@ -56,7 +56,7 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   `/heal`, and only when the analyst did not already apply that vitals class.
   `<scene_update>` must resolve through the location index when one exists.
 - Occupancy `_encounter_last_location` is stamped on applied arrivals,
-  `no_authored_occupants`, and `same_site` — not when combat, kinetic DPR, or
+  `no_authored_occupants`, and `same_site` — not when combat DPR or
   cooldown blocked.
 - Player technique energy/cooldown is snapshotted before charge and restored on a
   later hard-rule block. A refused NPC technique drops `beat`.
@@ -300,8 +300,9 @@ string cannot reach a scoped write.
         return True, "dpr_social_mode"
 ```
 
-DPR classifies a turn as combat only on `combat_active` (analyst-set, lags one turn), a
-named technique, or kinetic prose. Repo tests codify the breadth of "social":
+DPR classifies a turn as combat only on `combat_active` (analyst-set, lags one turn)
+or a named technique. A punch in the player line stays social until that flag.
+Repo tests codify the breadth of "social":
 `"I could punch you if this keeps up."` and `'"I will punch you," I say, not moving.'`
 are both social.
 

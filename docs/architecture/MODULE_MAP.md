@@ -137,7 +137,7 @@ Do not merge these casually.
 |--------|------|--------|
 | Turn vitals / combat helpers | `engine/combat/` | e.g. `turn_vitals.py` |
 | Incapacitation / combat-state flags | `engine/combat_state/` | Including `incapacitation.py` |
-| DPR / kinetic coupling | `engine/pipeline/dpr.py` | Station inside turn pipeline |
+| DPR (combat_active or named technique) | `engine/pipeline/dpr.py` | Station inside turn pipeline |
 | Vitals apply | `engine/vitals_apply.py` | Root helper |
 
 ---

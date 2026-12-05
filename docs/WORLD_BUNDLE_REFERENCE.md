@@ -9,11 +9,9 @@
 
 | Source | Status |
 |--------|--------|
-| `worlds/ashfall_crossing/` | **Full reference pack**. Re-seed: `python scripts/seed_ashfall_crossing.py` |
-| `worlds/jjk/` | Referenced in older docs; **mostly removed**. |
-| `worlds/scott_pilgrims_precious_little_elephanttavern/` | Thin scaffold. |
-| `worlds/standalone/` | Minimal config + `_link` character stubs. |
-| `library/characters/*.json` | Real character cards. |
+| `worlds/ashfall_crossing/` | Shipped demo. Copy this folder. |
+| `worlds/standalone/` | Engine mode. `config.json` only. |
+| `library/characters/*.json` | The four Ashfall cards. |
 | `library/techniques.json` | Technique catalog shape. |
 
 **This document** is the structural quick reference. Copy shapes from Ashfall on disk, not from retired guides.
@@ -32,7 +30,6 @@ worlds/<world_slug>/
   nce_index.json       # COMPILED — do not hand-edit; regenerated on world save
   techniques.json      # optional per-world technique patches (by id)
   items.json           # optional per-world item patches
-  examples.json        # retired (ignored at runtime; see docs/whitepaper)
   characters/          # cast stubs or overrides (one file per id)
     <char_id>.json
   cover/               # optional cover image (Studio upload)
@@ -151,7 +148,7 @@ One **topic per key**. Values are **plain strings** (prose, bullets, numbered li
 
 Put **names players will type** (places, factions, proper nouns) inside section **text**, not only in the JSON key.
 
-For entity-specific triggers (`Todd Ingram`, `Ramona`), use `worlds/<id>/world_lore.json` or `lorebooks/*.json` with explicit `keys` arrays (lorebook format).
+For entity-specific triggers (`Vegan Hand`, `Sera`), use `worlds/<id>/world_lore.json` or `lorebooks/*.json` with explicit `keys` arrays (lorebook format).
 
 ---
 
@@ -161,7 +158,7 @@ Canonical **mind + template** for NPCs. Personas use `"type": "persona"`.
 
 ```json
 {
-  "name": "Maki Zenin",
+  "name": "Guild Officer Kesh",
   "type": "character",
   "portrait": "",
   "appearance": "Athletic build, dark green hair tied up. CE-infused glasses. Polearm or cursed tool visible.",
@@ -212,7 +209,7 @@ World-only override (delta), not a full re-author:
 
 ```json
 {
-  "_link": "jack_doyle",
+  "_link": "jordan_reed",
   "_patch": {
     "type": "persona",
     "persona_instance": true,
@@ -222,7 +219,7 @@ World-only override (delta), not a full re-author:
 }
 ```
 
-Mind stays in `library/characters/jack_doyle.json`; mechanics live in `_patch` only. **A world may hold any number of personas**, one file each.
+Mind stays in `library/characters/jordan_reed.json`; mechanics live in `_patch` only. **A world may hold any number of personas**, one file each.
 
 ---
 
@@ -265,8 +262,6 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 | `locations.json` | Structured spatial nodes (rooms, areas with parent map) for multi-room scenes |
 | `scenarios.json` | Opening presets; a picked scenario is the session starting message |
 | `hard_rules.json` | World-scoped referee constraints (`{ "hard_rules": [{ "id"?, "text" }] }`); synced to SQLite on save/load |
-| `examples.json` | **Retired** — ignored at runtime; see `docs/whitepaper/` |
-| `dialogue_exchanges.jsonl` | Multi-character style reference lines |
 | `world_lore.json` | Lorebook entries with explicit `keys` for NCE |
 | `lorebooks/*.json` | Per-character or topic lorebooks |
 | `cover/cover.webp` | Home / Studio shelf art |

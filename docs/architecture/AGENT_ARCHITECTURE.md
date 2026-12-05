@@ -254,8 +254,8 @@ The authoritative stage order is `TurnPipeline.run` in
    turn; Python does not own a Stay/Morning/Dream beat taxonomy).
 2. Ingest the player turn and compute the fast-path hint.
 3. Apply deterministic combat/technique preflight.
-4. Apply DPR (`combat_active`, named technique, or kinetic input) so occupancy
-   can treat a first-strike as combat without waiting for the analyst flag.
+4. Apply DPR (`combat_active` or a named technique). A punch in the player line
+   does not flip the mode. The analyst proposes `combat_state` after the scene.
 5. Run occupancy (`_stage_occupancy_encounter`): drop authored locals of the old
    site on a real site change, then inject new-site occupants unless `combat_active`
    or `_dpr_mode == combat`. Combat/cooldown paths still drop; they do not stamp last-seen.
@@ -266,8 +266,8 @@ The authoritative stage order is `TurnPipeline.run` in
    technique charge snapshots).
 9. Build the narrator prompt and request structured narration.
 10. Parse, repair, validate, and splice narration/dialogue panels.
-11. Run post-turn synchronization: Python combat vitals (HP/CE from DPR/kinetic/
-    technique/intent targets) when techniques are on, incapacitation sync, then
+11. Run post-turn synchronization: Python combat vitals (HP/CE from a named
+    technique or NPC intent) when techniques are on, incapacitation sync, then
     analyst setup. A narrated beat extracts (mood, inventory, card facts,
     location, itinerary, residual vitals) unless a slash command never narrated
     or the ledger is frozen. Speech-gear (`social_take_speech`) is opt-in via
@@ -446,11 +446,12 @@ condition — and Python decides whether that resolves against authored content:
   and `remove_status_from_character` (`engine/vitals_apply.py`), so a reported effect gets
   real ticks, blockers, and expiry. An unauthored effect is dropped rather than stored
   as a label with no mechanics. Soft `status.condition` uses the same catalog gate.
-- `location.current` is the exception for *trivial sites*: a diner, sidewalk,
-  or alley may be kept as a session-scoped node on `context["session_locations"]`
-  (`engine/location/session.py::register_session_location`). Travel language commits
-  only catalog/session nodes, allowlisted rooms/venues/dwellings, or a short
-  proper-noun site; clauses and atmosphere NPs do not become `scene`.
+- `location.current` may be an authored catalog name **or** a short everyday
+  establishment the catalog never listed (a named shop, a hospital) on
+  `context["session_locations"]`. A curb, sidewalk, alley, or street keeps the
+  authored place it names, or the current place when it names none. A player line
+  does not commit a place. A narrator tag, `/location`, or god mode does.
+  Clauses and atmosphere NPs do not become `scene`.
   `/location`, API session scene updates, and god-mode scene ops use
   `engine/presence/boundary.py::commit_scene_with_side_effects` (`commit_scene_move`
   then `apply_scene_side_effects`). That stamps the session player's
@@ -468,15 +469,16 @@ condition — and Python decides whether that resolves against authored content:
 
 ### Occupancy encounters
 
-Pre-narrator travel cues a named soft label (`_soft_travel_label`) and does not
-move the scene; narrator `<scene_update>` is the preferred place authority.
-When the narrator omits that tag for a pending named soft cue, post-sync closes
-the place on the **request path** via `close_pending_soft_travel_on_request_path`
-(`soft_travel_commit` + occupancy) so HUD/cast/receipts do not wait for the
-deferred analyst. The deferred worker still owns durable extract follow-up and
-skips a second commit when `scene_committed_this_turn` is already set. Same-site
-exit prose does not despawn, and a player-exit verb does not wipe the cast.
-Occupancy drops non-travelers only after a committed site change. Arrivals spawn
+A player line does not cue a place. Narrator `<scene_update>` is the place
+authority. The curb, sidewalk, alley, and street of a place keep that place's
+name. A different establishment is a new site, and an authored catalog name wins
+over a minted one. A habitable room tag commits without a player-line cue.
+People who stayed inside are not company when the site actually changes.
+When the narrator omits `<scene_update>`, the place stays. No `<present>` tags
+leaves the company unchanged. Tags while the place stays are who remains.
+Omitting the tags on a real site change leaves the player alone. A player-exit
+phrase does not wipe the cast. Occupancy drops non-travelers only after a
+committed site change. Arrivals spawn
 only from an analyst `location.current` of the live scene. Phrase time skips and
 verb-list item mints do not write facts; a numeric or counted clock, and a
 handed/picked-up object, are fallbacks only after an analyst error or a stage
@@ -501,7 +503,7 @@ wins when capped). Live `location.current` from analyst/memory marks belonging
 for chance/priority when off the scene roster. Rolls are keyed per regenerate
 draft take (`_regen_nonce` / draft index), not only per turn.
 
-On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line or this-turn extract explicitly brings them (`with X`, `bring X`, `I and X`, extract `location.current` to the destination, `spawn_entity` this turn). Session-origin companions (deploy/start cast, or someone already promoted after being brought) travel. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` does not summon an authored local of a *different* macro site unless the player named them this turn. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Their pocket and unlocks are kept on `context["carried_sheets"]`; pools, cooldowns, statuses, and conditions recover over five turns away, and a God-mode write replaces that sheet. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
+On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line or this-turn extract explicitly brings them (`with X`, `bring X`, `I and X`, extract `location.current` to the destination, `spawn_entity` this turn). Session-origin companions (deploy/start cast, or someone already promoted after being brought) travel, except on a narrator `<scene_update>` that changes the macro site: the `<present>` names are the only company who move, and no `<present>` tags means only the player moves. That commit does not reattach people named only in the player line. Analyst, `/location`, and ensure commits keep the session-companion rule. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` does not summon an authored local of a *different* macro site unless the player named them this turn. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Their pocket and unlocks are kept on `context["carried_sheets"]`; pools, cooldowns, statuses, and conditions recover over five turns away, and a God-mode write replaces that sheet. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
 new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
 the arrival it has already been given. Nobody is invented: with no authored
@@ -574,8 +576,9 @@ Logs keep `prompt_blocks`, which do not include those secret tags.
 Older client turns strip full `diagnostics` and keep a slim `state_proof`
 (committed extractions plus explicit time skip and `scene_move`) for the turn
 receipt UI. Place changes publish only through `commit_scene_move` →
-`diagnostics.scene_move` (with a slim `explicit_location_move` alias); cues and
-`location_resolve` stay audit-only.
+`diagnostics.scene_move` (with a slim `explicit_location_move` alias). The next
+turn clears that receipt before play, so a quiet beat does not republish it.
+Cues and `location_resolve` stay audit-only.
 `engine/systems_view.py` projects stage/take/firewall/occupancy for the You
 and Logs wings. That projection never includes secret bodies.
 A later write that omits visibility keeps the stored audience. Setting
