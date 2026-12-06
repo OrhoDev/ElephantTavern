@@ -27,11 +27,9 @@ def ingest_player_turn(user_input: str) -> Dict[str, str]:
 
 
 def ingest_narrator_turn(narration: str) -> Dict[str, str]:
-    """Tag narrator output for role-structured history."""
-    from engine.narration_prose_lint import lint_narrator_prose
-
-    cleaned, _diag = lint_narrator_prose(str(narration or "").strip())
-    return {"role": ROLE_NARRATOR, "content": cleaned}
+    """Tag narrator output for role-structured history, as the model wrote it."""
+    text = str(narration or "").strip()
+    return {"role": ROLE_NARRATOR, "content": text}
 
 
 def _coerce_role(entry: HistoryEntry, index: int) -> str:

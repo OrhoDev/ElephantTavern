@@ -144,13 +144,43 @@ def test_output_contract_sample_survives_light_compile():
     assert "<Lane Ash>Spoken line here.</Lane Ash>" in block
 
 
+PLACES = [
+    {"name": "Crossing Gate"},
+    {"name": "Ember Market"},
+    {"name": "North Corner (Ember Market)", "parent": "Ember Market"},
+    {"name": "Caldera Rim"},
+    {"name": "Cinder Chapel"},
+]
+
+
 def test_output_contract_requires_scene_update_when_unlocked():
     block = compose_tagged_prose_output_contract(
         ROSTER, allow_scene_update=True, player_name="Jordan Reed"
     )
     assert "Site changes:" in block
-    assert "<scene_update>" in block
+    assert "<scene_update>Exact site name</scene_update>" in block
+    assert "sentence count is the prose" in block.lower()
+    assert "different named establishment" in block.lower()
+    assert "street right outside" not in block.lower()
     assert "updates location from that tag alone" in block.lower()
+    locked = compose_tagged_prose_output_contract(ROSTER, player_name="Jordan Reed")
+    assert "<scene_update>Exact site name</scene_update>" not in locked
+
+
+def test_place_tag_examples_use_other_authored_sites():
+    block = compose_tagged_prose_output_contract(
+        ROSTER,
+        allow_scene_update=True,
+        player_name="Jordan Reed",
+        places=PLACES,
+        current_scene="Crossing Gate",
+    )
+    assert "<scene_update>Ember Market</scene_update>\n<Lane Ash>Spoken line here.</Lane Ash>" in block
+    assert "<scene_update>Caldera Rim</scene_update>\n<Lane Ash>Spoken line here.</Lane Ash>" in block
+    assert "<scene_update>Crossing Gate</scene_update>" not in block
+    assert "<scene_update>North Corner (Ember Market)</scene_update>" not in block
+    assert "<scene_update>Exact site name</scene_update>" not in block
+    assert "place this beat reached" in block.lower()
 
 
 def test_stray_close_tag_is_not_stored_as_narration():
@@ -181,3 +211,22 @@ def test_output_contract_requires_present_with_offscene_speech_tags():
     assert "sidewalk" in block.lower()
     assert "stayed behind" in block.lower()
     assert "excluding anyone who left" in block.lower()
+
+
+def test_final_roster_drops_a_removed_speakers_line_and_keeps_the_sentence():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = (
+        "Kesh taps the ledger.\n"
+        "<Guild Officer Kesh>Stall permit.</>\n"
+        "<Ren Carver>It's in the tin.</>"
+    )
+    text, segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Ren Carver", "character_id": "ren_carver"}],
+    )
+    assert any(w.startswith("unknown_speaker:Guild Officer Kesh") for w in warnings)
+    assert "Stall permit" not in text
+    assert "Kesh taps the ledger" in text
+    assert "It's in the tin" in text
+    assert any(seg.get("speaker") == "Ren Carver" for seg in segments)

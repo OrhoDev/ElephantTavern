@@ -828,7 +828,10 @@ def _status_phrase(character: dict) -> str:
 
 
 _RECORD_WINS_LINE = (
-    "Authoritative live state for this beat (place, time of day, and starting company)."
+    "The place below is where this beat opened, not where it must end. "
+    "Time of day and the company listed here are live at that open. "
+    "When the action has already reached a different authored establishment, "
+        "the beat is that place. Open with the place tag, then write that place."
 )
 
 

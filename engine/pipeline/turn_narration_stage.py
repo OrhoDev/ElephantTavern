@@ -273,6 +273,43 @@ class NarrationStages:
             diag["dropped_dialogue"] = dropped
         tc.diagnostics["narration_structured"] = diag
 
+    def _drop_speakers_absent_after_commit(self) -> None:
+        """Speech was checked before the company commit. Check it again after.
+
+        A tag for someone the commit removed does not stay in this beat.
+        A sentence that only mentions them does.
+        """
+        from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+        tc = self.tc
+        roster = tc.context.get("characters") or []
+        source = str(tc.final_output or "").strip()
+        if not source:
+            source = str(tc.diagnostics.get("tagged_narration_canonical") or "").strip()
+        if not source:
+            return
+        text, segments, warnings = narration_for_final_roster(source, roster)
+        if not warnings:
+            return
+        tc.narration_segments = segments
+        tc.final_output = text
+        tc.diagnostics["tagged_narration_canonical"] = text
+        structured = tc.diagnostics.setdefault("narration_structured", {})
+        if isinstance(structured, dict):
+            structured["post_commit_dropped_speakers"] = list(warnings)
+        doc = tc.narration_document
+        if isinstance(doc, dict) and doc.get("dialogue"):
+            from engine.narration_panels.schemas import resolve_roster_speaker
+
+            doc["dialogue"] = [
+                row
+                for row in doc.get("dialogue") or []
+                if isinstance(row, dict)
+                and resolve_roster_speaker(
+                    str(row.get("speaker") or ""), roster, fuzzy=True
+                )
+            ]
+
     def _apply_narration_safety_filters(self):
         from engine.pipeline.narration import _strip_auxiliary_narrator_tags
 
@@ -747,6 +784,7 @@ class NarrationStages:
             turn_events=tc.turn_events,
             diagnostics=tc.diagnostics,
         )
+        self._drop_speakers_absent_after_commit()
 
         from engine.turn_numbering import apply_turn_count_after_narration
 

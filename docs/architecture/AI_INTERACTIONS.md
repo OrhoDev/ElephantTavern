@@ -195,10 +195,15 @@ session-scoped nodes, not `worlds/*/locations.json`. A curb, sidewalk, alley, or
 street is not one of those sites: the label keeps the authored place it names,
 or the current place when it names none. "The venue" is that current place, so
 "alley behind the venue" does not open a site. On a macro site change occupancy
-drops inject locals of the departed site and `/spawn` arrivals there. A narrator
-`<scene_update>` that changes the macro site keeps only the `<present>` list, or
-only the player when those tags are absent, and does not reattach a name that
-appeared only in the player line. A missing location row is not a departure.
+drops inject locals of the departed site and `/spawn` arrivals there, unless an
+explicit `<present>` list names them. A narrator `<scene_update>` that changes
+the macro site keeps that list, and the arrival beat does not add a destination
+local the list left off. When those tags are absent, the people already with
+the player come along, a local who works at the new site is not added on that
+beat, and a name that appeared only in the player line is not attached. The
+site is not stamped seen, so the next turn's occupancy check, which runs
+before the prompt, can add that local and `<now>` lists them first. A missing
+location row is not a departure.
 Interior `same_site` moves do not clear the cast by themselves.
 
 Each turn clears the place receipt before play, so a quiet beat does not republish
@@ -209,8 +214,14 @@ narrator `scene_update` (meal-site hints include cup/coffee so Second Cup counts
 a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
 attaches world-roster characters only; unknown roles are dropped. No `<present>`
 tags leaves the company unchanged. Tags while the place stays are who remains:
-listing keeps them, omitting one removes them. On a real site change, `<present>`
-is who came, and omitting the tags leaves the player alone. When an analyst,
+listing keeps them, omitting one removes them. On a real site change, an
+explicit `<present>` list is who came, including a local of the site being left.
+The arrival beat does not add someone that list left off. Omitting the tags
+keeps the people already with the player. A local who works at the new site
+is not added on that beat; the next occupancy check, before the prompt, can
+add them. Speech tags are checked again after that roster is final, so
+a person who did not remain does not keep a line in the beat. A sentence that
+only mentions them stays. When an analyst,
 `/location`, or ensure commit moves the site, roster names already in the player
 line are attached even if the narrator omitted `<present>`. A narrator
 `<scene_update>` that changes the macro site does not. Waypoints, fixtures, and
@@ -379,12 +390,23 @@ The prompt includes:
   get a shorter system prompt via `light_dialogue_contract` (no shipped style
   block). The speech sample stays on those compiles, and it uses one live
   roster display name when the cast is known. The standing place law in
-  `<output_contract>` is a few lines. `<now>` is the place before this beat.
-  `<scene_update>` names the place when the beat is somewhere else, and is
-  empty when it is not. Prose does not move the scene. No `<present>` tags
+  `<output_contract>` is a few lines, and when moves are allowed the contract
+  also shows worked endings beside the speech sample. Each ending is the speech
+  line plus `<scene_update>` naming another authored site from this world's
+  catalog, never the place in `<now>`. With no catalog, the sample stays
+  `<scene_update>Exact site name</scene_update>`. The sentence count is the
+  prose. On a move, that tag is the first line, before the prose, when the beat
+  is at a different named establishment than `<now>`.
+  The curb and the sidewalk of the place in `<now>` keep that name. Omit the
+  tag while the beat stays there, and start with the prose. `<now>` is where
+  this beat opened. Time and the company listed there are live at that open.
+  When the action has already reached a different authored establishment, the
+  beat is that place. Open with the place tag, then write that place.
+  Prose does not move the scene. No `<present>` tags
   leaves the company unchanged. Tags while the place stays list everyone still
   with the player; omitting a name removes them. On a real site change,
-  `<present>` is who came, and omitting the tags leaves the player alone.
+  an explicit `<present>` list is who came, and omitting the tags keeps the
+  people already with the player.
   No turn-frame line tells the model that this beat relocates.
   Marker settings still come from `GET/POST /api/settings/prose_markers`.
 - World lore and rules.

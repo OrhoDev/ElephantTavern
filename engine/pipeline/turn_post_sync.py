@@ -113,14 +113,10 @@ class PostSyncStages:
 
     async def _stage_post_turn_sync(self):
         from engine.continuation import is_continuation_turn
+        from engine.director import apply_social_take, veto_social_take
         from engine.presence import clear_pending_encounter
-        from engine.narration_prose_lint import lint_narrator_prose
 
         tc = self.tc
-        cleaned, prose_lint = lint_narrator_prose(str(tc.final_output or ""))
-        if prose_lint.get("changed"):
-            tc.final_output = cleaned
-        from engine.director import apply_social_take, veto_social_take
 
         stage = tc.context.get("_social_stage")
         raw_take = str(tc.context.get("_social_take_raw") or "none")
@@ -140,12 +136,6 @@ class PostSyncStages:
         tc.diagnostics["social_stage"] = snapshot_social_stage(
             stage if isinstance(stage, dict) else None
         )
-        if prose_lint.get("changed") and isinstance(tc.narration_document, dict):
-            tc.narration_document = dict(tc.narration_document)
-            tc.narration_document["narration"] = cleaned
-        if prose_lint.get("hits"):
-            tc.diagnostics["prose_lint"] = prose_lint
-
         tc.panels = build_turn_panels_from_narration(tc)
         if self.stream_events is not None:
             await self._emit_stream_event(

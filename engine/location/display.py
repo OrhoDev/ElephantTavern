@@ -29,14 +29,14 @@ def build_session_snapshot_text(
     """
     Build <session_snapshot> body.
 
-    Simple case (no per-character locations): # CURRENT LOCATION + scene.
+    Simple case (no per-character locations): # WHERE THIS BEAT OPENED + scene.
     Multi-room case: Active Location (shared parent when known) + per-character lines.
     """
     scene_clean = (scene or "").strip() or "unspecified"
     parent_map = parent_map or {}
 
     if not char_locations:
-        return f"# CURRENT LOCATION\n{scene_clean}"
+        return f"# WHERE THIS BEAT OPENED\n{scene_clean}"
 
     entries: List[tuple[str, str]] = []
     for char in scene_characters:
@@ -49,12 +49,12 @@ def build_session_snapshot_text(
         entries.append((name, loc))
 
     if not entries:
-        return f"# CURRENT LOCATION\n{scene_clean}"
+        return f"# WHERE THIS BEAT OPENED\n{scene_clean}"
 
     distinct = {loc for _, loc in entries}
     if len(distinct) <= 1:
         only = next(iter(distinct), scene_clean)
-        return f"# CURRENT LOCATION\n{only}"
+        return f"# WHERE THIS BEAT OPENED\n{only}"
 
     parents = {_parent_for_location(loc, parent_map) for loc in distinct}
     parents.discard("")

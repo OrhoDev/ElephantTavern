@@ -189,10 +189,10 @@ def test_follow_kim_to_cameron_does_not_move_until_the_tag():
     assert ctx["scene"] == "Crossing Gate"
 
 
-def test_narrator_prose_scott_without_present_does_not_spawn():
-    """A site change with no <present> tags moves only the player.
+def test_narrator_prose_scott_without_present_keeps_the_companion():
+    """A site change with no <present> tags keeps who was already walking along.
 
-    Speech for Ren, and Mira invented in the prose, do not keep or spawn them.
+    Speech does not spawn Mira. She was not in the company.
     """
     class _CastSM(_SM):
         def __init__(self):
@@ -237,7 +237,7 @@ def test_narrator_prose_scott_without_present_does_not_spawn():
     assert ctx["scene"] == "Crossing Gate"
     names = [c["name"] for c in ctx["characters"]]
     assert "Jordan Reed" in names
-    assert "Ren Carver" not in names
+    assert "Ren Carver" in names
     assert "Mira Ashford" not in names
 
 
@@ -730,7 +730,7 @@ def _record_location_writes(monkeypatch):
     return calls
 
 
-def test_narrator_move_without_present_leaves_the_band(monkeypatch):
+def test_narrator_move_without_present_keeps_the_band(monkeypatch):
     calls = _record_location_writes(monkeypatch)
     ctx = _band_at_lees("I head out. Ren and Toll, I'll be back by nine.")
     diag = {}
@@ -745,19 +745,19 @@ def test_narrator_move_without_present_leaves_the_band(monkeypatch):
     assert ctx["scene"] == "Dundas Square"
     names = [c["name"] for c in ctx["characters"]]
     assert "Mira Ashford" in names
-    assert "Ren Carver" not in names
-    assert "Toll Clerk" not in names
+    assert "Ren Carver" in names
+    assert "Toll Clerk" in names
     assert "_narrator_travel_company" not in ctx
     left = ((diag.get("scene_move") or {}).get("finalize") or {}).get(
         "cast_left_behind"
     ) or []
-    assert "Ren Carver" in left
-    assert "Toll Clerk" in left
+    assert "Ren Carver" not in left
+    assert "Toll Clerk" not in left
     written = {(eid, key, value) for eid, key, value in calls}
-    assert (1, "location.current", "Lee's Palace") in written
-    assert (2, "location.current", "Lee's Palace") in written
-    assert (1, "location.current", "Dundas Square") not in written
-    assert (2, "location.current", "Dundas Square") not in written
+    assert (1, "location.current", "Dundas Square") in written
+    assert (2, "location.current", "Dundas Square") in written
+    assert (1, "location.current", "Lee's Palace") not in written
+    assert (2, "location.current", "Lee's Palace") not in written
 
 
 def test_narrator_move_present_list_keeps_only_who_was_named(monkeypatch):
@@ -818,3 +818,113 @@ def test_narrator_move_present_list_can_bring_the_whole_band(monkeypatch):
     assert (2, "location.current", "Dundas Square") in written
     assert (1, "location.current", "Lee's Palace") not in written
     assert (2, "location.current", "Lee's Palace") not in written
+
+
+def _gate_market_context(user_line: str) -> dict:
+    class _GateSM:
+        def __init__(self):
+            self.locations = [
+                {"id": "crossing-gate", "name": "Crossing Gate", "parent": ""},
+                {"id": "ember-market", "name": "Ember Market", "parent": ""},
+            ]
+            self.characters = {
+                "ren_carver": {
+                    "character_id": "ren_carver",
+                    "name": "Ren Carver",
+                    "state": {"stats": {"hp": 40, "max_hp": 40}},
+                },
+                "guild_officer_kesh": {
+                    "character_id": "guild_officer_kesh",
+                    "name": "Guild Officer Kesh",
+                    "work_location": "Crossing Gate",
+                    "state": {"stats": {"hp": 40, "max_hp": 40}},
+                },
+                "mira_ashford": {
+                    "character_id": "mira_ashford",
+                    "name": "Mira Ashford",
+                    "work_location": "Ember Market",
+                    "state": {"stats": {"hp": 40, "max_hp": 40}},
+                },
+            }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    return {
+        "scene": "Crossing Gate",
+        "user_character": "Jordan Reed",
+        "systems": {"encounters": True},
+        "state_manager": _GateSM(),
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed", "state": {}},
+            {
+                "name": "Ren Carver",
+                "character_id": "ren_carver",
+                "state": {},
+                "_presence_origin": "session",
+            },
+            {
+                "name": "Guild Officer Kesh",
+                "character_id": "guild_officer_kesh",
+                "state": {},
+                "_presence_origin": "occupancy",
+            },
+        ],
+        "_turn_user_input": user_line,
+    }
+
+
+def test_present_list_keeps_the_gate_local_and_skips_an_unlisted_arrival(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "The awning sags.\n"
+            "<Guild Officer Kesh>Stall permit.</>\n"
+            "<Ren Carver>It's in the tin.</>\n"
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+            "<present>Guild Officer Kesh</present>\n"
+        ),
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Ember Market"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Jordan Reed" in names
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" in names
+    assert "Mira Ashford" not in names
+
+
+def test_omitted_present_defers_the_local_until_the_next_check(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.presence.occupancy import try_schedule_encounter
+
+    ctx = _gate_market_context("We have reached Ember Market.")
+    diag: dict = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "The awning sags. Ren sets the scale down.\n"
+            "<scene_update>Ember Market</scene_update>\n"
+        ),
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Ember Market"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
+    encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
+    assert encounter.get("applied") is False
+    assert encounter.get("reason") == "present_omitted"
+    assert not ctx.get("_encounter_last_location")
+
+    nxt = try_schedule_encounter(ctx)
+    assert nxt.get("applied") is True
+    assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]

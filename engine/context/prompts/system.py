@@ -180,10 +180,10 @@ def _output_contract_narration(
     scene_json = ""
     if allow_scene_update:
         scene_json = (
-            '- scene_update: authored place name when this beat moves to a different establishment '
-            'than <now>; empty string when they remain at the same place. The curb, sidewalk, alley, '
-            'and street right outside a place keep its name, and a generic kind (cafe, road) names '
-            'that kind. Python commits location strictly from this field.\n'
+            '- scene_update: authored place name when this beat is at a different named establishment '
+            'than <now>; empty string when the beat stays at the place in <now>. The curb and the '
+            'sidewalk of that place keep its name, and a generic kind (cafe, road) names that kind. '
+            'Python commits location strictly from this field.\n'
             '- present: omit when company is unchanged. On a stay, list everyone still with the '
             'player so omitted names leave. On a move, list who came along (empty leaves the player '
             'alone). Use exact roster names only.\n'
@@ -191,11 +191,11 @@ def _output_contract_narration(
     scene_tag = ""
     if allow_scene_update:
         scene_tag = (
-            "Commit a move to a different establishment than <now> by ending with "
-            "<scene_update>Exact site name</scene_update> using an authored place name (the curb, "
-            "sidewalk, alley, and street right outside keep that place's name, and a generic kind "
-            "names that kind). Python commits location from that tag alone; omit it while staying "
-            "at the same place.\n"
+            "The sentence count is the prose only. When this beat is at a different named "
+            "establishment than <now>, append <scene_update>Exact site name</scene_update> after "
+            "the last sentence, using an authored place name. The curb and the sidewalk of the "
+            "place in <now> keep that place's name, and a generic kind names that kind. Python "
+            "commits location from that tag alone. Omit the tag while the beat stays there.\n"
             "Emit one <present>Roster Name</present> per roster character only when company changes: "
             "on a stay, list everyone still with the player (including any newly speaking roster "
             "character); on a move, list who came along (omitting <present> on a move leaves the "
@@ -386,6 +386,16 @@ def sanitize_kinetic_narration(text: str) -> str:
 _SYSTEM_PROMPT_CACHE: dict[tuple, str] = {}
 
 
+def _authored_place_rows(context: Optional[dict]) -> list:
+    """Catalog sites the place-tag samples may name. Session cast stays out of this."""
+    ctx = context or {}
+    sm = ctx.get("state_manager")
+    authored = getattr(sm, "locations", None) if sm is not None else None
+    if not authored and isinstance(ctx.get("locations"), list):
+        authored = ctx.get("locations")
+    return [row for row in (authored or []) if isinstance(row, dict)]
+
+
 def compile_system_prompt(
     tier: str,
     user_char: str,
@@ -404,6 +414,10 @@ def compile_system_prompt(
             allow_scene_update = not is_location_locked(context)
         except Exception:
             pass
+    from engine.narration_panels.tagged_prose import scene_example_place_names
+
+    place_rows = _authored_place_rows(context)
+    current_scene = str((context or {}).get("scene") or "").strip()
     cache_key = (
         tier,
         (user_char or "").strip().lower(),
@@ -418,7 +432,9 @@ def compile_system_prompt(
             for row in ((context or {}).get("characters") or [])
             if isinstance(row, dict) and not row.get("is_player") and str(row.get("name") or "").strip()
         ),
-        39,  # bump when narration output contract / library.yaml revision changes
+        tuple(scene_example_place_names(place_rows, current_scene=current_scene)),
+        current_scene.lower(),
+        44,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 
@@ -445,6 +461,8 @@ def compile_system_prompt(
         allow_scene_update=allow_scene_update,
         light=light,
         player_name=user_char,
+        places=place_rows,
+        current_scene=current_scene,
     ).strip()
     result = f"{result.rstrip()}\n{contract}" if result.strip() else contract
     _SYSTEM_PROMPT_CACHE[cache_key] = result
@@ -662,7 +680,10 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
 
     preamble = (
         "The player has already seen this opening. Continue forward from it without "
-        "re-staging it, anchored to the place in <now> (or the new place if the beat moves)."
+        "re-staging it. These sentences are not the location of this beat. "
+        "The place in <now> is only where the beat opened. When the action has "
+        "already reached a different authored establishment, open with its place tag, "
+        "then write that place."
     )
     return prompt_xml_block("starting_scenario", text, preamble=preamble, trailing_newlines=2)
 

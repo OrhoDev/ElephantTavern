@@ -103,6 +103,27 @@ def drop_unknown_speaker_spans(
     return cleaned, warnings
 
 
+def narration_for_final_roster(
+    prose: str,
+    active_roster: Optional[Sequence[dict]] = None,
+) -> Tuple[str, List[dict], List[str]]:
+    """Drop speech tags for people who are not on the roster. Prose stays.
+
+    Returns the text, rebuilt segments, and ``unknown_speaker`` warnings.
+    An empty warning list means the text and the caller's segments are unchanged.
+    """
+    cleaned, warnings = drop_unknown_speaker_spans(prose, active_roster)
+    if not warnings:
+        return str(prose or ""), [], []
+    segments, _diag = tagged_prose_to_segments(
+        cleaned,
+        active_roster=list(active_roster or []),
+    )
+    if segments:
+        return format_segments_as_tagged_text(segments), segments, warnings
+    return cleaned, [], warnings
+
+
 _CLOSED_SPEAKER_TAG_RE = re.compile(
     r"<\s*([^<>/][^<>]{0,80}?)\s*>(.*?)(?:</\s*\1\s*>|&?</\s*>)",
     re.IGNORECASE | re.DOTALL,
@@ -205,21 +226,55 @@ def tagged_prose_to_segments(
     return segments, diag
 
 
-# Standing place/cast law.
+# Standing place/cast law. The copyable sample opens with the place tag.
 _SCENE_COMMIT_LAW = (
-    "Site changes: moving to a different establishment than <now> commits via "
-    "<scene_update>Exact site name</scene_update> at the end of the reply (use an authored "
-    "place name; the curb, sidewalk, alley, and street right outside keep that place's name, "
-    "and a generic kind like cafe or road names that kind). Python updates location from that "
-    "tag alone, so omit it while staying at the same place.\n"
-    "Company changes: append one <present>Roster Name</present> per roster character who "
-    "belongs in the scene whenever company shifts. On a move, list who came along, keeping "
-    "people who stayed behind off the list and out of dialogue while honoring anyone the "
-    "player asked to meet at the new site. On a party split or stay where someone leaves or "
-    "joins, omit <scene_update> and list everyone still with the player, excluding anyone who "
-    "left. Include any newly speaking roster character in <present>, since dialogue alone "
-    "does not add them to the cast.\n"
+    "Site changes: the place in <now> is where this beat opened, not where it must "
+    "end. When the action has already reached a different authored establishment, "
+    "this beat is that place. Open with <scene_update>Named establishment</scene_update> "
+    "before any prose, using an authored place name, then write the beat at that place. "
+    "The sentence count is the prose only. The curb and the sidewalk of the place "
+    "in <now> keep that place's name. A generic kind like cafe or road names that kind. "
+    "Python updates location from that tag alone. Omit the tag while the beat stays "
+    "at the place in <now>, and start with the prose.\n"
+    "Company changes: before the prose, append one <present>Roster Name</present> per "
+    "roster character who belongs in the scene whenever company shifts. On a move, "
+    "those tags follow the place tag and still precede the prose. On a move with no "
+    "<present> tags, the people already with the player come along. List who came when "
+    "someone stays behind or someone new joins, keeping people who stayed behind off "
+    "the list and out of dialogue, and honoring anyone the player asked to meet at the "
+    "new site. On a party split or stay where someone leaves or joins, omit "
+    "<scene_update>, open with <present> for everyone still with the player, excluding "
+    "anyone who left, then write the prose. Include any newly speaking roster character "
+    "in <present>, since dialogue alone does not add them to the cast.\n"
 )
+
+
+def scene_example_place_names(
+    places: Sequence[dict],
+    *,
+    current_scene: str = "",
+    limit: int = 2,
+) -> List[str]:
+    """Other authored sites to show inside the place-tag samples.
+
+    Root places only. The current scene is the stay case, so it is not a sample
+    destination. Rooms under a parent stay out; the tag names the establishment.
+    """
+    current = re.sub(r"[^a-z0-9]", "", str(current_scene or "").lower())
+    names: List[str] = []
+    seen: set[str] = set()
+    for row in places or []:
+        if not isinstance(row, dict) or str(row.get("parent") or "").strip():
+            continue
+        name = str(row.get("name") or "").strip()
+        key = re.sub(r"[^a-z0-9]", "", name.lower())
+        if not name or not key or key == current or key in seen:
+            continue
+        seen.add(key)
+        names.append(name)
+        if len(names) >= max(1, int(limit)):
+            break
+    return names
 
 
 def roster_speech_example_names(
@@ -247,12 +302,34 @@ def roster_speech_example_names(
     return names
 
 
+def _scene_tag_examples(
+    speech_example: str,
+    place_names: Sequence[str],
+) -> str:
+    """Worked openings. A placeholder site name is what the model skipped."""
+    speech = str(speech_example or "").strip()
+    names = [str(name or "").strip() for name in place_names if str(name or "").strip()]
+    if not names:
+        return "<scene_update>Exact site name</scene_update>\n"
+    lines = [
+        "Copy this opening when the beat reaches a different named establishment than <now>.",
+        "The place tag is the first line. The prose follows, and its name is the place this beat reached.",
+    ]
+    for name in names:
+        lines.append(f"<scene_update>{name}</scene_update>")
+        if speech:
+            lines.append(speech)
+    return "\n".join(lines) + "\n"
+
+
 def compose_tagged_prose_output_contract(
     active_roster: Sequence[dict],
     *,
     allow_scene_update: bool = False,
     light: bool = False,
     player_name: str = "",
+    places: Sequence[dict] | None = None,
+    current_scene: str = "",
 ) -> str:
     """Model-facing contract for tagged prose (live narrator wire format).
 
@@ -273,6 +350,16 @@ def compose_tagged_prose_output_contract(
     else:
         # No cast yet. The words are a slot, and the sentence above says so.
         example = "<Exact display name>Spoken line here.</Exact display name>\n"
+    # Worked endings use other authored sites. The law below says when to emit one.
+    scene_example = ""
+    if allow_scene_update:
+        scene_example = _scene_tag_examples(
+            example,
+            scene_example_place_names(
+                list(places or []),
+                current_scene=current_scene,
+            ),
+        )
     close_peers = (
         "<scene_update>, <present>, and <ledger>"
         if allow_scene_update
@@ -281,9 +368,10 @@ def compose_tagged_prose_output_contract(
     scene_line = _SCENE_COMMIT_LAW if allow_scene_update else ""
     return f"""<output_contract>
 Write the scene in reading order as plain prose, wrapping each NPC's spoken lines inline in roster element tags.
+When this beat reaches a different named establishment than <now>, the first line is the place tag, then any company tags, then the prose.
 The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
 {example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
-{scene_line}{player_rule}
+{scene_example}{scene_line}{player_rule}
 At the very end, append one <ledger> block of at most four lines only for durable changes created in this beat (omit the block otherwise, and skip bonds already on the scene map).
 Use exact names and ids already in this prompt, with no commentary around the block. A spoken bond takes rel, the two roster names, and one predicate word; item, secret, and agenda take an id token already in this prompt (omit any line without a matching id):
 <ledger>

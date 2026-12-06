@@ -37,7 +37,7 @@ def test_session_snapshot_simple_when_no_character_locations():
         {},
         {},
     )
-    assert text == "# CURRENT LOCATION\nMarket square"
+    assert text == "# WHERE THIS BEAT OPENED\nMarket square"
 
 
 def test_session_snapshot_single_shared_room():
@@ -47,7 +47,7 @@ def test_session_snapshot_single_shared_room():
         {"Jordan": "Kitchen", "Ren": "Kitchen"},
         {},
     )
-    assert text == "# CURRENT LOCATION\nKitchen"
+    assert text == "# WHERE THIS BEAT OPENED\nKitchen"
 
 
 def test_session_snapshot_multi_room_shared_parent():

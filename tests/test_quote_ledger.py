@@ -38,7 +38,7 @@ def test_now_read_states_the_clock_without_a_ban():
     assert "Monday" not in moving
     assert "09:00" not in still
     assert "01:30" not in moving
-    assert "Authoritative live state" in still
+    assert "where this beat opened" in still
 
 
 def test_fallback_take_is_not_indexed(monkeypatch):

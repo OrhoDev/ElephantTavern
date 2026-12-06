@@ -403,3 +403,28 @@ def test_present_does_not_summon_offsite_local_unless_player_named():
     assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
     assert "Mira Ashford" in (out2.get("spawned") or [])
 
+
+def test_present_brings_a_local_of_the_site_just_left():
+    from engine.presence.narrator_cast import apply_narrator_present
+
+    ctx, _mira = _ember_mira_context(scene="Ember Market")
+    ctx["state_manager"].characters["guild_officer_kesh"] = {
+        "character_id": "guild_officer_kesh",
+        "name": "Guild Officer Kesh",
+        "work_location": "Crossing Gate",
+        "state": {"stats": {"hp": 40, "max_hp": 40}},
+    }
+    ctx["state_manager"].locations = list(ctx["state_manager"].locations) + [
+        {"id": "crossing-gate", "name": "Crossing Gate", "parent": ""},
+    ]
+    ctx["_turn_user_input"] = "We have reached Ember Market."
+    out = apply_narrator_present(
+        ctx,
+        ["Guild Officer Kesh"],
+        departed_site="Crossing Gate",
+    )
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+    assert "Guild Officer Kesh" in (out.get("spawned") or [])
+    row = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
+    assert row.get("_presence_origin") == "session"
+

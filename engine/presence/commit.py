@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from engine.presence.occupancy import (
     _SITE_LOCAL_INJECT_KEYS,
+    _narrator_company_keys,
     drop_old_site_occupants,
     sync_cast_on_player_site_change,
     try_schedule_encounter,
@@ -16,9 +17,11 @@ from engine.presence.occupancy import (
 _PENDING_NAMED_CAST_ON_PLACE = "_pending_named_cast_on_place"
 
 # Set by resolve_and_apply_narrator_scene for the duration of one scene_update.
-# A list, including an empty one, is the only travel company for that narrator
-# move. Absent means analyst, slash, and ensure keep the session-companion rule.
+# A list is the only travel company for that narrator move. Absent means the
+# session-companion rule. Omitted <present> sets the flag below instead of an
+# empty list, so the party is not read as "the player went alone."
 NARRATOR_TRAVEL_COMPANY = "_narrator_travel_company"
+NARRATOR_OMITTED_PRESENT = "_narrator_omitted_present"
 
 
 def run_named_cast_attach(
@@ -74,21 +77,32 @@ def after_scene_commit(
     left-behind ``spawn`` from the old site.
 
     A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps only that
-    list (empty means the player alone) and does not reattach player-line names.
+    list, including an occupancy local of the site being left, and does not
+    reattach player-line names or inject a destination local the list left off.
+    A narrator move that omitted ``<present>`` sets ``NARRATOR_OMITTED_PRESENT``:
+    session companions travel, and a name that appeared only in the player line
+    is not attached. The destination local is not injected on that beat, and
+    the site is not stamped seen. The next turn's occupancy check runs before
+    the prompt, so ``<now>`` can list them before the model writes.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
     ese_depth = int(context.get("_ese_apply_depth") or 0)
     src = str(source or "").strip()
     narrator_keep = None
+    omitted_present = bool(context.get(NARRATOR_OMITTED_PRESENT))
     if src == "narrator" and NARRATOR_TRAVEL_COMPANY in context:
         raw_keep = context.get(NARRATOR_TRAVEL_COMPANY)
         narrator_keep = list(raw_keep) if isinstance(raw_keep, list) else []
+    allow = None
+    if narrator_keep is not None:
+        allow = _narrator_company_keys(context, narrator_keep)
     if prev:
         departed = drop_old_site_occupants(
             context,
             prev,
             user_input=str(context.get("_turn_user_input") or ""),
+            keep_names=allow,
         )
         if departed:
             out["departed"] = departed
@@ -109,17 +123,32 @@ def after_scene_commit(
         for n in (out.get("departed") or []) + (out.get("cast_left_behind") or [])
         if str(n or "").strip()
     }
-    try:
-        outcome = try_schedule_encounter(context, exclude_names=skip_inject)
-    except Exception as exc:
-        outcome = {"applied": False, "reason": "error", "detail": str(exc)}
+    # The paragraph is already written. Adding the workplace local now puts
+    # them in the roster for a beat that did not include them, and stamping
+    # the site would block the next check from introducing them first.
+    if src == "narrator" and omitted_present:
+        outcome = {
+            "applied": False,
+            "reason": "present_omitted",
+            "location": str(context.get("scene") or "").strip(),
+        }
+    else:
+        try:
+            outcome = try_schedule_encounter(
+                context,
+                exclude_names=skip_inject,
+                allow_names=allow,
+            )
+        except Exception as exc:
+            outcome = {"applied": False, "reason": "error", "detail": str(exc)}
     out["encounter"] = outcome
     # Slash / ensure / analyst attaches roster people the player already named.
-    # A narrator move's company is the present list only.
-    if narrator_keep is None and ese_depth > 0:
+    # An explicit narrator <present> list is the company instead. Omitting the
+    # tags keeps the people already walking along and does not attach a mention.
+    if narrator_keep is None and not omitted_present and ese_depth > 0:
         context[_PENDING_NAMED_CAST_ON_PLACE] = True
         out["named_cast_deferred"] = True
-    elif narrator_keep is None:
+    elif narrator_keep is None and not omitted_present:
         try:
             attached = run_named_cast_attach(context)
             if (

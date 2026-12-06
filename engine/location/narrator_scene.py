@@ -270,12 +270,19 @@ def resolve_and_apply_narrator_scene(
         names = present_names_from_raw_response(raw_response)
 
     stashed = False
-    if isinstance(context, dict) and label:
+    omitted = False
+    if isinstance(context, dict) and label and names:
         from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
 
-        # Empty list included: a move with no <present> tags is the player alone.
+        # An explicit <present> list is the only company for this move.
         context[NARRATOR_TRAVEL_COMPANY] = list(names)
         stashed = True
+    elif isinstance(context, dict) and label:
+        from engine.presence.commit import NARRATOR_OMITTED_PRESENT
+
+        # No tags: the people already with the player stay. That is not a split.
+        context[NARRATOR_OMITTED_PRESENT] = True
+        omitted = True
     try:
         return _resolve_and_apply_narrator_scene(
             context,
@@ -287,10 +294,14 @@ def resolve_and_apply_narrator_scene(
             diagnostics=diagnostics,
         )
     finally:
-        if stashed and isinstance(context, dict):
-            from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
+        if isinstance(context, dict) and (stashed or omitted):
+            from engine.presence.commit import (
+                NARRATOR_OMITTED_PRESENT,
+                NARRATOR_TRAVEL_COMPANY,
+            )
 
             context.pop(NARRATOR_TRAVEL_COMPANY, None)
+            context.pop(NARRATOR_OMITTED_PRESENT, None)
 
 
 def _resolve_and_apply_narrator_scene(
@@ -314,10 +325,9 @@ def _resolve_and_apply_narrator_scene(
         )
 
     place_ok = not (isinstance(scene_out, dict) and scene_out.get("skipped"))
-    # No <present> tags: the company stays. A real site change with an empty
-    # keep list is applied in after_scene_commit (the player alone).
-    # Tags while the place stays are who remains. Tags on a real move spawn
-    # anyone the keep list already traveled.
+    # No <present> tags: the company already with the player stays, including
+    # on a real site change. Tags while the place stays are who remains. Tags
+    # on a real move are who came, and anyone left off that list stays behind.
     place_committed = False
     if (
         isinstance(scene_out, dict)
@@ -342,7 +352,9 @@ def _resolve_and_apply_narrator_scene(
         )
 
         if place_committed:
-            cast_out = apply_narrator_present(context, names)
+            cast_out = apply_narrator_present(
+                context, names, departed_site=prev
+            )
         else:
             cast_out = apply_narrator_remain(context, names)
         if isinstance(diagnostics, dict):

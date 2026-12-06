@@ -309,14 +309,14 @@ def drop_old_site_occupants(
         name = str(char.get("name") or char.get("character_id") or "").strip()
         if not name:
             continue
-        if name.strip().lower() in keep:
-            continue
         key = resolve_world_entity_key(name, context)
         if not key:
             cid = str(char.get("character_id") or char.get("char_key") or "").strip()
             if cid:
                 key = resolve_world_entity_key(cid, context)
         roster_key = str(key or name or "").strip().lower()
+        if name.strip().lower() in keep or roster_key in keep:
+            continue
         record = world_roster.get(key) if key else None
         if not isinstance(record, dict):
             record = {}
@@ -809,6 +809,7 @@ def try_schedule_encounter(
     context: Dict[str, Any],
     *,
     exclude_names: Optional[set] = None,
+    allow_names: Optional[set] = None,
 ) -> Dict[str, Any]:
     label = current_location_label(context)
     index = _location_index(context)
@@ -825,7 +826,11 @@ def try_schedule_encounter(
 
     departed: List[str] = []
     if previous_raw not in (None, ""):
-        departed = drop_old_site_occupants(context, str(previous_raw))
+        departed = drop_old_site_occupants(
+            context,
+            str(previous_raw),
+            keep_names=allow_names,
+        )
 
     blocker = encounter_blocker(context)
     if blocker:
@@ -841,6 +846,17 @@ def try_schedule_encounter(
             exclude.add(low)
     meta = find_occupants_with_meta(context, exclude_names=exclude)
     occupants = meta["selected"]
+    present_filtered = False
+    if allow_names is not None:
+        allowed = {str(n).strip().lower() for n in allow_names if str(n).strip()}
+        kept = [
+            pair
+            for pair in occupants
+            if str(pair[0]).strip().lower() in allowed
+            or str(pair[1]).strip().lower() in allowed
+        ]
+        present_filtered = len(kept) != len(occupants)
+        occupants = kept
     out_base = {
         "eligible": meta.get("eligible") or [],
         "rolled_in": meta.get("rolled_in") or [],
@@ -863,7 +879,7 @@ def try_schedule_encounter(
         context[_LAST_SEEN_KEY] = current_site
         out = {
             "applied": False,
-            "reason": "chance_miss",
+            "reason": "present_list" if present_filtered else "chance_miss",
             "location": label,
             **out_base,
         }

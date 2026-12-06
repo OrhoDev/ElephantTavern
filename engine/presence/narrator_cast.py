@@ -136,11 +136,30 @@ def _present_belongs_elsewhere(context: Dict[str, Any], world_key: str) -> bool:
     return not same_site(authored, scene, index)
 
 
+def _authored_belongs_at_label(
+    context: Dict[str, Any],
+    world_key: str,
+    label: str,
+) -> bool:
+    from engine.location import location_index_from_context
+    from engine.presence.occupancy import _authored_belongs_at_site
+
+    site = str(label or "").strip()
+    sm = context.get("state_manager")
+    record = sm.get_character(world_key) if sm is not None else None
+    if not site or not isinstance(record, dict):
+        return False
+    return _authored_belongs_at_site(
+        record, site, location_index_from_context(context)
+    )
+
+
 def apply_narrator_present(
     context: Dict[str, Any],
     names: List[str],
     *,
     evidence: str = "narrator_present",
+    departed_site: str = "",
 ) -> Dict[str, Any]:
     """Allowlist and spawn each resolved name that is not already in the scene."""
     if not isinstance(context, dict):
@@ -165,14 +184,23 @@ def apply_narrator_present(
             already.append(name)
             continue
         belongs_here = _present_belongs_at_scene(context, key)
+        brought_from_departed = _authored_belongs_at_label(
+            context, key, departed_site
+        )
         if (
             _present_belongs_elsewhere(context, key)
             and not belongs_here
+            and not brought_from_departed
             and not _player_named_display(context, name)
         ):
             dropped.append({"name": name, "flag": "off_site_local"})
             continue
-        origin = "occupancy" if belongs_here else "spawn"
+        if belongs_here:
+            origin = "occupancy"
+        elif brought_from_departed:
+            origin = "session"
+        else:
+            origin = "spawn"
         _allow_spawn(context, key, name)
         from engine.ese_apply import apply_ese_ops
 
