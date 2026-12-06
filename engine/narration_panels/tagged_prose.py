@@ -103,6 +103,38 @@ def drop_unknown_speaker_spans(
     return cleaned, warnings
 
 
+def roster_speakers_after_scene_update(
+    raw: str,
+    active_roster: Optional[Sequence[dict]] = None,
+) -> List[str]:
+    """Roster speakers whose speech tag follows the first place tag.
+
+    Speech before ``<scene_update>`` is the place being left. A name that is
+    not already on the roster is not returned.
+    """
+    text = str(raw or "")
+    match = re.search(
+        r"<\s*scene_update\b[^>]*>.*?</\s*scene_update\s*>",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return []
+    segments, _diag = tagged_prose_to_segments(
+        text[match.end() :],
+        active_roster=active_roster,
+    )
+    names: List[str] = []
+    for seg in segments:
+        if str(seg.get("type") or "") != "dialogue":
+            continue
+        speaker = str(seg.get("speaker") or "").strip()
+        if not speaker or speaker.lower() == "narrator" or speaker in names:
+            continue
+        names.append(speaker)
+    return names
+
+
 def narration_for_final_roster(
     prose: str,
     active_roster: Optional[Sequence[dict]] = None,

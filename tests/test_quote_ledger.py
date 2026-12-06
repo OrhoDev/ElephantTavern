@@ -39,6 +39,29 @@ def test_now_read_states_the_clock_without_a_ban():
     assert "09:00" not in still
     assert "01:30" not in moving
     assert "where this beat opened" in still
+    assert "did not move the place" not in still
+
+
+def test_now_read_names_an_uncommitted_place():
+    held = build_now_read(
+        {
+            "scene": "Crossing Gate",
+            "_narrator_place_committed_last_beat": False,
+            "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+        },
+        place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
+    )
+    moved = build_now_read(
+        {
+            "scene": "Cinder Chapel",
+            "_narrator_place_committed_last_beat": True,
+            "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+        },
+        place_text="# WHERE THIS BEAT OPENED\nCinder Chapel",
+    )
+    assert "The previous beat did not move the place. It is still Crossing Gate." in held
+    assert "open with its place tag" in held
+    assert "did not move the place" not in moved
 
 
 def test_fallback_take_is_not_indexed(monkeypatch):

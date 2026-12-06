@@ -165,6 +165,18 @@ def test_place_commit_does_not_attach_a_player_mention_without_present():
     assert ctx["scene"] == "Crossing Gate"
     assert "Mira Ashford" not in [c["name"] for c in ctx["characters"]]
     assert "_narrator_travel_company" not in ctx
+    assert ctx.get("_narrator_place_committed_last_beat") is True
+
+
+def test_a_reply_with_no_place_tag_is_remembered_as_uncommitted():
+    ctx = {"scene": "Crossing Gate", "characters": [], "user_character": "Jordan Reed"}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="Ren stays at the wicket and does not walk.",
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Crossing Gate"
+    assert ctx.get("_narrator_place_committed_last_beat") is False
 
 
 def test_follow_kim_to_cameron_does_not_move_until_the_tag():
@@ -928,3 +940,76 @@ def test_omitted_present_defers_the_local_until_the_next_check(monkeypatch):
     nxt = try_schedule_encounter(ctx)
     assert nxt.get("applied") is True
     assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
+
+
+def test_speech_after_the_place_tag_keeps_the_gate_local(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "Kesh stops at the first awning.\n"
+            "<Guild Officer Kesh>Market's not my jurisdiction past the wicket.</>\n"
+            "<Ren Carver>He's not buying.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" in names
+    assert "Mira Ashford" not in names
+    kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
+    assert kesh.get("_presence_origin") == "session"
+
+
+def test_speech_before_the_place_tag_does_not_keep_the_gate_local(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<Guild Officer Kesh>I'll stay at the wicket.</>\n"
+            "<scene_update>Ember Market</scene_update>\n"
+            "The awning sags.\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+
+
+def test_explicit_present_ignores_a_speech_tag_for_someone_left_off(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+            "<Guild Officer Kesh>I came anyway.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+
+
+def test_speech_tag_does_not_summon_someone_who_was_not_there(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<Mira Ashford>I'm at the stall.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Mira Ashford" not in names
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names

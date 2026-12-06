@@ -275,6 +275,7 @@ def drop_old_site_occupants(
     *,
     user_input: str = "",
     keep_names: Optional[set] = None,
+    extra_keep: Optional[set] = None,
 ) -> List[str]:
     departed_label = str(departed_label or "").strip()
     if not isinstance(context, dict) or not departed_label:
@@ -298,6 +299,10 @@ def drop_old_site_occupants(
             applied_ops=None,
             user_input=ui,
         )
+    for token in extra_keep or set():
+        shown = str(token or "").strip().lower()
+        if shown:
+            keep.add(shown)
     sm = context.get("state_manager")
     world_roster = getattr(sm, "characters", None) or {}
     departed: List[str] = []
@@ -624,6 +629,7 @@ def sync_cast_on_player_site_change(
     applied_ops: Optional[List[Dict[str, Any]]] = None,
     user_input: str = "",
     narrator_keep: Optional[List[str]] = None,
+    extra_keep: Optional[List[str]] = None,
 ) -> List[str]:
     """Keep people already traveling with the player across a macro site change.
 
@@ -659,6 +665,8 @@ def sync_cast_on_player_site_change(
         elsewhere = _locations_elsewhere(
             context, applied_ops, dest=new_label, index=index
         )
+        if extra_keep:
+            keep |= _narrator_company_keys(context, list(extra_keep))
     from engine.context import get_active_character
 
     sm = context.get("state_manager")

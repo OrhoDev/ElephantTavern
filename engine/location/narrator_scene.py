@@ -5,6 +5,24 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+# Set after a narrator reply. False means that reply committed no place tag,
+# so the next <now> can say the place did not move. Absent on the first beat.
+NARRATOR_PLACE_COMMITTED_LAST_BEAT = "_narrator_place_committed_last_beat"
+
+
+def remember_narrator_place_commit(context: dict, diagnostics: Optional[dict]) -> None:
+    """Record whether this narrator reply committed a place tag."""
+    if not isinstance(context, dict):
+        return
+    info = diagnostics.get("narrator_scene_update") if isinstance(diagnostics, dict) else None
+    committed = (
+        isinstance(info, dict)
+        and bool(str(info.get("label") or "").strip())
+        and not info.get("skipped")
+    )
+    context[NARRATOR_PLACE_COMMITTED_LAST_BEAT] = committed
+
+
 _SCENE_TAG_RE = re.compile(
     r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
     re.DOTALL | re.IGNORECASE,
@@ -282,6 +300,16 @@ def resolve_and_apply_narrator_scene(
 
         # No tags: the people already with the player stay. That is not a split.
         context[NARRATOR_OMITTED_PRESENT] = True
+        from engine.narration_panels.tagged_prose import (
+            roster_speakers_after_scene_update,
+        )
+        from engine.presence.commit import NARRATOR_SPEECH_KEEPS
+
+        speakers = roster_speakers_after_scene_update(
+            raw_response, context.get("characters") or []
+        )
+        if speakers:
+            context[NARRATOR_SPEECH_KEEPS] = speakers
         omitted = True
     try:
         return _resolve_and_apply_narrator_scene(
@@ -297,11 +325,14 @@ def resolve_and_apply_narrator_scene(
         if isinstance(context, dict) and (stashed or omitted):
             from engine.presence.commit import (
                 NARRATOR_OMITTED_PRESENT,
+                NARRATOR_SPEECH_KEEPS,
                 NARRATOR_TRAVEL_COMPANY,
             )
 
             context.pop(NARRATOR_TRAVEL_COMPANY, None)
             context.pop(NARRATOR_OMITTED_PRESENT, None)
+            context.pop(NARRATOR_SPEECH_KEEPS, None)
+        remember_narrator_place_commit(context, diagnostics)
 
 
 def _resolve_and_apply_narrator_scene(

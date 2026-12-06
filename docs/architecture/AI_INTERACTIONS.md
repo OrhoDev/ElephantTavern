@@ -200,7 +200,10 @@ explicit `<present>` list names them. A narrator `<scene_update>` that changes
 the macro site keeps that list, and the arrival beat does not add a destination
 local the list left off. When those tags are absent, the people already with
 the player come along, a local who works at the new site is not added on that
-beat, and a name that appeared only in the player line is not attached. The
+beat, and a name that appeared only in the player line is not attached. A
+speech tag after the place tag keeps that person when they were already on
+the roster. It does not summon someone who was off the roster, and an
+explicit `<present>` list ignores it. The
 site is not stamped seen, so the next turn's occupancy check, which runs
 before the prompt, can add that local and `<now>` lists them first. A missing
 location row is not a departure.
@@ -217,7 +220,9 @@ tags leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
 explicit `<present>` list is who came, including a local of the site being left.
 The arrival beat does not add someone that list left off. Omitting the tags
-keeps the people already with the player. A local who works at the new site
+keeps the people already with the player. A speech tag after the place tag
+keeps that person when they were already on the roster. It does not summon
+someone who was off the roster, and an explicit list ignores it. A local who works at the new site
 is not added on that beat; the next occupancy check, before the prompt, can
 add them. Speech tags are checked again after that roster is final, so
 a person who did not remain does not keep a line in the beat. A sentence that
@@ -402,6 +407,10 @@ The prompt includes:
   this beat opened. Time and the company listed there are live at that open.
   When the action has already reached a different authored establishment, the
   beat is that place. Open with the place tag, then write that place.
+  After a narrator reply that committed no place tag, the next `<now>` says
+  the previous beat did not move the place and names the place that is still
+  live. A reply that did commit a tag does not add that sentence. The first
+  beat has no previous reply, so it does not either.
   Prose does not move the scene. No `<present>` tags
   leaves the company unchanged. Tags while the place stays list everyone still
   with the player; omitting a name removes them. On a real site change,

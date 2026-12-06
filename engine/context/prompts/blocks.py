@@ -867,6 +867,17 @@ def build_now_read(
     """
     ctx = context or {}
     lines: list[str] = [_RECORD_WINS_LINE]
+    from engine.location.narrator_scene import NARRATOR_PLACE_COMMITTED_LAST_BEAT
+
+    if ctx.get(NARRATOR_PLACE_COMMITTED_LAST_BEAT) is False:
+        held = ctx.get("scene")
+        if isinstance(held, dict):
+            held = held.get("name") or held.get("label") or held.get("id")
+        held_name = str(held or "").strip() or "the place below"
+        lines.append(
+            f"The previous beat did not move the place. It is still {held_name}. "
+            "A different establishment has to open with its place tag, or this beat is written here."
+        )
     place = str(place_text or "").strip()
     if place:
         lines.append(place)

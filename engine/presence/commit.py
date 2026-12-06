@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from engine.presence.occupancy import (
     _SITE_LOCAL_INJECT_KEYS,
@@ -22,6 +22,10 @@ _PENDING_NAMED_CAST_ON_PLACE = "_pending_named_cast_on_place"
 # empty list, so the party is not read as "the player went alone."
 NARRATOR_TRAVEL_COMPANY = "_narrator_travel_company"
 NARRATOR_OMITTED_PRESENT = "_narrator_omitted_present"
+# Roster names who spoke after <scene_update> when <present> was omitted.
+# Extra keeps only. They do not replace the walking party, and an explicit
+# <present> list ignores them.
+NARRATOR_SPEECH_KEEPS = "_narrator_speech_keeps"
 
 
 def run_named_cast_attach(
@@ -81,9 +85,12 @@ def after_scene_commit(
     reattach player-line names or inject a destination local the list left off.
     A narrator move that omitted ``<present>`` sets ``NARRATOR_OMITTED_PRESENT``:
     session companions travel, and a name that appeared only in the player line
-    is not attached. The destination local is not injected on that beat, and
-    the site is not stamped seen. The next turn's occupancy check runs before
-    the prompt, so ``<now>`` can list them before the model writes.
+    is not attached. Someone already on the roster who speaks after the place
+    tag is kept. That speech does not summon a person who was off the roster,
+    and an explicit ``<present>`` list ignores it. The destination local is
+    not injected on that beat, and the site is not stamped seen. The next
+    turn's occupancy check runs before the prompt, so ``<now>`` can list them
+    before the model writes.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
@@ -97,12 +104,18 @@ def after_scene_commit(
     allow = None
     if narrator_keep is not None:
         allow = _narrator_company_keys(context, narrator_keep)
+    speech_keeps: List[str] = []
+    if omitted_present and narrator_keep is None:
+        raw_speech = context.get(NARRATOR_SPEECH_KEEPS)
+        if isinstance(raw_speech, list):
+            speech_keeps = [str(n).strip() for n in raw_speech if str(n).strip()]
     if prev:
         departed = drop_old_site_occupants(
             context,
             prev,
             user_input=str(context.get("_turn_user_input") or ""),
             keep_names=allow,
+            extra_keep=_narrator_company_keys(context, speech_keeps) if speech_keeps else None,
         )
         if departed:
             out["departed"] = departed
@@ -114,6 +127,7 @@ def after_scene_commit(
                 applied_ops=None,
                 user_input=str(context.get("_turn_user_input") or ""),
                 narrator_keep=narrator_keep,
+                extra_keep=speech_keeps or None,
             )
             if left:
                 out["cast_left_behind"] = left
