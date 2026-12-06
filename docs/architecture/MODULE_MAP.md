@@ -165,9 +165,9 @@ Do not merge these casually.
 | Concern | Path | Notes |
 |--------|------|--------|
 | Panels / stream / schemas / repair | `engine/narration_panels/` | Parse and structure |
-| Pacing / lint / quality / checks | `engine/narration_panels/pacing.py`, `prose_lint.py`, `quality.py`, `checks.py` | Canonical |
+| Pacing / quality / checks | `engine/narration_panels/pacing.py`, `quality.py`, `checks.py` | Canonical |
 | Same-turn regen beat | `engine/narration_panels/regen_variety.py` | Experiment: alternate beat after repeated regens; hotter temperature and a new seed |
-| **SHIM** pacing / lint / quality / checks | `engine/narration_pacing.py`, etc. | Kept import paths |
+| **SHIM** pacing / quality / checks | `engine/narration_pacing.py`, etc. | Kept import paths |
 | Legacy prose path | `engine/narration_panels/legacy_prose.py` | |
 | Player speech helpers | `engine/narration_panels/player_speech.py` | |
 | Style steering | `engine/style_steering.py` | |
@@ -308,7 +308,7 @@ Four clusters moved **behind root SHIMs** (kept import paths unchanged):
 | Cluster | Canonical package | Kept root shims |
 |---------|-------------------|-----------------|
 | Providers | `engine/providers/` | `engine/engine_*.py` |
-| Narration helpers | `engine/narration_panels/{pacing,prose_lint,quality,checks}.py` | `engine/narration_*.py` |
+| Narration helpers | `engine/narration_panels/{pacing,quality,checks}.py` | `engine/narration_*.py` |
 | Library CRUD | `engine/library/` | `engine/library_*.py` (`library_import` → `bulk_import`) |
 | Import surface | `engine/importing/` | `chat_import`, `chat_archives`, `card_*`, `ingest`, `st_folder_import` |
 
