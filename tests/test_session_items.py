@@ -19,6 +19,29 @@ class TestSessionItems(unittest.TestCase):
         self.assertIn("session_items", saved)
         self.assertEqual(len(saved["session_items"]), 1)
 
+    def test_ring_does_not_reuse_spring_latch(self):
+        ctx = {
+            "turn_count": 3,
+            "session_items": [
+                {
+                    "id": "session-spring-latch",
+                    "name": "Spring Latch",
+                    "minted_turn": 1,
+                    "session_only": True,
+                }
+            ],
+        }
+        again = register_session_item(ctx, "spring_latch", turn_number=3)
+        self.assertEqual(again.get("id"), "session-spring-latch")
+        by_name = register_session_item(ctx, "Spring Latch", turn_number=3)
+        self.assertEqual(by_name.get("id"), "session-spring-latch")
+        self.assertEqual(len(ctx["session_items"]), 1)
+        ring = register_session_item(ctx, "ring", turn_number=3)
+        self.assertIsNotNone(ring)
+        self.assertNotEqual(ring.get("id"), "session-spring-latch")
+        self.assertNotIn("spring", str(ring.get("id")))
+        self.assertEqual(len(ctx["session_items"]), 2)
+
     def test_emergent_display_name_is_title_cased(self):
         ctx = {"turn_count": 7, "systems": {"inventory": True, "inventory_emergent": True}}
         row = register_session_item(ctx, "peanut_butter_sandwich", turn_number=7)
