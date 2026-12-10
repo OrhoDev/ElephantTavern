@@ -16,7 +16,7 @@ import {
     Wrench,
 } from '@phosphor-icons/react';
 import { useSpring, animated, to } from '@react-spring/web';
-import { useCallback, useEffect, useMemo, useState, memo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, memo } from 'react';
 import CharacterCard from '../hud/CharacterCard';
 import HistoryPanel from '../hud/HistoryPanel';
 import AnalystLogs from './AnalystLogs';
@@ -34,7 +34,8 @@ import CustomSelect from '../ui/CustomSelect';
 import InteractiveItem from '../ui/InteractiveItem';
 import { Icons } from '../ui/Icons';
 import { SPRING_SHEET, SPRING_SNAPPY } from '../../springs';
-import { shouldShowCombatVitals } from '../../utils/combatVitals';
+import { combatActiveFromDiagnostics, diagnosticsForCombatChrome, shouldShowCombatVitals } from '../../utils/combatVitals';
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 import { resolveSpeakerKey } from '../../utils/dialogueDisplay';
 import { characterMatchesUserToken, isPlayerCharacter } from '../../utils/userDisplayName';
 import { isCharacterDmSession } from '../../utils/streamNarration';
@@ -231,6 +232,7 @@ function ChronoLiveBlock({
     const showTurn = turnCount != null && Number.isFinite(Number(turnCount));
     const lockTime = Boolean(sessionPrefs?.lock_time);
     const lockLocation = Boolean(sessionPrefs?.lock_location);
+    const { notify } = useNotifications();
     const [pinBusy, setPinBusy] = useState(false);
     const [editingField, setEditingField] = useState(null);
     const [draft, setDraft] = useState('');
@@ -263,20 +265,32 @@ function ChronoLiveBlock({
         (patch) => {
             if (pinBusy || pinsDisabled || typeof onSessionPrefsChange !== 'function') return;
             setPinBusy(true);
+            const revertEdit = () => {
+                setEditingField(null);
+                setDraft('');
+            };
             fetch(`${API_BASE}/api/session/play_prefs`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patch),
             })
-                .then((r) => r.json())
-                .then((d) => {
+                .then(async (r) => {
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok || (d.status && d.status !== 'ok')) {
+                        revertEdit();
+                        notify(errorFromResponseBody(d, r.status) || 'Could not save', 'error');
+                        return;
+                    }
                     applyPrefsResponse(d);
                     setEditingField(null);
                 })
-                .catch(() => {})
+                .catch((err) => {
+                    revertEdit();
+                    notify(describeApiError(err, 'Could not save'), 'error');
+                })
                 .finally(() => setPinBusy(false));
         },
-        [applyPrefsResponse, onSessionPrefsChange, pinBusy, pinsDisabled],
+        [applyPrefsResponse, notify, onSessionPrefsChange, pinBusy, pinsDisabled],
     );
 
     const togglePin = useCallback(
@@ -631,6 +645,56 @@ function ChronoLiveBlock({
 }
 
 
+function onScreenTurnIndex(root) {
+    if (!root || typeof root.getBoundingClientRect !== 'function') return null;
+    const rootRect = root.getBoundingClientRect();
+    if (rootRect.height <= 0) return null;
+    const nodes = root.querySelectorAll('[id^="et-turn-"]');
+    let best = null;
+    let bestArea = 0;
+    nodes.forEach((node) => {
+        const rect = node.getBoundingClientRect();
+        const top = Math.max(rect.top, rootRect.top);
+        const bottom = Math.min(rect.bottom, rootRect.bottom);
+        const area = Math.max(0, bottom - top);
+        const idx = Number(String(node.id).slice('et-turn-'.length));
+        if (!Number.isInteger(idx) || area <= 0) return;
+        if (area > bestArea || (area === bestArea && idx > best)) {
+            bestArea = area;
+            best = idx;
+        }
+    });
+    return best;
+}
+
+/** Which story beat fills the chat scroller. Null until a row is actually visible. */
+function useOnScreenTurnIndex(turns) {
+    const [idx, setIdx] = useState(null);
+    useEffect(() => {
+        const root = typeof document !== 'undefined' ? document.getElementById('chat') : null;
+        if (!root) return undefined;
+        let frame = 0;
+        const update = () => {
+            frame = 0;
+            const next = onScreenTurnIndex(root);
+            setIdx((prev) => (prev === next ? prev : next));
+        };
+        const schedule = () => {
+            if (frame) return;
+            frame = window.requestAnimationFrame(update);
+        };
+        schedule();
+        root.addEventListener('scroll', schedule, { passive: true });
+        window.addEventListener('resize', schedule);
+        return () => {
+            root.removeEventListener('scroll', schedule);
+            window.removeEventListener('resize', schedule);
+            if (frame) window.cancelAnimationFrame(frame);
+        };
+    }, [turns]);
+    return idx;
+}
+
 function PlayChatChrome({
     narrative,
     worldName,
@@ -733,17 +797,23 @@ function PlayChatChrome({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patch),
             })
-                .then((r) => r.json())
-                .then((d) => {
+                .then(async (r) => {
+                    const d = await r.json().catch(() => ({}));
+                    if (!r.ok || (d.status && d.status !== 'ok')) {
+                        notify(errorFromResponseBody(d, r.status) || 'Could not save', 'error');
+                        return;
+                    }
                     if (d.session_prefs) {
                         onSessionPrefsChange(d.session_prefs);
                     } else if (d.prefs) {
                         onSessionPrefsChange({ ...(sessionPrefs || {}), ...d.prefs });
                     }
                 })
-                .catch(() => {});
+                .catch((err) => {
+                    notify(describeApiError(err, 'Could not save'), 'error');
+                });
         },
-        [onSessionPrefsChange, sessionPrefs],
+        [notify, onSessionPrefsChange, sessionPrefs],
     );
 
     const setSandboxEdits = useCallback((on) => {
@@ -991,9 +1061,21 @@ function PlayChatChrome({
         [activeSpeakerKey, characters, userChar, personaId],
     );
 
-    // Brighten only in combat. God-mode edit still dims full bars out of combat
-    // (hover/focus lifts opacity so editing stays usable).
-    const vitalsForceBright = shouldShowCombatVitals(diagnostics);
+    // Brighten from the beat on screen. A global last response can still be
+    // the previous take after combat ends or after a draft switch.
+    const visibleTurnIdx = useOnScreenTurnIndex(turns);
+    const onScreenDiagnostics = useMemo(
+        () => diagnosticsForCombatChrome(turns, diagnostics, visibleTurnIdx),
+        [turns, diagnostics, visibleTurnIdx],
+    );
+    const vitalsForceBright = useMemo(
+        () => shouldShowCombatVitals(onScreenDiagnostics),
+        [onScreenDiagnostics],
+    );
+    const liveCombatActive = useMemo(
+        () => combatActiveFromDiagnostics(onScreenDiagnostics),
+        [onScreenDiagnostics],
+    );
 
     const [loreEntries, setLoreEntries] = useState([]);
     const [lorePeopleQuery, setLorePeopleQuery] = useState('');
@@ -1113,6 +1195,10 @@ function PlayChatChrome({
     };
     const [prefsDraft, setPrefsDraft] = useState(SAMPLING_DEFAULTS);
     const [prefsSaved, setPrefsSaved] = useState(SAMPLING_DEFAULTS);
+    const [samplingReady, setSamplingReady] = useState(false);
+    const [samplingLoadError, setSamplingLoadError] = useState('');
+    const [samplingReload, setSamplingReload] = useState(0);
+    const samplingReadyRef = useRef(false);
     const [routingSummary, setRoutingSummary] = useState(null);
     const [streamNarration, setStreamNarration] = useState(() => loadStreamNarrationPref());
     const [sceneCharDetailName, setSceneCharDetailName] = useState(null);
@@ -1233,38 +1319,70 @@ function PlayChatChrome({
     }, []);
 
     useEffect(() => {
-        if (rightWingTab !== 'settings' || !rightWingOpen) return;
+        if (rightWingTab !== 'settings' || !rightWingOpen) return undefined;
+        let cancelled = false;
         fetch(`${API_BASE}/api/session_ui_prefs`)
-            .then((r) => r.json())
+            .then(async (r) => {
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok || !data.inference || typeof data.inference !== 'object') {
+                    throw new Error(errorFromResponseBody(data, r.status) || 'Could not load sampling prefs');
+                }
+                return data;
+            })
             .then((d) => {
-                if (d.inference && typeof d.inference === 'object') {
-                    const merged = mergeSamplingPrefs(SAMPLING_DEFAULTS, d.inference);
-                    setPrefsDraft(merged);
-                    setPrefsSaved(merged);
-                    if (typeof d.inference.stream_narration === 'boolean') {
-                        setStreamNarration(d.inference.stream_narration);
-                        saveStreamNarrationPref(d.inference.stream_narration);
-                    }
+                if (cancelled) return;
+                const merged = mergeSamplingPrefs(SAMPLING_DEFAULTS, d.inference);
+                setPrefsDraft(merged);
+                setPrefsSaved(merged);
+                samplingReadyRef.current = true;
+                setSamplingReady(true);
+                setSamplingLoadError('');
+                if (typeof d.inference.stream_narration === 'boolean') {
+                    setStreamNarration(d.inference.stream_narration);
+                    saveStreamNarrationPref(d.inference.stream_narration);
                 }
             })
-            .catch(() => {});
+            .catch((err) => {
+                if (cancelled) return;
+                const msg = describeApiError(err, 'Could not load sampling prefs');
+                setSamplingLoadError(msg);
+                notify(msg, 'error');
+            });
         fetch(`${API_BASE}/api/settings/models`)
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => setRoutingSummary(data && typeof data === 'object' ? data : null))
             .catch(() => setRoutingSummary(null));
-    }, [rightWingTab, rightWingOpen, mergeSamplingPrefs]);
+        return () => {
+            cancelled = true;
+        };
+    }, [rightWingTab, rightWingOpen, mergeSamplingPrefs, notify, samplingReload]);
 
     const pushPrefs = useCallback(
-        (nextInf) => {
+        async (nextInf) => {
+            if (!samplingReadyRef.current) {
+                notify('Sampling prefs have not loaded', 'error');
+                return false;
+            }
             const payload = samplingPayload(nextInf);
-            if (!Object.keys(payload).length) return;
-            fetch(`${API_BASE}/api/session_ui_prefs`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ inference: payload }),
-            }).catch(() => {});
+            if (!Object.keys(payload).length) return false;
+            try {
+                const res = await fetch(`${API_BASE}/api/session_ui_prefs`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ inference: payload }),
+                });
+                if (!res.ok) {
+                    const data = await res.json().catch(() => ({}));
+                    notify(errorFromResponseBody(data, res.status) || 'Could not save sampling prefs', 'error');
+                    return false;
+                }
+                return true;
+            } catch (err) {
+                notify(describeApiError(err, 'Could not save sampling prefs'), 'error');
+                return false;
+            }
         },
-        [samplingPayload],
+        [samplingPayload, notify],
     );
 
     const samplingDirty = useMemo(() => {
@@ -1276,22 +1394,36 @@ function PlayChatChrome({
         setPrefsDraft((prev) => ({ ...prev, ...patch }));
     }, []);
 
-    const applySamplingPrefs = useCallback(() => {
-        pushPrefs(prefsDraft);
+    const applySamplingPrefs = useCallback(async () => {
+        const ok = await pushPrefs(prefsDraft);
+        if (!ok) return;
         setPrefsSaved({ ...prefsDraft });
         notify('Sampling prefs saved', 'success');
     }, [prefsDraft, pushPrefs, notify]);
 
-    const setStreamNarrationEnabled = useCallback((enabled) => {
+    const setStreamNarrationEnabled = useCallback(async (enabled) => {
         const on = Boolean(enabled);
+        const previous = streamNarration;
         setStreamNarration(on);
         saveStreamNarrationPref(on);
-        fetch(`${API_BASE}/api/session_ui_prefs`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ inference: { stream_narration: on } }),
-        }).catch(() => {});
-    }, []);
+        try {
+            const res = await fetch(`${API_BASE}/api/session_ui_prefs`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ inference: { stream_narration: on } }),
+            });
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                setStreamNarration(previous);
+                saveStreamNarrationPref(previous);
+                notify(errorFromResponseBody(data, res.status) || 'Could not save stream narration', 'error');
+            }
+        } catch (err) {
+            setStreamNarration(previous);
+            saveStreamNarrationPref(previous);
+            notify(describeApiError(err, 'Could not save stream narration'), 'error');
+        }
+    }, [notify, streamNarration]);
 
     const renderMobileDrawerBack = () => (
         narrowPlay && !mobileAroundIndex ? (
@@ -1496,6 +1628,8 @@ function PlayChatChrome({
                                     onNotify={notify}
                                     editsOn={!!directStatEdit}
                                     onEditsChange={setSandboxEdits}
+                                    liveWeather={sessionPrefs?.weather || ''}
+                                    liveCombat={liveCombatActive}
                                 />
                             )}
                             {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'atlas' && narrowPlay ? (
@@ -2234,6 +2368,18 @@ function PlayChatChrome({
                                     </label>
                                     </section>
                                     <section className="wing-custom-section wing-sampling-sliders">
+                                    {samplingLoadError ? (
+                                        <div role="alert">
+                                            <p className="wing-custom-hint">{samplingLoadError}</p>
+                                            <GhostButton
+                                                type="button"
+                                                className="wing-custom-apply et-btn--sm"
+                                                onClick={() => setSamplingReload((n) => n + 1)}
+                                            >
+                                                Retry
+                                            </GhostButton>
+                                        </div>
+                                    ) : null}
 
                                     <label className="wing-set-label">
                                         Narration temperature{' '}
@@ -2245,6 +2391,7 @@ function PlayChatChrome({
                                         max={1.2}
                                         step={0.05}
                                         value={prefsDraft.narration_temperature ?? 0.75}
+                                        disabled={!samplingReady}
                                         onChange={(e) =>
                                             patchPrefsDraft({ narration_temperature: parseFloat(e.target.value) })
                                         }
@@ -2259,6 +2406,7 @@ function PlayChatChrome({
                                         max={0.8}
                                         step={0.05}
                                         value={prefsDraft.decision_temperature ?? 0.15}
+                                        disabled={!samplingReady}
                                         onChange={(e) =>
                                             patchPrefsDraft({ decision_temperature: parseFloat(e.target.value) })
                                         }
@@ -2273,6 +2421,7 @@ function PlayChatChrome({
                                         max={0.8}
                                         step={0.05}
                                         value={prefsDraft.failure_temperature ?? 0.25}
+                                        disabled={!samplingReady}
                                         onChange={(e) =>
                                             patchPrefsDraft({ failure_temperature: parseFloat(e.target.value) })
                                         }
@@ -2286,6 +2435,7 @@ function PlayChatChrome({
                                         max={1}
                                         step={0.05}
                                         value={prefsDraft.top_p ?? 0.95}
+                                        disabled={!samplingReady}
                                         onChange={(e) => patchPrefsDraft({ top_p: parseFloat(e.target.value) })}
                                     />
                                     {samplingHonestyNote ? (
@@ -2296,7 +2446,7 @@ function PlayChatChrome({
                                             type="button"
                                             className="wing-custom-apply et-btn--sm"
                                             onClick={applySamplingPrefs}
-                                            disabled={!samplingDirty}
+                                            disabled={!samplingReady || !samplingDirty}
                                         >
                                             Apply sampling
                                         </GhostButton>
