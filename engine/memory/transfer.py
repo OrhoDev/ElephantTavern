@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -11,7 +13,9 @@ from engine.memory.identity import (
     ensure_memory_event_id,
     get_entity_id_by_name,
 )
-from engine.memory.schema import _connect, ensure_schema, get_world_time, owned_write_conn
+from engine.memory.schema import _connect, ensure_schema, get_world_time, memory_transaction
+
+logger = logging.getLogger(__name__)
 
 MEMORY_GRAPH_VERSION = 1
 
@@ -97,31 +101,84 @@ def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
     }
 
 
-def apply_session_memory_graph(context: dict, graph: Any) -> int:
-    """Write a dumped graph onto this context's memory session id. Returns event count."""
+def clear_session_memory_on_conn(conn: sqlite3.Connection, session_id: int) -> None:
+    """Drop one memory session's canonical rows on ``conn`` without committing."""
+    from engine.memory.events import _delete_event_vec_rows
+
+    sid = int(session_id)
+    event_ids = [
+        int(row["id"])
+        for row in conn.execute("SELECT id FROM events WHERE session_id = ?", (sid,)).fetchall()
+    ]
+    _delete_event_vec_rows(conn, event_ids)
+    if event_ids:
+        params = [(eid,) for eid in event_ids]
+        conn.executemany("DELETE FROM events_fts WHERE rowid = ?", params)
+        conn.execute("SAVEPOINT import_drop_embeddings")
+        try:
+            conn.executemany("DELETE FROM event_embeddings WHERE event_id = ?", params)
+            conn.execute("RELEASE SAVEPOINT import_drop_embeddings")
+        except Exception as exc:
+            conn.execute("ROLLBACK TO SAVEPOINT import_drop_embeddings")
+            conn.execute("RELEASE SAVEPOINT import_drop_embeddings")
+            logger.warning("Could not drop embeddings for deleted session %s: %s", sid, exc)
+        conn.executemany("UPDATE agendas SET triggered_by = NULL WHERE triggered_by = ?", params)
+    conn.execute("DELETE FROM events WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM attributes WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM relations WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM checkpoints WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM session_memory_stats WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM agenda_session_state WHERE session_id = ?", (sid,))
+    conn.execute("DELETE FROM analyst_archive_items WHERE session_id = ?", (sid,))
+    conn.execute(
+        """
+        DELETE FROM analyst_archive_decisions
+        WHERE decided_on_session = ? OR source_session_id = ?
+        """,
+        (sid, sid),
+    )
+
+
+def apply_session_memory_graph(
+    context: dict,
+    graph: Any,
+    conn: Optional[sqlite3.Connection] = None,
+) -> int:
+    """Write a dumped graph onto this context's memory session id. Returns event count.
+
+    Rows share one transaction. Pass ``conn`` to join the caller's outcome;
+    otherwise the whole graph commits or rolls back together.
+    """
     if not isinstance(context, dict) or not isinstance(graph, dict):
         return 0
-    ensure_schema()
+    if conn is None:
+        ensure_schema()
+        with memory_transaction() as db:
+            return _apply_graph_rows(context, graph, db)
+    return _apply_graph_rows(context, graph, conn)
+
+
+def _apply_graph_rows(context: dict, graph: dict, conn: sqlite3.Connection) -> int:
     sid = ensure_memory_event_id(context)
     fallback_world = _fallback_world_id(context)
     written = 0
     for row in graph.get("events") or []:
         if not isinstance(row, dict):
             continue
-        _insert_imported_event(sid, row)
+        _insert_imported_event(sid, row, conn)
         written += 1
     for row in graph.get("attributes") or []:
         if not isinstance(row, dict):
             continue
-        _apply_attribute(sid, row, fallback_world)
+        _apply_attribute(sid, row, fallback_world, conn)
     for row in graph.get("relations") or []:
         if not isinstance(row, dict):
             continue
-        _apply_relation(sid, row, fallback_world)
+        _apply_relation(sid, row, fallback_world, conn)
     for row in graph.get("checkpoints") or []:
         if not isinstance(row, dict):
             continue
-        _insert_checkpoint(sid, row)
+        _insert_checkpoint(sid, row, conn)
     return written
 
 
@@ -214,7 +271,11 @@ def _loads_json(raw: Any) -> Any:
         return None
 
 
-def _insert_imported_event(session_id: int, row: Dict[str, Any]) -> None:
+def _insert_imported_event(
+    session_id: int,
+    row: Dict[str, Any],
+    conn: sqlite3.Connection,
+) -> None:
     from engine.witness_utils import normalize_witness_names
 
     event_type = str(row.get("type") or "turn").strip() or "turn"
@@ -240,36 +301,35 @@ def _insert_imported_event(session_id: int, row: Dict[str, Any]) -> None:
     else:
         names = row.get("witnesses")
         witnesses_json = json.dumps(normalize_witness_names(names if isinstance(names, list) else []))
-    with owned_write_conn() as db:
-        ticks, _ = get_world_time(conn=db)
-        now = int(datetime.now().timestamp())
-        db.execute(
-            """INSERT INTO events
-               (session_id, turn_number, world_clock, type, content, extractions_json,
-                injected_state_json, is_milestone, witnesses_json, memory_tier, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                session_id,
-                turn_number,
-                world_clock if world_clock is not None else ticks,
-                event_type,
-                content,
-                json.dumps(extractions) if isinstance(extractions, (dict, list)) else None,
-                json.dumps(injected) if isinstance(injected, (dict, list)) else None,
-                int(is_milestone),
-                witnesses_json,
-                memory_tier or ("core" if is_milestone else "episodic"),
-                created_at if created_at is not None else now,
-            ),
+    ticks, _ = get_world_time(conn=conn)
+    now = int(datetime.now().timestamp())
+    conn.execute(
+        """INSERT INTO events
+           (session_id, turn_number, world_clock, type, content, extractions_json,
+            injected_state_json, is_milestone, witnesses_json, memory_tier, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            session_id,
+            turn_number,
+            world_clock if world_clock is not None else ticks,
+            event_type,
+            content,
+            json.dumps(extractions) if isinstance(extractions, (dict, list)) else None,
+            json.dumps(injected) if isinstance(injected, (dict, list)) else None,
+            int(is_milestone),
+            witnesses_json,
+            memory_tier or ("core" if is_milestone else "episodic"),
+            created_at if created_at is not None else now,
+        ),
+    )
+    if content:
+        conn.execute(
+            "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
+            (content,),
         )
-        if content:
-            db.execute(
-                "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
-                (content,),
-            )
 
 
-def _resolve_entity(ref: Any, fallback_world: str) -> Optional[int]:
+def _resolve_entity(ref: Any, fallback_world: str, conn: sqlite3.Connection) -> Optional[int]:
     if not isinstance(ref, dict):
         return None
     name = str(ref.get("name") or "").strip()
@@ -277,19 +337,25 @@ def _resolve_entity(ref: Any, fallback_world: str) -> Optional[int]:
         return None
     world_id = str(ref.get("world_id") or "").strip() or fallback_world or "standalone"
     entity_type = str(ref.get("type") or "character").strip() or "character"
-    existing = get_entity_id_by_name(name, world_id=world_id)
+    existing = get_entity_id_by_name(name, world_id=world_id, conn=conn)
     if existing:
         return int(existing)
-    return int(create_entity(name, entity_type, world_id=world_id))
+    return int(create_entity(name, entity_type, world_id=world_id, conn=conn))
 
 
-def _apply_attribute(session_id: int, row: Dict[str, Any], fallback_world: str) -> None:
-    from engine.memory.attributes import set_attribute
+def _apply_attribute(
+    session_id: int,
+    row: Dict[str, Any],
+    fallback_world: str,
+    conn: sqlite3.Connection,
+) -> None:
+    from engine.memory.attributes import _find_attribute_supersede_target
+    from engine.memory.identity import coerce_scoped_session_id
 
     key = str(row.get("key") or "").strip()
     if not key:
         return
-    eid = _resolve_entity(row.get("entity"), fallback_world)
+    eid = _resolve_entity(row.get("entity"), fallback_world, conn)
     if not eid:
         return
     turn = row.get("turn_number")
@@ -297,44 +363,97 @@ def _apply_attribute(session_id: int, row: Dict[str, Any], fallback_world: str) 
         turn_number = int(turn) if turn is not None else None
     except (TypeError, ValueError):
         turn_number = None
-    set_attribute(
-        eid,
-        key,
-        row.get("value"),
-        str(row.get("value_type") or "text"),
-        confidence=float(row.get("confidence") or 1.0),
-        source=str(row.get("source") or "import"),
-        session_id=session_id,
-        turn_number=turn_number,
+    scoped = coerce_scoped_session_id(session_id)
+    old_attr = _find_attribute_supersede_target(conn, eid, key, scoped)
+    cur = conn.execute(
+        """
+        INSERT INTO attributes (
+            entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            eid,
+            key,
+            str(row.get("value")),
+            str(row.get("value_type") or "text"),
+            float(row.get("confidence") or 1.0),
+            str(row.get("source") or "import"),
+            scoped,
+            turn_number,
+            int(datetime.now().timestamp()),
+        ),
     )
+    if old_attr:
+        conn.execute(
+            "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+            (cur.lastrowid, old_attr["id"]),
+        )
 
 
-def _apply_relation(session_id: int, row: Dict[str, Any], fallback_world: str) -> None:
-    from engine.memory.attributes import set_relation
+def _apply_relation(
+    session_id: int,
+    row: Dict[str, Any],
+    fallback_world: str,
+    conn: sqlite3.Connection,
+) -> None:
+    from engine.memory.attributes import (
+        _coerce_source_turn,
+        _find_relation_supersede_target,
+        _kept_relation_fields,
+    )
+    from engine.memory.identity import coerce_scoped_session_id
+    from engine.relation_visibility import normalize_visibility
 
     predicate = str(row.get("predicate") or "").strip()
     if not predicate:
         return
-    subject = _resolve_entity(row.get("subject"), fallback_world)
-    obj = _resolve_entity(row.get("object"), fallback_world)
+    subject = _resolve_entity(row.get("subject"), fallback_world, conn)
+    obj = _resolve_entity(row.get("object"), fallback_world, conn)
     if not subject or not obj:
         return
+    scoped = coerce_scoped_session_id(session_id)
+    old_rel = _find_relation_supersede_target(conn, subject, predicate, obj, scoped)
+    prev_visibility, prev_turn = _kept_relation_fields(conn, old_rel)
+    visibility = row.get("visibility")
+    stored = visibility if visibility is not None else prev_visibility
+    stored = normalize_visibility(stored)
+    turn = _coerce_source_turn(row.get("source_turn"))
+    if turn is None:
+        turn = _coerce_source_turn(prev_turn)
     memo = row.get("memo")
-    set_relation(
-        subject,
-        predicate,
-        obj,
-        strength=float(row.get("strength") or 0.5),
-        valence=str(row.get("valence") or "neutral"),
-        memo=str(memo) if memo is not None else None,
-        source=str(row.get("source") or "import"),
-        session_id=session_id,
-        visibility=row.get("visibility"),
-        source_turn=row.get("source_turn"),
+    cur = conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, memo, source,
+            session_id, created_at, visibility, source_turn
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            subject,
+            predicate,
+            obj,
+            float(row.get("strength") or 0.5),
+            str(row.get("valence") or "neutral"),
+            str(memo) if memo is not None else None,
+            str(row.get("source") or "import"),
+            scoped,
+            int(datetime.now().timestamp()),
+            stored,
+            turn,
+        ),
     )
+    if old_rel:
+        conn.execute(
+            "UPDATE relations SET superseded_by = ? WHERE id = ?",
+            (cur.lastrowid, old_rel["id"]),
+        )
 
 
-def _insert_checkpoint(session_id: int, row: Dict[str, Any]) -> None:
+def _insert_checkpoint(
+    session_id: int,
+    row: Dict[str, Any],
+    conn: sqlite3.Connection,
+) -> None:
     try:
         turn_no = int(row.get("turn_number") or 0)
     except (TypeError, ValueError):
@@ -350,19 +469,14 @@ def _insert_checkpoint(session_id: int, row: Dict[str, Any]) -> None:
         created_at = int(row["created_at"]) if row.get("created_at") is not None else int(datetime.now().timestamp())
     except (TypeError, ValueError):
         created_at = int(datetime.now().timestamp())
-    conn = _connect()
-    try:
-        conn.execute(
-            """
-            INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(session_id, turn_number) DO UPDATE SET
-                schema_version = excluded.schema_version,
-                state_json = excluded.state_json,
-                created_at = excluded.created_at
-            """,
-            (session_id, turn_no, schema_version, json.dumps(state, default=str), created_at),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    conn.execute(
+        """
+        INSERT INTO checkpoints (session_id, turn_number, schema_version, state_json, created_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(session_id, turn_number) DO UPDATE SET
+            schema_version = excluded.schema_version,
+            state_json = excluded.state_json,
+            created_at = excluded.created_at
+        """,
+        (session_id, turn_no, schema_version, json.dumps(state, default=str), created_at),
+    )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -242,8 +243,308 @@ def export_session(session_id):
     return data
 
 
+def _store_key(path: Any) -> str:
+    text = str(path or "")
+    if text.startswith("file:") or text == ":memory:":
+        return text
+    try:
+        return os.path.normcase(os.path.abspath(text))
+    except (OSError, ValueError):
+        return os.path.normcase(text)
+
+
+def _qual(schema: str, table: str) -> str:
+    return f"{schema}.{table}" if schema else table
+
+
+def _prepare_import_schemas() -> None:
+    """Commit schema on its own connection so the import transaction does not."""
+    from engine.memory.schema import ensure_schema
+    from engine.session_store import _connect, _ensure_schema
+
+    ensure_schema()
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+    finally:
+        conn.close()
+
+
+def _hydrate_agendas(context: dict, conn) -> None:
+    from engine.agenda_manager import hydrate_session_agendas
+    from engine.memory.identity import ensure_memory_event_id, world_id_from_context
+
+    conn.execute("SAVEPOINT import_agendas")
+    try:
+        hydrate_session_agendas(
+            ensure_memory_event_id(context),
+            world_id_from_context(context),
+            conn=conn,
+        )
+        conn.execute("RELEASE SAVEPOINT import_agendas")
+    except Exception:
+        conn.execute("ROLLBACK TO SAVEPOINT import_agendas")
+        conn.execute("RELEASE SAVEPOINT import_agendas")
+
+
+def _seed_episodic_turns(context: dict, turn_log, conn) -> int:
+    """Lane B turn rows on ``conn``. A bad turn is skipped; nothing commits here."""
+    if not isinstance(context, dict):
+        return 0
+    systems = context.get("systems") or {}
+    if systems.get("memory") is False:
+        return 0
+
+    from engine.context.roster_labels import user_character_label_for_prompt
+    from engine.context.session_lifecycle import (
+        _episodic_turn_content_complete,
+        _narration_from_turn_entry,
+    )
+    from engine.memory.events import _delete_turn_episodic_rows, log_event
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory_store import resolve_memory_event_id
+    from engine.message_format import format_episodic_turn_content
+    from engine.witness_utils import witnesses_from_context
+
+    enable_event_sourced_mode(context)
+    mem_sid_int = resolve_memory_event_id(context)
+    if not mem_sid_int:
+        return 0
+    witnesses = witnesses_from_context(context)
+    player = user_character_label_for_prompt(context)
+    written = 0
+    for entry in turn_log or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            turn_no = int(entry.get("turn") or 0)
+        except (TypeError, ValueError):
+            turn_no = 0
+        if turn_no <= 0:
+            continue
+        user = str(entry.get("user_input") or "").strip()
+        narr = _narration_from_turn_entry(entry)
+        if not _episodic_turn_content_complete(user, narr):
+            continue
+        content = format_episodic_turn_content(player, user, narr)
+        conn.execute("SAVEPOINT import_seed_turn")
+        try:
+            _delete_turn_episodic_rows(conn, mem_sid_int, turn_no)
+            log_event(
+                mem_sid_int,
+                turn_no,
+                "turn",
+                content,
+                witnesses=witnesses,
+                conn=conn,
+            )
+            conn.execute("RELEASE SAVEPOINT import_seed_turn")
+        except Exception:
+            conn.execute("ROLLBACK TO SAVEPOINT import_seed_turn")
+            conn.execute("RELEASE SAVEPOINT import_seed_turn")
+            continue
+        written += 1
+    return written
+
+
+def _write_session_document(conn, session_pkg: Dict[str, Any], *, schema: str = "") -> None:
+    """Upsert the save document and its turn index on ``conn`` without committing."""
+    from engine.session_store import _extract_narration_from_turn_entry
+
+    meta = dict(session_pkg.get("metadata") or {})
+    session_id = meta.get("session_id")
+    if not session_id:
+        raise ValueError("metadata.session_id required")
+    ctx = session_pkg.get("context") or {}
+    turn_log = session_pkg.get("turn_log") or []
+    save_sessions = _qual(schema, "save_sessions")
+    sessions = _qual(schema, "sessions")
+    session_turns = _qual(schema, "session_turns")
+    turns_fts = _qual(schema, "turns_fts")
+
+    now = datetime.now().isoformat()
+    created_at = meta.get("created_at") or now
+    row = conn.execute(
+        f"SELECT created_at, world, updated_at FROM {save_sessions} WHERE session_id = ?",
+        (session_id,),
+    ).fetchone()
+    sql_world = str(row["world"] or "").strip() if row else ""
+    if row:
+        created_at = row["created_at"]
+    world = coerce_session_world_slug(
+        meta.get("world"),
+        context=ctx if isinstance(ctx, dict) else {},
+        sql_world=sql_world or None,
+        session_id=str(session_id),
+    )
+    meta["world"] = world
+    parent_session_id = meta.get("parent_session_id")
+    fork_turn_number = meta.get("branch_point_turn")
+    if fork_turn_number is None:
+        fork_turn_number = meta.get("fork_turn_number")
+    max_no = int(
+        conn.execute(
+            f"SELECT COALESCE(MAX(turn_no), 0) FROM {session_turns} WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()[0]
+    )
+    conn.execute(
+        f"""
+        INSERT INTO {save_sessions} (
+            session_id, world, context_json, turn_log_json, metadata_json,
+            updated_at, created_at, parent_session_id, fork_turn_number
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+            world = excluded.world,
+            context_json = excluded.context_json,
+            turn_log_json = excluded.turn_log_json,
+            metadata_json = excluded.metadata_json,
+            updated_at = excluded.updated_at,
+            parent_session_id = excluded.parent_session_id,
+            fork_turn_number = excluded.fork_turn_number
+        """,
+        (
+            session_id,
+            world,
+            json.dumps(ctx, default=str),
+            json.dumps(turn_log, default=str),
+            json.dumps(meta, default=str),
+            now,
+            created_at,
+            parent_session_id,
+            fork_turn_number,
+        ),
+    )
+    conn.execute(
+        f"""
+        INSERT INTO {sessions} (
+            session_id, world, context_json, turn_log_json, metadata_json,
+            updated_at, created_at, parent_session_id, fork_turn_number
+        )
+        VALUES (?, ?, '{{}}', '[]', '{{}}', ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+            world = excluded.world,
+            context_json = '{{}}',
+            turn_log_json = '[]',
+            metadata_json = '{{}}',
+            updated_at = excluded.updated_at,
+            parent_session_id = excluded.parent_session_id,
+            fork_turn_number = excluded.fork_turn_number
+        """,
+        (
+            session_id,
+            world,
+            now,
+            created_at,
+            parent_session_id,
+            fork_turn_number,
+        ),
+    )
+    for entry in turn_log:
+        if not isinstance(entry, dict):
+            continue
+        tno = int(entry.get("turn") or 0)
+        if tno <= max_no:
+            continue
+        ui = (entry.get("user_input") or "").strip()
+        nar = _extract_narration_from_turn_entry(entry)
+        ts = entry.get("timestamp") or now
+        conn.execute(
+            f"""
+            INSERT OR IGNORE INTO {session_turns} (
+                session_id, turn_no, user_input, narration_text, created_at
+            )
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (session_id, tno, ui, nar, ts),
+        )
+        body = f"{ui}\n{nar}".strip()
+        if body:
+            conn.execute(
+                f"INSERT INTO {turns_fts} (session_id, turn_no, body) VALUES (?, ?, ?)",
+                (session_id, tno, body),
+            )
+
+
+def _commit_imported_session(
+    payload: Dict[str, Any],
+    graph: Any,
+    *,
+    overwrite: bool,
+    mem_ref: Optional[str],
+) -> bool:
+    """Land the save document and its memory graph in one commit, or neither."""
+    from engine.memory.identity import normalize_memory_event_id
+    from engine.memory.schema import _connect, memory_transaction, resolve_db_path
+    from engine.memory.transfer import (
+        apply_session_memory_graph,
+        clear_session_memory_on_conn,
+        memory_graph_has_turn_events,
+    )
+    from engine.memory_store import ensure_memory_event_id
+    from engine.session_store import DB_PATH
+
+    ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
+    payload["context"] = ctx
+    _prepare_import_schemas()
+    session_schema = ""
+    if _store_key(resolve_db_path()) != _store_key(DB_PATH):
+        session_schema = "sess"
+    conn = _connect()
+    attached = False
+    try:
+        if session_schema:
+            conn.execute("ATTACH DATABASE ? AS sess", (str(DB_PATH),))
+            attached = True
+        with memory_transaction(conn):
+            if overwrite:
+                target = int(ensure_memory_event_id(ctx))
+                ids = {target}
+                if mem_ref:
+                    ids.add(int(normalize_memory_event_id(mem_ref)))
+                for sid in ids:
+                    clear_session_memory_on_conn(conn, sid)
+                session_id = str((payload.get("metadata") or {}).get("session_id") or "")
+                conn.execute(
+                    f"DELETE FROM {_qual(session_schema, 'session_turns')} WHERE session_id = ?",
+                    (session_id,),
+                )
+                conn.execute(
+                    f"DELETE FROM {_qual(session_schema, 'turns_fts')} WHERE session_id = ?",
+                    (session_id,),
+                )
+            _hydrate_agendas(ctx, conn)
+            has_graph_rows = isinstance(graph, dict) and bool(
+                graph.get("events")
+                or graph.get("attributes")
+                or graph.get("relations")
+                or graph.get("checkpoints")
+            )
+            if has_graph_rows:
+                apply_session_memory_graph(ctx, graph, conn=conn)
+                memory_imported = True
+                if not memory_graph_has_turn_events(graph):
+                    _seed_episodic_turns(ctx, payload.get("turn_log"), conn)
+            else:
+                memory_imported = _seed_episodic_turns(ctx, payload.get("turn_log"), conn) > 0
+            payload["context"] = ctx
+            _write_session_document(conn, payload, schema=session_schema)
+    finally:
+        try:
+            if attached:
+                conn.execute("DETACH DATABASE sess")
+        finally:
+            conn.close()
+    return memory_imported
+
+
 def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
-    """Import a previously exported session. Always mints new ids unless overwrite=True."""
+    """Import a previously exported session. Always mints new ids unless overwrite=True.
+
+    The save document and the memory graph commit together. A failure leaves the
+    previous save and the database as they were.
+    """
     if not isinstance(session_data, dict):
         raise ValueError("Invalid session payload.")
     payload = copy.deepcopy(session_data)
@@ -252,6 +553,7 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
     meta = dict(payload.get("metadata") or {})
     ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
     incoming_id = str(meta.get("session_id") or "").strip()
+    mem_ref = None
 
     if overwrite:
         if not incoming_id:
@@ -262,11 +564,6 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
         session_id = incoming_id
         old_ctx = existing.get("context") if isinstance(existing.get("context"), dict) else {}
         mem_ref = str(old_ctx.get("memory_session_id") or session_id).strip()
-        from engine.memory_store import delete_session_memory
-        from engine.session_store import replace_session_turn_index
-
-        delete_session_memory(mem_ref)
-        replace_session_turn_index(session_id, [])
         if old_ctx.get("memory_session_id"):
             ctx["memory_session_id"] = old_ctx["memory_session_id"]
         if old_ctx.get("memory_event_id") is not None:
@@ -283,36 +580,18 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
     payload["metadata"] = meta
     payload["context"] = ctx
 
-    from engine.context.session_lifecycle import maybe_seed_episodic_turns_from_turn_log
     from engine.memory.policy import enable_event_sourced_mode
-    from engine.memory.transfer import apply_session_memory_graph, memory_graph_has_turn_events
     from engine.memory_store import ensure_memory_event_id
 
     enable_event_sourced_mode(ctx)
     ensure_memory_event_id(ctx)
-    from engine.agenda_manager import hydrate_agendas_for_context
-
-    hydrate_agendas_for_context(ctx)
     payload["context"] = ctx
-    persist_session(payload)
-
-    memory_imported = False
-    has_graph_rows = isinstance(graph, dict) and bool(
-        graph.get("events")
-        or graph.get("attributes")
-        or graph.get("relations")
-        or graph.get("checkpoints")
+    memory_imported = _commit_imported_session(
+        payload,
+        graph,
+        overwrite=overwrite,
+        mem_ref=mem_ref,
     )
-    if has_graph_rows:
-        apply_session_memory_graph(ctx, graph)
-        memory_imported = True
-        if not memory_graph_has_turn_events(graph):
-            maybe_seed_episodic_turns_from_turn_log(ctx, payload.get("turn_log"), graph)
-    else:
-        seeded = maybe_seed_episodic_turns_from_turn_log(ctx, payload.get("turn_log"), graph)
-        memory_imported = seeded > 0
-
-    persist_session(payload, bump_updated_at=False)
     return {"session_id": session_id, "memory_imported": bool(memory_imported)}
 
 

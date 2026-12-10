@@ -253,7 +253,14 @@ def _maybe_merge_live_session(
     live_ctx = live.get("context")
     if not isinstance(live_ctx, dict):
         return
-    merge_character_roster_from_snapshot(live_ctx, work_ctx, turn_no=None)
+    try:
+        scan_turn = int(work_ctx.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        scan_turn = 0
+    # Roster merge already refuses when the live turn is not this scan turn.
+    # Passing it stops a scan that started earlier from writing those vitals
+    # onto a session the player has since advanced.
+    merge_character_roster_from_snapshot(live_ctx, work_ctx, turn_no=scan_turn)
 
 
 def _run_job(

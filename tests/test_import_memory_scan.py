@@ -169,6 +169,54 @@ def test_maybe_merge_live_session_uses_fn_not_api_state(monkeypatch):
     assert not calls
 
 
+def test_maybe_merge_skips_live_session_that_moved_past_scan():
+    from engine.import_memory_scan import _maybe_merge_live_session
+
+    work = {
+        "turn_count": 5,
+        "scene": "alley",
+        "characters": [{"name": "Nyx", "state": {"stats": {"hp": 3}}}],
+    }
+    ahead = {
+        "turn_count": 30,
+        "scene": "throne",
+        "characters": [{"name": "Nyx", "state": {"stats": {"hp": 100}}}],
+    }
+    _maybe_merge_live_session(
+        "scan-sid",
+        work,
+        live_session_fn=lambda: {"session_id": "scan-sid", "context": ahead},
+    )
+    assert ahead["scene"] == "throne"
+    assert ahead["characters"][0]["state"]["stats"]["hp"] == 100
+
+    same = {
+        "turn_count": 5,
+        "scene": "throne",
+        "characters": [{"name": "Nyx", "state": {"stats": {"hp": 100}}}],
+    }
+    _maybe_merge_live_session(
+        "scan-sid",
+        work,
+        live_session_fn=lambda: {"session_id": "scan-sid", "context": same},
+    )
+    assert same["scene"] == "alley"
+    assert same["characters"][0]["state"]["stats"]["hp"] == 3
+
+    other = {
+        "turn_count": 5,
+        "scene": "throne",
+        "characters": [{"name": "Nyx", "state": {"stats": {"hp": 100}}}],
+    }
+    _maybe_merge_live_session(
+        "scan-sid",
+        work,
+        live_session_fn=lambda: {"session_id": "other-live", "context": other},
+    )
+    assert other["scene"] == "throne"
+    assert other["characters"][0]["state"]["stats"]["hp"] == 100
+
+
 def test_engine_import_and_studio_modules_do_not_import_api_state():
     import inspect
 
