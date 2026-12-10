@@ -418,7 +418,7 @@ function HomeScreen({
             };
             setCatalog(newCat);
             onCatalogLoadedRef.current?.(newCat);
-            return true;
+            return newCat;
         } catch {
             setCatalogError("Couldn’t load the library catalog. Is the API running?");
             return false;
@@ -530,9 +530,13 @@ function HomeScreen({
         }
         setLaunchingKey(key);
         persistTalkLaunch(overrides);
-        void Promise.resolve(launchFromHome(overrides)).catch(() => {
-            setLaunchingKey(null);
-        });
+        void Promise.resolve(launchFromHome(overrides))
+            .then((ok) => {
+                if (ok === false) setLaunchingKey(null);
+            })
+            .catch(() => {
+                setLaunchingKey(null);
+            });
     };
 
     const renderPersonaCard = (p) => {
@@ -656,7 +660,7 @@ function HomeScreen({
     const afterCardImported = async (info) => {
         const launchNow = Boolean(talkAfterCardImport);
         onTalkAfterCardImportHandled?.();
-        await fetchCatalog();
+        const fetchedCatalog = await fetchCatalog();
         const name = info?.name ? String(info.name) : 'Character';
         const persona = {
             world_id: info?.worldId || 'standalone',
@@ -664,7 +668,10 @@ function HomeScreen({
             name,
         };
         const overrides = launchNow && info?.charId
-            ? buildQuickTalkOverrides({ persona, catalog })
+            ? buildQuickTalkOverrides({
+                persona,
+                catalog: fetchedCatalog && typeof fetchedCatalog === 'object' ? fetchedCatalog : catalog,
+            })
             : null;
         if (overrides) {
             notify(`${name} is ready.`, 'success');
@@ -795,11 +802,11 @@ function HomeScreen({
                     const warn = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
                     if (data.kind === 'session' || data.session_id) {
                         await Promise.all([fetchCatalog(), refetchSessions?.()]);
-                        notify(warn.length ? warn[0] : 'Imported ElephantTavern session.', warn.length ? 'error' : 'success');
+                        notify(warn.length ? warn[0] : 'Imported ElephantTavern session.', warn.length ? 'info' : 'success');
                         return;
                     }
                     if (data.kind === 'chat' || data.sessions) {
-                        if (warn.length) notify(warn[0], 'error');
+                        if (warn.length) notify(warn[0], 'info');
                         await afterChatImported(data);
                         return;
                     }

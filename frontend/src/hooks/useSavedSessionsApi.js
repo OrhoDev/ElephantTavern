@@ -111,17 +111,26 @@ export function useSavedSessionsApi({
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ session_data: sessionData }),
                 });
-                const result = await res.json();
-                if (result.session_id) {
-                    const listRes = await fetch(`${API_BASE}/api/sessions`);
-                    const listData = await listRes.json();
-                    setSavedSessions(listData.sessions || []);
-                    loadSessionFn?.(result.session_id);
+                const result = await res.json().catch(() => ({}));
+                if (!res.ok || !result.session_id) {
+                    const detail = result?.detail || result?.error;
+                    const text = typeof detail === 'string' && detail.trim()
+                        ? detail.trim()
+                        : 'Import failed.';
+                    onNotify?.(text, 'error');
+                    return;
                 }
-            } catch { /* import failed */ }
+                const listRes = await fetch(`${API_BASE}/api/sessions`);
+                const listData = await listRes.json();
+                setSavedSessions(listData.sessions || []);
+                loadSessionFn?.(result.session_id);
+            } catch (err) {
+                const msg = String(err?.message || '').trim();
+                onNotify?.(msg || 'Import failed.', 'error');
+            }
         };
         fileInput.click();
-    }, [setSavedSessions]);
+    }, [onNotify, setSavedSessions]);
 
     return {
         refetchSessions,

@@ -74,8 +74,8 @@ export default function PlayMessagePencil({
     const handleAiSave = useCallback(async () => {
         const plain = String(aiDraft ?? '').trim();
         if (!plain || busy) return;
-        await onPatchAiPanels?.({ narration_text: plain });
-        close();
+        const ok = await onPatchAiPanels?.({ narration_text: plain });
+        if (ok) close();
     }, [aiDraft, onPatchAiPanels, close, busy]);
 
     const onEditKeyDown = useCallback((e) => {

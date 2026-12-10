@@ -106,6 +106,8 @@ export default function DeploymentPanel({
     const [selectedPersonaId, setSelectedPersonaId] = useState(null);
     const [playerName, setPlayerName] = useState('');
     const [personaOptions, setPersonaOptions] = useState([]);
+    const [personaLoadError, setPersonaLoadError] = useState('');
+    const [personaReload, setPersonaReload] = useState(0);
     const [pcSource, setPcSource] = useState('persona');
     const [scene, setScene] = useState('Open scene');
     const [chapterName, setChapterName] = useState('');
@@ -204,17 +206,23 @@ export default function DeploymentPanel({
             try {
                 const base = String(apiBase || '').replace(/\/$/, '');
                 const r = await fetch(`${base}/api/studio/personas`);
-                if (!r.ok) return;
+                if (!r.ok) {
+                    if (!cancelled) setPersonaLoadError('Could not load personas');
+                    return;
+                }
                 const rows = await r.json();
-                if (!cancelled) setPersonaOptions(Array.isArray(rows) ? rows : []);
+                if (!cancelled) {
+                    setPersonaLoadError('');
+                    setPersonaOptions(Array.isArray(rows) ? rows : []);
+                }
             } catch {
-                if (!cancelled) setPersonaOptions([]);
+                if (!cancelled) setPersonaLoadError('Could not load personas');
             }
         })();
         return () => {
             cancelled = true;
         };
-    }, [mode, apiBase]);
+    }, [mode, apiBase, personaReload]);
 
     const allCharsInWorld = useMemo(() => {
         const rows = catalog?.personas || [];
@@ -1273,6 +1281,15 @@ export default function DeploymentPanel({
                                                             placeholder="How should NPCs address you?"
                                                             disabled={personaCreateBusy}
                                                         />
+                                                        {personaLoadError ? (
+                                                            <p className="et-home-deploy-hint et-home-deploy-hint--error">
+                                                                {personaLoadError}
+                                                                {' '}
+                                                                <button type="button" className="et-home-deploy-studio-link" onClick={() => setPersonaReload((n) => n + 1)}>
+                                                                    Retry
+                                                                </button>
+                                                            </p>
+                                                        ) : null}
                                                         {personaCreateError ? (
                                                             <p className="et-home-deploy-hint et-home-deploy-hint--error">{personaCreateError}</p>
                                                         ) : null}
@@ -1516,6 +1533,14 @@ export default function DeploymentPanel({
                                     placeholder="How should they address you?"
                                     autoComplete="nickname"
                                 />
+                                {personaLoadError ? (
+                                    <div className="et-home-deploy-empty-state">
+                                        <p className="et-home-deploy-persona-hint">{personaLoadError}</p>
+                                        <GhostButton type="button" onClick={() => setPersonaReload((n) => n + 1)}>
+                                            Retry
+                                        </GhostButton>
+                                    </div>
+                                ) : null}
                                 {personaOptions.length ? (
                                     <>
                                         <h4 className="et-home-deploy-subhead">Or pick a saved persona</h4>
@@ -1639,7 +1664,9 @@ export default function DeploymentPanel({
                                     'et-deploy-chapter-name',
                                     'et-deploy-author-note',
                                 )}
-                                {renderAdvanced('character', charLabel(persona), { worldId: 'standalone' })}
+                                {renderAdvanced('character', charLabel(persona), {
+                                    worldId: characterDmSourceWorldId,
+                                })}
                                 <div className="et-home-deploy-actions">
                                     <GhostButton type="button" onClick={goPersonaBack}>Back</GhostButton>
                                     <PrimaryButton

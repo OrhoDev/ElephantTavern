@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
+import { useNotifications } from '../../context/NotificationContext';
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 import { API_BASE } from '../../utils/apiBase';
 import {
     buildTurnStateReceipt,
@@ -19,6 +21,7 @@ export default function TurnStateReceipt({
     /** Composer strip above the input — no section chrome. */
     compact = false,
 }) {
+    const { notify } = useNotifications();
     const [undoneKeys, setUndoneKeys] = useState(() => new Set());
     const [rowBusy, setRowBusy] = useState({});
 
@@ -52,12 +55,14 @@ export default function TurnStateReceipt({
                 if (typeof onStateReverted === 'function') {
                     await onStateReverted();
                 }
+            } else {
+                notify(errorFromResponseBody(data, res.status) || data.error || 'Could not undo that change.', 'error');
             }
-        } catch {
-            /* ignore */
+        } catch (err) {
+            notify(describeApiError(err, 'Could not undo that change.'), 'error');
         }
         setRowBusy((prev) => ({ ...prev, [row.key]: false }));
-    }, [undoneKeys, onStateReverted]);
+    }, [undoneKeys, onStateReverted, notify]);
 
     if (!rows.length) return null;
 

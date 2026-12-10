@@ -7,15 +7,21 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
     const [expanded, setExpanded] = useState(false);
     const [rules, setRules] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [loadError, setLoadError] = useState('');
 
     const load = useCallback(async () => {
         setLoading(true);
         try {
             const r = await fetch(`${base}/api/rules/session-active`);
             const d = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                setLoadError('Could not load rules.');
+                return;
+            }
+            setLoadError('');
             setRules(Array.isArray(d.rules) ? d.rules : []);
         } catch {
-            setRules([]);
+            setLoadError('Could not load rules.');
         } finally {
             setLoading(false);
         }
@@ -56,7 +62,15 @@ export default function EngineActiveRules({ apiBase, rightWingOpen, onOpenRulesE
             {expanded ? (
                 <div className="et-engine-active-rules__body">
                     {loading ? <p className="wing-muted">Loading…</p> : null}
-                    {!loading && rules.length === 0 ? <p className="wing-muted">No hard rules.</p> : null}
+                    {!loading && loadError ? (
+                        <p className="wing-muted">
+                            {loadError}{' '}
+                            <GhostButton type="button" className="et-btn--sm" onClick={() => void load()}>
+                                Retry
+                            </GhostButton>
+                        </p>
+                    ) : null}
+                    {!loading && !loadError && rules.length === 0 ? <p className="wing-muted">No hard rules.</p> : null}
                     <ul className="et-engine-active-rules__list">
                         {rules.map((r) => (
                             <li key={`${r.scope_label}-${r.id}`}>

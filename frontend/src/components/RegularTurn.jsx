@@ -644,8 +644,8 @@ export default function RegularTurn({
     const submitAiBubbleSave = async () => {
         const plain = String(aiBubbleDraft ?? '').trim();
         if (!plain || messageEdit?.busy) return;
-        await messageEdit?.onPatchAiPanels?.({ narration_text: plain });
-        closeAiBubbleEdit();
+        const ok = await messageEdit?.onPatchAiPanels?.({ narration_text: plain });
+        if (ok) closeAiBubbleEdit();
     };
 
     const onBubbleEditKeyDown = (e, submit) => {

@@ -675,7 +675,7 @@ function AppContent() {
     const performInit = async (e, overrides = {}) => {
         setPlayProfile(PROFILE_ADAPTIVE);
         savePlayProfile(PROFILE_ADAPTIVE);
-        await _hookPerformInit(e, { ...overrides, play_profile: PROFILE_ADAPTIVE }, {
+        const started = await _hookPerformInit(e, { ...overrides, play_profile: PROFILE_ADAPTIVE }, {
             worldName, userChar, setupScene, npcList, playMode,
             sessionLabel, useInventory, sessionSystems, roster,
             playProfile: PROFILE_ADAPTIVE,
@@ -683,13 +683,16 @@ function AppContent() {
         });
         // Desktop opens You so vitals are in reach; a phone that sheet covering the
         // transcript is the opposite of starting a chat.
-        if (isPlayNarrow()) {
-            setLeftWingOpen(false);
-            setRightWingOpen(false);
-        } else {
-            setRightWingTab('vitals');
-            setRightWingOpen(true);
+        if (started === true) {
+            if (isPlayNarrow()) {
+                setLeftWingOpen(false);
+                setRightWingOpen(false);
+            } else {
+                setRightWingTab('vitals');
+                setRightWingOpen(true);
+            }
         }
+        return started;
     };
 
     const submitTurn = useCallback(async (e) => {
@@ -807,14 +810,23 @@ function AppContent() {
 
     const loadSession = useCallback(async (sid) => {
         const id = String(sid || '').trim();
-        if (!id) return;
-        if (sessionId === id && isSetup) return;
+        if (!id) return false;
+        if (sessionId === id && isSetup) return true;
         playNavLockRef.current = 'entering';
-        await _hookLoadSession(id, {
-            setIsSetup, setNavActiveView, setMusicPlaybackActive,
-            setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig,
-            setSessionSystems, setUseInventory,
-        });
+        let loaded = false;
+        try {
+            loaded = await _hookLoadSession(id, {
+                setIsSetup, setNavActiveView, setMusicPlaybackActive,
+                setWorldName, setUserChar, setUserCharLabel, setPersonaId, setSessionLabel, setWorldConfig,
+                setSessionSystems, setUseInventory,
+            });
+        } catch {
+            loaded = false;
+        }
+        if (loaded !== true) {
+            if (playNavLockRef.current === 'entering') playNavLockRef.current = null;
+            return false;
+        }
         writeResumeSessionId(id);
         setNavActiveView('CHAT');
         if (isPlayNarrow()) {
@@ -822,6 +834,7 @@ function AppContent() {
             setRightWingOpen(false);
         }
         navigate(`/play?session=${encodeURIComponent(id)}`, { replace: true });
+        return true;
     }, [_hookLoadSession, navigate, setSessionSystems, setUseInventory, sessionId, isSetup, setLeftWingOpen, setRightWingOpen]);
 
     const renameSession = useCallback(async (sid, label) => {
@@ -887,10 +900,12 @@ function AppContent() {
         if (browserBackParkRef.current) return;
         browserBackParkRef.current = true;
         playNavLockRef.current = 'leaving';
-        clearResumeSessionId();
-        parkPlaySession('HOME').finally(() => {
-            playNavLockRef.current = null;
+        parkPlaySession('HOME').then((parked) => {
+            if (!parked?.ok) return;
+            clearResumeSessionId();
             browserBackParkRef.current = false;
+        }).finally(() => {
+            playNavLockRef.current = null;
         });
     }, [location.pathname, isSetup, navActiveView, parkPlaySession]);
 
@@ -955,17 +970,17 @@ function AppContent() {
             setLeftWingOpen(false);
             setRightWingOpen(false);
             setStudioOpenTarget(null);
+            if (isSetup) {
+                playNavLockRef.current = 'leaving';
+                const parked = await parkPlaySession('HOME');
+                playNavLockRef.current = null;
+                if (!parked?.ok) return;
+            }
             playNavLockRef.current = 'leaving';
             clearResumeSessionId();
             setNavActiveView('HOME');
             navigate('/', { replace: true });
-            try {
-                if (isSetup) {
-                    await parkPlaySession('HOME');
-                }
-            } finally {
-                playNavLockRef.current = null;
-            }
+            playNavLockRef.current = null;
             return;
         }
         if (view === 'CHAT') {
