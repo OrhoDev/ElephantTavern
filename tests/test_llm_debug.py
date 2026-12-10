@@ -5,6 +5,7 @@ from engine import llm_debug
 
 def test_record_llm_response_writes_file(tmp_path, monkeypatch):
     log_file = tmp_path / "llm_responses.log"
+    monkeypatch.setenv("LLM_DEBUG_FILE", "1")
     monkeypatch.setattr(llm_debug, "_LOG_DIR", tmp_path)
     monkeypatch.setattr(llm_debug, "_LOG_FILE", log_file)
 
@@ -68,6 +69,33 @@ def test_summarize_llm_routes_includes_structured_output():
     )
     assert summary[0]["structured_output"] == "json_object"
     assert summary[0]["schema_dropped"] is True
+
+
+def test_file_logging_off_unless_explicit(tmp_path, monkeypatch):
+    log_file = tmp_path / "llm_responses.log"
+    monkeypatch.setattr(llm_debug, "_LOG_DIR", tmp_path)
+    monkeypatch.setattr(llm_debug, "_LOG_FILE", log_file)
+    monkeypatch.delenv("LLM_DEBUG_FILE", raising=False)
+
+    assert llm_debug._file_logging_enabled() is False
+    llm_debug.begin_turn_log()
+    llm_debug.record_llm_response("narrator", "secret narration", 3, 4, "ok")
+    entries = llm_debug.end_turn_log()
+    assert len(entries) == 1
+    assert entries[0]["content"] == "secret narration"
+    assert not log_file.exists()
+
+    monkeypatch.setenv("LLM_DEBUG_FILE", "0")
+    assert llm_debug._file_logging_enabled() is False
+    monkeypatch.setenv("LLM_DEBUG_FILE", "false")
+    assert llm_debug._file_logging_enabled() is False
+
+    monkeypatch.setenv("LLM_DEBUG_FILE", "1")
+    assert llm_debug._file_logging_enabled() is True
+    llm_debug.record_llm_response("narrator", "secret narration", 3, 4, "ok")
+    text = log_file.read_text(encoding="utf-8")
+    assert "stage=narrator" in text
+    assert "secret narration" in text
 
 
 def test_console_logging_off_by_default(monkeypatch):

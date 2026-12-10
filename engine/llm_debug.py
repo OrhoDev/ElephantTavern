@@ -2,7 +2,8 @@
 LLM response logging for turn debugging.
 
 Every routed LLM call (via llm_router.ask_sync) records:
-  - truncated, rotated logs/llm_responses.log (unless LLM_DEBUG_FILE=0)
+  - truncated, rotated logs/llm_responses.log only when LLM_DEBUG_FILE is
+    explicitly enabled (1/true/yes/on). Unset defaults to off.
   - in-memory turn buffer (when TurnPipeline.begin_turn_log / end_turn_log wrap a turn)
   - console print only when LLM_DEBUG=1 (LLM_DEBUG_QUIET=1 still forces silence)
 
@@ -177,8 +178,9 @@ def record_llm_response(
 
 
 def _file_logging_enabled() -> bool:
-    raw = str(os.environ.get("LLM_DEBUG_FILE", "1") or "1").strip().lower()
-    return raw not in {"0", "false", "off", "no"}
+    """Off unless LLM_DEBUG_FILE is explicitly enabled. Unset does not log bodies."""
+    raw = str(os.environ.get("LLM_DEBUG_FILE", "") or "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
 
 
 def _rotate_if_needed() -> None:
