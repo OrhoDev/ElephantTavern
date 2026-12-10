@@ -2,7 +2,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from engine.authoring import WORLDS_DIR
+from engine.authoring import WORLDS_DIR, contained_world_dir
 
 
 STANDALONE_SLUG = "standalone"
@@ -361,11 +361,15 @@ def find_portrait_path(world_id: str, char_id: str) -> Optional[Path]:
     wid = (world_id or "").strip()
     # 1. World portraits/ (any image whose stem matches char_id or alias)
     if wid:
-        hit = _find_portrait_in_dir(WORLDS_DIR / wid / "portraits", stems)
+        try:
+            world_root = contained_world_dir(wid, WORLDS_DIR)
+        except ValueError:
+            return None
+        hit = _find_portrait_in_dir(world_root / "portraits", stems)
         if hit:
             return hit
         # 2. Card-ingest avatars/ (avatars/{char_id}.png etc.)
-        av = WORLDS_DIR / wid / "avatars"
+        av = world_root / "avatars"
         if av.is_dir():
             for stem in stems:
                 for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):

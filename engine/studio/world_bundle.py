@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import re
+import os
 import shutil
 import tempfile
 import zipfile
@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from engine import character_storage as cs
 from engine.atomic_io import write_json_atomic
-from engine.authoring import WORLDS_DIR
+from engine.authoring import WORLDS_DIR, contained_world_dir
 from engine.library_ops import ITEMS_FILE, TECHNIQUES_FILE, _read_json, ensure_library
 from engine.paths import data_root
 from engine.studio.world_authoring import load_config
@@ -21,10 +21,20 @@ TRACKS_META_FILE = data_root() / "library" / "tracks" / "metadata.json"
 ETW_VERSION = 1
 
 
-def _slugify(raw: str) -> str:
-    s = (raw or "").strip().lower()
-    s = re.sub(r"[^a-z0-9_]+", "_", s)
-    return s.strip("_")
+def _resolve_import_dest(target_world_id: Optional[str], source_wid: str) -> tuple[Path, str]:
+    """Canonical ``worlds/<slug>`` for an import.
+
+    ``SLUG_RE`` (via :func:`contained_world_dir`) allows hyphens, so
+    ``my-campaign`` stays ``my-campaign``. An explicit target that is already
+    a valid slug is used unchanged. An invalid target is rejected instead of
+    being rewritten into a different directory.
+    """
+    requested = str(target_world_id or "").strip().lower()
+    chosen = requested or str(source_wid or "").strip().lower()
+    if not chosen:
+        raise ValueError("Could not determine target world id")
+    dest = contained_world_dir(chosen, WORLDS_DIR)
+    return dest, dest.name
 
 
 def collect_world_dependencies(world_id: str) -> Dict[str, Dict[str, Any]]:
@@ -149,6 +159,120 @@ def _import_characters_deps(incoming: Dict[str, Any]) -> List[str]:
     return imported
 
 
+def _reject_unsafe_archive(zf: zipfile.ZipFile) -> None:
+    """Same member, path, and uncompressed-size checks as chat archives."""
+    from engine.chat_import import ChatImportError
+    from engine.importing.chat_archives import _assert_zip_safe
+
+    try:
+        _assert_zip_safe(zf)
+    except ChatImportError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _safe_member_dest(tmp_root: Path, name: str) -> Path:
+    rel = (name or "").replace("\\", "/").strip()
+    if not rel or rel.startswith("/") or (len(rel) >= 2 and rel[1] == ":"):
+        raise ValueError("Unsafe path in archive.")
+    parts = [part for part in rel.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        raise ValueError("Unsafe path in archive.")
+    root = tmp_root.resolve()
+    dest = root.joinpath(*parts).resolve()
+    if dest != root and root not in dest.parents:
+        raise ValueError("Unsafe path in archive.")
+    return dest
+
+
+def _extract_zip_safely(zf: zipfile.ZipFile, tmp_root: Path) -> None:
+    """Write archive members only after each destination is inside ``tmp_root``."""
+    _reject_unsafe_archive(zf)
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    for info in zf.infolist():
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            raise ValueError("Unsafe path in archive.")
+        name = info.filename or ""
+        if name.endswith("/") or info.is_dir():
+            stripped = name.strip("/")
+            if stripped:
+                _safe_member_dest(tmp_root, stripped).mkdir(parents=True, exist_ok=True)
+            continue
+        dest = _safe_member_dest(tmp_root, name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(info, "r") as src, open(dest, "wb") as out:
+            shutil.copyfileobj(src, out)
+
+
+def _discard_tree(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        path.unlink()
+
+
+def _restore_interrupted_replace(dest: Path) -> None:
+    """Put a world back if a previous swap died after moving it aside.
+
+    The live directory is renamed away only for the instant between two
+    ``os.replace`` calls. If that second rename never happens, the previous
+    world is the sibling backup and ``dest`` is missing until this runs.
+    """
+    backup = dest.parent / f".{dest.name}.etw-prev"
+    if not dest.exists() and backup.is_dir():
+        os.replace(backup, dest)
+
+
+def _swap_staged_world(staging: Path, dest: Path, backup: Path) -> None:
+    """Move ``staging`` onto ``dest``. On failure ``dest`` is the previous world."""
+    if not dest.exists():
+        os.replace(staging, dest)
+        return
+
+    _discard_tree(backup)
+    os.replace(dest, backup)
+    try:
+        os.replace(staging, dest)
+    except Exception:
+        if not dest.exists() and backup.exists():
+            os.replace(backup, dest)
+        raise
+    try:
+        _discard_tree(backup)
+    except OSError:
+        # The new tree is already at ``dest``. Keeping the backup is safer
+        # than failing the import and inviting a retry to delete it.
+        return
+
+
+def _install_world_tree(src: Path, dest: Path) -> None:
+    """Install ``src`` as ``dest`` only after a full sibling copy exists.
+
+    The live world is not removed up front. A failed copy leaves it in place.
+    A failed swap renames it back. Callers merge library dependencies before
+    this so a merge error never moves the live folder.
+    """
+    if not src.is_dir():
+        raise ValueError("Invalid .etw: missing world/ directory")
+    if src.resolve() == dest.resolve():
+        raise ValueError("Refusing to install a world onto its own directory")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = dest.parent / f".{dest.name}.etw-new"
+    backup = dest.parent / f".{dest.name}.etw-prev"
+    _discard_tree(staging)
+    try:
+        shutil.copytree(src, staging)
+    except Exception:
+        _discard_tree(staging)
+        raise
+    try:
+        _swap_staged_world(staging, dest, backup)
+    except Exception:
+        _discard_tree(staging)
+        raise
+
+
 def import_world_bundle(
     bundle_path: Path,
     target_world_id: Optional[str] = None,
@@ -161,30 +285,24 @@ def import_world_bundle(
         raise FileNotFoundError(str(bundle_path))
 
     with zipfile.ZipFile(bundle_path, "r") as zf:
+        _reject_unsafe_archive(zf)
         try:
             manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
         except Exception as exc:
             raise ValueError("Invalid .etw: missing manifest.json") from exc
 
         source_wid = str(manifest.get("world_id") or "").strip().lower()
-        wid = _slugify(target_world_id or source_wid)
-        if not wid:
-            raise ValueError("Could not determine target world id")
-
-        dest = WORLDS_DIR / wid
+        dest, wid = _resolve_import_dest(target_world_id, source_wid)
+        _restore_interrupted_replace(dest)
         if dest.exists() and not overwrite_world:
             raise FileExistsError(wid)
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
-            zf.extractall(tmp_root)
+            _extract_zip_safely(zf, tmp_root)
             world_src = tmp_root / "world"
             if not world_src.is_dir():
                 raise ValueError("Invalid .etw: missing world/ directory")
-
-            if dest.exists():
-                shutil.rmtree(dest)
-            shutil.copytree(world_src, dest)
 
             deps_dir = tmp_root / "dependencies"
             tech_imported: List[str] = []
@@ -210,6 +328,9 @@ def import_world_bundle(
                     TRACKS_META_FILE,
                     json.loads(tracks_file.read_text(encoding="utf-8")),
                 )
+
+            # Live folder moves only after deps merge. A merge error leaves it.
+            _install_world_tree(world_src, dest)
 
     return {
         "status": "imported",

@@ -191,15 +191,50 @@ def _download_locked(url: str, dest: Path, *, status_key: str, gen: int) -> None
     partial.replace(dest)
 
 
+def _zip_member_dest(root: Path, name: str) -> Path:
+    """Destination for one zip member. Same path rules as world-bundle import.
+
+    Chat-import byte caps are not applied. Pinned runtime archives are larger
+    than those imports; this only decides where a member may be written.
+    """
+    rel = (name or "").replace("\\", "/").strip()
+    if not rel or rel.startswith("/") or (len(rel) >= 2 and rel[1] == ":"):
+        raise ValueError("Archive path is not safe.")
+    parts = [part for part in rel.split("/") if part and part != "."]
+    if not parts or any(part == ".." for part in parts):
+        raise ValueError("Archive path is not safe.")
+    base = root.resolve()
+    target = base.joinpath(*parts).resolve()
+    if target != base and base not in target.parents:
+        raise ValueError("Archive path is not safe.")
+    return target
+
+
+def _extract_zip(blob: zipfile.ZipFile, dest: Path) -> None:
+    """Write zip members only after each path resolves inside ``dest``."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for info in blob.infolist():
+        mode = (info.external_attr >> 16) & 0o170000
+        if mode == 0o120000:
+            raise ValueError("Archive path is not safe.")
+        name = info.filename or ""
+        if name.endswith("/") or info.is_dir():
+            stripped = name.strip("/")
+            if stripped:
+                _zip_member_dest(dest, stripped).mkdir(parents=True, exist_ok=True)
+            continue
+        target = _zip_member_dest(dest, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with blob.open(info, "r") as src, open(target, "wb") as out:
+            shutil.copyfileobj(src, out)
+
+
 def _extract(archive: Path, dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     name = archive.name.lower()
     if name.endswith(".zip"):
         with zipfile.ZipFile(archive) as blob:
-            for member in blob.namelist():
-                if member.startswith(("/", "\\")) or ".." in Path(member).parts:
-                    raise ValueError("Archive path is not safe.")
-            blob.extractall(dest)
+            _extract_zip(blob, dest)
         return
     if name.endswith(".tar.zst") or name.endswith(".tzst"):
         tar = shutil.which("tar")

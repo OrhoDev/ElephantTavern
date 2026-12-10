@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.paths import data_root
-from engine.authoring import WORLDS_DIR
+from engine.authoring import WORLDS_DIR, contained_world_dir
 
 ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
@@ -82,14 +82,39 @@ def ensure_library() -> None:
     TECHNIQUES_MEDIA_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _world_config_path(world_id: str) -> Path:
+    """``worlds/<slug>/config.json``, or ValueError when ``world_id`` escapes."""
+    return contained_world_dir(world_id, WORLDS_DIR) / "config.json"
+
+
+def contained_track_path(file_name: str) -> Path:
+    """Resolve a track file name and require it to stay inside ``TRACKS_DIR``.
+
+    Does not require the file to exist. Absolute paths and ``..`` segments raise
+    ValueError so import and delete cannot touch a sibling such as ``techniques.json``.
+    """
+    name = str(file_name or "").strip()
+    if not name:
+        raise ValueError("track file name required")
+    candidate = Path(name)
+    if candidate.is_absolute() or candidate.drive:
+        raise ValueError(f"track file escapes tracks directory: {file_name!r}")
+    root = TRACKS_DIR.resolve()
+    try:
+        dest = (TRACKS_DIR / name).resolve()
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"track file escapes tracks directory: {file_name!r}") from exc
+    if root not in dest.parents:
+        raise ValueError(f"track file escapes tracks directory: {file_name!r}")
+    return dest
+
+
 def _load_world_config(world_id: str) -> dict:
-    p = WORLDS_DIR / world_id / "config.json"
-    return _read_json(p)
+    return _read_json(_world_config_path(world_id))
 
 
 def _save_world_config(world_id: str, cfg: dict) -> None:
-    p = WORLDS_DIR / world_id / "config.json"
-    _write_json(p, cfg)
+    _write_json(_world_config_path(world_id), cfg)
 
 
 def _load_characters_file(world_id: str) -> dict:

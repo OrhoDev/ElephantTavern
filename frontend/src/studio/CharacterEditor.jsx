@@ -136,7 +136,9 @@ export default function CharacterEditor({
     const [saveState, setSaveState] = useState('');
     const [relSuggestions, setRelSuggestions] = useState([]);
     const [charLintIssues, setCharLintIssues] = useState([]);
+    const [charLintError, setCharLintError] = useState('');
     const [baselineSnap, setBaselineSnap] = useState(null);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [hydrating, setHydrating] = useState(false);
     const narrow = useNarrowLayout();
     const [mobileSection, setMobileSection] = useState(null);
@@ -184,6 +186,7 @@ export default function CharacterEditor({
         if (!charId || isNew) {
             const empty = { ...emptyCharacter(), type: defaultType === 'persona' ? 'persona' : 'character' };
             setHydrating(false);
+            setLoadFailed(false);
             setChar(empty);
             setEditingContext(ec);
             setLinkedWorlds([]);
@@ -210,9 +213,15 @@ export default function CharacterEditor({
                 );
             }
         if (!r.ok) {
-            const empty = emptyCharacter();
-            setChar(empty);
-                setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(empty) }));
+            let detail = '';
+            try {
+                const errBody = await r.json();
+                detail = errBody?.detail || errBody?.error || '';
+            } catch {
+                detail = '';
+            }
+            notify(detail ? String(detail) : 'Could not load this character.', 'error');
+            setLoadFailed(true);
             return;
         }
         const d = await r.json();
@@ -259,11 +268,15 @@ export default function CharacterEditor({
         setChar(next);
             setEditingContext(ec);
         setRelSuggestions([]);
+            setLoadFailed(false);
             setBaselineSnap(JSON.stringify({ seed: '', editingContext: ec, char: stripPersistChar(next) }));
+        } catch (e) {
+            notify(String(e?.message || e || 'Could not load this character.'), 'error');
+            setLoadFailed(true);
         } finally {
         setHydrating(false);
         }
-    }, [base, charId, isNew, defaultType]);
+    }, [base, charId, isNew, defaultType, notify]);
 
     useEffect(() => {
         const ec = resolveEditingContext(worldId, initialEditingWorld);
@@ -273,9 +286,19 @@ export default function CharacterEditor({
         void loadForContext(ec);
     }, [worldId, charId, isNew, initialEditingWorld, loadForContext]);
 
-    const handleEditingContextChange = (newCtx) => {
+    const handleEditingContextChange = async (newCtx) => {
         if (lockEditingContext) return;
-        void loadForContext(newCtx);
+        const next = String(newCtx || '').trim().toLowerCase();
+        if (!next || next === editingContext) return;
+        if (baselineSnap !== null && currentSnap !== baselineSnap) {
+            const ok = await modalConfirm({
+                title: 'Discard unsaved edits?',
+                message: 'Switching context reloads this character and drops unsaved edits.',
+                confirmText: 'Discard',
+            });
+            if (!ok) return;
+        }
+        void loadForContext(next);
     };
 
     const currentSnap = useMemo(
@@ -355,12 +378,16 @@ export default function CharacterEditor({
         }
         try {
             const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(editingContext)}/lint`);
-            if (!r.ok) return;
+            if (!r.ok) {
+                setCharLintError('Could not check this character');
+                return;
+            }
             const data = await r.json();
             const mine = (data.issues || []).filter((i) => i.char_id === charId);
+            setCharLintError('');
             setCharLintIssues(mine);
         } catch {
-            setCharLintIssues([]);
+            setCharLintError('Could not check this character');
         }
     }, [base, editingContext, charId]);
 
@@ -626,6 +653,10 @@ export default function CharacterEditor({
     };
 
     const persistCharacter = async () => {
+        if (loadFailed && !isNew) {
+            notify('Character could not be loaded.', 'error');
+            return false;
+        }
         if (!char.name.trim()) return false;
         setSaveState('saving');
         try {
@@ -1252,6 +1283,7 @@ export default function CharacterEditor({
                         </GhostButton>
                     </div>
                 ) : null}
+                {charLintError ? <StudioBanner variant="err">{charLintError}</StudioBanner> : null}
                 <StudioIntegrityBanner
                     issues={charLintIssues}
                     onFix={fixCharLintIssue}

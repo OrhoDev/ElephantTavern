@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -30,6 +31,24 @@ def is_valid_world_slug(slug: str) -> bool:
 
 # Historical name; kept because callers test it as a predicate.
 validate_world_slug = is_valid_world_slug
+
+
+def contained_world_dir(world_id: str, worlds_root: Optional[Path] = None) -> Path:
+    """Resolve ``worlds/<slug>`` and require the path to stay inside ``worlds_root``.
+
+    Slug rules are ``is_valid_world_slug``: hyphens are valid; ``..``, absolute
+    paths, and separators are not. Does not create the directory. Callers pass
+    their own ``WORLDS_DIR`` binding so a monkeypatch of that name is honored.
+    """
+    root = WORLDS_DIR if worlds_root is None else worlds_root
+    wid = str(world_id or "").strip().lower()
+    if not is_valid_world_slug(wid):
+        raise ValueError(f"invalid world id: {world_id!r}")
+    path = (root / wid).resolve()
+    root_resolved = root.resolve()
+    if path != root_resolved and root_resolved not in path.parents:
+        raise ValueError(f"world id escapes the worlds directory: {world_id!r}")
+    return root / wid
 
 
 def slugify(name: str) -> str:
@@ -683,6 +702,18 @@ def merge_techniques_into_file(world_slug: str, new_techs: Dict[str, str], repla
     return len(new_techs)
 
 
+def _discard_created_world_dir(world_dir: Path) -> None:
+    """Delete one new world directory. Leave the worlds root and every sibling alone."""
+    try:
+        root = WORLDS_DIR.resolve()
+        target = world_dir.resolve()
+    except OSError:
+        return
+    if not world_dir.is_dir() or target == root or target.parent != root:
+        return
+    shutil.rmtree(world_dir)
+
+
 def create_world_bundle(
     world_slug: str,
     display_name: str,
@@ -701,75 +732,94 @@ def create_world_bundle(
         raise ValueError("World id must be lowercase letters, numbers, dashes, underscores (1–64 chars).")
 
     world_dir = WORLDS_DIR / world_slug
-    world_dir.mkdir(parents=True, exist_ok=True)
+    config_path = world_dir / "config.json"
+    dir_existed = world_dir.is_dir()
+    config_existed = config_path.is_file()
+    created_dir = False
+    try:
+        world_dir.mkdir(parents=True, exist_ok=True)
+        created_dir = not dir_existed
 
-    tracks = world_dir / "tracks"
-    tracks.mkdir(exist_ok=True)
+        tracks = world_dir / "tracks"
+        tracks.mkdir(exist_ok=True)
 
-    config: Dict[str, Any] = {
-        "world_name": display_name,
-        "system_directive": system_directive.strip() or f"You are a narrative simulation for {display_name}.",
-        "narrator_style": narrator_style.strip()
-        or "You are a clear, scene-focused narrator. Stay consistent with established facts.",
-        "forbidden_words": [],
-        "terminology": {
-            "magic_system": magic_system_label,
-            "ultimate_move": ultimate_label,
-        },
-        "system_math": {
-            "health_stat": health_label,
-            "energy_stat": resource_label,
-            "base_max_health": 100,
-            "base_max_energy": 100,
-            "ability_tiers": [
-                {"name": "Ultimate", "triggers": ["ultimate", "final", "max"], "cost": 40, "cooldown": 3},
-                {"name": "Standard", "triggers": [""], "cost": 10, "cooldown": 0},
-            ],
-            "trait_overrides": {},
-        },
-        "ui_config": {
-            "resources": [{"key": "hp", "display": health_label, "color": "#ff4444", "max_key": "max_hp"}],
-            "show_cooldowns": True,
-            "show_status_effects": True,
-            "show_turn_counter": True,
-        },
-        "system_runtime": {
-            "post_narration_checks": {
-                "enabled": True,
-                "weapon_proximity_chars": 160,
+        config: Dict[str, Any] = {
+            "world_name": display_name,
+            "system_directive": system_directive.strip() or f"You are a narrative simulation for {display_name}.",
+            "narrator_style": narrator_style.strip()
+            or "You are a clear, scene-focused narrator. Stay consistent with established facts.",
+            "forbidden_words": [],
+            "terminology": {
+                "magic_system": magic_system_label,
+                "ultimate_move": ultimate_label,
             },
-        },
-        "mechanics": True,
-        "lore": True,
-        "techniques": [],
-        "items": [],
-        "nce": {
-            "enabled": True,
-            "scan_depth": 6,
-            "max_token_budget": 2800,
-            "decay_rate": 0.65,
-            "min_salience": 0.1,
-            "max_graph_depth": 1,
-            "max_chunks_per_entry": 3,
-            "match_whole_words": False,
-        },
-    }
-    if include_second_resource:
-        config["ui_config"]["resources"].append(
-            {"key": "energy", "display": resource_label, "color": "#8844ff", "max_key": "max_energy"}
-        )
+            "system_math": {
+                "health_stat": health_label,
+                "energy_stat": resource_label,
+                "base_max_health": 100,
+                "base_max_energy": 100,
+                "ability_tiers": [
+                    {"name": "Ultimate", "triggers": ["ultimate", "final", "max"], "cost": 40, "cooldown": 3},
+                    {"name": "Standard", "triggers": [""], "cost": 10, "cooldown": 0},
+                ],
+                "trait_overrides": {},
+            },
+            "ui_config": {
+                "resources": [{"key": "hp", "display": health_label, "color": "#ff4444", "max_key": "max_hp"}],
+                "show_cooldowns": True,
+                "show_status_effects": True,
+                "show_turn_counter": True,
+            },
+            "system_runtime": {
+                "post_narration_checks": {
+                    "enabled": True,
+                    "weapon_proximity_chars": 160,
+                },
+            },
+            "mechanics": True,
+            "lore": True,
+            "techniques": [],
+            "items": [],
+            "nce": {
+                "enabled": True,
+                "scan_depth": 6,
+                "max_token_budget": 2800,
+                "decay_rate": 0.65,
+                "min_salience": 0.1,
+                "max_graph_depth": 1,
+                "max_chunks_per_entry": 3,
+                "match_whole_words": False,
+            },
+        }
+        if include_second_resource:
+            config["ui_config"]["resources"].append(
+                {"key": "energy", "display": resource_label, "color": "#8844ff", "max_key": "max_energy"}
+            )
 
-    write_json_atomic(world_dir / "config.json", config)
+        write_json_atomic(config_path, config)
 
-    wkey = (world_json_key or "setting").strip() or "setting"
-    world_rules = {wkey: setting_blob.strip() or f"General setting for {display_name}.\n- Establish tone and constraints here."}
-    write_json_atomic(world_dir / "world.json", world_rules)
+        wkey = (world_json_key or "setting").strip() or "setting"
+        world_rules = {
+            wkey: setting_blob.strip() or f"General setting for {display_name}.\n- Establish tone and constraints here."
+        }
+        write_json_atomic(world_dir / "world.json", world_rules)
 
-    if not (world_dir / "characters.json").exists():
-        write_json_atomic(world_dir / "characters.json", {}, ensure_ascii=True)
+        if not (world_dir / "characters.json").exists():
+            write_json_atomic(world_dir / "characters.json", {}, ensure_ascii=True)
 
-    if not (world_dir / "techniques.json").exists():
-        write_json_atomic(world_dir / "techniques.json", {}, ensure_ascii=True)
+        if not (world_dir / "techniques.json").exists():
+            write_json_atomic(world_dir / "techniques.json", {}, ensure_ascii=True)
+    except Exception:
+        # Roll back only a directory this call created, and only when config.json
+        # was not already there. A later failure must not leave a partial tree
+        # that the next create treats as an existing world, and must not delete
+        # a world that was already on disk.
+        if created_dir and not config_existed:
+            try:
+                _discard_created_world_dir(world_dir)
+            except OSError:
+                pass
+        raise
 
 
 def list_world_ids(include_dm_sandboxes: bool = False) -> List[str]:

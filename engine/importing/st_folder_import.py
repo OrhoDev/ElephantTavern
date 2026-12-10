@@ -400,6 +400,7 @@ def import_st_folder(
     preview = scan_st_folder(path)
     root = Path(preview["root"])
     warnings: List[str] = list(preview.get("warnings") or [])
+    failures: List[str] = []
     imported_cards: List[Dict[str, Any]] = []
     imported_chats: List[Dict[str, Any]] = []
     imported_lore: List[Dict[str, Any]] = []
@@ -412,7 +413,9 @@ def import_st_folder(
             try:
                 out, skip_reason = _import_one_card(Path(row["path"]), wid, mode, stem_to_char)
             except Exception as ex:
-                warnings.append(f"{row.get('name') or row['path']}: {ex}")
+                msg = f"{row.get('name') or row['path']}: {ex}"
+                failures.append(msg)
+                warnings.append(msg)
                 continue
             if skip_reason:
                 skipped.append(skip_reason)
@@ -425,7 +428,9 @@ def import_st_folder(
             try:
                 out, skip_reason = _import_one_persona(Path(row["path"]), row, mode)
             except Exception as ex:
-                warnings.append(f"{row.get('name') or row['path']}: {ex}")
+                msg = f"{row.get('name') or row['path']}: {ex}"
+                failures.append(msg)
+                warnings.append(msg)
                 continue
             if skip_reason:
                 skipped.append(skip_reason)
@@ -438,7 +443,9 @@ def import_st_folder(
             try:
                 out, skip_reason = _import_one_lorebook(Path(row["path"]), row, wid, mode)
             except Exception as ex:
-                warnings.append(f"{row.get('name') or row['path']}: {ex}")
+                msg = f"{row.get('name') or row['path']}: {ex}"
+                failures.append(msg)
+                warnings.append(msg)
                 continue
             if skip_reason:
                 skipped.append(skip_reason)
@@ -451,14 +458,18 @@ def import_st_folder(
             try:
                 out = _import_one_chat(Path(row["path"]), row, wid, stem_to_char)
             except Exception as ex:
-                warnings.append(f"{row.get('character_folder') or row['path']}: {ex}")
+                msg = f"{row.get('character_folder') or row['path']}: {ex}"
+                failures.append(msg)
+                warnings.append(msg)
                 continue
             if out:
                 imported_chats.extend(out)
 
+    clean = not failures
     return {
-        "status": "imported",
-        "success": True,
+        "status": "imported" if clean else "partial",
+        "success": clean,
+        "failures": failures,
         "root": str(root),
         "world_id": wid,
         "cards": imported_cards,
@@ -489,7 +500,7 @@ def _scan_cards(root: Path) -> Tuple[List[Dict[str, Any]], int]:
         return [], 0
     out: List[Dict[str, Any]] = []
     regex_n = 0
-    for path in _iter_files(chars, _CARD_SUFFIXES):
+    for path in _iter_files(chars, _CARD_SUFFIXES, contain_root=root):
         name, kind = _card_label(path)
         regex_n += _regex_on_card_path(path)
         out.append(
@@ -511,7 +522,7 @@ def _scan_chats(root: Path) -> Tuple[List[Dict[str, Any]], int]:
         return [], 0
     out: List[Dict[str, Any]] = []
     swipes = 0
-    for path in _iter_files(chats_dir, {".jsonl"}):
+    for path in _iter_files(chats_dir, {".jsonl"}, contain_root=root):
         folder = path.parent.name if path.parent != chats_dir else ""
         title, n_msg, swipe_n = _jsonl_preview(path)
         swipes += swipe_n
@@ -536,7 +547,7 @@ def _scan_worlds(root: Path) -> Tuple[List[Dict[str, Any]], int]:
     for base in (worlds, extra):
         if not base.is_dir():
             continue
-        for path in _iter_files(base, {".json"}):
+        for path in _iter_files(base, {".json"}, contain_root=root):
             label, n, script_n = _wi_preview(path)
             scripts += script_n
             if n <= 0:
@@ -558,6 +569,8 @@ def _scan_personas(root: Path) -> List[Dict[str, Any]]:
     seen: set[str] = set()
 
     def add(path: Path, name: str, kind: str, description: str = "") -> None:
+        if not _path_inside(path, root):
+            return
         key = str(path.resolve()) if path.exists() else f"{kind}:{name}"
         if key in seen:
             return
@@ -579,7 +592,7 @@ def _scan_personas(root: Path) -> List[Dict[str, Any]]:
     for folder, kind in ((root / "User Avatars", "avatar"), (root / "personas", "json")):
         if not folder.is_dir():
             continue
-        for path in _iter_files(folder, {".png", ".json", ".webp"}):
+        for path in _iter_files(folder, {".png", ".json", ".webp"}, contain_root=root):
             if path.name.lower() == "personas.json":
                 continue
             name = path.stem
@@ -593,7 +606,16 @@ def _scan_personas(root: Path) -> List[Dict[str, Any]]:
     return out
 
 
-def _iter_files(base: Path, suffixes: set[str]):
+def _path_inside(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def _iter_files(base: Path, suffixes: set[str], *, contain_root: Optional[Path] = None):
+    root = contain_root or base
     count = 0
     try:
         entries = list(base.rglob("*"))
@@ -603,6 +625,8 @@ def _iter_files(base: Path, suffixes: set[str]):
         if count >= MAX_SCAN_FILES:
             return
         if not path.is_file():
+            continue
+        if not _path_inside(path, root):
             continue
         if any(part in _SKIP_DIR_NAMES for part in path.parts):
             continue

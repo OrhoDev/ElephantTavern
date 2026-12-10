@@ -85,3 +85,21 @@ def test_migrate_idempotent(isolated_storage):
     second = cs.migrate_monolithic_if_needed()
     assert first["status"] in ("migrated", "already_migrated")
     assert second["status"] == "already_migrated"
+
+
+def test_world_characters_dir_rejects_path_escape(isolated_storage):
+    outside = isolated_storage / "library"
+    with pytest.raises(ValueError):
+        cs.world_characters_dir("../../library")
+    with pytest.raises(ValueError):
+        cs.world_legacy_characters_path("../../library")
+    assert not (outside / "characters").exists()
+    assert not (outside / "config.json").exists()
+    names = {p.name for p in (isolated_storage / "worlds").iterdir()}
+    assert names == {"standalone", "ashfall_crossing"}
+
+
+def test_world_characters_dir_accepts_hyphenated_slug(isolated_storage):
+    path = cs.world_characters_dir("ash-fall")
+    assert path == isolated_storage / "worlds" / "ash-fall" / "characters"
+    assert path.is_dir()

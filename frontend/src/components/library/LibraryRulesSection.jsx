@@ -81,37 +81,65 @@ export default function LibraryRulesSection({
 
     const createRule = async (text) => {
         if (scopeId == null) return false;
-        const res = await fetch(`${base}/api/rules`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scope, scope_id: scopeId, rule_text: text }),
-        });
-        const j = await res.json().catch(() => ({}));
-        if (!res.ok || j.error) {
-            window.alert(j.error || `Could not add rule (${res.status})`);
+        try {
+            const res = await fetch(`${base}/api/rules`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ scope, scope_id: scopeId, rule_text: text }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || j.error) {
+                window.alert(j.error || `Could not add rule (${res.status})`);
+                return false;
+            }
+            return true;
+        } catch {
+            window.alert('Could not add rule');
             return false;
         }
-        return true;
     };
 
     const updateRule = async (id, text) => {
-        const res = await fetch(`${base}/api/rules/${id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rule_text: text }),
-        });
-        const j = await res.json().catch(() => ({}));
-        if (!res.ok || j.error) {
-            window.alert(j.error || 'Update failed');
+        try {
+            const res = await fetch(`${base}/api/rules/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ rule_text: text }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || j.error) {
+                window.alert(j.error || 'Update failed');
+                return false;
+            }
+            savedTextRef.current.set(id, text);
+            return true;
+        } catch {
+            window.alert('Update failed');
             return false;
         }
-        savedTextRef.current.set(id, text);
-        return true;
+    };
+
+    const revertSavedRow = (id) => {
+        if (!savedTextRef.current.has(id)) {
+            void loadRules();
+            return;
+        }
+        const saved = savedTextRef.current.get(id);
+        setRules((prev) => prev.map((r) => (r.id === id ? { ...r, rule_text: saved } : r)));
     };
 
     const softDelete = async (id) => {
-        await fetch(`${base}/api/rules/${id}`, { method: 'DELETE' });
-        loadRules();
+        try {
+            const res = await fetch(`${base}/api/rules/${id}`, { method: 'DELETE' });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok || j.error || j.status === 'error') {
+                window.alert(j.error || j.detail || `Could not remove rule (${res.status})`);
+                return;
+            }
+            await loadRules();
+        } catch {
+            window.alert('Could not remove rule');
+        }
     };
 
     const commitSavedRow = async (id, text) => {
@@ -121,6 +149,8 @@ export default function LibraryRulesSection({
         const ok = await updateRule(id, t);
         if (ok) {
             setRules((prev) => prev.map((r) => (r.id === id ? { ...r, rule_text: t } : r)));
+        } else {
+            revertSavedRow(id);
         }
     };
 
@@ -128,7 +158,12 @@ export default function LibraryRulesSection({
         const t = text.trim();
         if (!t || t.length > HARD_RULE_MAX) return;
         const ok = await createRule(t);
-        if (!ok) return;
+        if (!ok) {
+            setDrafts((prev) => prev.map((d) => (
+                d._clientId === clientId ? { ...d, rule_text: '' } : d
+            )));
+            return;
+        }
         setDrafts((prev) => prev.filter((d) => d._clientId !== clientId));
         await loadRules();
     };

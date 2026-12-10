@@ -177,12 +177,21 @@ def import_tracks_metadata(parsed: Any, *, skip_existing: bool = True) -> Dict[s
     imported: List[str] = []
     skipped: List[str] = []
     missing_file: List[str] = []
+    rejected: List[str] = []
     for kid, val in entries.items():
         if skip_existing and kid in all_t:
             skipped.append(kid)
             continue
         file_name = str(val.get("file") or "").strip()
-        if not file_name or not (lib_io.TRACKS_DIR / file_name).is_file():
+        if not file_name:
+            missing_file.append(kid)
+            continue
+        try:
+            dest = lib_io.contained_track_path(file_name)
+        except ValueError:
+            rejected.append(kid)
+            continue
+        if not dest.is_file():
             missing_file.append(kid)
             continue
         name = str(val.get("name") or kid).strip()
@@ -208,6 +217,7 @@ def import_tracks_metadata(parsed: Any, *, skip_existing: bool = True) -> Dict[s
         "imported": imported,
         "skipped": skipped,
         "missing_file": missing_file,
+        "rejected": rejected,
         "count": len(imported),
     }
 
@@ -219,21 +229,30 @@ def import_library_characters(
     world_id: Optional[str] = None,
     link_to_world: bool = False,
 ) -> Dict[str, Any]:
+    from fastapi import HTTPException
+
+    from api.validators import validate_char_id
     from engine import character_storage as cs
 
     entries = _normalize_import_entries(parsed)
     imported: List[str] = []
     skipped: List[str] = []
+    rejected: List[str] = []
     linked: List[str] = []
     link_errors: List[Dict[str, str]] = []
     wid = (world_id or "").strip().lower() or None
 
     for kid, val in entries.items():
-        if skip_existing and cs.load_library_character(kid):
-            skipped.append(kid)
+        try:
+            cid = validate_char_id(kid)
+        except HTTPException:
+            rejected.append(kid)
             continue
-        cs.save_library_character(kid, val)
-        imported.append(kid)
+        if skip_existing and cs.load_library_character(cid):
+            skipped.append(cid)
+            continue
+        cs.save_library_character(cid, val)
+        imported.append(cid)
 
     if link_to_world and wid and wid != "standalone" and imported:
         from engine.studio.library_manager import link_character_to_world
@@ -249,6 +268,7 @@ def import_library_characters(
     return {
         "imported": imported,
         "skipped": skipped,
+        "rejected": rejected,
         "linked": linked,
         "link_errors": link_errors,
         "count": len(imported),

@@ -200,6 +200,32 @@ def test_import_v1_json_leaves_et_gaps(isolated_import):
     assert lib.is_file()
 
 
+def test_failed_character_row_removes_lorebook_this_call_created(isolated_import, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr("engine.studio.studio_character_import.import_character_to_db", boom)
+    card = _card_payload(
+        "Lorist",
+        character_book={
+            "entries": [
+                {
+                    "id": "fixed-id-1",
+                    "keys": ["Crimson Blade"],
+                    "content": "A jagged sword.",
+                    "enabled": True,
+                }
+            ],
+        },
+    )
+    with pytest.raises(RuntimeError, match="disk"):
+        import_sillytavern_card_bytes(json.dumps(card).encode("utf-8"), "standalone")
+    lore = isolated_import / "standalone" / "lorebooks"
+    assert not lore.exists() or list(lore.glob("*.json")) == []
+    lib = isolated_import.parent / "library" / "characters"
+    assert not lib.exists() or list(lib.glob("*.json")) == []
+
+
 def test_import_v2_json_lorebook_and_alternates(isolated_import):
     card = _card_payload(
         "Lorist",
@@ -292,6 +318,44 @@ def test_sandbox_copies_imported_lorebook(isolated_import):
     assert dest.is_file()
     book = json.loads(dest.read_text(encoding="utf-8"))
     assert "private moon" in book["entries"][0]["content"].lower()
+
+
+def test_card_upload_cap_rejects_before_parse(monkeypatch):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    import api.routers.import_cards as cards
+
+    monkeypatch.setattr(cards, "MAX_UPLOAD_BYTES", 8)
+
+    class Fake:
+        def __init__(self, data, size=None):
+            self._data = data
+            self.size = size
+            self.filename = "card.json"
+            self.reads = []
+
+        async def read(self, n=-1):
+            self.reads.append(n)
+            if n is None or int(n) < 0:
+                return self._data
+            return self._data[: int(n)]
+
+    known = Fake(b"x" * 40, size=40)
+    with pytest.raises(HTTPException) as ei:
+        asyncio.run(cards._read_capped_upload(known))
+    assert ei.value.status_code == 413
+    assert known.reads == []
+
+    unknown = Fake(b"x" * 40, size=None)
+    with pytest.raises(HTTPException) as ei:
+        asyncio.run(cards._read_capped_upload(unknown))
+    assert ei.value.status_code == 413
+    assert unknown.reads == [9]
+
+    small = Fake(b'{"a":1}', size=None)
+    assert asyncio.run(cards._read_capped_upload(small)) == b'{"a":1}'
 
 
 def test_non_destructive_empty_merge_helper():

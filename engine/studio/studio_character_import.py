@@ -9,6 +9,7 @@ import base64
 import json
 import re
 import struct
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from engine.authoring import WORLDS_DIR, slugify, validate_world_slug
@@ -184,6 +185,45 @@ def allocate_unique_char_key(world_id: str, name_hint: str) -> str:
     return cand
 
 
+def _snapshot_named_files(root: Path, char_key: str) -> List[tuple]:
+    cid = (char_key or "").strip()
+    snaps = []
+    if not cid or not root.is_dir():
+        return snaps
+    for path in root.glob(f"{cid}*"):
+        if path.is_file():
+            snaps.append((path, path.read_bytes()))
+    return snaps
+
+
+def _restore_lorebook(path: Path, existed: bool, backup: Optional[bytes]) -> None:
+    try:
+        if existed and backup is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(backup)
+        elif path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _restore_portrait_snapshot(root: Path, char_key: str, snaps: List[tuple]) -> None:
+    cid = (char_key or "").strip()
+    if cid and root.is_dir():
+        for path in list(root.glob(f"{cid}*")):
+            if path.is_file():
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+    for path, data in snaps:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        except OSError:
+            pass
+
+
 def _portrait_ts_url(world_id: str, char_key: str) -> str:
     wid = (world_id or "").strip().lower()
     if wid and wid != "standalone":
@@ -273,23 +313,29 @@ def import_sillytavern_card_bytes(
 
     empty_fields = empty_et_fields(char)
     lore_entries: List[Dict[str, Any]] = []
+    lore_path = WORLDS_DIR / wid / "lorebooks" / f"{cid}.json"
+    lore_existed = lore_path.is_file()
+    lore_backup = lore_path.read_bytes() if lore_existed else None
+    portrait_root = portrait_dir(wid) if wid != "standalone" else library_portraits_dir()
+    portrait_backup = _snapshot_named_files(portrait_root, cid)
+    wrote_lore = False
+    wrote_portrait = False
     try:
         lore_entries = _parse_character_book_entries(norm.get("character_book"), warnings)
         if lore_entries:
             _write_lorebook(wid, cid, lore_entries)
+            wrote_lore = True
             char["has_lorebook"] = True
     except Exception as ex:
         warnings.append(f"Lorebook skipped: {ex}")
         char["has_lorebook"] = False
+        _restore_lorebook(lore_path, lore_existed, lore_backup)
+        wrote_lore = False
 
     review_required = bool(notes) or bool(warnings) or bool(empty_fields)
     char["import_review_recommended"] = review_required
     char["import_warnings"] = list(warnings)
     char["import_empty_fields"] = empty_fields
-
-    if png_bytes:
-        _write_card_portrait_png(wid, cid, png_bytes)
-        char["portrait"] = _portrait_ts_url(wid, cid)
 
     character_data = {
         "name": name,
@@ -298,13 +344,24 @@ def import_sillytavern_card_bytes(
         "import_review_recommended": review_required,
     }
     is_world = wid != "standalone"
-    eid = import_character_to_db(
-        character_data,
-        studio_character=char,
-        world_id=wid,
-        char_key=cid,
-        is_world_scoped=is_world,
-    )
+    try:
+        if png_bytes:
+            _write_card_portrait_png(wid, cid, png_bytes)
+            wrote_portrait = True
+            char["portrait"] = _portrait_ts_url(wid, cid)
+        eid = import_character_to_db(
+            character_data,
+            studio_character=char,
+            world_id=wid,
+            char_key=cid,
+            is_world_scoped=is_world,
+        )
+    except Exception:
+        if wrote_lore:
+            _restore_lorebook(lore_path, lore_existed, lore_backup)
+        if wrote_portrait:
+            _restore_portrait_snapshot(portrait_root, cid, portrait_backup)
+        raise
     return {
         "char_id": cid,
         "world_id": wid,

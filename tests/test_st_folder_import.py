@@ -287,3 +287,44 @@ def test_scan_counts_presets_scripts_and_swipes_without_applying(tmp_path):
     assert "inventory" in text
     assert "NOPE" not in text
     assert not (tmp_path / "library").exists()
+
+
+def test_iter_files_skips_paths_outside_the_selected_root(tmp_path):
+    import pytest
+    from engine.importing.st_folder_import import _iter_files
+
+    root = tmp_path / "st"
+    chars = root / "characters"
+    chars.mkdir(parents=True)
+    (chars / "ok.json").write_text("{}", encoding="utf-8")
+    outside = tmp_path / "secret"
+    outside.mkdir()
+    (outside / "hidden.png").write_bytes(b"png")
+    link = chars / "hidden.png"
+    try:
+        link.symlink_to(outside / "hidden.png")
+    except OSError:
+        pytest.skip("symlinks are not permitted here")
+    found = [p.name for p in _iter_files(chars, {".png", ".json"}, contain_root=root)]
+    assert "ok.json" in found
+    assert "hidden.png" not in found
+
+
+def test_st_folder_item_failure_is_not_a_full_success(tmp_path, monkeypatch):
+    _isolate_import_dirs(tmp_path, monkeypatch)
+    root = tmp_path / "st-user"
+    (root / "characters").mkdir(parents=True)
+    (root / "characters" / "bad.json").write_text("{", encoding="utf-8")
+    out = import_st_folder(
+        str(root),
+        include_chats=False,
+        include_lorebooks=False,
+        include_personas=False,
+        world_id="standalone",
+    )
+    assert out["success"] is False
+    assert out["status"] == "partial"
+    assert out["failures"]
+    assert not (tmp_path / "library" / "characters").exists() or not list(
+        (tmp_path / "library" / "characters").glob("*.json")
+    )

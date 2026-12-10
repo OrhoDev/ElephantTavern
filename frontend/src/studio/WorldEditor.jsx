@@ -81,6 +81,87 @@ function normalizeWorldSlug(raw) {
         .replace(/[^a-z0-9_]/g, '');
 }
 
+/** Same folding as merge_world_lore_sections: lower, spaces to _, then letters/digits/_. */
+function canonicalLoreSectionKey(key) {
+    const folded = String(key || '').trim().toLowerCase().replace(/ /g, '_');
+    let out = '';
+    for (const ch of folded) {
+        if (ch === '_' || /^[\p{L}\p{N}]$/u.test(ch)) out += ch;
+    }
+    return out;
+}
+
+/**
+ * Kept rows go out as the form has them. A key that was loaded (or last
+ * written) and is no longer in the form is sent as "" so the server clears
+ * it. Keys this editor never had are omitted — the server keeps those.
+ */
+function loreSectionsForSave(rows, loadedKeys) {
+    const kept = (Array.isArray(rows) ? rows : []).filter((row) => String(row?.key || '').trim());
+    const present = new Set();
+    for (const row of kept) {
+        const norm = canonicalLoreSectionKey(row.key);
+        if (norm) present.add(norm);
+    }
+    const cleared = [];
+    const seen = new Set();
+    for (const key of loadedKeys || []) {
+        const trimmed = String(key || '').trim();
+        const norm = canonicalLoreSectionKey(trimmed);
+        if (!norm || present.has(norm) || seen.has(norm)) continue;
+        seen.add(norm);
+        cleared.push({ key: trimmed, text: '' });
+    }
+    return cleared.length ? [...kept, ...cleared] : kept;
+}
+
+function loadedLoreSectionKeys(rows) {
+    const keys = [];
+    const seen = new Set();
+    for (const row of rows || []) {
+        const trimmed = String(row?.key || '').trim();
+        const norm = canonicalLoreSectionKey(trimmed);
+        if (!norm || seen.has(norm) || !String(row?.text ?? '').trim()) continue;
+        seen.add(norm);
+        keys.push(trimmed);
+    }
+    return keys;
+}
+
+function provisionErrorMessage(errors, fallback) {
+    const parts = [];
+    for (const err of Array.isArray(errors) ? errors : []) {
+        if (typeof err === 'string') {
+            const text = err.trim();
+            if (text) parts.push(text);
+            continue;
+        }
+        if (!err || typeof err !== 'object') continue;
+        const name = String(err.name || '').trim();
+        const message = String(err.error || err.detail || err.message || '').trim();
+        if (name && message) parts.push(`${name}: ${message}`);
+        else if (message) parts.push(message);
+        else if (name) parts.push(name);
+    }
+    return parts.length ? parts.join('; ') : fallback;
+}
+
+function pendingRowsAfterProvision(rows, created) {
+    const pool = [...(rows || [])];
+    for (const entry of created || []) {
+        const createdId = String(entry?.id || '').trim();
+        const createdName = String(entry?.name || '').trim().toLowerCase();
+        const idx = pool.findIndex((row) => {
+            const id = String(row?.id || '').trim();
+            const name = String(row?.name || '').trim().toLowerCase();
+            if (createdId && id && id === createdId) return true;
+            return Boolean(createdName && name && name === createdName);
+        });
+        if (idx >= 0) pool.splice(idx, 1);
+    }
+    return pool;
+}
+
 export default function WorldEditor({
     apiBase,
     worldId,
@@ -137,6 +218,7 @@ export default function WorldEditor({
     const [worldCharIds, setWorldCharIds] = useState([]);
     const [worldSlugDraft, setWorldSlugDraft] = useState('');
     const [createBusy, setCreateBusy] = useState(false);
+    const provisionedWorldIdRef = useRef('');
     const narrow = useNarrowLayout();
     const [mobileSection, setMobileSection] = useState(null);
     const [jsonMode, setJsonMode] = useState(false);
@@ -163,6 +245,8 @@ export default function WorldEditor({
     const [importBusy, setImportBusy] = useState(false);
     const importFileRef = useRef(null);
     const [saveState, setSaveState] = useState('');
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [worldLoadError, setWorldLoadError] = useState('');
     const [pendingTechniqueCatalog, setPendingTechniqueCatalog] = useState({});
     const [pendingTechniqueProvision, setPendingTechniqueProvision] = useState([]);
     const [pendingItemCatalog, setPendingItemCatalog] = useState({});
@@ -173,6 +257,8 @@ export default function WorldEditor({
         trackIds: [],
         worldCharIds: [],
     });
+    /** Lore section keys this editor loaded or last wrote. Not every world.json key. */
+    const loadedLoreSectionKeysRef = useRef([]);
     const configJsonModeRef = useRef(false);
     const loreSectionsJsonModeRef = useRef(false);
     const schemaJsonModeRef = useRef(false);
@@ -196,10 +282,24 @@ export default function WorldEditor({
     }, [focusTracksToken, worldId]);
 
     const load = useCallback(async () => {
-        if (!worldId) return;
+        if (!worldId || isNewWorld) {
+            loadedLoreSectionKeysRef.current = [];
+            setLoadFailed(false);
+            setWorldLoadError('');
+            return;
+        }
+        try {
         const r = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}`);
-        if (!r.ok) return;
-        const d = await r.json();
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) {
+            const msg = (typeof d.detail === 'string' && d.detail) || 'Could not load this world';
+            setLoadFailed(true);
+            setWorldLoadError(msg);
+            notify?.(msg, 'error');
+            return;
+        }
+        setLoadFailed(false);
+        setWorldLoadError('');
         setDisplayName(d.config?.world_name || worldId);
         setMechanics(d.config?.mechanics === true);
         setLore(true);
@@ -217,7 +317,9 @@ export default function WorldEditor({
         lastTechCount.current = (d.technique_ids || []).length;
         lastTrackCount.current = (d.track_ids || []).length;
         setSimulation(simulationFromConfig(d.config));
-        setLoreSections(loreSectionsFromWorldRules(d.world_rules));
+        const loadedSections = loreSectionsFromWorldRules(d.world_rules);
+        setLoreSections(loadedSections);
+        loadedLoreSectionKeysRef.current = loadedLoreSectionKeys(loadedSections);
         setLocationRows(Array.isArray(d.locations) ? d.locations.map((row, i) => ({
             ...row,
             _clientId: row?._clientId || row?.id || `loc-loaded-${i}`,
@@ -252,7 +354,13 @@ export default function WorldEditor({
             worldCharIds: [...(Array.isArray(d.characters) ? d.characters : [])],
         };
         onDirtyChange?.(false);
-    }, [base, worldId, onDirtyChange]);
+        } catch {
+            const msg = 'Could not load this world';
+            setLoadFailed(true);
+            setWorldLoadError(msg);
+            notify?.(msg, 'error');
+        }
+    }, [base, worldId, isNewWorld, onDirtyChange, notify]);
 
     /** Refresh linked techniques/items only — never reload lore, simulation, or other unsaved form state. */
     const reloadCatalogFromServer = useCallback(async () => {
@@ -506,6 +614,10 @@ export default function WorldEditor({
     const persistWorldForm = useCallback(async ({ silent = true, draft = {}, targetWorldId = null } = {}) => {
         const wid = String(targetWorldId || worldId || '').trim();
         if (!wid) return false;
+        if (loadFailed && !isNewWorld) {
+            notify?.('This world could not be loaded. Save is blocked.', 'error');
+            return false;
+        }
 
         const activeMechanics = draft.enableMechanics ?? mechanics;
         const activeLore = true;
@@ -548,12 +660,16 @@ export default function WorldEditor({
             if (!silent) notify?.(await settingsRes.text() || 'Could not save world settings', 'error');
             return false;
         }
+        const loreSectionsPayload = loreSectionsForSave(
+            activeLoreSections,
+            loadedLoreSectionKeysRef.current,
+        );
         const loreRes = await fetch(`${base}/api/studio/world/save`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 world_id: wid,
-                lore_sections: activeLoreSections.filter((s) => String(s.key || '').trim()),
+                lore_sections: loreSectionsPayload,
                 name: displayName || undefined,
                 intro_message: activeIntroMessage,
             }),
@@ -562,6 +678,7 @@ export default function WorldEditor({
             if (!silent) notify?.(await loreRes.text() || 'Could not save lore', 'error');
             return false;
         }
+        loadedLoreSectionKeysRef.current = loadedLoreSectionKeys(loreSectionsPayload);
         const locRes = await fetch(`${base}/api/studio/world/locations`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -631,6 +748,10 @@ export default function WorldEditor({
             }
         }
 
+        let provisionPartial = false;
+        let techniqueProvisionNext = null;
+        let itemProvisionNext = null;
+
         if (Object.keys(activePendingTechniqueCatalog).length) {
             try {
                 const importData = await postLibraryImport(base, 'techniques', activePendingTechniqueCatalog);
@@ -669,6 +790,18 @@ export default function WorldEditor({
                 }
                 for (const created of data.created_techniques || []) {
                     registerLinkedTechnique(created);
+                }
+                if (Array.isArray(data.errors) && data.errors.length) {
+                    provisionPartial = true;
+                    techniqueProvisionNext = pendingRowsAfterProvision(
+                        activePendingTechniqueProvision,
+                        data.created_techniques || [],
+                    );
+                    setPendingTechniqueProvision(techniqueProvisionNext);
+                    notify?.(
+                        provisionErrorMessage(data.errors, 'Some techniques could not be created'),
+                        'warning',
+                    );
                 }
             }
         }
@@ -710,6 +843,18 @@ export default function WorldEditor({
                 }
                 for (const created of data.created_items || []) {
                     registerLinkedItem(created);
+                }
+                if (Array.isArray(data.errors) && data.errors.length) {
+                    provisionPartial = true;
+                    itemProvisionNext = pendingRowsAfterProvision(
+                        activePendingItemProvision,
+                        data.created_items || [],
+                    );
+                    setPendingItemProvision(itemProvisionNext);
+                    notify?.(
+                        provisionErrorMessage(data.errors, 'Some items could not be created'),
+                        'warning',
+                    );
                 }
             }
         }
@@ -879,13 +1024,20 @@ export default function WorldEditor({
         setTechniquePatches(activeTechniquePatches);
         setItemPatches(activeItemPatches);
         setPendingTechniqueCatalog({});
-        setPendingTechniqueProvision([]);
+        setPendingTechniqueProvision(techniqueProvisionNext ?? []);
         setPendingItemCatalog({});
-        setPendingItemProvision([]);
+        setPendingItemProvision(itemProvisionNext ?? []);
         setPendingCharacterProvision([]);
         if (draft.enableMechanics) {
             setMechanics(true);
             mechanicsRef.current = true;
+        }
+        if (provisionPartial) {
+            onDirtyChange?.(true);
+            await reloadCatalogFromServer();
+            await runLint(true);
+            onSchemaSaved?.();
+            return false;
         }
         onDirtyChange?.(false);
         if (!silent) {
@@ -909,7 +1061,7 @@ export default function WorldEditor({
         onSchemaSaved?.();
         return true;
     }, [
-        base, worldId, mechanics, lore, simulation, displayName, loreSections, introMessage,
+        base, worldId, isNewWorld, loadFailed, mechanics, lore, simulation, displayName, loreSections, introMessage,
         locationRows, secretRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, pendingCharacterProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
@@ -1379,30 +1531,35 @@ export default function WorldEditor({
         const name = (displayName || '').trim() || slug;
         setCreateBusy(true);
         try {
-            const res = await fetch(`${base}/api/authoring/create-world`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    world_slug: slug,
-                    display_name: name,
-                    system_directive: '',
-                    narrator_style: '',
-                    setting_blob: '',
-                    overwrite: false,
-                }),
-            });
-            const txt = await res.text();
-            if (!res.ok) {
-                notify?.(txt || `Create failed (${res.status})`, 'error');
-                return;
+            const alreadyProvisioned = provisionedWorldIdRef.current === slug;
+            let createdId = alreadyProvisioned ? slug : '';
+            if (!alreadyProvisioned) {
+                const res = await fetch(`${base}/api/authoring/create-world`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        world_slug: slug,
+                        display_name: name,
+                        system_directive: '',
+                        narrator_style: '',
+                        setting_blob: '',
+                        overwrite: false,
+                    }),
+                });
+                const txt = await res.text();
+                if (!res.ok) {
+                    notify?.(txt || `Create failed (${res.status})`, 'error');
+                    return;
+                }
+                let j = {};
+                try {
+                    j = JSON.parse(txt);
+                } catch {
+                    /* ignore */
+                }
+                createdId = String(j.world || slug).trim().toLowerCase();
+                provisionedWorldIdRef.current = createdId;
             }
-            let j = {};
-            try {
-                j = JSON.parse(txt);
-            } catch {
-                /* ignore */
-            }
-            const createdId = j.world || slug;
             // Persist architect/form draft before parent remounts onto the new world.
             const mergedLore = pendingArchitectSections.length
                 ? mergeLoreSectionRows(loreSections, pendingArchitectSections)
@@ -1419,9 +1576,15 @@ export default function WorldEditor({
                 },
             });
             notify?.(saved ? 'World created' : 'World created (some fields may need a re-save)', saved ? 'success' : 'warning');
+            if (!saved) {
+                onDirtyChange?.(true);
+                return;
+            }
+            provisionedWorldIdRef.current = '';
             onWorldCreated?.(createdId);
         } catch (e) {
             notify?.(String(e), 'error');
+            if (provisionedWorldIdRef.current) onDirtyChange?.(true);
         } finally {
             setCreateBusy(false);
         }
@@ -1919,6 +2082,15 @@ export default function WorldEditor({
                         Sections
                     </GhostButton>
                 ) : null}
+                {worldLoadError ? (
+                    <StudioBanner variant="err">
+                        {worldLoadError}
+                        {' '}
+                        <GhostButton type="button" className="et-studio-btn et-studio-btn--sm" onClick={() => void load()}>
+                            Retry
+                        </GhostButton>
+                    </StudioBanner>
+                ) : null}
                 <div className="et-studio-editor__head" data-et-tour="studio-world-toolbar">
                     <h2 className="et-studio-h2">World</h2>
                     {!isNewWorld ? (
@@ -1929,7 +2101,7 @@ export default function WorldEditor({
                                         <PrimaryButton
                                             type="button"
                                             className="et-studio-btn et-studio-btn--primary"
-                                            disabled={saveState === 'saving'}
+                                            disabled={saveState === 'saving' || loadFailed}
                                             onClick={() => void saveWorld()}
                                         >
                                             {saveState === 'saving' ? 'Saving…' : saveState === 'ok' ? 'Saved' : 'Save World'}

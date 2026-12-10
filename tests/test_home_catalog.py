@@ -1,6 +1,7 @@
 """Home catalog personas and portrait resolution."""
 
 from engine.home_catalog import build_home_catalog, _library_key_already_listed
+from engine.studio import media_manager
 from engine.studio.media_manager import find_portrait_path, _portrait_stem_candidates
 
 
@@ -18,6 +19,32 @@ def test_portrait_stem_candidates_standalone_slug():
 
 def test_find_portrait_path_missing_returns_none():
     assert find_portrait_path("imported", "jordan_reed_2") is None
+
+
+def test_find_portrait_path_rejects_world_escape(tmp_path, monkeypatch):
+    worlds = tmp_path / "worlds"
+    worlds.mkdir()
+    library_portraits = tmp_path / "library" / "portraits"
+    library_portraits.mkdir(parents=True)
+    (library_portraits / "hero.png").write_bytes(b"png")
+    secrets = tmp_path / "secrets" / "portraits"
+    secrets.mkdir(parents=True)
+    (secrets / "hero.png").write_bytes(b"png")
+    monkeypatch.setattr(media_manager, "WORLDS_DIR", worlds)
+
+    assert find_portrait_path("../library", "hero") is None
+    assert find_portrait_path("../secrets", "hero") is None
+    assert not (worlds / "library").exists()
+
+
+def test_find_portrait_path_reads_hyphenated_world(tmp_path, monkeypatch):
+    worlds = tmp_path / "worlds"
+    shot = worlds / "ash-fall" / "portraits" / "hero.png"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"png")
+    monkeypatch.setattr(media_manager, "WORLDS_DIR", worlds)
+
+    assert find_portrait_path("ash-fall", "hero") == shot
 
 
 def test_library_key_already_listed_prefix():

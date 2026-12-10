@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -10,9 +8,6 @@ from pydantic import BaseModel
 from api.state import GAME_SESSION
 from api.validators import validate_world_slug as _validate_world_slug
 from engine import authoring as world_authoring
-from engine.paths import data_root
-
-_PROJECT_ROOT = data_root()
 
 router = APIRouter(tags=["authoring"])
 
@@ -67,16 +62,18 @@ def authoring_create_world(body: AuthoringCreateWorld):
     Pure JSON - no LLM.
     """
     slug = _validate_world_slug(body.world_slug)
-    root = os.path.join(str(_PROJECT_ROOT), "worlds", slug)
-    cfg = os.path.join(root, "config.json")
-    if os.path.exists(cfg) and not body.overwrite:
+    # Same directory create_world_bundle writes. A folder without config.json is
+    # not a world yet — only an existing config file conflicts.
+    world_dir = world_authoring.contained_world_dir(slug, world_authoring.WORLDS_DIR)
+    cfg = world_dir / "config.json"
+    if cfg.is_file() and not body.overwrite:
         raise HTTPException(
             status_code=409,
             detail="That world id already exists. Choose another id or pass overwrite=true (rewrites core files).",
         )
     try:
         world_authoring.create_world_bundle(
-            body.world_slug.strip().lower(),
+            slug,
             body.display_name.strip(),
             system_directive=body.system_directive,
             narrator_style=body.narrator_style,
@@ -89,8 +86,8 @@ def authoring_create_world(body: AuthoringCreateWorld):
             include_second_resource=body.include_second_resource,
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    return {"status": "created", "world": body.world_slug.strip().lower()}
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"status": "created", "world": slug}
 
 @router.post("/authoring/character")
 def authoring_upsert_character(body: AuthoringCharacterBody):

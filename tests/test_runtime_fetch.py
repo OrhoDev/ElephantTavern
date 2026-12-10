@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -160,6 +161,53 @@ def test_cancelled_download_cannot_clobber_a_resume(monkeypatch, tmp_path: Path)
         time.sleep(0.05)
         status = fetch_status()
     assert status.get("state") == "done"
+
+
+def _zip_with(path: Path, members: list[tuple[str, bytes, int]]) -> None:
+    with zipfile.ZipFile(path, "w") as blob:
+        for name, payload, mode in members:
+            info = zipfile.ZipInfo(name)
+            if mode:
+                info.external_attr = mode << 16
+            blob.writestr(info, payload)
+
+
+def test_pinned_zip_extracts_inside_the_destination(tmp_path: Path):
+    archive = tmp_path / "ollama-windows-amd64.zip"
+    dest = tmp_path / "ollama"
+    _zip_with(
+        archive,
+        [
+            ("ollama.exe", b"bin", 0),
+            ("lib/foo.dll", b"lib", 0),
+        ],
+    )
+    runtime_mod._extract(archive, dest)
+    assert (dest / "ollama.exe").read_bytes() == b"bin"
+    assert (dest / "lib" / "foo.dll").read_bytes() == b"lib"
+
+
+def test_zip_slip_cannot_leave_the_destination(tmp_path: Path):
+    dest = tmp_path / "out"
+    outside = tmp_path / "escape.txt"
+    for name in ("../escape.txt", "bin/../../escape.txt", "/tmp/escape.txt", "C:/Windows/evil.txt"):
+        with pytest.raises(ValueError, match="not safe"):
+            runtime_mod._zip_member_dest(dest, name)
+    archive = tmp_path / "bad.zip"
+    _zip_with(archive, [("bin/../../escape.txt", b"nope", 0), ("ollama.exe", b"ok", 0)])
+    with pytest.raises(ValueError, match="not safe"):
+        runtime_mod._extract(archive, dest)
+    assert not outside.exists()
+    assert not any(path.name == "escape.txt" for path in tmp_path.rglob("*"))
+
+
+def test_zip_symlink_member_is_refused(tmp_path: Path):
+    archive = tmp_path / "link.zip"
+    dest = tmp_path / "out"
+    _zip_with(archive, [("link", b"/tmp/escape", 0o120777)])
+    with pytest.raises(ValueError, match="not safe"):
+        runtime_mod._extract(archive, dest)
+    assert not (dest / "link").exists()
 
 
 def test_kobold_skips_fetch_when_one_is_already_answering(monkeypatch):

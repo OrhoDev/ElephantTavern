@@ -86,6 +86,8 @@ def library_delete_technique(technique_id: str, force: bool = False):
         out = delete_technique(technique_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     mark_library_dirty_for_used_by(GAME_SESSION, prev.get("used_by") or [])
     return out
 
@@ -149,6 +151,8 @@ def library_link_technique(technique_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     wid = (body.world_id or body.char_world or "").strip().lower()
     if wid:
         mark_studio_dirty_if_active(GAME_SESSION, wid)
@@ -157,8 +161,9 @@ def library_link_technique(technique_id: str, body: LibraryLinkBody):
 @router.post("/library/techniques/{technique_id}/unlink")
 def library_unlink_technique(technique_id: str, body: LibraryLinkBody):
     from engine.library_ops import unlink_technique
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
     try:
-        return unlink_technique(
+        out = unlink_technique(
             technique_id,
             world_id=(body.world_id or "").strip().lower() or None,
             char_id=(body.char_id or "").strip() or None,
@@ -166,6 +171,12 @@ def library_unlink_technique(technique_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = (body.world_id or body.char_world or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
 
 @router.post("/library/techniques/import")
 def library_import_techniques(body: LibraryBulkImportBody):
@@ -247,6 +258,8 @@ def library_delete_item(item_id: str, force: bool = False):
         out = delete_item(item_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     mark_library_dirty_for_used_by(GAME_SESSION, prev.get("used_by") or [])
     return out
 
@@ -264,6 +277,8 @@ def library_link_item(item_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     wid = (body.world_id or body.char_world or "").strip().lower()
     if wid:
         mark_studio_dirty_if_active(GAME_SESSION, wid)
@@ -272,8 +287,9 @@ def library_link_item(item_id: str, body: LibraryLinkBody):
 @router.post("/library/items/{item_id}/unlink")
 def library_unlink_item(item_id: str, body: LibraryLinkBody):
     from engine.library_ops import unlink_item
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
     try:
-        return unlink_item(
+        out = unlink_item(
             item_id,
             world_id=(body.world_id or "").strip().lower() or None,
             char_id=(body.char_id or "").strip() or None,
@@ -281,6 +297,12 @@ def library_unlink_item(item_id: str, body: LibraryLinkBody):
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = (body.world_id or body.char_world or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
 
 @router.post("/library/items/import")
 def library_import_items(body: LibraryBulkImportBody):
@@ -479,6 +501,17 @@ class LibraryBarPatchBody(BaseModel):
     bands: Optional[List[dict]] = None
 
 
+def _mark_live_world_studio_dirty() -> None:
+    """Refresh the active session after a global library write (bars have no world id)."""
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
+
+    ctx = GAME_SESSION.get("context")
+    sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+    wid = str(getattr(sm, "world_name", "") or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+
+
 @router.get("/library/bars")
 def library_list_bars():
     from engine.library.bars import list_bars
@@ -491,9 +524,11 @@ def library_create_bar(body: LibraryBarBody):
     from engine.library.bars import create_bar
 
     try:
-        return create_bar(body.model_dump())
+        out = create_bar(body.model_dump())
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    _mark_live_world_studio_dirty()
+    return out
 
 
 @router.patch("/library/bars/{bar_id}")
@@ -501,9 +536,11 @@ def library_update_bar(bar_id: str, body: LibraryBarPatchBody):
     from engine.library.bars import update_bar
 
     try:
-        return update_bar(bar_id, body.model_dump(exclude_none=True))
+        out = update_bar(bar_id, body.model_dump(exclude_none=True))
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    _mark_live_world_studio_dirty()
+    return out
 
 
 @router.delete("/library/bars/{bar_id}")
@@ -511,9 +548,11 @@ def library_delete_bar(bar_id: str):
     from engine.library.bars import delete_bar
 
     try:
-        return delete_bar(bar_id)
+        out = delete_bar(bar_id)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    _mark_live_world_studio_dirty()
+    return out
 
 
 @router.get("/library/tracks")
@@ -554,6 +593,8 @@ def library_delete_track(track_id: str, force: bool = False):
         return delete_track(track_id, force=force)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 @router.post("/library/tracks/{track_id}/link")
 def library_link_track(track_id: str, body: LibraryLinkBody):
@@ -562,14 +603,23 @@ def library_link_track(track_id: str, body: LibraryLinkBody):
         return link_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 @router.post("/library/tracks/{track_id}/unlink")
 def library_unlink_track(track_id: str, body: LibraryLinkBody):
     from engine.library_ops import unlink_track
+    from engine.studio.world_authoring import mark_studio_dirty_if_active
     try:
-        return unlink_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
+        out = unlink_track(track_id, world_id=(body.world_id or "").strip().lower() or None)
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    wid = (body.world_id or "").strip().lower()
+    if wid:
+        mark_studio_dirty_if_active(GAME_SESSION, wid)
+    return out
 
 @router.post("/library/tracks/import")
 def library_import_tracks(body: LibraryBulkImportBody):

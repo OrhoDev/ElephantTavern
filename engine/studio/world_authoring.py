@@ -4,8 +4,8 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from engine.atomic_io import write_json_atomic, write_text_atomic
-from engine.authoring import WORLDS_DIR, is_valid_world_slug
-from engine.character_scenarios import normalize_scenario_entry
+from engine.authoring import WORLDS_DIR, contained_world_dir
+from engine.character_scenarios import _preset_fingerprint, normalize_scenario_entry
 from engine.studio.media_manager import (
     list_world_track_files,
     load_music_metadata_file,
@@ -89,13 +89,7 @@ def world_dir(world_id: str) -> Path:
     reach outside ``worlds/`` with ``..`` or an absolute path. The final containment check
     is belt-and-braces against a pattern change.
     """
-    wid = str(world_id or "").strip().lower()
-    if not is_valid_world_slug(wid):
-        raise ValueError(f"invalid world id: {world_id!r}")
-    path = (WORLDS_DIR / wid).resolve()
-    if path != WORLDS_DIR.resolve() and WORLDS_DIR.resolve() not in path.parents:
-        raise ValueError(f"world id escapes the worlds directory: {world_id!r}")
-    return WORLDS_DIR / wid
+    return contained_world_dir(world_id, WORLDS_DIR)
 
 
 def world_exists(world_id: str) -> bool:
@@ -343,12 +337,10 @@ def merge_world_lore_sections(
     if not isinstance(data, dict):
         data = {}
 
-    reserved = {"intro_message", "world_name", "sections"}
-    for key in list(data.keys()):
-        if key in reserved:
-            continue
-        if isinstance(data.get(key), str):
-            del data[key]
+    # Flatten the legacy wrapper. Leave every other top-level key in place so a
+    # hand-edited world.json field survives a Studio lore save. Keys in this
+    # payload are the ones Studio owns: non-empty text is written, empty text
+    # clears that string.
     data.pop("sections", None)
 
     for key, text in (sections or {}).items():
@@ -359,6 +351,8 @@ def merge_world_lore_sections(
         body = str(text or "").strip()
         if body:
             data[k] = body
+        elif isinstance(data.get(k), str):
+            del data[k]
 
     if intro_message is not None:
         data["intro_message"] = str(intro_message).strip()
@@ -524,9 +518,6 @@ def provision_world_assets(
 
     from engine.library_ops import create_item, create_technique, link_item, link_technique
 
-    if techniques or items:
-        _ensure_world_mechanics(wid)
-
     created_techniques: List[Dict[str, Any]] = []
     created_items: List[Dict[str, Any]] = []
     errors: List[Dict[str, str]] = []
@@ -570,6 +561,9 @@ def provision_world_assets(
             elif raw is not None:
                 label = str(raw)
             errors.append({"kind": "item", "name": label, "error": str(ex)})
+
+    if created_techniques or created_items:
+        _ensure_world_mechanics(wid)
 
     return {
         "world_id": wid,
@@ -639,8 +633,10 @@ def normalize_locations_list(raw: Any) -> List[Dict[str, str]]:
         row = normalize_location_entry(item)
         if not row:
             continue
-        key = row["name"].lower()
-        if key in seen:
+        # Distinct ids are distinct places. Rows that omit id share a slug of
+        # the name, so those still collapse. The same id collapses too.
+        key = row["id"].strip().lower()
+        if not key or key in seen:
             continue
         seen.add(key)
         out.append(row)
@@ -684,11 +680,50 @@ def sync_world_locations_to_db(locations: List[Dict[str, str]], *, world_id: str
     return synced
 
 
+def _remove_location_entities_absent_from_pack(
+    world_id: str,
+    locations: List[Dict[str, str]],
+) -> int:
+    """Drop this world's location rows that the saved pack no longer lists.
+
+    Spatial context selects ``entities.type = 'location'``. Characters, items,
+    and locations in other worlds are not in that set.
+    """
+    from engine.memory_store import _connect, ensure_schema, purge_character_from_db
+
+    wid = str(world_id or "").strip()
+    if not wid:
+        return 0
+    kept = {
+        str(loc.get("name") or "").strip().lower()
+        for loc in locations or []
+        if str(loc.get("name") or "").strip()
+    }
+    ensure_schema()
+    conn = _connect()
+    try:
+        rows = conn.execute(
+            "SELECT name FROM entities WHERE world_id = ? AND lower(type) = 'location'",
+            (wid,),
+        ).fetchall()
+    finally:
+        conn.close()
+    removed = 0
+    for row in rows:
+        name = str(row["name"] or "").strip()
+        if not name or name.lower() in kept:
+            continue
+        purge_character_from_db(wid, name)
+        removed += 1
+    return removed
+
+
 def save_locations(world_id: str, locations: List[Dict[str, Any]]) -> List[Dict[str, str]]:
     rows = normalize_locations_list(locations)
     path = world_dir(world_id) / "locations.json"
     write_json_atomic(path, {"locations": rows})
     sync_world_locations_to_db(rows, world_id=world_id)
+    _remove_location_entities_absent_from_pack(world_id, rows)
     return rows
 
 
@@ -740,7 +775,13 @@ def normalize_scenarios_list(scenarios: List[Any]) -> List[Dict[str, Any]]:
         norm = normalize_scenario_entry(row)
         if not norm:
             continue
-        key = f"{norm.get('first_message', '')}\n{norm.get('context', '')}".strip().lower()
+        preset_id = str(row.get("id") or "").strip() if isinstance(row, dict) else ""
+        key = _preset_fingerprint(
+            str(norm.get("title") or ""),
+            str(norm.get("first_message") or ""),
+            str(norm.get("context") or ""),
+            preset_id,
+        )
         if not key or key in seen:
             continue
         seen.add(key)
@@ -831,11 +872,11 @@ def _hard_rules_from_sqlite(world_id: str) -> List[Dict[str, str]]:
 
 
 def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dict[str, str]]:
-    """Load authored world hard rules from ``hard_rules.json`` (pack source of truth).
+    """Load authored world hard rules. This read does not write the pack.
 
-    Migration order when the file is missing:
-    1. ``config.hard_rules`` (legacy import key) → write ``hard_rules.json`` and drop from config
-    2. Optional SQLite hydrate for Studio when rules were authored only via the live Rules API
+    When ``hard_rules.json`` is missing, legacy ``config.hard_rules`` is returned
+    in memory. ``save_hard_rules`` is what writes the file and drops the config
+    key. SQLite hydrate is also read-only, for rules that exist only in the DB.
     """
     path = world_dir(world_id) / "hard_rules.json"
     if path.is_file():
@@ -847,27 +888,11 @@ def load_hard_rules(world_id: str, *, hydrate_from_db: bool = False) -> List[Dic
         if data is not None:
             return normalize_hard_rules_list(data)
 
-    cfg_path = world_dir(world_id) / "config.json"
-    if cfg_path.is_file():
-        try:
-            cfg = load_config(world_id)
-        except Exception:
-            cfg = {}
-        if isinstance(cfg, dict) and "hard_rules" in cfg:
-            rows = normalize_hard_rules_list(cfg.get("hard_rules"))
-            cfg.pop("hard_rules", None)
-            try:
-                save_config(world_id, cfg)
-            except Exception:
-                pass
-            if rows:
-                # Persist migrated pack without re-entering config merge.
-                write_json_atomic(path, {"hard_rules": rows})
-                try:
-                    sync_world_hard_rules_to_db(rows, world_id=world_id)
-                except Exception:
-                    pass
-                return rows
+    cfg = load_config(world_id)
+    if isinstance(cfg, dict) and "hard_rules" in cfg:
+        rows = normalize_hard_rules_list(cfg.get("hard_rules"))
+        if rows:
+            return rows
 
     if hydrate_from_db:
         return _hard_rules_from_sqlite(world_id)
@@ -929,9 +954,23 @@ def sync_world_hard_rules_to_db(rules: List[Dict[str, str]], *, world_id: str) -
     return synced
 
 
+def _drop_legacy_config_hard_rules(world_id: str) -> None:
+    """Remove ``config.hard_rules`` after an explicit pack save.
+
+    Reads leave the legacy key on disk and return it in memory. Saving the
+    pack is what moves authority to ``hard_rules.json``.
+    """
+    cfg = load_config(world_id)
+    if not isinstance(cfg, dict) or "hard_rules" not in cfg:
+        return
+    cfg.pop("hard_rules", None)
+    save_config(world_id, cfg)
+
+
 def save_hard_rules(world_id: str, rules: Any) -> List[Dict[str, str]]:
     rows = normalize_hard_rules_list(rules)
     path = world_dir(world_id) / "hard_rules.json"
     write_json_atomic(path, {"hard_rules": rows})
     sync_world_hard_rules_to_db(rows, world_id=world_id)
+    _drop_legacy_config_hard_rules(world_id)
     return rows

@@ -40,6 +40,32 @@ def test_merge_world_lore_sections_writes_top_level_keys(tmp_path, monkeypatch):
     assert "sections" not in data
 
 
+def test_merge_world_lore_sections_keeps_unknown_string_keys(tmp_path, monkeypatch):
+    import engine.studio.world_authoring as wa
+
+    monkeypatch.setattr(wa, "WORLDS_DIR", tmp_path)
+    wid = "demo"
+    (tmp_path / wid).mkdir()
+    (tmp_path / wid / "world.json").write_text(
+        json.dumps({
+            "setting": "Old setting.",
+            "author_note": "Keep this hand edit.",
+            "world_name": "Demo",
+            "nested": {"ok": True},
+        }),
+        encoding="utf-8",
+    )
+
+    merge_world_lore_sections(wid, {"setting": "New setting."}, intro_message="Hi.")
+
+    data = json.loads((tmp_path / wid / "world.json").read_text(encoding="utf-8"))
+    assert data["setting"] == "New setting."
+    assert data["intro_message"] == "Hi."
+    assert data["author_note"] == "Keep this hand edit."
+    assert data["world_name"] == "Demo"
+    assert data["nested"] == {"ok": True}
+
+
 def test_world_lore_includes_imported_lorebook(tmp_path, monkeypatch):
     import api.routers.catalog as catalog
 

@@ -72,7 +72,7 @@ def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
         ]
     return char
 
-from engine.authoring import WORLDS_DIR, list_world_ids
+from engine.authoring import WORLDS_DIR, contained_world_dir, list_world_ids
 
 STANDALONE_SLUG = "standalone"
 LINK_STUB = {"_link": True}  # legacy; new links use {"_link": "<library_char_id>"}
@@ -101,14 +101,13 @@ def library_characters_path() -> Path:
 
 
 def world_characters_dir(world_id: str) -> Path:
-    wid = (world_id or "").strip().lower()
-    p = WORLDS_DIR / wid / "characters"
+    p = contained_world_dir(world_id, WORLDS_DIR) / "characters"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 
 def world_legacy_characters_path(world_id: str) -> Path:
-    return WORLDS_DIR / (world_id or "").strip().lower() / _LEGACY_MEGA
+    return contained_world_dir(world_id, WORLDS_DIR) / _LEGACY_MEGA
 
 
 def _safe_char_filename(char_id: str) -> str:

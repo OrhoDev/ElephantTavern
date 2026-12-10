@@ -12,6 +12,7 @@ from engine.memory_store import (
     create_entity,
     ensure_memory_event_id,
     ensure_schema,
+    get_entity_id_by_name,
     get_location_parent_map,
     set_attribute,
 )
@@ -30,6 +31,48 @@ def test_normalize_locations_list_dedupes_names():
     ])
     assert len(rows) == 1
     assert rows[0]["name"] == "Kitchen"
+
+
+def test_normalize_locations_list_keeps_same_name_with_different_ids():
+    rows = normalize_locations_list([
+        {"id": "market_north", "name": "Market", "parent": "North", "description": "Fish"},
+        {"id": "market_south", "name": "Market", "parent": "South", "description": "Cloth"},
+        {"id": "market_north", "name": "Market", "parent": "Ignored", "description": "dup"},
+    ])
+    assert [row["id"] for row in rows] == ["market_north", "market_south"]
+    assert rows[0]["description"] == "Fish"
+    assert rows[1]["parent"] == "South"
+
+
+def test_save_locations_removes_dropped_places_only(tmp_path, monkeypatch):
+    world_id = "locworld"
+    world_dir = tmp_path / "worlds" / world_id
+    world_dir.mkdir(parents=True)
+    (world_dir / "config.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr("engine.studio.world_authoring.WORLDS_DIR", tmp_path / "worlds")
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+
+    save_locations(world_id, [
+        {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
+        {"id": "hall", "name": "Hall", "parent": "Apartment"},
+    ])
+    create_entity("Ren", "character", world_id=world_id)
+    create_entity("Lantern", "item", world_id=world_id)
+    create_entity("Hall", "location", world_id="other_world")
+
+    save_locations(world_id, [
+        {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
+    ])
+
+    parent_map = get_location_parent_map(world_id=world_id)
+    assert parent_map.get("kitchen") == "Apartment"
+    assert "hall" not in parent_map
+    assert get_entity_id_by_name("Hall", world_id=world_id) is None
+    assert get_entity_id_by_name("Ren", world_id=world_id) is not None
+    assert get_entity_id_by_name("Lantern", world_id=world_id) is not None
+    assert get_entity_id_by_name("Hall", world_id="other_world") is not None
 
 
 def test_save_and_load_locations(tmp_path, monkeypatch):

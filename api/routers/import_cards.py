@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from api.state import GAME_SESSION
+from api.validators import MAX_UPLOAD_BYTES
 
 router = APIRouter(tags=["import"])
 
@@ -14,6 +15,24 @@ class ImportPlaintextBody(BaseModel):
     world_id: Optional[str] = None
 
 from api.form_parsing import parse_form_bool as _form_bool
+
+
+_UPLOAD_TOO_LARGE = "File too large (max 10 MB)"
+
+
+async def _read_capped_upload(file: UploadFile) -> bytes:
+    """Read a card upload. Over-cap bodies are rejected and never parsed.
+
+    A known part size fails before the read. Otherwise read at most one byte
+    past the cap so the rest of an unbounded stream is not pulled in.
+    """
+    size = getattr(file, "size", None)
+    if isinstance(size, int) and size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=_UPLOAD_TOO_LARGE)
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=_UPLOAD_TOO_LARGE)
+    return raw
 
 
 def _import_resolve_world_id(world_id: Optional[str]) -> str:
@@ -39,7 +58,7 @@ async def import_character_card(
     from engine.studio.studio_character_import import import_sillytavern_card_bytes
 
     replace_existing = _form_bool(overwrite)
-    raw = await file.read()
+    raw = await _read_capped_upload(file)
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
     fn = (file.filename or "").lower()
@@ -134,7 +153,7 @@ async def import_character_preview(
     from engine.card_ingestor import preview_card
     from engine.card_parser import CardParseError
 
-    raw = await file.read()
+    raw = await _read_capped_upload(file)
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload - choose a PNG or JSON card file.")
     try:

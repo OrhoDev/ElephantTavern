@@ -112,17 +112,19 @@ def delete_track(track_id: str, force: bool = False) -> dict:
             "used_by": used_by,
             "message": f"Used by {len(used_by)} world(s). Unlink first or force delete.",
         }
+    audio_file = entry.get("file")
+    audio_path = None
+    if audio_file:
+        # Reject escapes before unlinking or rewriting world configs.
+        audio_path = lib_io.contained_track_path(str(audio_file))
     if used_by:
         for ref in used_by:
             _remove_track_ref_from_world(ref, track_id)
-    audio_file = entry.get("file")
-    if audio_file:
-        fp = lib_io.TRACKS_DIR / audio_file
-        if fp.is_file():
-            try:
-                fp.unlink()
-            except OSError:
-                pass
+    if audio_path is not None and audio_path.is_file():
+        try:
+            audio_path.unlink()
+        except OSError:
+            pass
     del all_t[track_id]
     _save_all_tracks(all_t)
     return {"deleted": True, "id": track_id}

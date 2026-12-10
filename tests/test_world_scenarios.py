@@ -12,14 +12,16 @@ def test_save_and_load_scenarios(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wa, "WORLDS_DIR", tmp_path / "worlds")
 
+    opening = "Jordan and Ren are at home packing to leave."
     saved = save_scenarios(world_id, [
-        {"title": "Morning", "scenario": "Jordan and Ren are at home packing to leave."},
-        {"title": "Duplicate", "scenario": "Jordan and Ren are at home packing to leave."},
+        {"title": "Morning", "scenario": opening},
+        {"title": "Duplicate", "scenario": opening},
+        {"title": "Morning", "scenario": opening},
     ])
-    assert len(saved) == 1
-    assert saved[0]["title"] == "Morning"
-    assert saved[0]["first_message"] == "Jordan and Ren are at home packing to leave."
-    assert saved[0]["context"] == "Jordan and Ren are at home packing to leave."
+    assert [row["title"] for row in saved] == ["Morning", "Duplicate"]
+    assert saved[0]["first_message"] == opening
+    assert saved[0]["context"] == opening
+    assert saved[1]["first_message"] == opening
 
     loaded = load_scenarios(world_id)
     assert loaded == saved

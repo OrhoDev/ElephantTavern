@@ -95,6 +95,27 @@ def test_provision_compiles_structured_technique_without_llm(temp_world, monkeyp
     assert world_exists(wid)
 
 
+def test_provision_total_failure_leaves_mechanics_unchanged(temp_world, monkeypatch):
+    wid, worlds, _lib_dir = temp_world
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("row failed")
+
+    monkeypatch.setattr("engine.library_ops.create_technique", _boom)
+    monkeypatch.setattr("engine.library_ops.create_item", _boom)
+
+    out = provision_world_assets(
+        wid,
+        techniques=[{"name": "Ember Lance", "description": "A strike."}],
+        items=[{"name": "Ember Salt", "description": "Salt."}],
+    )
+    assert out["created_techniques"] == []
+    assert out["created_items"] == []
+    assert len(out["errors"]) == 2
+    cfg = json.loads((worlds / wid / "config.json").read_text(encoding="utf-8"))
+    assert cfg["mechanics"] is False
+
+
 def test_provision_legacy_enrich_still_available(temp_world, monkeypatch):
     wid, _worlds, lib_dir = temp_world
     monkeypatch.setattr(

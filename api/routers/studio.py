@@ -1181,12 +1181,16 @@ async def studio_import_world(
         with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
             tmp_path = Path(tmp.name)
             content = await file.read()
+            if len(content) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
             tmp_path.write_bytes(content)
         out = import_world_bundle(
             tmp_path,
             target_world_id=(target_world_id or "").strip() or None,
             overwrite_world=bool(overwrite),
         )
+    except HTTPException:
+        raise
     except FileExistsError as ex:
         raise HTTPException(status_code=409, detail=f"World '{ex}' already exists") from ex
     except ValueError as ex:
