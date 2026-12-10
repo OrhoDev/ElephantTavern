@@ -15,13 +15,26 @@ def test_normalize_starting_scenarios_from_list():
         "scenario": "Legacy default guidance.",
     }
     rows = normalize_starting_scenarios(char)
-    assert len(rows) == 2
-    assert rows[0]["title"] == "Default"
+    opening = "She's guarded but curious — you bumped into her by accident."
+    assert [row["title"] for row in rows] == ["Default", "Café", "Duplicate"]
     assert rows[0]["first_message"] == "Legacy default guidance."
     assert rows[0]["context"] == "Legacy default guidance."
-    assert rows[1]["title"] == "Café"
-    assert rows[1]["first_message"] == "She's guarded but curious — you bumped into her by accident."
-    assert rows[1]["context"] == "She's guarded but curious — you bumped into her by accident."
+    assert rows[1]["first_message"] == opening
+    assert rows[1]["context"] == opening
+    assert rows[2]["first_message"] == opening
+    assert rows[2]["context"] == opening
+
+
+def test_same_opening_keeps_distinct_titles_and_collapses_exact_copies():
+    from engine.character_scenarios import normalize_scenario_preset_list
+
+    rows = normalize_scenario_preset_list([
+        {"id": "dawn", "title": "Dawn", "scenario": "The gate is open."},
+        {"id": "dusk", "title": "Dusk", "scenario": "The gate is open."},
+        {"title": "Dawn", "scenario": "The gate is open."},
+        {"title": "Dawn", "scenario": "The gate is open."},
+    ])
+    assert [row["title"] for row in rows] == ["Dawn", "Dusk", "Dawn"]
 
 
 def test_normalize_split_first_message_and_context():

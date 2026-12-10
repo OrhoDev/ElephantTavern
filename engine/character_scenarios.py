@@ -81,8 +81,22 @@ def scenario_extras(item: Any) -> Dict[str, Any]:
     return extras
 
 
-def _preset_fingerprint(first_message: str, context: str) -> str:
-    return f"{first_message}\n{context}".strip().lower()
+def _preset_fingerprint(
+    title: str,
+    first_message: str,
+    context: str,
+    preset_id: str = "",
+) -> str:
+    """Title + opening + context, plus preset id when the row has one.
+
+    Two presets that share an opening stay distinct when the title or id differs.
+    An exact repeat of title, opening, and context still collapses.
+    """
+    body = f"{title}\n{first_message}\n{context}".strip().lower()
+    ident = str(preset_id or "").strip().lower()
+    if ident:
+        return f"{ident}\n{body}"
+    return body
 
 
 def normalize_scenario_entry(raw: Any) -> Optional[Dict[str, Any]]:
@@ -122,7 +136,10 @@ def _append_preset(out: List[Dict[str, Any]], seen: set[str], item: Any, index: 
     norm = normalize_scenario_entry(item)
     if not norm:
         return
-    key = _preset_fingerprint(norm["first_message"], norm["context"])
+    preset_id = str(item.get("id") or "").strip() if isinstance(item, dict) else ""
+    key = _preset_fingerprint(
+        norm["title"], norm["first_message"], norm["context"], preset_id
+    )
     if not key or key in seen:
         return
     if not str(norm.get("title") or "").strip() or norm["title"] == "Scenario":
@@ -154,7 +171,7 @@ def normalize_starting_scenarios(char: Any) -> List[Dict[str, Any]]:
 
     legacy = str(char.get("scenario") or "").strip()
     if legacy:
-        key = _preset_fingerprint(legacy, legacy)
+        key = _preset_fingerprint("Default", legacy, legacy)
         if key and key not in seen:
             out.insert(
                 0,
