@@ -36,13 +36,13 @@ def test_gpt_oss_bumps_short_max_tokens():
     assert other["max_tokens"] == 100
 
 
-def test_message_text_falls_back_to_reasoning():
-    from engine.engine_groq import _message_text_from_choice
+def test_message_text_uses_content_only():
+    from engine.engine_groq import _message_text_from_choice, _visible_completion_text
 
-    assert _message_text_from_choice({"content": "yes"}) == "yes"
-    assert _message_text_from_choice({"content": "  ", "reasoning": "no"}) == "no"
-    assert (
-        _message_text_from_choice({"content": "", "reasoning_content": "maybe"})
-        == "maybe"
-    )
+    assert _message_text_from_choice({"content": "yes", "reasoning": "hidden"}) == "yes"
+    assert _message_text_from_choice({"content": "  ", "reasoning": "no"}) == ""
+    assert _message_text_from_choice({"content": "", "reasoning_content": "maybe"}) == ""
+    assert _message_text_from_choice({"reasoning_content": "scratchpad only"}) == ""
     assert _message_text_from_choice(None) == ""
+    assert _visible_completion_text({"content": "line", "reasoning": "think"}) == "line"
+    assert _visible_completion_text({"content": None, "reasoning_content": "think"}) == ""

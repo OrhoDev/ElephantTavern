@@ -380,6 +380,12 @@ def run_init_game(req: InitRequest):
         target_char_id=target_char_id,
     )
     GAME_SESSION["latest_turn_runtime"] = None
+    # Init has no Groq override. Drop the previous session's key before sync
+    # copies GAME_SESSION["groq_api_key_override"] into this context.
+    GAME_SESSION.pop("groq_api_key_override", None)
+    fresh = GAME_SESSION.get("context")
+    if isinstance(fresh, dict):
+        fresh.pop("groq_api_key_override", None)
     sync_ui_prefs_into_context()
     try:
         from engine.memory.policy import resolve_memory_router_tier, resolve_memory_embeddings_enabled

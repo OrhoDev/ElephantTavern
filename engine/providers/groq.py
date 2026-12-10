@@ -26,18 +26,26 @@ def _is_gpt_oss_model(model_id: str) -> bool:
     return m.startswith("openai/gpt-oss") or "/gpt-oss-" in m
 
 
-def _message_text_from_choice(message: Optional[dict]) -> str:
-    """Prefer ``content``; fall back to reasoning fields when gpt-oss leaves content empty."""
-    if not isinstance(message, dict):
+def _visible_completion_text(payload: Optional[dict]) -> str:
+    """User-visible text from a Groq message or stream delta.
+
+    Narration and other prose paths take ``content`` only. ``reasoning`` and
+    ``reasoning_content`` stay off that string; empty content yields nothing.
+    """
+    if not isinstance(payload, dict):
         return ""
-    content = message.get("content")
-    if content is not None and str(content).strip():
-        return str(content)
-    for key in ("reasoning", "reasoning_content"):
-        alt = message.get(key)
-        if alt is not None and str(alt).strip():
-            return str(alt)
-    return str(content or "")
+    content = payload.get("content")
+    if content is None:
+        return ""
+    text = str(content)
+    if not text.strip():
+        return ""
+    return text
+
+
+def _message_text_from_choice(message: Optional[dict]) -> str:
+    """Sync completion text. Same rule as stream deltas: content, or nothing."""
+    return _visible_completion_text(message)
 
 
 def _apply_gpt_oss_options(payload: dict, model_id: str, **kwargs) -> None:
@@ -420,12 +428,7 @@ async def ask_stream(
                         if not choices:
                             continue
                         delta = choices[0].get("delta") or {}
-                        chunk = (
-                            delta.get("content")
-                            or delta.get("reasoning")
-                            or delta.get("reasoning_content")
-                            or ""
-                        )
+                        chunk = _visible_completion_text(delta)
                         if chunk:
                             yielded = True
                             yield chunk

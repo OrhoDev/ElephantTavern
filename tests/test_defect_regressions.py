@@ -921,6 +921,40 @@ def test_compile_keeps_the_authors_own_words_alongside_model_terms(monkeypatch):
 # D4 - deterministic checks that never needed a model.
 
 
+def test_hp_recovery_clears_incapacitated_beside_another_condition():
+    """Recovered HP ends defeat. A second condition must not pin Incapacitated."""
+    from engine.code_referee import evaluate
+    from engine.combat_state import sync_incapacitation_from_hp
+
+    character = {
+        "name": "Mira",
+        "state": {
+            "stats": {"hp": 40, "max_hp": 40},
+            "conditions": ["Incapacitated", "Wounded"],
+        },
+    }
+    sync_incapacitation_from_hp(character)
+    assert character["state"]["stats"]["hp"] == 40
+    assert character["state"]["conditions"] == ["Wounded"]
+    assert evaluate({}, character) is None
+
+
+def test_zero_hp_still_applies_incapacitated_beside_another_condition():
+    from engine.combat_state import sync_incapacitation_from_hp
+
+    character = {
+        "name": "Mira",
+        "state": {
+            "stats": {"hp": 0, "max_hp": 40},
+            "conditions": ["Wounded"],
+        },
+    }
+    sync_incapacitation_from_hp(character)
+    assert character["state"]["stats"]["hp"] == 0
+    assert "Incapacitated" in character["state"]["conditions"]
+    assert "Wounded" in character["state"]["conditions"]
+
+
 def test_incapacitated_character_cannot_take_a_general_action():
     """
     The combat stage already gates techniques, but only once an action matches a known
@@ -1004,3 +1038,117 @@ def test_remembered_requests_stay_bounded():
     assert recall_completed_request("req-0") is None
     assert recall_completed_request(f"req-{total - 1}") == {"turn": total - 1}
     GAME_SESSION.pop("_completed_requests", None)
+
+
+def test_load_does_not_carry_another_sessions_groq_key(tmp_path, monkeypatch):
+    from api.routers.session_load import LoadRequest, _load_game_unlocked
+    from api.state import GAME_SESSION
+    from engine.session_store import persist_session
+    from engine.state_manager import close_state_manager
+
+    monkeypatch.setattr("engine.session_store.DB_PATH", tmp_path / "sessions.db")
+    monkeypatch.setattr("engine.session_store._schema_ready", False)
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    monkeypatch.setattr("engine.state_manager.ROOT_DIR", tmp_path)
+
+    world = tmp_path / "worlds" / "bleedworld"
+    world.mkdir(parents=True)
+    (world / "config.json").write_text("{}", encoding="utf-8")
+    (world / "world.json").write_text("{}", encoding="utf-8")
+
+    prior = "gsk-session-a"
+    own = "gsk-session-b"
+    persist_session({
+        "metadata": {
+            "session_id": "sess_b",
+            "label": "B",
+            "world": "bleedworld",
+            "turn_count": 0,
+        },
+        "context": {
+            "world": "bleedworld",
+            "scene": "Gate",
+            "user_character": "",
+            "characters": [],
+            "turn_count": 0,
+        },
+        "turn_log": [],
+    })
+    persist_session({
+        "metadata": {
+            "session_id": "sess_b_own",
+            "label": "B own",
+            "world": "bleedworld",
+            "turn_count": 0,
+        },
+        "context": {
+            "world": "bleedworld",
+            "scene": "Gate",
+            "user_character": "",
+            "characters": [],
+            "turn_count": 0,
+            "groq_api_key_override": own,
+        },
+        "turn_log": [],
+    })
+
+    GAME_SESSION["groq_api_key_override"] = prior
+    try:
+        _load_game_unlocked(LoadRequest(session_id="sess_b"))
+        ctx = GAME_SESSION.get("context") or {}
+        assert "groq_api_key_override" not in ctx
+        assert "groq_api_key_override" not in GAME_SESSION
+        assert ctx.get("groq_api_key_override") != prior
+
+        GAME_SESSION["groq_api_key_override"] = prior
+        _load_game_unlocked(LoadRequest(session_id="sess_b_own"))
+        ctx = GAME_SESSION.get("context") or {}
+        assert ctx.get("groq_api_key_override") == own
+        assert GAME_SESSION.get("groq_api_key_override") == own
+        assert prior != own
+    finally:
+        ctx = GAME_SESSION.get("context")
+        sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+        GAME_SESSION.clear()
+        close_state_manager(sm)
+
+
+def test_init_drops_previous_groq_key(tmp_path, monkeypatch):
+    from api.routers.session_init import InitRequest, run_init_game
+    from api.state import GAME_SESSION
+    from engine.state_manager import close_state_manager
+
+    monkeypatch.setattr("api.routers.session_init._inject_persona_bootstrap", lambda ctx, char: None)
+    monkeypatch.setattr("api.routers.session_init._autosave_game_session_turn_log", lambda: None)
+    monkeypatch.setattr(
+        "engine.studio.library_manager.find_persona_by_id",
+        lambda pid: {"character": {"name": "Jordan Reed", "background": "resident"}},
+    )
+    monkeypatch.setattr("engine.studio.world_authoring.ensure_standalone_world", lambda: None)
+    monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    monkeypatch.setattr("engine.context.session_persist.seed_session_roster_locations", lambda ctx: 0)
+    monkeypatch.setattr("engine.memory.replay.seed_event_sourced_session", lambda *a, **k: None)
+
+    prior = "gsk-session-a"
+    GAME_SESSION["groq_api_key_override"] = prior
+    try:
+        run_init_game(
+            InitRequest(
+                standalone=True,
+                persona_id="jordan_reed",
+                characters=[],
+                user_character="jordan_reed",
+                scene="Apartment",
+            )
+        )
+        ctx = GAME_SESSION.get("context") or {}
+        assert "groq_api_key_override" not in ctx
+        assert "groq_api_key_override" not in GAME_SESSION
+    finally:
+        ctx = GAME_SESSION.get("context")
+        sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+        GAME_SESSION.clear()
+        close_state_manager(sm)

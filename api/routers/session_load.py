@@ -54,6 +54,19 @@ class MigrateEventSourcedBody(BaseModel):
     session_id: Optional[str] = None
 
 
+def _apply_document_groq_override(document: object) -> None:
+    """Keep a Groq key only when this save stored one.
+
+    ``sync_ui_prefs_into_context`` copies ``GAME_SESSION["groq_api_key_override"]``
+    into the active context whenever the key is present. The process session
+    keeps that key across loads, so the next save would otherwise bill it.
+    """
+    if isinstance(document, dict) and "groq_api_key_override" in document:
+        GAME_SESSION["groq_api_key_override"] = document.get("groq_api_key_override")
+        return
+    GAME_SESSION.pop("groq_api_key_override", None)
+
+
 def _load_game_unlocked(req: LoadRequest):
     from engine.dm_sandbox import is_dm_sandbox_world
 
@@ -146,6 +159,10 @@ def _load_game_unlocked(req: LoadRequest):
             context["session_items"] = ctx_data["session_items"]
         if isinstance(ctx_data.get("session_itinerary"), list):
             context["session_itinerary"] = ctx_data["session_itinerary"]
+        if isinstance(ctx_data.get("session_locations"), list):
+            context["session_locations"] = ctx_data["session_locations"]
+        if isinstance(ctx_data.get("session_commitments"), list):
+            context["session_commitments"] = ctx_data["session_commitments"]
         if isinstance(ctx_data.get("chrono"), dict):
             context["chrono"] = ctx_data["chrono"]
             from engine.chrono.tick import normalize_chrono_pace
@@ -243,6 +260,10 @@ def _load_game_unlocked(req: LoadRequest):
         context["memory_session_id"] = mem_sid
         if (ctx_data or {}).get("memory_event_id") is not None:
             context["memory_event_id"] = ctx_data.get("memory_event_id")
+        else:
+            # create_context already bound an id for a session id it just minted.
+            # The saved memory_session_id is the one graph rows were stored under.
+            context.pop("memory_event_id", None)
         memory_mode = str(meta.get("memory_mode") or ctx_data.get("memory_mode") or "").strip()
         if memory_mode:
             context["memory_mode"] = memory_mode
@@ -362,6 +383,7 @@ def _load_game_unlocked(req: LoadRequest):
             _coerce_latest_runtime(latest_loaded)
     loaded_inf = context.get("inference")
     GAME_SESSION["inference"] = dict(loaded_inf) if isinstance(loaded_inf, dict) else {}
+    _apply_document_groq_override(ctx_data if isinstance(ctx_data, dict) else None)
     sync_ui_prefs_into_context()
     # Restore last narrated turn for /good|/bad after reload (snapshot is not persisted).
     try:
