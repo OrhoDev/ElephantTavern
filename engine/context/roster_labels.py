@@ -1,6 +1,10 @@
 """Roster identity helpers: player match, labels, scene NPC lists."""
 
+import re
 from typing import Optional
+
+# Possessive "'s" is not part of the name. Same token idea as the analyst firewall.
+_POSSESSIVE_RE = re.compile(r"['’]s\b", re.IGNORECASE)
 
 
 def _sort_scene_characters(characters):
@@ -10,24 +14,38 @@ def _sort_scene_characters(characters):
     return sorted(characters, key=lambda c: (c.get("name") or "").lower())
 
 
+def _identity_tokens(value: str) -> list[str]:
+    """Full normalized name, split into whole tokens.
+
+    ``Kesh`` is one token of ``Guild Officer Kesh``. ``ice`` is not a token of
+    ``Alice``. Underscores split so an id slug compares with the display name.
+    """
+    folded = str(value or "").strip().casefold().replace("’", "'")
+    folded = _POSSESSIVE_RE.sub(" ", folded)
+    return re.findall(r"[a-z0-9]+", folded)
+
+
 def character_matches_user_token(character: Optional[dict], user_token: str) -> bool:
-    """True if roster entry `character` is the player controlled by `user_token` (id, key, or display name)."""
-    if not character or not user_token:
+    """True if this roster row is the person named by ``user_token``.
+
+    Matches a character id, the full display name, or one whole token of that
+    name. ``ice`` matches Ice. It does not match Alice.
+    """
+    if not isinstance(character, dict) or not user_token:
         return False
-    ut = user_token.strip().lower()
+    ut = str(user_token).strip()
     if not ut:
         return False
-    cid = str(character.get("character_id") or character.get("char_key") or "").strip().lower()
-    if cid and cid == ut:
+    cid = str(character.get("character_id") or character.get("char_key") or "").strip().casefold()
+    if cid and cid == ut.casefold():
         return True
-    cname = str(character.get("name") or "").strip().lower()
-    if not cname:
+    name_tokens = _identity_tokens(str(character.get("name") or ""))
+    query_tokens = _identity_tokens(ut)
+    if not name_tokens or not query_tokens:
         return False
-    if cname == ut:
+    if query_tokens == name_tokens:
         return True
-    if ut in cname or cname in ut:
-        return True
-    return False
+    return len(query_tokens) == 1 and query_tokens[0] in name_tokens
 
 
 def is_session_player(character: Optional[dict], context: Optional[dict] = None) -> bool:
@@ -71,14 +89,45 @@ def _normalize_user_display_name(raw: str) -> str:
     return s
 
 
+def _active_match_rank(character: dict, user_token: str):
+    """Exact display name, then exact id, then the longest name.
+
+    A shorter embedded token (``ice`` inside ``Alice``) is not a match at all.
+    When two real matches remain, the exact name wins over a longer name that
+    only contains that token.
+    """
+    if not character_matches_user_token(character, user_token):
+        return None
+    ut = str(user_token).strip()
+    cid = str(character.get("character_id") or character.get("char_key") or "").strip().casefold()
+    name_tokens = _identity_tokens(str(character.get("name") or ""))
+    query_tokens = _identity_tokens(ut)
+    exact_name = bool(name_tokens) and query_tokens == name_tokens
+    exact_id = bool(cid) and cid == ut.casefold()
+    return (
+        0 if exact_name else 1,
+        0 if exact_id else 1,
+        -len(" ".join(name_tokens)),
+        " ".join(name_tokens),
+    )
+
+
 def get_active_character(context, name):
     if not name:
         return None
     name = name.strip()
+    best = None
+    best_rank = None
     for character in context["characters"]:
-        if character_matches_user_token(character, name):
-            return character
-    return None
+        if not isinstance(character, dict):
+            continue
+        rank = _active_match_rank(character, name)
+        if rank is None:
+            continue
+        if best_rank is None or rank < best_rank:
+            best = character
+            best_rank = rank
+    return best
 
 
 def _scene_npcs(context: dict) -> list:
