@@ -185,3 +185,50 @@ def test_mark_studio_dirty_sets_flag_when_busy():
         release_session_mutation()
     acquire_session_mutation("after")
     release_session_mutation()
+
+
+def test_unlink_and_bar_writes_mark_the_live_session(monkeypatch):
+    from api.routers import library as lib
+    from api.state import GAME_SESSION
+
+    marked = []
+    monkeypatch.setattr(
+        "engine.studio.world_authoring.mark_studio_dirty_if_active",
+        lambda _session, wid: marked.append(wid),
+    )
+    monkeypatch.setattr("engine.library_ops.unlink_technique", lambda *_a, **_k: {"ok": True})
+    monkeypatch.setattr("engine.library_ops.unlink_item", lambda *_a, **_k: {"ok": True})
+    monkeypatch.setattr("engine.library_ops.unlink_track", lambda *_a, **_k: {"ok": True})
+    monkeypatch.setattr(
+        "engine.library.bars.create_bar",
+        lambda data: {"id": "hp", "name": data["name"]},
+    )
+    monkeypatch.setattr(
+        "engine.library.bars.update_bar",
+        lambda bar_id, patch: {"id": bar_id, "name": patch.get("name")},
+    )
+    monkeypatch.setattr(
+        "engine.library.bars.delete_bar",
+        lambda bar_id: {"deleted": True, "id": bar_id},
+    )
+
+    class _SM:
+        world_name = "Ash_Test"
+
+    saved_ctx = GAME_SESSION.get("context")
+    GAME_SESSION["context"] = {"state_manager": _SM()}
+    try:
+        world = lib.LibraryLinkBody(world_id="Ash_Test")
+        lib.library_unlink_technique("t1", world)
+        lib.library_unlink_item("i1", lib.LibraryLinkBody(char_world="Ash_Test"))
+        lib.library_unlink_track("tr1", world)
+        lib.library_create_bar(lib.LibraryBarBody(name="HP"))
+        lib.library_update_bar("hp", lib.LibraryBarPatchBody(name="Health"))
+        lib.library_delete_bar("hp")
+    finally:
+        if saved_ctx is None:
+            GAME_SESSION.pop("context", None)
+        else:
+            GAME_SESSION["context"] = saved_ctx
+
+    assert marked == ["ash_test"] * 6
