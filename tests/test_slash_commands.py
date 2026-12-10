@@ -120,20 +120,77 @@ class TestSlashCommands(unittest.TestCase):
         kim = _char(name="Ren Carver", char_id="ren_carver")
         self.context["characters"].append(kim)
         events = []
-        handle_command('/remove Ren "Ren Carver"', self.context, events)
+        with patch("engine.ese_apply.apply_ese_ops") as apply_ops:
+            handle_command('/remove Ren "Ren Carver"', self.context, events)
+        apply_ops.assert_not_called()
         names = [c["name"] for c in self.context["characters"]]
         self.assertEqual(names, ["Guild Officer Kesh"])
         self.assertTrue(any("Removed Ren Carver" in e.get("text", "") for e in events))
 
     def test_remove_falls_back_when_ese_does_not_despawn(self):
+        """A despawn that does not commit must not drop the live roster."""
         events = []
+        seen = {}
+
+        def miss(changes, context, *args, **kwargs):
+            seen["changes"] = changes
+            roster = context.get("characters") or []
+            if roster:
+                roster.pop(0)
+            return {"applied_ops": [{"type": "despawn_entity", "committed": False}]}
+
         with patch("engine.memory.policy.is_event_sourced_context", return_value=True):
-            with patch(
-                "engine.ese_apply.apply_ese_ops",
-                return_value={"applied_ops": [{"type": "despawn_entity", "committed": False}]},
-            ):
+            with patch("engine.ese_apply.apply_ese_ops", side_effect=miss):
                 handle_command('/remove "Guild Officer Kesh"', self.context, events)
-        self.assertEqual([c["name"] for c in self.context["characters"]], [])
+        self.assertEqual(
+            [c["name"] for c in self.context["characters"]],
+            ["Guild Officer Kesh"],
+        )
+        self.assertEqual(seen["changes"][0]["type"], "despawn_entity")
+        self.assertIs(seen["changes"][0]["committed"], True)
+        self.assertFalse(any("Removed Guild Officer Kesh" in e.get("text", "") for e in events))
+        self.assertTrue(
+            any(
+                "Could not remove" in e.get("text", "") and "Guild Officer Kesh" in e.get("text", "")
+                for e in events
+            )
+        )
+        self.assertNotIn("_canon_override_applied", self.context)
+
+    def test_event_sourced_remove_restores_roster_when_apply_raises(self):
+        events = []
+
+        def boom(changes, context, *args, **kwargs):
+            context["characters"].pop(0)
+            raise RuntimeError("disk full")
+
+        with patch("engine.memory.policy.is_event_sourced_context", return_value=True):
+            with patch("engine.ese_apply.apply_ese_ops", side_effect=boom):
+                handle_command('/dead "Guild Officer Kesh"', self.context, events)
+        self.assertEqual(
+            [c["name"] for c in self.context["characters"]],
+            ["Guild Officer Kesh"],
+        )
+        kept = self.context["characters"][0]
+        self.assertEqual(kept["state"]["stats"]["hp"], 100)
+        self.assertNotIn("Incapacitated", kept["state"]["conditions"])
+        self.assertTrue(any("disk full" in e.get("text", "") for e in events))
+        self.assertFalse(any("defeated and removed" in e.get("text", "") for e in events))
+        self.assertNotIn("_canon_override_applied", self.context)
+
+    def test_event_sourced_remove_drops_roster_after_despawn_commits(self):
+        events = []
+
+        def commit(changes, context, *args, **kwargs):
+            op = dict(changes[0])
+            op["committed"] = True
+            op["despawned_name"] = "Guild Officer Kesh"
+            return {"applied_ops": [op]}
+
+        with patch("engine.memory.policy.is_event_sourced_context", return_value=True):
+            with patch("engine.ese_apply.apply_ese_ops", side_effect=commit):
+                handle_command('/remove "Guild Officer Kesh"', self.context, events)
+        self.assertEqual(self.context["characters"], [])
         self.assertTrue(any("Removed Guild Officer Kesh" in e.get("text", "") for e in events))
 
     def test_mood_command_does_not_store_a_stat(self):
@@ -208,6 +265,104 @@ class TestSlashCommands(unittest.TestCase):
         self.assertTrue(any("Gate Rival" in e.get("text", "") for e in events))
         self.assertEqual(self.maki["state"]["stats"]["hp"], 100)
 
+    def test_heal_clears_incapacitated_beside_wounded(self):
+        """Recovery is an HP write. Incapacitated must not swallow /heal."""
+        self.maki["state"]["stats"]["hp"] = 0
+        self.maki["state"]["conditions"] = ["Incapacitated", "Wounded"]
+        events = []
+        handle_command('/heal 25 "Guild Officer Kesh"', self.context, events)
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 25)
+        self.assertEqual(self.maki["state"]["conditions"], ["Wounded"])
+        self.assertTrue(any("healed 25" in e.get("text", "") for e in events))
+
+    def test_damage_to_zero_applies_incapacitated_beside_wounded(self):
+        self.maki["state"]["stats"]["hp"] = 12
+        self.maki["state"]["conditions"] = ["Wounded"]
+        events = []
+        handle_command('/damage 12 "Guild Officer Kesh"', self.context, events)
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 0)
+        self.assertEqual(self.maki["state"]["conditions"], ["Wounded", "Incapacitated"])
+        self.assertTrue(any("is defeated" in e.get("text", "") for e in events))
+
+    def test_damage_ice_does_not_hit_alice(self):
+        alice = _char(name="Alice", char_id="alice")
+        ice = _char(name="Ice", char_id="ice_person")
+        for row in (alice, ice):
+            row["state"]["stats"]["hp"] = 20
+            row["state"]["stats"]["max_hp"] = 20
+        self.context["characters"] = [alice, ice]
+        handle_command("/damage 5 ice", self.context, [])
+        self.assertEqual(alice["state"]["stats"]["hp"], 20)
+        self.assertEqual(ice["state"]["stats"]["hp"], 15)
+
+    def test_give_and_take_sync_story_card_holds(self):
+        from types import SimpleNamespace
+
+        from engine.memory.attributes import get_active_relations
+
+        bob = _char(name="Bob", char_id="bob")
+        ctx = {
+            "memory_session_id": "slash-pocket",
+            "turn_count": 4,
+            "scene": "Hall",
+            "mode": "api",
+            "user_character": "bob",
+            "state_manager": SimpleNamespace(
+                world_name="slash-card-world",
+                items_catalog={"lantern": {"id": "lantern", "name": "Lantern"}},
+                config={"system_math": {"health_stat": "HP"}},
+            ),
+            "characters": [bob],
+        }
+
+        def holders():
+            return [
+                str(row.get("subject") or "")
+                for row in get_active_relations(ctx["memory_session_id"], ctx)
+                if str(row.get("predicate") or "") == "holds"
+            ]
+
+        handle_command('/give "Nobody" Lantern', ctx, [])
+        self.assertEqual(holders(), [])
+        self.assertFalse(bob["state"].get("inventory"))
+
+        handle_command("/give Bob Lantern", ctx, [])
+        self.assertTrue(any(str(row.get("id")) == "lantern" for row in bob["state"]["inventory"]))
+        self.assertEqual(holders(), ["Bob"])
+        qty = sum(
+            int(row.get("qty") or 0)
+            for row in bob["state"]["inventory"]
+            if str(row.get("id")) == "lantern"
+        )
+        self.assertEqual(qty, 1)
+
+        handle_command('/give "Nobody" Lantern', ctx, [])
+        self.assertEqual(holders(), ["Bob"])
+        self.assertEqual(
+            sum(
+                int(row.get("qty") or 0)
+                for row in bob["state"]["inventory"]
+                if str(row.get("id")) == "lantern"
+            ),
+            1,
+        )
+
+        handle_command("/take Bob Missing", ctx, [])
+        self.assertEqual(holders(), ["Bob"])
+
+        handle_command("/take Bob Lantern", ctx, [])
+        self.assertEqual(bob["state"]["inventory"], [])
+        self.assertEqual(holders(), [])
+
+    def test_damage_still_writes_hp_when_already_incapacitated(self):
+        self.maki["state"]["stats"]["hp"] = 4
+        self.maki["state"]["conditions"] = ["Incapacitated", "Wounded"]
+        events = []
+        handle_command('/damage 4 "Guild Officer Kesh"', self.context, events)
+        self.assertEqual(self.maki["state"]["stats"]["hp"], 0)
+        self.assertEqual(self.maki["state"]["conditions"], ["Incapacitated", "Wounded"])
+        self.assertTrue(any("took 4 damage" in e.get("text", "") for e in events))
+
     def test_spawn_sets_canon_flag(self):
         self.sm.characters["matthew_patel"] = _char(name="Gate Rival", char_id="matthew_patel")
         events = []
@@ -215,8 +370,59 @@ class TestSlashCommands(unittest.TestCase):
             handle_command('/spawn "Gate Rival"', self.context, events)
         names = [c["name"] for c in self.context["characters"]]
         self.assertIn("Gate Rival", names)
+        self.assertEqual(names.count("Gate Rival"), 1)
         self.assertTrue(self.context.get("_canon_override_applied"))
         self.assertIn("gate rival", self.context.get("_turn_allowed_spawns") or [])
+
+    def test_event_sourced_spawn_adds_the_character_once(self):
+        self.sm.characters["matthew_patel"] = _char(name="Gate Rival", char_id="matthew_patel")
+        self.context["memory_mode"] = "event_sourced"
+        events = []
+        handle_command('/spawn "Gate Rival"', self.context, events)
+        names = [c["name"] for c in self.context["characters"]]
+        self.assertEqual(names.count("Gate Rival"), 1)
+        self.assertTrue(any("Summoned Gate Rival." in e.get("text", "") for e in events))
+        self.assertTrue(self.context.get("_canon_override_applied"))
+        rival = next(c for c in self.context["characters"] if c["name"] == "Gate Rival")
+        self.assertEqual(rival.get("_presence_origin"), "spawn")
+        from engine.memory_store import _connect
+
+        conn = _connect()
+        try:
+            n = conn.execute(
+                "SELECT COUNT(*) AS n FROM events WHERE type = 'spawn_entity'"
+            ).fetchone()["n"]
+        finally:
+            conn.close()
+        self.assertGreaterEqual(n, 1)
+
+    def test_event_sourced_spawn_drops_roster_when_apply_raises(self):
+        self.sm.characters["matthew_patel"] = _char(name="Gate Rival", char_id="matthew_patel")
+        self.context["memory_mode"] = "event_sourced"
+        before = [c["name"] for c in self.context["characters"]]
+
+        def boom(changes, context, *args, **kwargs):
+            context.setdefault("characters", []).append({"name": "Gate Rival", "state": {}})
+            raise RuntimeError("disk full")
+
+        events = []
+        with patch("engine.ese_apply.apply_ese_ops", side_effect=boom):
+            handle_command('/spawn "Gate Rival"', self.context, events)
+        self.assertEqual([c["name"] for c in self.context["characters"]], before)
+        self.assertNotIn("_canon_override_applied", self.context)
+        self.assertTrue(any("disk full" in e.get("text", "") for e in events))
+        self.assertFalse(any("Summoned" in e.get("text", "") for e in events))
+
+    def test_event_sourced_spawn_does_not_invent_a_row_when_apply_misses(self):
+        self.sm.characters["matthew_patel"] = _char(name="Gate Rival", char_id="matthew_patel")
+        self.context["memory_mode"] = "event_sourced"
+        before = [c["name"] for c in self.context["characters"]]
+        events = []
+        with patch("engine.ese_apply.apply_ese_ops", return_value={"applied_ops": []}):
+            handle_command('/spawn "Gate Rival"', self.context, events)
+        self.assertEqual([c["name"] for c in self.context["characters"]], before)
+        self.assertNotIn("_canon_override_applied", self.context)
+        self.assertTrue(any(e.get("text") == "Could not spawn Gate Rival." for e in events))
 
 
 if __name__ == "__main__":

@@ -88,6 +88,22 @@ def test_retrieve_memory_context_excludes_history_window():
     assert 2 in turns
 
 
+def test_slash_day_mirrors_world_clock_from_chrono():
+    from engine.chat_commands import handle_command
+
+    ctx = {
+        "chrono": {"enabled": True, "day": 2, "minutes": 60},
+        "turn_count": 3,
+        "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
+    }
+    events: list = []
+    handle_command("/day 5", ctx, turn_events=events)
+    assert ctx["chrono"]["day"] == 5
+    assert ctx["chrono"]["minutes"] == 60
+    ticks, _ = get_world_time()
+    assert ticks == 4 * 1440 + 60
+
+
 def test_slash_time_goes_through_clock_writer_and_mirrors_world_clock():
     from engine.chat_commands import handle_command
 

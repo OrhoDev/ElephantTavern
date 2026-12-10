@@ -12,6 +12,7 @@ from engine.inventory import (
     add_item,
     ensure_state_inventory,
     format_inventory_for_prompt,
+    item_qty,
     lookup_catalog_entry,
     remove_item,
     resolve_item_input,
@@ -70,32 +71,34 @@ def _cmd_help(command: str, rest: str, context: dict, state) -> CommandResult:
 
 def _cmd_damage_heal(command: str, rest: str, context: dict, state) -> CommandResult | None:
     events: list[dict] = []
-    math_parts = rest.split(" ", 1)
+    stripped = str(rest or "").strip()
+    math_parts = stripped.split(" ", 1)
     if len(math_parts) != 2:
-        return None
+        return CommandResult(events=[_sys(f"{command} needs an amount and a name.")])
     try:
         amt = int(math_parts[0])
     except ValueError:
-        return None
+        return CommandResult(events=[_sys(f"{command} needs an amount and a name.")])
     target_name = _strip_wrapping_quotes(math_parts[1])
     target = get_active_character(context, target_name)
     if not target:
         events.append(_sys(f"No one named {target_name} is in the scene."))
         return CommandResult(events=events)
-    if "Incapacitated" in target["state"].get("conditions", []):
-        return None
+    # These two commands are the HP write, including on someone already
+    # Incapacitated. A general "cannot act" check must not swallow them.
     stats = target["state"]["stats"]
     h_name = state.config.get("system_math", {}).get("health_stat", "HP")
     if command == "/damage":
         stats["hp"] -= amt
         events.append(_impact(f"{target['name']} took {amt} damage."))
         if stats["hp"] <= 0:
-            stats["hp"] = 0
-            target["state"].setdefault("conditions", []).append("Incapacitated")
             events.append(_impact(f"{target['name']} is defeated."))
     else:
         stats["hp"] = min(stats["max_hp"], stats["hp"] + amt)
         events.append(_sys(f"{target['name']} healed {amt} {h_name}."))
+    from engine.combat_state import sync_incapacitation_from_hp
+
+    sync_incapacitation_from_hp(target)
     return CommandResult(events=events)
 
 
@@ -126,71 +129,73 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
     entity_ref = str(
         char.get("character_id") or char.get("char_key") or char.get("name") or char_name
     ).strip()
-    spawned = False
+    label = str(char.get("name") or char_name)
+    durable = False
     try:
         from engine.memory.policy import is_event_sourced_context
 
-        if is_event_sourced_context(context) and entity_ref:
+        durable = bool(is_event_sourced_context(context) and entity_ref)
+    except Exception as ex:
+        events.append(_sys(f"Could not spawn {label}: {ex}"))
+        return CommandResult(events=events)
+    if durable:
+        # The roster changes only after apply_ese_ops commits. A raise used to
+        # fall through and append a live copy with no ESE row.
+        roster_before = copy.deepcopy(context.get("characters") or [])
+        preserved_ids = {
+            "memory_event_id": context.get("memory_event_id"),
+            "memory_session_id": context.get("memory_session_id"),
+        }
+        try:
             from engine.ese_apply import apply_ese_ops
             from engine.memory_store import ensure_memory_event_id
 
             apply_ese_ops(
-                [{"type": "spawn_entity", "entity_id": entity_ref}],
+                [{
+                    "type": "spawn_entity",
+                    "entity_id": entity_ref,
+                    "committed": True,
+                    "presence_origin": "spawn",
+                }],
                 context,
                 session_id=ensure_memory_event_id(context),
                 turn_number=int(context.get("turn_count") or 0),
                 persist_changes=True,
             )
-            spawned = any(
-                str((c or {}).get("name") or "").lower() == str(char.get("name") or "").lower()
-                for c in context.get("characters") or []
-            )
-    except Exception:
-        spawned = False
-    if not spawned:
+        except Exception as ex:
+            context["characters"] = roster_before
+            for key, value in preserved_ids.items():
+                if value is None:
+                    context.pop(key, None)
+                else:
+                    context[key] = value
+            events.append(_sys(f"Could not spawn {label}: {ex}"))
+            return CommandResult(events=events)
+        present = any(
+            str((row or {}).get("name") or "").lower() == label.lower()
+            for row in context.get("characters") or []
+            if isinstance(row, dict)
+        )
+        if not present:
+            events.append(_sys(f"Could not spawn {label}."))
+            return CommandResult(events=events)
+    else:
         fresh = copy.deepcopy(char)
         fresh["_presence_origin"] = "spawn"
         context.setdefault("characters", []).append(fresh)
-        spawned = True
-        try:
-            from engine.memory.policy import is_event_sourced_context
-
-            if is_event_sourced_context(context) and entity_ref:
-                from engine.ese_apply import persist_applied_ese_ops
-                from engine.memory_store import ensure_memory_event_id
-
-                persist_applied_ese_ops(
-                    {
-                        "applied_ops": [
-                            {
-                                "type": "spawn_entity",
-                                "entity_id": entity_ref,
-                                "spawned_name": char.get("name"),
-                                "committed": True,
-                            }
-                        ]
-                    },
-                    context,
-                    session_id=ensure_memory_event_id(context),
-                    turn_number=int(context.get("turn_count") or 0),
-                    push_character_vitals=True,
-                )
-        except Exception:
-            pass
-    if spawned:
-        context["_canon_override_applied"] = True
-        allowed = context.setdefault("_turn_allowed_spawns", [])
-        for token in (
-            char.get("character_id"),
-            char.get("char_key"),
-            char.get("name"),
-            char_name,
-        ):
-            low = str(token or "").strip().lower()
-            if low and low not in allowed:
-                allowed.append(low)
-        events.append(_sys(f"Summoned {char['name']}."))
-    return CommandResult(events=events) if events else None
+    context["_canon_override_applied"] = True
+    allowed = context.setdefault("_turn_allowed_spawns", [])
+    for token in (
+        char.get("character_id"),
+        char.get("char_key"),
+        char.get("name"),
+        char_name,
+    ):
+        low = str(token or "").strip().lower()
+        if low and low not in allowed:
+            allowed.append(low)
+    events.append(_sys(f"Summoned {char['name']}."))
+    return CommandResult(events=events)
 
 
 def _cmd_encounter(command: str, rest: str, context: dict, state) -> CommandResult:
@@ -222,6 +227,62 @@ def _cmd_encounter(command: str, rest: str, context: dict, state) -> CommandResu
     return CommandResult(events=events)
 
 
+def _ese_despawn_committed(result, entity_ref: str, removed_name: str) -> bool:
+    """True when the apply batch kept a committed despawn of this character."""
+    if not isinstance(result, dict):
+        return False
+    ref = str(entity_ref or "").strip().lower()
+    name = str(removed_name or "").strip().lower()
+    if not ref and not name:
+        return False
+    for op in result.get("applied_ops") or []:
+        if not isinstance(op, dict):
+            continue
+        if str(op.get("type") or "").strip() != "despawn_entity":
+            continue
+        if op.get("committed") is False:
+            continue
+        op_ref = str(op.get("entity_id") or "").strip().lower()
+        op_name = str(op.get("despawned_name") or "").strip().lower()
+        if (ref and op_ref == ref) or (name and op_name == name) or (ref and op_name == ref):
+            return True
+    return False
+
+
+def _drop_live_character(context: dict, target_char, removed_name: str) -> dict | None:
+    """Pop one roster row and remember the departure. A missing row is already gone."""
+    if get_active_character(context, removed_name) is None:
+        return {"name": removed_name}
+    characters = context.get("characters") or []
+    idx_live = next((i for i, c in enumerate(characters) if c is target_char), None)
+    if idx_live is None:
+        idx_live = next(
+            (
+                i
+                for i, c in enumerate(characters)
+                if str(c.get("name") or "").strip().lower() == removed_name.lower()
+            ),
+            None,
+        )
+    if idx_live is None:
+        return None
+    removed = characters.pop(idx_live)
+    from engine.presence.carried import remember_departure
+
+    if isinstance(removed, dict):
+        remember_departure(context, removed)
+        return removed
+    return {"name": removed_name}
+
+
+def _restore_remove_ids(context: dict, preserved_ids: dict) -> None:
+    for key, value in preserved_ids.items():
+        if value is None:
+            context.pop(key, None)
+        else:
+            context[key] = value
+
+
 def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandResult | None:
     events: list[dict] = []
     target_char = _resolve_roster_target(context, rest)
@@ -238,6 +299,7 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
             )
         return CommandResult(events=events) if events else None
     char = context["characters"][idx]
+    before_dead = copy.deepcopy(context.get("characters") or []) if command == "/dead" else None
     if command == "/dead":
         char["state"].setdefault("stats", {}).setdefault("hp", 0)
         char["state"]["stats"]["hp"] = 0
@@ -248,45 +310,47 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
         char.get("character_id") or char.get("char_key") or char.get("name") or rest
     ).strip()
     removed_name = str(char.get("name") or entity_ref)
+    durable = False
     try:
         from engine.memory.policy import is_event_sourced_context
 
-        if is_event_sourced_context(context) and entity_ref:
+        durable = bool(is_event_sourced_context(context) and entity_ref)
+    except Exception as ex:
+        events.append(_sys(f"Could not remove {removed_name}: {ex}"))
+        return CommandResult(events=events)
+    if durable:
+        # The roster loses this character only after apply_ese_ops commits.
+        # A raise used to fall through and pop the live row with no ESE row.
+        roster_before = copy.deepcopy(context.get("characters") or [])
+        preserved_ids = {
+            "memory_event_id": context.get("memory_event_id"),
+            "memory_session_id": context.get("memory_session_id"),
+        }
+        try:
             from engine.ese_apply import apply_ese_ops
             from engine.memory_store import ensure_memory_event_id
 
-            apply_ese_ops(
-                [{"type": "despawn_entity", "entity_id": entity_ref}],
+            result = apply_ese_ops(
+                [{
+                    "type": "despawn_entity",
+                    "entity_id": entity_ref,
+                    "committed": True,
+                }],
                 context,
                 session_id=ensure_memory_event_id(context),
                 turn_number=int(context.get("turn_count") or 0),
                 persist_changes=True,
             )
-    except Exception:
-        pass
-    removed = None
-    if get_active_character(context, removed_name) is not None:
-        idx_live = next(
-            (i for i, c in enumerate(context["characters"]) if c is target_char),
-            None,
-        )
-        if idx_live is None:
-            idx_live = next(
-                (
-                    i
-                    for i, c in enumerate(context["characters"])
-                    if str(c.get("name") or "").strip().lower() == removed_name.lower()
-                ),
-                None,
-            )
-        if idx_live is not None:
-            removed = context["characters"].pop(idx_live)
-            from engine.presence.carried import remember_departure
-
-            if isinstance(removed, dict):
-                remember_departure(context, removed)
-    else:
-        removed = {"name": removed_name}
+        except Exception as ex:
+            context["characters"] = before_dead if before_dead is not None else roster_before
+            _restore_remove_ids(context, preserved_ids)
+            events.append(_sys(f"Could not remove {removed_name}: {ex}"))
+            return CommandResult(events=events)
+        if not _ese_despawn_committed(result, entity_ref, removed_name):
+            context["characters"] = before_dead if before_dead is not None else roster_before
+            events.append(_sys(f"Could not remove {removed_name}."))
+            return CommandResult(events=events)
+    removed = _drop_live_character(context, target_char, removed_name)
     if removed:
         if command == "/dead":
             events.append(_sys(f"{removed['name']} defeated and removed from scene."))
@@ -335,7 +399,27 @@ def _cmd_give(command: str, rest: str, context: dict, state) -> CommandResult:
         events.append(_sys(f"No character in scene matching '{target_name}'."))
         return CommandResult(events=events)
     catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
-    add_item(who, item_payload, catalog=catalog)
+    added = add_item(who, item_payload, catalog=catalog)
+    catalog_id = str((added or {}).get("id") or "").strip()
+    if catalog_id:
+        from engine.story_objects import sync_pocket_card
+
+        try:
+            qty = int((added or {}).get("qty") or 0)
+        except (TypeError, ValueError):
+            qty = 0
+        try:
+            turn_no = int(context.get("turn_count") or 0)
+        except (TypeError, ValueError):
+            turn_no = 0
+        sync_pocket_card(
+            context,
+            holder=who,
+            catalog_id=catalog_id,
+            label=str((added or {}).get("name") or item_payload).strip(),
+            held=qty > 0,
+            turn_number=turn_no,
+        )
     inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
     events.append(
         _sys(f"GAVE to {who['name']}: {item_payload.strip()}. Inventory: {inv}")
@@ -368,6 +452,22 @@ def _cmd_take(command: str, rest: str, context: dict, state) -> CommandResult:
         )
     else:
         label = (snap or {}).get("name") or spec
+        catalog_id = str((snap or {}).get("id") or "").strip()
+        if catalog_id:
+            from engine.story_objects import sync_pocket_card
+
+            try:
+                turn_no = int(context.get("turn_count") or 0)
+            except (TypeError, ValueError):
+                turn_no = 0
+            sync_pocket_card(
+                context,
+                holder=who,
+                catalog_id=catalog_id,
+                label=str(label).strip(),
+                held=item_qty(who, catalog_id) > 0,
+                turn_number=turn_no,
+            )
         inv = format_inventory_for_prompt(who["state"]["inventory"], max_chars=300)
         events.append(_sys(f"TOOK ×{n} {label} from {who['name']}. Inventory: {inv}"))
     return CommandResult(events=events)
@@ -511,14 +611,22 @@ def _cmd_pass(command: str, rest: str, context: dict, state) -> CommandResult:
 def _cmd_day(command: str, rest: str, context: dict, state) -> CommandResult:
     events: list[dict] = []
     try:
-        day_n = max(1, int(rest.strip()))
+        day_n = int(rest.strip())
     except ValueError:
         day_n = None
     if day_n is None:
         events.append(_sys("Usage: /day 3"))
     else:
-        context.setdefault("chrono", {})["day"] = day_n
-        events.append(_sys(f"In-world day set to {day_n}."))
+        from engine.analyst import commit_day_set
+
+        marked = commit_day_set(
+            context,
+            day_n,
+            label=f"/day {rest.strip()}",
+            source="slash_day",
+        )
+        shown = int((marked or {}).get("day") or max(1, day_n))
+        events.append(_sys(f"In-world day set to {shown}."))
     return CommandResult(events=events)
 
 
