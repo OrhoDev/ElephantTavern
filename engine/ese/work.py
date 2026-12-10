@@ -30,6 +30,8 @@ def _ese_work_context(context: Dict[str, Any]) -> Dict[str, Any]:
 
     if isinstance(context.get(CARRIED_SHEETS_KEY), dict):
         work[CARRIED_SHEETS_KEY] = copy.deepcopy(context.get(CARRIED_SHEETS_KEY))
+    if "nce_muted_entries" in context:
+        work["nce_muted_entries"] = copy.deepcopy(context.get("nce_muted_entries"))
     return work
 
 
@@ -60,6 +62,8 @@ def _publish_ese_work(live: Dict[str, Any], work: Dict[str, Any]) -> None:
         live["session_itinerary"] = copy.deepcopy(work.get("session_itinerary"))
     if isinstance(work.get("session_commitments"), list):
         live["session_commitments"] = copy.deepcopy(work.get("session_commitments"))
+    if "nce_muted_entries" in work:
+        live["nce_muted_entries"] = copy.deepcopy(work.get("nce_muted_entries"))
 
 
 def _resolve_session_entity_id(

@@ -614,6 +614,74 @@ class TestApplyEseOps(unittest.TestCase):
         ]
         self.assertTrue(_derive_combat_active(applied, self.context, social_mode=False))
 
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_secret_discover_publishes_onto_live_context(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "secret_discover",
+                "entity": "Joh",
+                "secret_id": "kitchen",
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        out = apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+        )
+        self.assertEqual([op.get("type") for op in out["applied_ops"]], ["secret_discover"])
+        self.assertIn("Joh", (self.context.get("_secret_discoveries") or {}).get("kitchen", []))
+        mock_bulk.assert_not_called()
+
+    @patch("engine.ese_apply.persist_applied_ese_ops", side_effect=RuntimeError("txn failed"))
+    def test_secret_discover_persist_failure_does_not_publish(self, _mock_persist):
+        changes = [
+            {
+                "type": "secret_discover",
+                "entity": "Joh",
+                "secret_id": "kitchen",
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        with self.assertRaises(RuntimeError):
+            apply_ese_ops(
+                changes,
+                self.context,
+                session_id=42,
+                turn_number=3,
+                persist_changes=True,
+            )
+        self.assertNotIn("_secret_discoveries", self.context)
+
+    @patch("engine.ese_apply.log_event")
+    @patch("engine.ese_apply.bulk_set_attributes")
+    def test_lore_invalidate_publishes_mute_onto_live_context(self, mock_bulk, mock_log):
+        changes = [
+            {
+                "type": "lore_invalidate",
+                "entry_ids": ["gate_lore"],
+                "reason": "The gate fell",
+                "committed": True,
+                "confidence": 0.9,
+            }
+        ]
+        out = apply_ese_ops(
+            changes,
+            self.context,
+            session_id=42,
+            turn_number=3,
+            persist_changes=True,
+        )
+        self.assertEqual([op.get("type") for op in out["applied_ops"]], ["lore_invalidate"])
+        self.assertIn("gate_lore", self.context.get("nce_muted_entries") or {})
+        mock_bulk.assert_not_called()
+
+
 class TestGhostDedupeHelpers(unittest.TestCase):
     def test_skip_ghost_helper_when_hp_committed(self):
         vitals = {"maki zenin": {"hp"}}
@@ -701,3 +769,121 @@ def test_combat_flag_entity_is_the_session_concept_not_the_scene():
     assert eid == 44
     assert calls["get"] == "session:98034761"
     assert calls["create"] == ("session:98034761", "concept")
+
+
+def test_lore_invalidate_validate_does_not_mute_until_apply():
+    from pathlib import Path
+
+    from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
+    from engine.nce.engine import NceEngine
+    from engine.nce.models import LoreEntry, NceConfig
+
+    nce = NceEngine(
+        Path("."),
+        entries=[
+            LoreEntry(
+                id="gate_lore",
+                title="Crossing Gate",
+                keys=["gate"],
+                content="Guards patrol at dawn.",
+            )
+        ],
+        chunks=[],
+        graph={},
+        config=NceConfig(),
+    )
+    ctx = {
+        "state_manager": type("SM", (), {"nce": nce, "world_name": "standalone"})(),
+        "characters": [{"name": "Joh"}],
+        "turn_count": 2,
+        "nce_muted_entries": {},
+    }
+    ext = {
+        "type": "lore_invalidate",
+        "entry_ids": ["gate_lore"],
+        "reason": "The gate fell",
+        "confidence": 0.9,
+    }
+    dispatch_validate(
+        ValidateCtx(
+            ext=ext,
+            idx=0,
+            results=[],
+            context=ctx,
+            persist_changes=False,
+            dm_firewall=None,
+            world_id="standalone",
+            agenda_allowlist=set(),
+            char_entities={9: "Joh"},
+            session_id=7,
+            turn_number=2,
+            turn_witnesses=["Joh"],
+            validation_status_for=lambda _idx, _ext: "clean",
+            message="The gate is gone.",
+            target_entities={9: "Joh"},
+            db_state={},
+            place_names=set(),
+            resolve_offcast_arrival_location=lambda *_a, **_k: None,
+        ),
+        "lore_invalidate",
+    )
+    assert ext.get("committed") is True
+    assert ctx["nce_muted_entries"] == {}
+
+    out = apply_ese_ops([ext], ctx, persist_changes=False, turn_number=2)
+    assert [op.get("type") for op in out["applied_ops"]] == ["lore_invalidate"]
+    assert "gate_lore" in ctx["nce_muted_entries"]
+
+
+def test_complete_agenda_off_allowlist_does_not_complete(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+
+    from engine.agenda_manager import (
+        get_session_agendas,
+        hydrate_session_agendas,
+        preview_completable_agenda_goal,
+        seed_entity_agendas,
+    )
+    from engine.memory.identity import ensure_memory_event_id
+    from engine.memory_store import create_entity, ensure_schema
+
+    ensure_schema()
+    eid = create_entity("Hero", "character", world_id="off_world")
+    seed_entity_agendas(
+        eid,
+        [{"goal": "Win the duel", "priority": 5, "agenda_key": "win_duel"}],
+    )
+    context = {
+        "world": "off_world",
+        "memory_session_id": "off-agenda-1",
+        "turn_count": 3,
+        "characters": [{"name": "Watcher"}],
+        "combat_active": False,
+    }
+    sid = int(ensure_memory_event_id(context))
+    hydrate_session_agendas(sid, "off_world")
+    assert preview_completable_agenda_goal(sid, eid, "win_duel", world_id="off_world")
+
+    change = {
+        "type": "complete_agenda",
+        "entity": "Hero",
+        "agenda_key": "win_duel",
+        "confidence": 0.9,
+        "committed": True,
+        "_entity_id": eid,
+    }
+    out = apply_ese_ops(
+        [change],
+        context,
+        session_id=sid,
+        turn_number=3,
+        persist_changes=True,
+        turn_witnesses=["Watcher"],
+    )
+    assert out["applied_ops"] == []
+    assert change.get("committed") is False
+    assert change.get("flag") == "unknown_agenda_key"
+    assert "_milestone_content" not in change
+    rows = get_session_agendas(sid, "off_world", include_done=True)
+    assert rows[0]["status"] == "active"

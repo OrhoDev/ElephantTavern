@@ -28,6 +28,10 @@ def _existing_inventory_attribute(
 
     A loss of that row is a real change. It is not a mint and it does not
     require a catalog id.
+
+    The lookup uses the save id already on the op context (``memory_event_id``,
+    otherwise ``memory_session_id``). Another save's row does not count. A
+    context with neither id stays unscoped, the same read as before.
     """
     from engine.memory.attributes import get_active_attributes
     from engine.memory.identity import get_entity_id_by_name, world_id_from_context
@@ -42,7 +46,19 @@ def _existing_inventory_attribute(
     if not eid:
         return False
     key = str(attribute or "").strip().lower()
-    attrs = get_active_attributes(int(eid))
+    session_ref = None
+    if isinstance(context, dict):
+        event_id = context.get("memory_event_id")
+        if event_id is not None and str(event_id).strip() != "":
+            session_ref = event_id
+        else:
+            raw_session = context.get("memory_session_id")
+            if raw_session is not None and str(raw_session).strip() != "":
+                session_ref = raw_session
+    if session_ref is None:
+        attrs = get_active_attributes(int(eid))
+    else:
+        attrs = get_active_attributes(int(eid), session_id=session_ref)
     return any(str(name).strip().lower() == key for name in attrs)
 
 

@@ -16,8 +16,11 @@ from engine.analyst.op_dispatch import (
     OP_COMPLETE_AGENDA,
     OP_DESPAWN_ENTITY,
     OP_ITINERARY,
+    OP_LORE_INVALIDATE,
     OP_MILESTONE,
     OP_RELATION,
+    OP_SECRET_DISCOVER,
+    OP_SECRET_INVENT,
     OP_SPAWN_ENTITY,
     OP_TIME_SKIP,
     OP_VITALS_DELTA,
@@ -43,6 +46,37 @@ class ApplyCtx:
     rel_batch: List[Dict[str, Any]]
     applied_ops: List[Dict[str, Any]]
     vitals_applied: Dict[str, Set[str]]
+
+
+def _analyst_complete_agenda_allowlist(
+    context: Dict[str, Any],
+    session_id: int,
+) -> Optional[Set[Any]]:
+    """Scene cast plus this turn's witnesses.
+
+    That is the pair set ``complete_agenda_allowlist`` produces for the
+    analyst pipeline. God and slash agenda resolve go through
+    ``god_mode._apply_agenda`` and never reach this handler.
+    """
+    from engine.agenda_manager import complete_agenda_allowlist
+
+    try:
+        world_id = world_id_from_context(context)
+    except ValueError:
+        return None
+    names: List[str] = []
+    for char in context.get("characters") or []:
+        if isinstance(char, dict):
+            name = str(char.get("name") or "").strip()
+        else:
+            name = str(char or "").strip()
+        if name:
+            names.append(name)
+    for witness in context.get("_turn_witnesses") or []:
+        token = str(witness or "").strip()
+        if token:
+            names.append(token)
+    return complete_agenda_allowlist(int(session_id), world_id, names)
 
 
 def register_apply_handlers(registry: OpRegistry[Any]) -> None:
@@ -314,7 +348,15 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
             )
         agenda_key = str(change.get("agenda_key") or "").strip().lower()
         scoped_sid = session_id or resolve_memory_event_id(context)
-        if not eid or not agenda_key or not scoped_sid:
+        who = str(change.get("entity") or "").strip()
+        if not eid or not agenda_key or not scoped_sid or not who:
+            change["committed"] = False
+            change["flag"] = "unknown_agenda_key"
+            return
+        allow = context.get("_complete_agenda_allowlist")
+        if not isinstance(allow, (set, frozenset)):
+            allow = _analyst_complete_agenda_allowlist(context, int(scoped_sid))
+        if allow is None or (who.lower(), agenda_key) not in allow:
             change["committed"] = False
             change["flag"] = "unknown_agenda_key"
             return
@@ -332,7 +374,6 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
             change["committed"] = False
             change["flag"] = "unknown_agenda_key"
             return
-        who = str(change.get("entity") or "").strip()
         evidence = str(change.get("evidence") or "").strip()
         milestone = f"{who} completed arc: {goal}" if who else f"agenda:{agenda_key}"
         if evidence:
@@ -413,4 +454,91 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
             return
         change["despawned_name"] = removed_name
         context["_turn_witnesses"] = live_roster_witnesses(context)
+        applied_ops.append(change)
+
+    @registry.register(OP_SECRET_DISCOVER)
+    def _apply_secret_discover(ctx: ApplyCtx) -> None:
+        from engine.secrets import discoveries_from_context, record_discovery
+
+        change = ctx.change
+        context = ctx.context
+        applied_ops = ctx.applied_ops
+        canon_sid = str(change.get("secret_id") or "").strip()
+        entity_name = str(change.get("entity") or "").strip()
+        if not canon_sid or not entity_name:
+            change["committed"] = False
+            change["flag"] = "unknown_secret_id"
+            return
+        recorded = record_discovery(context, canon_sid, entity_name)
+        if not recorded:
+            token = entity_name.lower()
+            have = [
+                str(name).strip().lower()
+                for name in (discoveries_from_context(context).get(canon_sid) or [])
+            ]
+            if token not in have:
+                change["committed"] = False
+                change["flag"] = "unknown_secret_id"
+                return
+        change["committed"] = True
+        applied_ops.append(change)
+
+    @registry.register(OP_SECRET_INVENT)
+    def _apply_secret_invent(ctx: ApplyCtx) -> None:
+        from engine.secrets import scrub_invented_secret_extraction, store_invented_secret
+
+        change = ctx.change
+        applied_ops = ctx.applied_ops
+        try:
+            result = store_invented_secret(
+                ctx.context,
+                body=change.get("body"),
+                about=change.get("about"),
+                audiences=change.get("audiences"),
+            )
+            if not result.get("ok"):
+                change["committed"] = False
+                change["flag"] = str(result.get("flag") or "rejected")
+                return
+            change["secret_id"] = str(result.get("id") or "")
+            change["committed"] = True
+            applied_ops.append(change)
+        finally:
+            scrub_invented_secret_extraction(change)
+
+    @registry.register(OP_LORE_INVALIDATE)
+    def _apply_lore_invalidate(ctx: ApplyCtx) -> None:
+        from engine.nce.session_overrides import apply_lore_mutes
+
+        change = ctx.change
+        context = ctx.context
+        applied_ops = ctx.applied_ops
+        entry_ids = [
+            str(raw).strip()
+            for raw in (change.get("muted_entry_ids") or change.get("entry_ids") or [])
+            if str(raw).strip()
+        ]
+        if not entry_ids:
+            change["committed"] = False
+            change["flag"] = "no_matching_lore"
+            return
+        reason = str(change.get("reason") or change.get("content") or "").strip()
+        mentions = change.get("mentions") or []
+        if not reason and mentions:
+            reason = "; ".join(str(item) for item in mentions if str(item).strip())
+        applied = apply_lore_mutes(
+            context,
+            entry_ids,
+            int(ctx.turn_no or 0),
+            reason=reason or OP_LORE_INVALIDATE,
+            source="analyst",
+        )
+        if not applied:
+            change["committed"] = False
+            change["flag"] = "no_matching_lore"
+            return
+        change["muted_entry_ids"] = applied
+        change["committed"] = True
+        # The mute lives on the context and in this applied op. persist.py does
+        # not yet write a lore_invalidate milestone row for the op.
         applied_ops.append(change)

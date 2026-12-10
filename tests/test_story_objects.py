@@ -246,6 +246,49 @@ def test_loss_of_a_stored_attribute_does_not_need_a_catalog_id(fresh_db):
     assert "inventory.not_a_real_thing" not in get_active_attributes(eid)
 
 
+def test_other_session_inventory_row_is_not_already_owned(fresh_db):
+    """Two active inventory rows, same entity and key, different saves.
+
+    The ESE check for session B does not treat session A's row as already owned.
+    """
+    from engine.ese.attributes import _existing_inventory_attribute
+    from engine.memory.attributes import get_active_attributes, set_attribute
+    from engine.memory.identity import create_entity, world_id_from_context
+
+    ctx_a = _ctx("inv-own-a", names=["Kaelen"])
+    ctx_c = _ctx("inv-own-c", names=["Kaelen"])
+    ctx_b = _ctx("inv-own-b", names=["Kaelen"])
+    eid = create_entity("Kaelen", "character", world_id=world_id_from_context(ctx_a))
+    set_attribute(
+        eid,
+        "inventory.lantern",
+        True,
+        "bool",
+        source="analyst",
+        session_id=_sid(ctx_a),
+    )
+    set_attribute(
+        eid,
+        "inventory.lantern",
+        True,
+        "bool",
+        source="analyst",
+        session_id=_sid(ctx_c),
+    )
+    assert get_active_attributes(eid).get("inventory.lantern") is True
+    assert get_active_attributes(eid, session_id=_sid(ctx_b)).get("inventory.lantern") is None
+    assert get_active_attributes(eid, session_id=_sid(ctx_a)).get("inventory.lantern") is True
+
+    change = {
+        "entity": "Kaelen",
+        "attribute": "inventory.lantern",
+        "new_value": False,
+        "_entity_id": eid,
+    }
+    assert _existing_inventory_attribute(change, ctx_b, "inventory.lantern") is False
+    assert _existing_inventory_attribute(change, ctx_a, "inventory.lantern") is True
+
+
 def test_unknown_item_does_not_mint_a_card(fresh_db):
     ctx = _ctx("save-bare")
     change = {

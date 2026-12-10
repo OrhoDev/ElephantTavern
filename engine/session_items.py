@@ -178,8 +178,15 @@ def register_session_item(
     rows = session_items_list(context)
     needle = re.sub(r"[^a-z0-9]", "", token.lower())
     for row in rows:
-        rid = str(row.get("id") or "")
-        if needle and needle in re.sub(r"[^a-z0-9]", "", rid.lower()):
+        rid_raw = str(row.get("id") or "")
+        rid = re.sub(r"[^a-z0-9]", "", rid_raw.lower())
+        # Whole id only. A leading session- prefix still resolves the mint
+        # spec; a character substring does not (``ring`` ≠ spring-latch).
+        if rid_raw.lower().startswith("session-"):
+            body = rid[len("session"):]
+        else:
+            body = rid
+        if needle and (needle == rid or needle == body):
             return row
         if needle and needle == re.sub(r"[^a-z0-9]", "", str(row.get("name") or "").lower()):
             return row
