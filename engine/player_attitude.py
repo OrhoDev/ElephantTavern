@@ -1,7 +1,7 @@
-"""Seed a starting trusts edge from an authored triple toward {{user}}.
+"""Seed starting relation rows from authored triples toward {{user}}.
 
 The card keeps the token. Session start binds it to the deployed persona and
-writes the strength once. Later play owns the live row.
+writes each missing edge once. Later play owns the live row.
 """
 
 from __future__ import annotations
@@ -26,7 +26,18 @@ def _strength(value: Any) -> Optional[float]:
     return max(0.0, min(1.0, number))
 
 
-def _valence(strength: float) -> str:
+def _valence(predicate: str, strength: float, authored: Any = None) -> str:
+    raw = str(authored or "").strip().lower()
+    if raw in {"positive", "friendly", "warm", "good"}:
+        return "friendly"
+    if raw in {"negative", "hostile", "bad"}:
+        return "hostile"
+    if raw == "neutral":
+        return "neutral"
+    from engine.relation_steps import predicate_is_hostile
+
+    if predicate_is_hostile(predicate):
+        return "hostile"
     if strength >= 0.67:
         return "friendly"
     return "neutral"
@@ -84,7 +95,7 @@ def _rewrite_token(character: Dict[str, Any], player_name: str) -> None:
 
 
 def seed_player_attitudes(context: Dict[str, Any]) -> int:
-    """Bind {{user}} and write missing session trusts rows. Returns rows written."""
+    """Bind {{user}} and write missing session relation rows. Returns rows written."""
     if not isinstance(context, dict):
         return 0
     player = player_bind_name(context)
@@ -125,8 +136,8 @@ def seed_player_attitudes(context: Dict[str, Any]) -> int:
                 continue
             predicate = str(triple.get("predicate") or "").strip() or "trusts"
             strength = _strength(triple.get("strength"))
-            if strength is None or predicate.lower() != "trusts":
-                continue
+            if strength is None:
+                strength = 0.5
             if _edge_exists(existing, subject, player, predicate):
                 continue
             memo = str(triple.get("context") or triple.get("memo") or "").strip() or None
@@ -137,7 +148,7 @@ def seed_player_attitudes(context: Dict[str, Any]) -> int:
                 predicate,
                 obj_id,
                 strength=strength,
-                valence=_valence(strength),
+                valence=_valence(predicate, strength, triple.get("valence")),
                 memo=memo,
                 source="system",
                 session_id=session_id,

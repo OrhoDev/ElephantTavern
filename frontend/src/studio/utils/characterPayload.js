@@ -229,7 +229,15 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
                 ? relMap
                 : (charState.relationships || baseState.relationships || {}),
         },
-        import_review_recommended: false,
+        import_source: String(c.import_source || base.import_source || '').trim() || undefined,
+        import_notes: String(c.import_notes || base.import_notes || '').trim() || undefined,
+        import_warnings: Array.isArray(c.import_warnings)
+            ? c.import_warnings
+            : (Array.isArray(base.import_warnings) ? base.import_warnings : []),
+        import_empty_fields: Array.isArray(c.import_empty_fields)
+            ? c.import_empty_fields
+            : (Array.isArray(base.import_empty_fields) ? base.import_empty_fields : []),
+        import_review_recommended: c.import_review_recommended === true,
     };
 
     if (!body.base_techniques) body.base_techniques = [];
