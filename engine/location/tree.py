@@ -33,6 +33,24 @@ def build_location_index(locations: Optional[List[Any]]) -> Dict[str, Dict[str, 
     return index
 
 
+def _catalog_key_ends_on_token(label: str, catalog_key: str) -> bool:
+    """True when ``catalog_key`` is the label or a leading run of whole tokens.
+
+    ``Ember Market - back stall`` starts with ``embermarket`` on a token edge.
+    ``marketstall`` does not: the longer glued token is not the catalog place.
+    """
+    if not catalog_key:
+        return False
+    acc = ""
+    for tok in re.findall(r"[a-z0-9]+", str(label or "").lower()):
+        acc += tok
+        if acc == catalog_key:
+            return True
+        if len(acc) > len(catalog_key) or not catalog_key.startswith(acc):
+            return False
+    return False
+
+
 def resolve_location_node(
     label: str,
     index: Dict[str, Dict[str, Any]],
@@ -44,14 +62,20 @@ def resolve_location_node(
     if hit:
         return hit
     # Compound labels like "Ember Market - back stall" → catalog Ember Market.
+    # A longer glued token does not inherit a shorter catalog key.
     best: Optional[Dict[str, Any]] = None
     best_len = 0
+    seen: set[int] = set()
     for node in index.values():
+        marker = id(node)
+        if marker in seen:
+            continue
+        seen.add(marker)
         for raw in (node.get("name"), node.get("id")):
             nk = loose_location_key(raw)
-            if not nk or len(nk) < 4:
+            if not nk or len(nk) < 4 or len(nk) <= best_len:
                 continue
-            if key.startswith(nk) and len(nk) > best_len:
+            if _catalog_key_ends_on_token(label, nk):
                 best = node
                 best_len = len(nk)
     return best
@@ -107,6 +131,65 @@ def belongs_at_site(
     if not str(whereabouts or "").strip() or not str(scene or "").strip():
         return False
     return same_site(whereabouts, scene, index)
+
+
+def _authored_place_names(index: Dict[str, Dict[str, Any]]) -> List[str]:
+    names: List[str] = []
+    seen: set[str] = set()
+    for node in index.values():
+        if not isinstance(node, dict):
+            continue
+        name = str(node.get("name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    names.sort(key=len, reverse=True)
+    return names
+
+
+def authored_places_named_in_text(
+    text: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> List[str]:
+    """Authored place names that appear in ``text``, longest first."""
+    line = str(text or "")
+    if not line.strip():
+        return []
+    found: List[str] = []
+    for name in _authored_place_names(index or {}):
+        if re.search(rf"(?i)\b{re.escape(name)}\b", line):
+            found.append(name)
+    return found
+
+
+def authored_place_named_against(
+    text: str,
+    held: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
+    """An authored place in ``text`` that is not the place still open."""
+    idx = index or {}
+    for name in authored_places_named_in_text(text, idx):
+        if held and same_site(name, held, idx):
+            continue
+        return name
+    return ""
+
+
+def text_names_site(
+    text: str,
+    site: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> bool:
+    """True when ``text`` names ``site`` or a room inside it."""
+    if not str(site or "").strip():
+        return False
+    idx = index or {}
+    for name in authored_places_named_in_text(text, idx):
+        if same_site(name, site, idx):
+            return True
+    return False
 
 
 def location_index_from_context(context: Optional[dict] = None) -> Dict[str, Dict[str, Any]]:

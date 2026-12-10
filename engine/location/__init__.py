@@ -37,18 +37,23 @@ from engine.location.travel import (
     should_skip_location_transfer,
 )
 from engine.location.tree import (
+    authored_place_named_against,
+    authored_places_named_in_text,
     belongs_at_site,
     build_location_index,
     location_index_from_context,
     loose_location_key,
     resolve_location_node,
     same_site,
+    text_names_site,
     site_key,
 )
 
 __all__ = [
     "apply_resolved_turn_scene_move",
     "analyst_location_corroborated",
+    "authored_place_named_against",
+    "authored_places_named_in_text",
     "belongs_at_site",
     "build_location_index",
     "build_roster_location_map",
@@ -76,6 +81,7 @@ __all__ = [
     "sync_turn_scene_from_resolve",
     "resolve_location_node",
     "same_location_label",
+    "text_names_site",
     "same_site",
     "scene_display_from_context",
     "should_skip_location_transfer",

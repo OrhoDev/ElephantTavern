@@ -565,6 +565,46 @@ def test_encounters_off_skips_departure():
     assert [c["name"] for c in ctx["characters"]] == names
 
 
+def test_marketstall_does_not_take_market_occupancy():
+    """A glued token is its own site. Market locals do not live there."""
+    from engine.location import location_index_from_context, resolve_location_node, site_key
+
+    class _MarketSM(_SM):
+        locations = [{"id": "market", "name": "Market", "parent": ""}]
+
+        def __init__(self):
+            self.characters = {
+                "market_clerk": {
+                    "character_id": "market_clerk",
+                    "name": "Market Clerk",
+                    "location": "Market",
+                    "state": {"stats": {"hp": 20, "max_hp": 20}},
+                }
+            }
+
+    ctx = _context(scene="marketstall", state_manager=_MarketSM())
+    index = location_index_from_context(ctx)
+    assert resolve_location_node("marketstall", index) is None
+    assert site_key("marketstall", index) != site_key("Market", index)
+    outcome = try_schedule_encounter(ctx)
+    assert outcome["applied"] is False
+    assert "Market Clerk" not in (outcome.get("names") or [])
+    assert "Market Clerk" not in [c["name"] for c in ctx["characters"]]
+
+
+def test_same_site_omitted_present_keeps_the_encounter_stamp():
+    from engine.location import location_index_from_context, site_key
+    from engine.presence.commit import NARRATOR_OMITTED_PRESENT, after_scene_commit
+
+    ctx = _cafe_context(scene="Living Room")
+    stamp = site_key("Kitchen", location_index_from_context(ctx))
+    ctx["_encounter_last_location"] = stamp
+    ctx[NARRATOR_OMITTED_PRESENT] = True
+    out = after_scene_commit(ctx, previous="Kitchen", source="narrator")
+    assert (out.get("encounter") or {}).get("reason") == "present_omitted"
+    assert ctx.get("_encounter_last_location") == stamp
+
+
 def test_combat_blocks_inject_but_still_drops_old_locals():
     ctx = _cafe_context()
     first = try_schedule_encounter(ctx)

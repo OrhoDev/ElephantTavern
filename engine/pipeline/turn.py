@@ -34,6 +34,29 @@ from engine.pipeline.dpr import (
 
 logger = logging.getLogger(__name__)
 
+
+def begin_turn_receipt_hygiene(context: Any) -> None:
+    """Drop the previous beat's witness pin and place receipt.
+
+    A failure while dropping the pin must not leave the place receipt behind.
+    If the receipt helper fails, the receipt key is still removed.
+    """
+    try:
+        context.pop("_turn_witnesses", None)
+    except Exception:
+        pass
+    try:
+        from engine.location.travel import clear_scene_move_receipt
+
+        clear_scene_move_receipt(context)
+    except Exception:
+        if isinstance(context, dict):
+            context.pop("_scene_move", None)
+            return
+        logger.exception("scene move receipt was not cleared")
+        raise
+
+
 @dataclass
 class TurnContextState:
     user_input: str
@@ -225,15 +248,9 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
 
     async def run(self):
         llm_debug.begin_turn_log()
-        try:
-            # Prior-turn pin must not latch witnesses onto this beat's stamp.
-            self.tc.context.pop("_turn_witnesses", None)
-            # A quiet beat must not republish the last place receipt.
-            from engine.location.travel import clear_scene_move_receipt
-
-            clear_scene_move_receipt(self.tc.context)
-        except Exception:
-            pass
+        # Prior-turn pin must not latch witnesses onto this beat's stamp.
+        # A quiet beat must not republish the last place receipt.
+        begin_turn_receipt_hygiene(self.tc.context)
         try:
             self.tc.context["_turn_user_input"] = str(
                 self.tc.raw_user_input or self.tc.user_input or ""

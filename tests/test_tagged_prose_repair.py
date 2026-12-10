@@ -57,6 +57,59 @@ def test_leak_detected_without_repair():
     assert segments_have_leaked_roster_tags(segs, _ROSTER)
 
 
+def test_merge_does_not_swallow_a_different_speaker_between_the_same_speaker():
+    roster = [
+        {"name": "Ren Carver", "char_key": "ren_carver"},
+        {"name": "Mira Ashford", "char_key": "mira_ashford"},
+    ]
+    raw = (
+        "<Mira Ashford>You're in my spot, Ren.</>"
+        "<Ren Carver>It's a shared spot. This is Mira — she runs the rim.</>"
+        "<Mira Ashford>The fog's not thick.</>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert not diag.get("same_speaker_tags_merged")
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    dialogue = [s for s in segs if s.get("type") == "dialogue"]
+    assert [s.get("speaker") for s in dialogue] == [
+        "Mira Ashford",
+        "Ren Carver",
+        "Mira Ashford",
+    ]
+    assert "in my spot" in dialogue[0]["text"]
+    assert "runs the rim" in dialogue[1]["text"]
+    assert "not thick" in dialogue[2]["text"]
+
+
+def test_mismatched_close_does_not_end_the_open_span():
+    from engine.narration_panels.tagged_prose_repair import (
+        _closed_roster_spans,
+        _merge_adjacent_same_speaker_tags,
+    )
+
+    roster = [
+        {"name": "Ren Carver", "char_key": "ren_carver"},
+        {"name": "Mira Ashford", "char_key": "mira_ashford"},
+    ]
+    raw = "<Ren Carver>Hey.</Mira Ashford> Still Ren.</><Ren Carver>Second.</>"
+    spans = _closed_roster_spans(raw, roster)
+    assert len(spans) == 2
+    assert spans[0][2] == "Ren Carver"
+    assert "Still Ren." in spans[0][3]
+    assert raw[: spans[0][1]].endswith("</>")
+    assert spans[0][1] > raw.index("</Mira Ashford>")
+    named = "<Ren Carver>Hello.</Mira Ashford> there</Ren Carver>"
+    named_spans = _closed_roster_spans(named, roster)
+    assert len(named_spans) == 1
+    assert "there" in named_spans[0][3]
+    assert named[: named_spans[0][1]].lower().endswith("</ren carver>")
+    merged, count = _merge_adjacent_same_speaker_tags(raw, roster)
+    assert count >= 1
+    assert merged.count("<Ren Carver>") == 1
+    assert "Still Ren." in merged
+    assert "Second." in merged
+
+
 def test_merge_glued_same_speaker_tags_and_empty_tag():
     raw = (
         "<Ren Carver>Hey.</Ren Carver><Ren Carver>Second line.</Ren Carver>\n"

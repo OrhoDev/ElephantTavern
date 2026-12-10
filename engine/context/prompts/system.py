@@ -185,21 +185,23 @@ def _output_contract_narration(
             'sidewalk of that place keep its name, and a generic kind (cafe, road) names that kind. '
             'Python commits location strictly from this field.\n'
             '- present: omit when company is unchanged. On a stay, list everyone still with the '
-            'player so omitted names leave. On a move, list who came along (empty leaves the player '
-            'alone). Use exact roster names only.\n'
+            'player so omitted names leave. On a move, list who leaves with the player. A local of '
+            'the place in <now> stays off that list unless the player asked them to come. Omitting '
+            'present on a move keeps the people already with the player. Use exact roster names only.\n'
         )
     scene_tag = ""
     if allow_scene_update:
         scene_tag = (
             "The sentence count is the prose only. When this beat is at a different named "
-            "establishment than <now>, append <scene_update>Exact site name</scene_update> after "
-            "the last sentence, using an authored place name. The curb and the sidewalk of the "
+            "establishment than <now>, open with <scene_update>Exact site name</scene_update> "
+            "before any prose, using an authored place name. The curb and the sidewalk of the "
             "place in <now> keep that place's name, and a generic kind names that kind. Python "
-            "commits location from that tag alone. Omit the tag while the beat stays there.\n"
-            "Emit one <present>Roster Name</present> per roster character only when company changes: "
-            "on a stay, list everyone still with the player (including any newly speaking roster "
-            "character); on a move, list who came along (omitting <present> on a move leaves the "
-            "player alone). Use exact roster names only.\n"
+            "updates location from that tag alone. Omit the tag while the beat stays there.\n"
+            "On a move, after the place tag, one <present>Roster Name</present> per person who "
+            "leaves with the player. A local of the place in <now> stays off that list unless "
+            "the player asked them to come. Omitting <present> on a move keeps the people already "
+            "with the player. On a stay, list everyone still with the player. Dialogue alone does "
+            "not add a character to the cast. Use exact roster names only.\n"
         )
     if structured:
         # One reply shape for every model: markers in narration, words in dialogue[].
@@ -434,7 +436,7 @@ def compile_system_prompt(
         ),
         tuple(scene_example_place_names(place_rows, current_scene=current_scene)),
         current_scene.lower(),
-        44,  # bump when narration output contract / library.yaml revision changes
+        47,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 
@@ -680,10 +682,7 @@ def _starting_scenario_prompt_block(context: dict, turn_count: int = 0) -> str:
 
     preamble = (
         "The player has already seen this opening. Continue forward from it without "
-        "re-staging it. These sentences are not the location of this beat. "
-        "The place in <now> is only where the beat opened. When the action has "
-        "already reached a different authored establishment, open with its place tag, "
-        "then write that place."
+        "re-staging it. These sentences are not the location of this beat."
     )
     return prompt_xml_block("starting_scenario", text, preamble=preamble, trailing_newlines=2)
 

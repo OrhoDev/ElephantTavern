@@ -32,6 +32,8 @@ def test_now_read_states_the_clock_without_a_ban():
         assert "no in-world clock" not in text
         assert "in-world calendar" not in text
     assert "Time: Morning." in still
+    assert "This beat stays in that light." in still
+    assert "This beat does not pass hours." in still
     assert "Time: Late Night." in moving
     assert "Day 1" not in still
     assert "Day 2" not in moving
@@ -40,6 +42,18 @@ def test_now_read_states_the_clock_without_a_ban():
     assert "01:30" not in moving
     assert "where this beat opened" in still
     assert "did not move the place" not in still
+
+
+def test_now_read_omits_a_name_with_no_bag_or_status():
+    text = build_now_read(
+        {"chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0}},
+        place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
+        characters=[{"name": "Ren Carver", "state": {}}],
+    )
+    assert "Ren Carver" not in text
+    assert "Here:" not in text
+    assert "Crossing Gate" in text
+    assert "active_entities" in text
 
 
 def test_now_read_names_an_uncommitted_place():
@@ -62,6 +76,67 @@ def test_now_read_names_an_uncommitted_place():
     assert "The previous beat did not move the place. It is still Crossing Gate." in held
     assert "open with its place tag" in held
     assert "did not move the place" not in moved
+
+
+def test_now_read_names_the_place_in_the_line_when_the_last_beat_did_not_move():
+    held = build_now_read(
+        {
+            "scene": "Crossing Gate",
+            "_narrator_place_committed_last_beat": False,
+            "_turn_user_input": "Still at Ember Market. Ren, who is working the stall?",
+            "locations": [
+                {"id": "crossing_gate", "name": "Crossing Gate"},
+                {"id": "ember_market", "name": "Ember Market"},
+            ],
+            "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+        },
+        place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
+    )
+    assert "It is still Crossing Gate." in held
+    assert "The line names Ember Market." in held
+    assert "Those words did not move the place." in held
+    assert "Open with the place tag for Ember Market" in held
+
+
+def test_now_read_asks_for_the_place_tag_when_the_line_names_another_site():
+    class _SM:
+        def __init__(self):
+            self.characters = {
+                "mira_ashford": {
+                    "name": "Mira Ashford",
+                    "work_location": "Ember Market",
+                }
+            }
+            self.locations = [
+                {"id": "crossing_gate", "name": "Crossing Gate"},
+                {"id": "ember_market", "name": "Ember Market"},
+            ]
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    held = build_now_read(
+        {
+            "scene": "Crossing Gate",
+            "_turn_user_input": "We have reached Ember Market.",
+            "chrono": {"enabled": True, "day": 1, "minutes": 9 * 60, "start_weekday": 0},
+            "systems": {"encounters": True},
+            "state_manager": _SM(),
+            "characters": [{"name": "Ren Carver", "character_id": "ren_carver"}],
+        },
+        place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
+    )
+    assert "The place is still Crossing Gate." in held
+    assert "The line names Ember Market." in held
+    assert "Open with the place tag for Ember Market" in held
+    assert "The previous beat did not move the place." not in held
+    assert "Mira Ashford works at Ember Market and is not in this scene." in held
+    assert "This beat does not bring that person in." in held
+    assert "here only if this beat opens with the place tag" not in held
 
 
 def test_fallback_take_is_not_indexed(monkeypatch):

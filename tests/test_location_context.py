@@ -285,6 +285,27 @@ def test_commit_scene_move_refuses_unregistered_junk():
     assert context["scene"] == "Burger joint"
 
 
+def test_glued_token_does_not_inherit_a_shorter_catalog_place():
+    from engine.location import resolve_location_node
+
+    index = build_location_index([
+        {"id": "market", "name": "Market", "parent": ""},
+        {"id": "hall", "name": "Hall", "parent": ""},
+        {"id": "ember_market", "name": "Ember Market", "parent": ""},
+    ])
+    assert resolve_location_node("marketstall", index) is None
+    assert resolve_location_node("hallway", index) is None
+    assert resolve_location_node("Market", index)["name"] == "Market"
+    assert resolve_location_node("Hall", index)["name"] == "Hall"
+    compound = resolve_location_node("Ember Market - back stall", index)
+    assert compound is not None
+    assert compound["name"] == "Ember Market"
+    assert site_key("marketstall", index) == "marketstall"
+    assert site_key("marketstall", index) != site_key("Market", index)
+    assert site_key("hallway", index) != site_key("Hall", index)
+    assert site_key("Ember Market - back stall", index) == site_key("Ember Market", index)
+
+
 def test_bedroom_tag_nests_under_the_apartment():
     context = {
         "scene": "Jordan and Ren's apartment",

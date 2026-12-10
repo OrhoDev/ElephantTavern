@@ -16,6 +16,12 @@ def test_scene_label_from_document_and_tag():
     assert scene_label_from_narration_document({"scene_update": "none"}) == ""
     raw = 'Prose here.\n<scene_update>Bus Stop</scene_update>'
     assert scene_label_from_raw_response(raw) == "Bus Stop"
+    assert scene_label_from_raw_response("<scene_update>Ember Market</>\nThe awning sags.") == "Ember Market"
+    assert (
+        scene_label_from_raw_response("<scene_update>Ember Market\nThe awning sags.")
+        == "Ember Market"
+    )
+    assert scene_label_from_raw_response("The awning sags.\n<scene_update>Ember Market") == ""
 
 
 def test_resolve_and_apply_prefers_document_over_tag():
@@ -40,6 +46,79 @@ class _SM:
         self.characters = {}
         self.world_name = "test"
         self.locations = []
+
+    def get_character(self, ref):
+        key = str(ref or "").strip().lower()
+        for cid, data in (self.characters or {}).items():
+            if not isinstance(data, dict):
+                continue
+            if key in (str(cid).lower(), str(data.get("name") or "").lower()):
+                return data
+        return None
+
+
+def test_scene_commit_follows_the_beat_after_a_social_take():
+    """A place tag inside the peeled social take is not the committed site."""
+    from unittest.mock import MagicMock
+
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    raw = (
+        "<social_take><scene_update>Wrong Site</scene_update>\nnone\n</social_take>\n"
+        "<scene_update>Ember Market</scene_update>\n"
+        "<Ren Carver>Quieter, sure.</>\n"
+    )
+    tc = TurnContextState(
+        user_input="hello",
+        context={
+            "scene": "Home",
+            "characters": [{"name": "Ren Carver"}],
+            "user_character": "Jordan Reed",
+            "state_manager": _SM(),
+            "turn_count": 1,
+        },
+        diagnostics={},
+    )
+    tc.response = raw
+    host = MagicMock()
+    host.tc = tc
+    host.stream_events = None
+    stage = NarrationStages.__new__(NarrationStages)
+    stage.__dict__.update(host.__dict__)
+    stage._adopt_tagged_prose(raw)
+    assert scene_label_from_raw_response(raw) == "Wrong Site"
+    assert scene_label_from_raw_response(stage._scene_raw_for_commit()) == "Ember Market"
+    resolve_and_apply_narrator_scene(
+        tc.context,
+        raw_response=stage._scene_raw_for_commit(),
+        diagnostics=tc.diagnostics,
+        turn_events=tc.turn_events,
+    )
+    assert tc.context["scene"] == "Ember Market"
+
+
+def test_a_later_conflicting_site_does_not_commit():
+    """The place is the tag that survives the tail drop, not a later correction."""
+    raw = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "<present>Ren Carver</present>\n"
+        "<Ren Carver>Quieter, sure.</>\n"
+        "<scene_update>Crossing Gate</scene_update>\n"
+        "<present>Guild Officer Kesh</present>\n"
+        "At the gate, Guild Officer Kesh came up the lane."
+    )
+    ctx = {
+        "scene": "Home",
+        "state_manager": _SM(),
+        "characters": [{"name": "Ren Carver"}],
+        "user_character": "Jordan Reed",
+    }
+    diag = {}
+    resolve_and_apply_narrator_scene(ctx, raw_response=raw, diagnostics=diag)
+    assert ctx["scene"] == "Ember Market"
+    assert "Guild Officer Kesh" not in str(diag.get("narrator_present") or {})
+    assert "later_scene_tag:Crossing Gate" in (diag.get("later_scene_tag_dropped") or [])
 
 
 def test_scene_update_mints_named_site_without_player_travel():
@@ -166,6 +245,17 @@ def test_place_commit_does_not_attach_a_player_mention_without_present():
     assert "Mira Ashford" not in [c["name"] for c in ctx["characters"]]
     assert "_narrator_travel_company" not in ctx
     assert ctx.get("_narrator_place_committed_last_beat") is True
+
+
+def test_a_place_tag_that_repeats_the_open_site_is_not_a_commit():
+    ctx = {"scene": "Crossing Gate", "characters": [], "user_character": "Jordan Reed"}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="<scene_update>Crossing Gate</scene_update>\nRen stays at the wicket.",
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Crossing Gate"
+    assert ctx.get("_narrator_place_committed_last_beat") is False
 
 
 def test_a_reply_with_no_place_tag_is_remembered_as_uncommitted():
@@ -890,9 +980,10 @@ def _gate_market_context(user_line: str) -> dict:
     }
 
 
-def test_present_list_keeps_the_gate_local_and_skips_an_unlisted_arrival(monkeypatch):
+def test_present_list_drops_an_unasked_gate_local(monkeypatch):
     _record_location_writes(monkeypatch)
     ctx = _gate_market_context("We have reached Ember Market.")
+    diag: dict = {}
     resolve_and_apply_narrator_scene(
         ctx,
         raw_response=(
@@ -903,17 +994,75 @@ def test_present_list_keeps_the_gate_local_and_skips_an_unlisted_arrival(monkeyp
             "<present>Ren Carver</present>\n"
             "<present>Guild Officer Kesh</present>\n"
         ),
-        diagnostics={},
+        diagnostics=diag,
     )
     assert ctx["scene"] == "Ember Market"
     names = [c["name"] for c in ctx["characters"]]
     assert "Jordan Reed" in names
     assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
+    assert "Guild Officer Kesh" in (diag.get("present_unasked_locals") or [])
+
+
+def test_present_list_of_only_an_unasked_local_keeps_the_companion(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Guild Officer Kesh</present>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
+
+
+def test_present_list_of_only_the_brought_local_keeps_the_companion(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Guild Officer Kesh</present>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
     assert "Guild Officer Kesh" in names
     assert "Mira Ashford" not in names
 
 
-def test_omitted_present_defers_the_local_until_the_next_check(monkeypatch):
+def test_present_list_keeps_the_gate_local_when_the_player_brought_them(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+            "<present>Guild Officer Kesh</present>\n"
+        ),
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Ember Market"
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" in names
+    assert "Mira Ashford" not in names
+    kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
+    assert kesh.get("_presence_origin") == "session"
+
+
+def test_a_named_arrival_leaves_the_local_for_the_next_check(monkeypatch):
     _record_location_writes(monkeypatch)
     from engine.presence.occupancy import try_schedule_encounter
 
@@ -937,8 +1086,38 @@ def test_omitted_present_defers_the_local_until_the_next_check(monkeypatch):
     assert encounter.get("reason") == "present_omitted"
     assert not ctx.get("_encounter_last_location")
 
-    nxt = try_schedule_encounter(ctx)
-    assert nxt.get("applied") is True
+    again = try_schedule_encounter(ctx)
+    assert again.get("applied") is True
+    assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
+    assert "Guild Officer Kesh" not in [c["name"] for c in ctx["characters"]]
+
+
+def test_an_explicit_list_leaves_the_local_for_the_next_check(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.presence.occupancy import try_schedule_encounter
+
+    ctx = _gate_market_context("We have reached Ember Market.")
+    diag: dict = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+            "Ren sets the scale under the awning.\n"
+        ),
+        diagnostics=diag,
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
+    encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
+    assert encounter.get("applied") is False
+    assert encounter.get("reason") == "company_written"
+    assert not ctx.get("_encounter_last_location")
+    again = try_schedule_encounter(ctx)
+    assert again.get("applied") is True
     assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
 
 
@@ -962,6 +1141,26 @@ def test_speech_after_the_place_tag_keeps_the_gate_local(monkeypatch):
     assert "Mira Ashford" not in names
     kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
     assert kesh.get("_presence_origin") == "session"
+
+
+def test_speech_after_the_place_tag_does_not_keep_an_unasked_local(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "Kesh stops at the first awning.\n"
+            "<Guild Officer Kesh>Market's not my jurisdiction past the wicket.</>\n"
+            "<Ren Carver>He's not buying.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
 
 
 def test_speech_before_the_place_tag_does_not_keep_the_gate_local(monkeypatch):
@@ -998,9 +1197,238 @@ def test_explicit_present_ignores_a_speech_tag_for_someone_left_off(monkeypatch)
     assert "Guild Officer Kesh" not in names
 
 
+def test_a_bring_from_the_previous_beat_survives_a_late_place_tag(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.narration_panels.tagged_prose import drop_unknown_speaker_spans
+    from engine.presence.occupancy import PENDING_BROUGHT
+
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "Kesh follows as far as the lane.\n"
+            "<Guild Officer Kesh>The market is that way.</>\n"
+        ),
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Crossing Gate"
+    assert "guild officer kesh" in (ctx.get(PENDING_BROUGHT) or [])
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+
+    late = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "Kesh turns the ledger board to the light.\n"
+        "<Guild Officer Kesh>Stall fee, four chits a week.</>\n"
+        "<Ren Carver>Two weeks short.</>\n"
+    )
+    ctx["_turn_user_input"] = (
+        "Still at Ember Market. Kesh, if you're here, what does this stall owe?"
+    )
+    resolve_and_apply_narrator_scene(ctx, raw_response=late, diagnostics={})
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" in names
+    assert PENDING_BROUGHT not in ctx
+    kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
+    assert kesh.get("_presence_origin") == "session"
+    cleaned, warnings = drop_unknown_speaker_spans(late, ctx["characters"])
+    assert "Stall fee, four chits a week." in cleaned
+    assert warnings == []
+
+
+def test_an_explicit_present_list_still_leaves_a_pending_bring_behind(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.presence.occupancy import PENDING_BROUGHT
+
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="Kesh walks as far as the lane and stops.",
+        diagnostics={},
+    )
+    assert "guild officer kesh" in (ctx.get(PENDING_BROUGHT) or [])
+    ctx["_turn_user_input"] = "We have reached Ember Market."
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert PENDING_BROUGHT not in ctx
+
+
+def test_leave_behind_clears_a_pending_bring(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.presence.occupancy import PENDING_BROUGHT
+
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="Kesh closes the ledger and waits.",
+        diagnostics={},
+    )
+    ctx["_turn_user_input"] = "Kesh stays. We have reached Ember Market."
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<Guild Officer Kesh>I'll keep the wicket.</>\n"
+            "<Ren Carver>Then it's the two of us.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert PENDING_BROUGHT not in ctx
+
+
+def test_agree_with_does_not_hold_a_companion_for_the_next_site_change(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.presence.occupancy import PENDING_BROUGHT
+
+    ctx = _gate_market_context("I agree with Kesh about the fee.")
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response="Kesh closes the ledger. The fee stands.",
+        diagnostics={},
+    )
+    assert ctx["scene"] == "Crossing Gate"
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+    assert "guild officer kesh" not in (ctx.get(PENDING_BROUGHT) or [])
+
+    ctx["_turn_user_input"] = "We head to Ember Market."
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "Kesh stops at the first awning.\n"
+            "<Guild Officer Kesh>Market's not my jurisdiction past the wicket.</>\n"
+            "<Ren Carver>He's not buying.</>\n"
+        ),
+        diagnostics={},
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Ren Carver" in names
+    assert "Guild Officer Kesh" not in names
+    assert "Mira Ashford" not in names
+    assert PENDING_BROUGHT not in ctx
+
+
+def test_stale_encounter_site_is_cleared_when_omitted_present_already_departed(monkeypatch):
+    """A prior arrival stamp must not depart the same move again on the next check."""
+    _record_location_writes(monkeypatch)
+    from engine.location import location_index_from_context, site_key
+    from engine.presence.occupancy import try_schedule_encounter
+
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    ctx["_encounter_last_location"] = site_key(
+        "Crossing Gate", location_index_from_context(ctx)
+    )
+    diag: dict = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "The awning sags. Ren sets the scale down.\n"
+            "<scene_update>Ember Market</scene_update>\n"
+        ),
+        diagnostics=diag,
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert ctx["scene"] == "Ember Market"
+    assert "Guild Officer Kesh" in names
+    assert "Mira Ashford" not in names
+    encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
+    assert encounter.get("reason") == "present_omitted"
+    assert not ctx.get("_encounter_last_location")
+
+    ctx["_turn_user_input"] = "The awning sags."
+    ctx["combat_active"] = True
+    blocked = try_schedule_encounter(ctx)
+    assert blocked.get("reason") == "combat_active"
+    assert "Guild Officer Kesh" not in (blocked.get("departed") or [])
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+    assert "Mira Ashford" not in [c["name"] for c in ctx["characters"]]
+
+
+def test_stale_encounter_site_is_cleared_when_company_was_already_written(monkeypatch):
+    _record_location_writes(monkeypatch)
+    from engine.location import location_index_from_context, site_key
+    from engine.presence.occupancy import try_schedule_encounter
+
+    ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
+    ctx["_encounter_last_location"] = site_key(
+        "Crossing Gate", location_index_from_context(ctx)
+    )
+    diag: dict = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "<scene_update>Ember Market</scene_update>\n"
+            "<present>Ren Carver</present>\n"
+            "<present>Guild Officer Kesh</present>\n"
+        ),
+        diagnostics=diag,
+    )
+    assert ctx["scene"] == "Ember Market"
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+    assert "Mira Ashford" not in [c["name"] for c in ctx["characters"]]
+    encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
+    assert encounter.get("reason") == "company_written"
+    assert not ctx.get("_encounter_last_location")
+
+    ctx["_turn_user_input"] = "Ren sets the scale under the awning."
+    again = try_schedule_encounter(ctx)
+    assert again.get("applied") is True
+    assert "Mira Ashford" in (again.get("names") or [])
+    assert "Guild Officer Kesh" not in (again.get("departed") or [])
+    assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
+
+
+def test_hallway_does_not_fold_to_hall_and_a_real_hall_does():
+    """Length order is not enough: Hall is a substring of hallway."""
+    from engine.location.travel import authored_or_current_for_minor
+
+    sm = _SM()
+    sm.locations = [
+        {"id": "hallway-market", "name": "Hallway Market", "parent": ""},
+        {"id": "hall", "name": "Hall", "parent": ""},
+    ]
+    ctx = {
+        "scene": "Apartment",
+        "state_manager": sm,
+        "characters": [{"name": "Jordan Reed", "state": {}}],
+        "user_character": "Jordan Reed",
+        "session_locations": [],
+    }
+    assert authored_or_current_for_minor("hallway", ctx) == ""
+    assert authored_or_current_for_minor("Hallway Shop", ctx) == ""
+    assert authored_or_current_for_minor("Hall", ctx) == "Hall"
+    assert authored_or_current_for_minor("the Hall", ctx) == "Hall"
+    assert authored_or_current_for_minor("outside the Hall", ctx) == "Hall"
+    assert authored_or_current_for_minor("Hallway Market door", ctx) == "Hallway Market"
+
+    from engine.location import commit_scene_move
+
+    moved = commit_scene_move(ctx, "hallway", source="narrator")
+    assert moved and ctx["scene"] == "Hallway"
+    assert ctx["scene"] != "Hall"
+    hall = commit_scene_move(ctx, "the Hall", source="narrator")
+    assert hall and ctx["scene"] == "Hall"
+
+
 def test_speech_tag_does_not_summon_someone_who_was_not_there(monkeypatch):
     _record_location_writes(monkeypatch)
-    ctx = _gate_market_context("We have reached Ember Market.")
+    ctx = _gate_market_context("The awning is ahead.")
     resolve_and_apply_narrator_scene(
         ctx,
         raw_response=(

@@ -89,6 +89,13 @@ _SOCIAL_OMIT_WORLD_FIELD_KEYS = frozenset(
 )
 
 
+def _redact_narrator_card_prose(text: str, context) -> str:
+    """Drop live secret bodies from free text on a narrator character card."""
+    from engine.secrets import redact_secret_bodies
+
+    return redact_secret_bodies(str(text or ""), context if isinstance(context, dict) else None)
+
+
 def _char_to_narrator_block(
     character,
     turn_count: int = 0,
@@ -161,6 +168,10 @@ def _char_to_narrator_block(
     from engine.prompt_markup import prompt_xml_block
 
     lines: list[str] = []
+
+    def _card_prose(text: str) -> str:
+        return _redact_narrator_card_prose(_expand_profile_text(text), ctx)
+
     for label, fld in (
         ("Gender", "gender"),
         ("Height", "height"),
@@ -170,16 +181,21 @@ def _char_to_narrator_block(
     ):
         v = character.get(fld)
         if v is not None and str(v).strip():
-            lines.append(f"**{label}:** {v}")
+            shown = _redact_narrator_card_prose(str(v).strip(), ctx)
+            if shown:
+                lines.append(f"**{label}:** {shown}")
     if vitals_line:
         lines.append(vitals_line.strip())
-    appearance = _expand_profile_text(character.get("appearance", ""))
+    appearance = _card_prose(character.get("appearance", ""))
     if appearance:
         lines.append(f"**Appearance:** {appearance}")
-    lines.extend(_world_fields_prompt_lines(character, ctx))
+    for world_line in _world_fields_prompt_lines(character, ctx):
+        shown = _redact_narrator_card_prose(world_line, ctx)
+        if shown:
+            lines.append(shown)
     if not social_narrator:
         if not opening:
-            combat_b = _expand_profile_text(character.get("combat_behavior") or "")
+            combat_b = _card_prose(character.get("combat_behavior") or "")
             if combat_b:
                 if len(combat_b) > 240:
                     combat_b = _truncate_at_word_boundary(combat_b, 240)
@@ -189,16 +205,17 @@ def _char_to_narrator_block(
         if unlocked_techniques != "none":
             lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
     goals = ", ".join(str(g).strip() for g in (character.get("goals") or []) if str(g).strip())
+    goals = _redact_narrator_card_prose(goals, ctx)
     if goals:
         lines.append(f"**Goals:** {goals}")
-    speech = _expand_profile_text(character.get("speech_style") or "")
+    speech = _card_prose(character.get("speech_style") or "")
     if speech:
         lines.append(f"**Speech Style:** {speech}")
     if not opening and not omit_live_state:
         stance = _character_scene_stance_line(character, ctx)
         if stance:
             lines.append(f"**Scene stance:** {stance}")
-    personality = _expand_profile_text(character.get("personality") or "")
+    personality = _card_prose(character.get("personality") or "")
     if personality:
         if not opening and len(personality) > 420:
             personality = _truncate_at_word_boundary(personality, 420)
@@ -213,6 +230,8 @@ def _char_to_narrator_block(
                 cadence=True,
             )
             if example_full:
+                example_full = _redact_narrator_card_prose(example_full, ctx)
+            if example_full:
                 lines.append(
                     "**Example dialogue (voice reference - do not copy verbatim):**\n"
                     f"{example_full}"
@@ -225,6 +244,8 @@ def _char_to_narrator_block(
                 voice_anchor_only=True,
                 cadence=True,
             )
+            if anchor:
+                anchor = _redact_narrator_card_prose(anchor, ctx)
             if anchor:
                 lines.append(f"**Voice:** {anchor}")
     inner = "\n".join(lines).strip() or (char_name or "Unknown")
@@ -829,9 +850,9 @@ def _status_phrase(character: dict) -> str:
 
 _RECORD_WINS_LINE = (
     "The place below is where this beat opened, not where it must end. "
-    "Time of day and the company listed here are live at that open. "
+    "Time of day is live at that open. Who is present is the cast in <active_entities>. "
     "When the action has already reached a different authored establishment, "
-        "the beat is that place. Open with the place tag, then write that place."
+    "the beat is that place. Open with the place tag, then write that place."
 )
 
 
@@ -849,7 +870,46 @@ def _time_line(context: dict) -> str:
     band = str(get_fuzzy_time_string(minutes) or "").strip()
     if not band:
         return ""
-    return f"Time: {band}."
+    return (
+        f"Time: {band}. This beat stays in that light. "
+        "This beat does not pass hours."
+    )
+
+
+def _other_authored_place_in_line(ctx: dict, held_name: str) -> str:
+    """A catalog place the player line names that is not the place still open."""
+    from engine.location import authored_place_named_against, location_index_from_context
+
+    line = str(ctx.get("_turn_user_input") or ctx.get("user_input") or "")
+    return authored_place_named_against(line, held_name, location_index_from_context(ctx))
+
+
+def _workers_at_the_named_place(ctx: dict) -> list[str]:
+    from engine.presence.occupancy import line_destination_workers
+
+    return [name for _key, name in line_destination_workers(ctx)]
+
+
+def _worker_sentence(names: list[str], place: str) -> str:
+    shown = [str(name).strip() for name in names if str(name).strip()]
+    if not shown or not place:
+        return ""
+    if len(shown) == 1:
+        who = shown[0]
+        verb = "works"
+        held_out = "This beat does not bring that person in."
+    elif len(shown) == 2:
+        who = f"{shown[0]} and {shown[1]}"
+        verb = "work"
+        held_out = "This beat does not bring them in."
+    else:
+        who = ", ".join(shown[:-1]) + f", and {shown[-1]}"
+        verb = "work"
+        held_out = "This beat does not bring them in."
+    return (
+        f"{who} {verb} at {place} and {'is' if len(shown) == 1 else 'are'} not in this scene. "
+        f"{held_out}"
+    )
 
 
 def build_now_read(
@@ -862,22 +922,41 @@ def build_now_read(
 ) -> str:
     """One now-read from live place, clock, weather, bags, and statuses.
 
-    Character cards keep voice and personality. This block is the only bag and
-    status channel, including social and romance turns.
+    Character cards keep voice and personality, and they are who is present.
+    This block names a person only to attach a bag or a status. It is the only
+    bag and status channel, including social and romance turns.
     """
     ctx = context or {}
     lines: list[str] = [_RECORD_WINS_LINE]
     from engine.location.narrator_scene import NARRATOR_PLACE_COMMITTED_LAST_BEAT
 
-    if ctx.get(NARRATOR_PLACE_COMMITTED_LAST_BEAT) is False:
-        held = ctx.get("scene")
-        if isinstance(held, dict):
-            held = held.get("name") or held.get("label") or held.get("id")
-        held_name = str(held or "").strip() or "the place below"
+    held = ctx.get("scene")
+    if isinstance(held, dict):
+        held = held.get("name") or held.get("label") or held.get("id")
+    held_name = str(held or "").strip() or "the place below"
+    named = _other_authored_place_in_line(ctx, str(held or "").strip())
+    uncommitted = ctx.get(NARRATOR_PLACE_COMMITTED_LAST_BEAT) is False
+    if named and uncommitted:
+        lines.append(
+            f"The previous beat did not move the place. It is still {held_name}. "
+            f"The line names {named}. Those words did not move the place. "
+            f"Open with the place tag for {named}, or this beat is written at {held_name}."
+        )
+    elif named:
+        lines.append(
+            f"The place is still {held_name}. The line names {named}. "
+            "Those words did not move the place. "
+            f"Open with the place tag for {named}, or this beat is written at {held_name}."
+        )
+    elif uncommitted:
         lines.append(
             f"The previous beat did not move the place. It is still {held_name}. "
             "A different establishment has to open with its place tag, or this beat is written here."
         )
+    if named:
+        worker_line = _worker_sentence(_workers_at_the_named_place(ctx), named)
+        if worker_line:
+            lines.append(worker_line)
     place = str(place_text or "").strip()
     if place:
         lines.append(place)
@@ -940,7 +1019,8 @@ def build_now_read(
         status = _status_phrase(character)
         if status:
             bits.append(f"status {status}")
-        here.append(f"- {name}" + (f" — {'; '.join(bits)}" if bits else ""))
+        if bits:
+            here.append(f"- {name} — {'; '.join(bits)}")
     if here:
         lines.append("Here:")
         lines.extend(here)

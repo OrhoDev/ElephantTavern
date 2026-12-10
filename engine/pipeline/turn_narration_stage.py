@@ -155,12 +155,21 @@ class NarrationStages:
         tc = self.tc
         text = self._harvest_social_take(str(raw or "").strip())
         from engine.narration_panels.ledger_tail import peel_ledger_tail
+        from engine.narration_panels.tagged_prose import drop_later_conflicting_scene_tag
 
+        text, later_scene = drop_later_conflicting_scene_tag(
+            text, context=tc.context
+        )
+        if later_scene:
+            tc.diagnostics["later_scene_tag_dropped"] = list(later_scene)
+        # Scene commit reads this, not the raw reply. A later conflicting
+        # place tag is already gone, and so is a place tag inside a social take.
+        tc.context["_narrator_scene_source"] = text
         text, ledger = peel_ledger_tail(text, roster=tc.context.get("characters"))
         tc.context["_narrator_ledger"] = ledger
         if not text:
             return
-        active_roster = tc.context.get("characters") or []
+        active_roster = list(tc.context.get("characters") or [])
         # Older beats used [[Name]] lines; rewrite them to the live wire shape first.
         if text_has_speaker_lines(text):
             text = speaker_lines_to_tagged_prose(text, active_roster)
@@ -277,7 +286,8 @@ class NarrationStages:
         """Speech was checked before the company commit. Check it again after.
 
         A tag for someone the commit removed does not stay in this beat.
-        A sentence that only mentions them does.
+        An untagged sentence that stages someone who is not on the roster
+        does not either. Speech about them stays.
         """
         from engine.narration_panels.tagged_prose import narration_for_final_roster
 
@@ -288,7 +298,9 @@ class NarrationStages:
             source = str(tc.diagnostics.get("tagged_narration_canonical") or "").strip()
         if not source:
             return
-        text, segments, warnings = narration_for_final_roster(source, roster)
+        text, segments, warnings = narration_for_final_roster(
+            source, roster, context=tc.context
+        )
         if not warnings:
             return
         tc.narration_segments = segments
@@ -349,11 +361,21 @@ class NarrationStages:
             )
             tc.final_output = format_narration_document_as_legacy_text(doc)
 
+    def _scene_raw_for_commit(self) -> str:
+        """Place tags from the beat the player will keep, not the raw reply."""
+        tc = self.tc
+        scene_raw = tc.context.get("_narrator_scene_source") if isinstance(tc.context, dict) else None
+        if not isinstance(scene_raw, str):
+            return str(tc.response or "")
+        return scene_raw
+
     def _clear_narration_attempt_state(self) -> None:
         tc = self.tc
         tc.narration_document = None
         tc.narration_segments = None
         tc.diagnostics.pop("narration_structured", None)
+        if isinstance(tc.context, dict):
+            tc.context.pop("_narrator_scene_source", None)
 
     def _apply_narration_extract_from_response(self) -> dict:
         """Set ``tc.final_output`` from response / structured document; return parse diag."""
@@ -416,18 +438,38 @@ class NarrationStages:
         return False
 
     def _adopt_prose_display_fallback(self) -> bool:
-        """Show the reply as narration when speaker rows cannot be kept."""
+        """Show the stripped beat as narration when speaker rows cannot be kept."""
         from engine.narration_panels.tagged_prose_repair import (
             flatten_tagged_prose_for_display,
         )
 
         tc = self.tc
+        # Scene commit already kept this beat. The raw reply still has a
+        # conflicting tail that the player must not see.
+        source = ""
+        if isinstance(tc.context, dict):
+            held = tc.context.get("_narrator_scene_source")
+            if isinstance(held, str) and held.strip():
+                source = held
+        if not source:
+            source = str(tc.response or "")
         plain = flatten_tagged_prose_for_display(
-            str(tc.response or ""),
+            source,
             tc.context.get("characters") or [],
         )
         if len(plain) < 20:
             return False
+        # Structured adoption already peeled a ledger. The player is about to
+        # see unstructured prose, so that take's rows must not commit.
+        if isinstance(tc.context, dict):
+            tc.context["_narrator_ledger"] = {
+                "closed": False,
+                "force_callback": False,
+                "explicit_none": False,
+                "rows": [],
+                "rejected_form": 0,
+            }
+            tc.diagnostics["ledger_display_rollback"] = "prose_fallback"
         tc.narration_document = None
         tc.narration_segments = [{"type": "narration", "text": plain}]
         tc.final_output = plain
@@ -589,7 +631,6 @@ class NarrationStages:
                 _assign_max = None
         nar_max_i = resolve_narrator_max_tokens(tc.context, assignment_max=_assign_max)
         top_p_f = float(inf.get("top_p")) if inf.get("top_p") is not None else None
-        model_s = str(inf.get("model")).strip() if inf.get("model") else None
         _primary_prov = ""
         _primary_model = ""
         if _nar_chain is not None:
@@ -632,8 +673,8 @@ class NarrationStages:
                 top_p_val = top_p_f
             if top_p_val is not None:
                 kw["top_p"] = top_p_val
-            if model_s:
-                kw["model"] = model_s
+            # Narrator uses its routing assignment. inference.model is one shared
+            # field and must not replace the narrator model (or intent's).
             if api_key_ov:
                 kw["api_key"] = api_key_ov
             if te.get("enable_prefix_cache") is not None:
@@ -777,10 +818,11 @@ class NarrationStages:
 
         from engine.location.narrator_scene import resolve_and_apply_narrator_scene
 
+        scene_raw = self._scene_raw_for_commit()
         resolve_and_apply_narrator_scene(
             tc.context,
             narration_document=tc.narration_document,
-            raw_response=str(tc.response or ""),
+            raw_response=scene_raw,
             turn_events=tc.turn_events,
             diagnostics=tc.diagnostics,
         )

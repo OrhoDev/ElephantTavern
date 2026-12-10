@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+import copy
+import logging
+from typing import Any, Dict, List, Optional, Tuple
 
+logger = logging.getLogger(__name__)
+
+from engine.presence.config import encounters_enabled
 from engine.presence.occupancy import (
+    _LAST_SEEN_KEY,
     _SITE_LOCAL_INJECT_KEYS,
     _narrator_company_keys,
     drop_old_site_occupants,
@@ -46,22 +52,85 @@ def run_named_cast_attach(
     )
 
 
+_CAST_ATTACH_KEYS = (
+    "characters",
+    "_turn_allowed_spawns",
+    "_turn_witnesses",
+    "carried_sheets",
+)
+
+
+def _cast_attach_snapshot(context: Dict[str, Any]) -> Dict[str, Tuple[bool, Any]]:
+    snap: Dict[str, Tuple[bool, Any]] = {}
+    for key in _CAST_ATTACH_KEYS:
+        if key in context:
+            snap[key] = (True, copy.deepcopy(context.get(key)))
+        else:
+            snap[key] = (False, None)
+    return snap
+
+
+def _restore_cast_attach_snapshot(
+    context: Dict[str, Any],
+    snap: Dict[str, Tuple[bool, Any]],
+) -> None:
+    for key, (present, value) in snap.items():
+        if present:
+            context[key] = value
+        else:
+            context.pop(key, None)
+
+
+def _run_named_cast_attach(context: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach named cast. On failure the roster is the one from before the call."""
+    snap = _cast_attach_snapshot(context)
+    try:
+        return run_named_cast_attach(context)
+    except Exception:
+        _restore_cast_attach_snapshot(context, snap)
+        logger.exception("named cast attach failed; roster restored")
+        raise
+
+
 def flush_pending_named_cast_attach(
     context: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Apply a deferred named-on-place attach after ESE cast sync finishes."""
     if not isinstance(context, dict):
         return None
-    if not context.pop(_PENDING_NAMED_CAST_ON_PLACE, None):
+    if not context.get(_PENDING_NAMED_CAST_ON_PLACE):
         return None
-    try:
-        attached = run_named_cast_attach(context)
-    except Exception:
-        return None
+    attached = _run_named_cast_attach(context)
+    context.pop(_PENDING_NAMED_CAST_ON_PLACE, None)
     if attached.get("spawned") or attached.get("dropped") or attached.get("already"):
         context["_named_cast_attach"] = attached
         return attached
     return attached
+
+
+def _clear_stamp_after_commit_departure(
+    context: Dict[str, Any],
+    previous: str,
+    new_label: str,
+) -> None:
+    """Drop the last-seen stamp when this commit already departed that site.
+
+    An omitted ``<present>`` or an explicit company list removes old locals and
+    does not schedule the destination. Leaving ``_encounter_last_location`` on
+    the site just left makes the next occupancy pass depart the same transition
+    again, before ``encounter_blocker``. A same-site room move keeps the stamp.
+    A site change that has not dropped yet is untouched, so that pass still
+    drops once.
+    """
+    prev = str(previous or "").strip()
+    current = str(new_label or "").strip()
+    if not prev or not current or not encounters_enabled(context):
+        return
+    from engine.location import location_index_from_context, same_site
+
+    if same_site(prev, current, location_index_from_context(context)):
+        return
+    context.pop(_LAST_SEEN_KEY, None)
 
 
 def after_scene_commit(
@@ -80,17 +149,24 @@ def after_scene_commit(
     too — otherwise a just-spawned destination arrival is dropped as a
     left-behind ``spawn`` from the old site.
 
-    A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps only that
-    list, including an occupancy local of the site being left, and does not
-    reattach player-line names or inject a destination local the list left off.
+    A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps that
+    list. A session companion already with the player stays on it unless this
+    line leaves them. An occupancy or spawn local of the site being left is taken off it
+    unless the player brought them on this line or on an earlier beat that did
+    not change the site, and the commit does not reattach
+    player-line names or inject a destination local the list left off.
     A narrator move that omitted ``<present>`` sets ``NARRATOR_OMITTED_PRESENT``:
     session companions travel, and a name that appeared only in the player line
     is not attached. Someone already on the roster who speaks after the place
-    tag is kept. That speech does not summon a person who was off the roster,
-    and an explicit ``<present>`` list ignores it. The destination local is
-    not injected on that beat, and the site is not stamped seen. The next
-    turn's occupancy check runs before the prompt, so ``<now>`` can list them
-    before the model writes.
+    tag is kept, except an occupancy or spawn local of the site being left
+    unless the player brought them on this line or that held bring. That speech does not summon a person
+    who was off the roster, and an explicit ``<present>`` list ignores it. The
+    destination local is
+    not injected on that beat. An explicit company list is the same: the
+    paragraph already named who came, so the workplace local is not added
+    into it, and the site is not stamped seen. The next turn's occupancy
+    check runs before the prompt, adds the people who work there, and the
+    arrival note is in that prompt before the model writes.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
@@ -137,15 +213,19 @@ def after_scene_commit(
         for n in (out.get("departed") or []) + (out.get("cast_left_behind") or [])
         if str(n or "").strip()
     }
-    # The paragraph is already written. Adding the workplace local now puts
-    # them in the roster for a beat that did not include them, and stamping
-    # the site would block the next check from introducing them first.
-    if src == "narrator" and omitted_present:
+    # The paragraph is already written from a cast that did not include the
+    # workplace local. Adding them now would put the roster ahead of that
+    # paragraph, and stamping the site would block the next check from
+    # introducing them before the model writes.
+    new_label = str(context.get("scene") or "").strip()
+    if src == "narrator" and (omitted_present or narrator_keep is not None):
         outcome = {
             "applied": False,
-            "reason": "present_omitted",
-            "location": str(context.get("scene") or "").strip(),
+            "reason": "present_omitted" if omitted_present else "company_written",
+            "location": new_label,
         }
+        if prev:
+            _clear_stamp_after_commit_departure(context, prev, new_label)
     else:
         try:
             outcome = try_schedule_encounter(
@@ -163,14 +243,18 @@ def after_scene_commit(
         context[_PENDING_NAMED_CAST_ON_PLACE] = True
         out["named_cast_deferred"] = True
     elif narrator_keep is None and not omitted_present:
-        try:
-            attached = run_named_cast_attach(context)
-            if (
-                attached.get("spawned")
-                or attached.get("dropped")
-                or attached.get("already")
-            ):
-                out["named_cast"] = attached
-        except Exception:
-            pass
+        attached = _run_named_cast_attach(context)
+        if (
+            attached.get("spawned")
+            or attached.get("dropped")
+            or attached.get("already")
+        ):
+            out["named_cast"] = attached
+    new_label = str(context.get("scene") or "").strip()
+    if prev and new_label:
+        from engine.location import location_index_from_context, same_site
+        from engine.presence.occupancy import clear_pending_brought
+
+        if not same_site(prev, new_label, location_index_from_context(context)):
+            clear_pending_brought(context)
     return out

@@ -171,9 +171,15 @@ def _authored_catalog_names(context: Optional[dict]) -> List[str]:
 
 
 def _mentioned_authored_name(label: str, names: List[str]) -> str:
-    low = str(label or "").casefold()
+    """Catalog name in ``label`` as whole words. ``Hall`` is not ``hallway``."""
+    text = str(label or "")
+    if not text.strip():
+        return ""
     for name in names:
-        if name.casefold() in low:
+        token = str(name or "").strip()
+        if not token:
+            continue
+        if re.search(rf"(?i)(?<!\w){re.escape(token)}(?!\w)", text):
             return name
     return ""
 
@@ -380,7 +386,9 @@ def commit_scene_move(
     the session player's ``location.current`` and marks
     ``_explicit_location_move_turn``. Soft HUD/encounter commits may omit those so
     the analyst still owns durable ``location.current``. Returns move info or None
-    when the scene already matches. Does not interpret travel verbs.
+    when the scene already matches, or when that player stamp cannot be written.
+    A failed stamp leaves the scene label on the previous place and does not
+    publish ``scene_move``. Does not interpret travel verbs.
     Occupancy (drop/inject) is always ``after_scene_commit`` from callers —
     not from this function.
 
@@ -398,6 +406,17 @@ def commit_scene_move(
     previous = str(context.get("scene") or "").strip()
     if previous and loose_location_key(previous) == loose_location_key(label):
         return None
+    # Publish the destination only after the player stamp sticks. A failed
+    # write restores the previous inline location and raises; catching that
+    # without rolling the label back would leave the scene on the new place
+    # while both stamp copies stay on the old one.
+    if stamp_player:
+        try:
+            from engine.presence.travel import stamp_player_on_scene_commit
+
+            stamp_player_on_scene_commit(context, label)
+        except Exception:
+            return None
     context["scene"] = label
     # Any real scene writer drops stale SITE MOVE hammers (slash / god / soft
     # commit / narrator) so the next beat cannot force a prior soft cue.
@@ -405,13 +424,6 @@ def commit_scene_move(
     context.pop("_pending_site_cue", None)
     context.pop("_vague_site_move_cued", None)
     context.pop("_exterior_leave_cued", None)
-    if stamp_player:
-        try:
-            from engine.presence.travel import stamp_player_on_scene_commit
-
-            stamp_player_on_scene_commit(context, label)
-        except Exception:
-            pass
     try:
         from engine.context.session_persist import seed_session_roster_locations
 

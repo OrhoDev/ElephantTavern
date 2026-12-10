@@ -146,38 +146,89 @@ def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
     return "".join(out), closed
 
 
+_TAG_CLOSE_RE = re.compile(r"&?</\s*([^<>]*?)\s*>", re.IGNORECASE)
+
+
+def _closed_roster_spans(raw: str, roster: List[dict]) -> List[Tuple[int, int, str, str]]:
+    """Closed roster tags before the next open tag.
+
+    A bare ``</>`` or ``</Name>`` for this open tag ends the span. A close
+    named for someone else does not, and the search keeps going until the
+    matching close or the next open tag.
+    """
+    names = _roster_tag_aliases(roster)
+    open_re = _build_tag_open_re(names)
+    if not open_re:
+        return []
+    spans: List[Tuple[int, int, str, str]] = []
+    pos = 0
+    while pos < len(raw):
+        opened = open_re.search(raw, pos)
+        if not opened:
+            break
+        label = opened.group(1)
+        canon = resolve_roster_speaker(label, roster, fuzzy=True) or label
+        open_end = opened.end()
+        nxt = open_re.search(raw, open_end)
+        limit = nxt.start() if nxt else len(raw)
+        close = None
+        for candidate in _TAG_CLOSE_RE.finditer(raw, open_end, limit):
+            close_name = str(candidate.group(1) or "").strip()
+            if not close_name or close_name.lower() in {label.lower(), canon.lower()}:
+                close = candidate
+                break
+        if close is None:
+            pos = open_end
+            continue
+        spans.append((opened.start(), close.end(), canon, raw[open_end : close.start()]))
+        pos = close.end()
+    return spans
+
+
 def _merge_adjacent_same_speaker_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
-    """Collapse ``<Name>a</Name><Name>b</Name>`` into one tag (canonical / history shape)."""
+    """Collapse two tags for one speaker when only whitespace sits between them.
+
+    A later ``</>`` is not this speaker's close. A different speaker's tag
+    between two of the same person stays its own tag.
+    """
     raw = str(text or "")
     if not raw:
         return raw, 0
+    spans = _closed_roster_spans(raw, roster)
+    if len(spans) < 2:
+        return raw, 0
+    groups: List[List[int]] = []
     merged = 0
-    names = _roster_tag_aliases(roster)
-    changed = True
-    while changed:
-        changed = False
-        for name in names:
-            canon = resolve_roster_speaker(name, roster, fuzzy=True) or name
-            esc = re.escape(name)
-            close = rf"(?:</\s*>|</\s*{esc}\s*>)"
-            pat = re.compile(
-                rf"<\s*{esc}\s*>(.*?){close}\s*<\s*{esc}\s*>(.*?){close}",
-                re.IGNORECASE | re.DOTALL,
-            )
-            m = pat.search(raw)
-            if not m:
-                continue
-            inner1, inner2 = m.group(1).strip(), m.group(2).strip()
-            if inner1 and inner2:
-                combined = f"{inner1} {inner2}"
-            else:
-                combined = inner1 or inner2
-            repl = f"<{canon}>{combined}</>"
-            raw = raw[: m.start()] + repl + raw[m.end() :]
+    index = 0
+    while index < len(spans):
+        group = [index]
+        while index + 1 < len(spans):
+            left = spans[group[-1]]
+            right = spans[index + 1]
+            gap = raw[left[1] : right[0]]
+            if left[2].lower() != right[2].lower() or gap.strip():
+                break
+            group.append(index + 1)
+            index += 1
             merged += 1
-            changed = True
-            break
-    return raw, merged
+        groups.append(group)
+        index += 1
+    if not merged:
+        return raw, 0
+    out: List[str] = []
+    cursor = 0
+    for group in groups:
+        first = spans[group[0]]
+        last = spans[group[-1]]
+        out.append(raw[cursor : first[0]])
+        if len(group) == 1:
+            out.append(raw[first[0] : last[1]])
+        else:
+            parts = [spans[item][3].strip() for item in group if spans[item][3].strip()]
+            out.append(f"<{first[2]}>{' '.join(parts)}</>")
+        cursor = last[1]
+    out.append(raw[cursor:])
+    return "".join(out), merged
 
 
 def _tail_looks_like_staging(tail: str) -> bool:

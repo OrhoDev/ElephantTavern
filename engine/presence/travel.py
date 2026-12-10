@@ -34,8 +34,10 @@ def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
 
     loc = player.get("location")
     if isinstance(loc, dict):
+        inline_undo = ("dict", loc, "current" in loc, loc.get("current"))
         loc["current"] = scene
     else:
+        inline_undo = ("replace", "location" in player, player.get("location"))
         player["location"] = {"current": scene}
 
     try:
@@ -46,7 +48,10 @@ def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
             world_id_from_context,
         )
 
-        wid = world_id_from_context(context)
+        try:
+            wid = world_id_from_context(context)
+        except ValueError:
+            return
         eid = get_entity_id_by_name(player_name, world_id=wid)
         if not eid:
             return
@@ -61,7 +66,23 @@ def stamp_player_on_scene_commit(context: Dict[str, Any], scene: str) -> None:
             turn_number=int(context.get("turn_count") or 0),
         )
     except Exception:
-        pass
+        _undo_player_location_stamp(player, inline_undo)
+        raise
+
+
+def _undo_player_location_stamp(player: Dict[str, Any], inline_undo: tuple) -> None:
+    kind = inline_undo[0]
+    if kind == "dict":
+        loc, had_current, previous_current = inline_undo[1], inline_undo[2], inline_undo[3]
+        if had_current:
+            loc["current"] = previous_current
+        else:
+            loc.pop("current", None)
+        return
+    if inline_undo[1]:
+        player["location"] = inline_undo[2]
+    else:
+        player.pop("location", None)
 
 
 def append_occupancy_turn_events(

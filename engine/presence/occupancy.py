@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import logging
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger(__name__)
 
 from engine.location import (
     belongs_at_site,
@@ -36,6 +40,9 @@ ENCOUNTER_COOLDOWN_TURNS = DEFAULT_COOLDOWN_TURNS
 _LOCATION_STATE_KEY = "_encounter_state"
 _LAST_SEEN_KEY = "_encounter_last_location"
 _SITE_LOCAL_INJECT_KEYS = "_site_local_inject_keys"
+# Display names the player asked to bring on a beat that did not change site.
+# Held until the next committed site change. A leave-behind line removes a name.
+PENDING_BROUGHT = "_pending_brought_names"
 
 
 def current_location_label(context: Dict[str, Any]) -> str:
@@ -81,6 +88,42 @@ def _is_available(record: Dict[str, Any]) -> bool:
     if record.get("dead") or record.get("is_dead"):
         return False
     return True
+
+
+def line_destination_workers(context: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """People who work at the site this line names and are not in the scene yet.
+
+    ``(roster_key, display_name)``. Empty when the line names no other authored
+    site, or encounters are off. They are not on the roster until a place tag
+    commits that site.
+    """
+    if not isinstance(context, dict) or not encounters_enabled(context):
+        return []
+    from engine.location.tree import authored_place_named_against
+
+    held = current_location_label(context)
+    index = _location_index(context)
+    line = str(context.get("_turn_user_input") or context.get("user_input") or "")
+    named = authored_place_named_against(line, held, index)
+    if not named:
+        return []
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) or {}
+    if not isinstance(roster, dict):
+        return []
+    found: List[Tuple[str, str]] = []
+    for key, record in roster.items():
+        if not isinstance(record, dict) or not _is_available(record):
+            continue
+        if is_entity_in_active_scene(key, context):
+            continue
+        if not _authored_belongs_at_site(record, named, index):
+            continue
+        display = str(record.get("name") or key).strip()
+        if display:
+            found.append((str(key), display))
+    found.sort(key=lambda pair: pair[1].lower())
+    return found
 
 
 def list_eligible_occupants(
@@ -243,30 +286,87 @@ def _restore_leaver_location(context: Dict[str, Any], name: str, whereabouts: st
     shown = str(name or "").strip()
     if not label or not shown:
         return
-    try:
-        from engine.memory_store import (
-            ensure_memory_event_id,
-            get_entity_id_by_name,
-            set_attribute,
-            world_id_from_context,
-        )
+    from engine.memory_store import (
+        ensure_memory_event_id,
+        get_entity_id_by_name,
+        set_attribute,
+        world_id_from_context,
+    )
 
+    try:
         wid = world_id_from_context(context)
-        eid = get_entity_id_by_name(shown, world_id=wid)
-        if not eid:
-            return
-        sid = ensure_memory_event_id(context)
-        set_attribute(
-            eid,
-            "location.current",
-            label,
-            "text",
-            source="occupancy",
-            session_id=sid,
-            turn_number=int(context.get("turn_count") or 0),
-        )
+    except ValueError:
+        return
+    eid = get_entity_id_by_name(shown, world_id=wid)
+    if not eid:
+        return
+    sid = ensure_memory_event_id(context)
+    set_attribute(
+        eid,
+        "location.current",
+        label,
+        "text",
+        source="occupancy",
+        session_id=sid,
+        turn_number=int(context.get("turn_count") or 0),
+    )
+
+
+def _roster_removal_snapshot(context: Dict[str, Any]) -> Dict[str, Any]:
+    from engine.presence.carried import CARRIED_SHEETS_KEY
+
+    carried = context.get(CARRIED_SHEETS_KEY)
+    return {
+        "characters": copy.deepcopy(context.get("characters")),
+        "had_characters": "characters" in context,
+        "carried": copy.deepcopy(carried) if isinstance(carried, dict) else None,
+        "had_carried": CARRIED_SHEETS_KEY in context,
+    }
+
+
+def _restore_roster_removal_snapshot(context: Dict[str, Any], snap: Dict[str, Any]) -> None:
+    from engine.presence.carried import CARRIED_SHEETS_KEY
+
+    if snap.get("had_characters"):
+        context["characters"] = snap.get("characters")
+    else:
+        context.pop("characters", None)
+    if snap.get("had_carried"):
+        context[CARRIED_SHEETS_KEY] = snap.get("carried")
+    else:
+        context.pop(CARRIED_SHEETS_KEY, None)
+
+
+def _remove_with_recorded_location(
+    context: Dict[str, Any],
+    key: str,
+    name: str,
+    restore_label: str,
+) -> Optional[str]:
+    """Take someone off the scene only when their off-scene location is recorded.
+
+    A failed location write puts the roster back. The previous cast stays.
+    """
+    label = str(restore_label or "").strip()
+    snap = _roster_removal_snapshot(context) if label else None
+    ok, shown = remove_entity_from_active_scene(key or name, context)
+    if not ok:
+        return None
+    shown_name = str(shown or name)
+    if not label:
+        return shown_name
+    try:
+        _restore_leaver_location(context, shown_name, label)
     except Exception:
-        pass
+        if snap is not None:
+            _restore_roster_removal_snapshot(context, snap)
+        logger.exception(
+            "left %s in the scene because %s could not be recorded",
+            shown_name,
+            label,
+        )
+        return None
+    return shown_name
 
 
 def drop_old_site_occupants(
@@ -333,18 +433,71 @@ def drop_old_site_occupants(
         if not injected and raw_origin != "occupancy":
             continue
         restore_label = _authored_whereabouts(record) if record else ""
-        ok, shown = remove_entity_from_active_scene(key or name, context)
-        if not ok:
+        shown_name = _remove_with_recorded_location(
+            context, key or name, name, restore_label
+        )
+        if not shown_name:
             continue
-        departed.append(str(shown or name))
-        if restore_label:
-            _restore_leaver_location(context, str(shown or name), restore_label)
+        departed.append(shown_name)
     return departed
 
 
 _CO_TRAVEL_RE = re.compile(
     r"(?ix)\b(?:with|and)\s+([A-Za-z][\w\s'.\-]{0,40}?)(?:\s*,|\s+and\s+|\s+to\b|\s+head\b|\s+go\b|\W*$)"
 )
+
+# "with Name" is a companion only when a motion verb governs that "with":
+# "head out with", "leave with", "walk to the chapel with", "come with Name".
+# A later predicate ("and talk with", "agree with") is not part of the
+# motion phrase. An instrument ("with Name's knife") is not a person.
+# "take along" is named without "with".
+_TRAVEL_WITH_STOP = (
+    r"and|but|then|or|while|because|"
+    r"agree|agrees|agreeing|disagree|disagrees|disagreeing|"
+    r"talk|talks|talking|speak|speaks|speaking|"
+    r"chat|chats|chatting|argue|argues|arguing|"
+    r"discuss|discusses|discussing|"
+    r"deal|deals|dealing|meet|meets|meeting|"
+    r"sit|sits|sitting|stay|stays|staying|"
+    r"stand|stands|standing|help|helps|helping|"
+    r"fight|fights|fighting|cut|cuts|cutting|"
+    r"share|shares|sharing|work|works|working"
+)
+_TRAVEL_PLACE_WORD = (
+    rf"(?!(?:{_TRAVEL_WITH_STOP})\b)[A-Za-z][\w'-]*"
+)
+_TRAVEL_WITH_PREFIX = (
+    r"\b(?:come|comes|coming|"
+    r"head|heads|heading|"
+    r"leave|leaves|leaving|"
+    r"walk|walks|walking|"
+    r"go|goes|going|"
+    r"travel|travels|traveling|travelling|"
+    r"depart|departs|departing|"
+    r"ride|rides|riding|"
+    r"run|runs|running|"
+    r"follow|follows|following|"
+    r"escort|escorts|escorting|"
+    r"accompany|accompanies|accompanying|"
+    r"lead|leads|leading|"
+    r"return|returns|returning|"
+    r"move|moves|moving|"
+    r"march|marches|marching|"
+    r"take|takes|taking)\b"
+    r"(?:\s+(?:out|off|along|back|away|over|down|up))?"
+    r"(?:\s+(?:to|toward|towards|into|onto|from|through|past|across|over|for)"
+    rf"\s+(?:(?:the|a|an)\s+)?{_TRAVEL_PLACE_WORD}"
+    rf"(?:\s+{_TRAVEL_PLACE_WORD}){{0,5}})?"
+    r"\s*,?\s+with\s+"
+)
+_TRAVEL_WITH_AT_END_RE = re.compile(_TRAVEL_WITH_PREFIX + r"\Z", re.IGNORECASE)
+
+
+def _with_span_is_travel(blob: str, name_start: int) -> bool:
+    """True when ``blob[:name_start]`` ends in a motion verb's ``with``."""
+    if name_start <= 0 or name_start > len(blob):
+        return False
+    return _TRAVEL_WITH_AT_END_RE.search(blob[:name_start]) is not None
 
 
 def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str]:
@@ -362,32 +515,191 @@ def _travel_companion_names(user_input: str, context: Dict[str, Any]) -> set[str
     }
     found: set[str] = set()
     for m in _CO_TRAVEL_RE.finditer(blob):
+        if blob[m.start() : m.start() + 4].lower().startswith("with"):
+            if not _with_span_is_travel(blob, m.start(1)):
+                continue
         fragment = str(m.group(1) or "").strip().lower()
         for name in roster:
             if name in fragment or fragment in name:
                 found.add(name)
-    for name in roster:
-        esc = re.escape(name)
+
+    def _line_brings(token: str) -> bool:
+        esc = re.escape(token)
         if re.search(rf"(?ix)\b{esc}\s+and\s+i\b", blob):
-            found.add(name)
+            return True
         if re.search(rf"(?ix)\bi\s+and\s+{esc}\b", blob):
-            found.add(name)
+            return True
         if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc}\b", blob):
+            return True
+        if re.search(rf"(?ix)\btake(?:s|ing)?\s+{esc}\s+along\b", blob):
+            return True
+        if re.search(rf"(?ix)\btake(?:s|ing)?\s+along\s+{esc}\b(?!['’])", blob):
+            return True
+        if re.search(
+            rf"(?i){_TRAVEL_WITH_PREFIX}{esc}\b(?!['’])",
+            blob,
+        ):
+            return True
+        # "Kesh, come with us" addresses the last word of a longer display name.
+        if re.search(rf"(?ix)\b{esc}\s*,?\s+come\s+with\b", blob):
+            return True
+        return False
+
+    for name in roster:
+        tokens = [name]
+        parts = [part for part in name.split() if part]
+        if parts and parts[0].lower() != name:
+            tokens.append(parts[0].lower())
+        if parts and parts[-1].lower() not in {name, parts[0].lower()}:
+            tokens.append(parts[-1].lower())
+        if any(_line_brings(token) for token in tokens):
             found.add(name)
-        if re.search(rf"(?ix)\bwith\s+{esc}\b", blob):
-            found.add(name)
-        first = name.split()[0] if name else ""
-        if first and first != name:
-            esc_first = re.escape(first)
-            if re.search(rf"(?ix)\b{esc_first}\s+and\s+i\b", blob):
-                found.add(name)
-            if re.search(rf"(?ix)\bi\s+and\s+{esc_first}\b", blob):
-                found.add(name)
-            if re.search(rf"(?ix)\bbring(?:s|ing)?\s+{esc_first}\b", blob):
-                found.add(name)
-            if re.search(rf"(?ix)\bwith\s+{esc_first}\b", blob):
-                found.add(name)
     return found
+
+
+def pending_brought_names(context: Dict[str, Any]) -> set[str]:
+    """Lowercase display names still waiting from a bring that has not traveled."""
+    if not isinstance(context, dict):
+        return set()
+    raw = context.get(PENDING_BROUGHT)
+    if not isinstance(raw, list):
+        return set()
+    return {str(name).strip().lower() for name in raw if str(name).strip()}
+
+
+def names_brought_for_travel(context: Dict[str, Any], user_input: str = "") -> set[str]:
+    """Who the player asked to bring on this line, plus a bring still waiting.
+
+    A line that leaves someone behind removes that name from both.
+    """
+    if not isinstance(context, dict):
+        return set()
+    ui = str(
+        user_input or context.get("_turn_user_input") or context.get("user_input") or ""
+    )
+    brought = set(_travel_companion_names(ui, context))
+    brought |= pending_brought_names(context)
+    brought -= _left_behind_names(ui, context)
+    return brought
+
+
+def remember_pending_brought(context: Dict[str, Any]) -> None:
+    """Hold a bring across beats that did not change the site."""
+    if not isinstance(context, dict):
+        return
+    ui = str(context.get("_turn_user_input") or context.get("user_input") or "")
+    pending = pending_brought_names(context)
+    pending -= _left_behind_names(ui, context)
+    pending |= _travel_companion_names(ui, context)
+    pending -= _left_behind_names(ui, context)
+    if pending:
+        context[PENDING_BROUGHT] = sorted(pending)
+    else:
+        context.pop(PENDING_BROUGHT, None)
+
+
+def clear_pending_brought(context: Dict[str, Any]) -> None:
+    """A committed site change spends the held bring."""
+    if isinstance(context, dict):
+        context.pop(PENDING_BROUGHT, None)
+
+
+def without_unasked_departed_locals(
+    context: Dict[str, Any],
+    names: List[str],
+) -> List[str]:
+    """Drop occupancy and spawn locals of the open site unless the player brought them.
+
+    A bring from an earlier beat that did not change the site still counts.
+    Session companions stay on the list. Someone who is not already in the scene
+    stays on the list for the present check to accept or refuse.
+    """
+    if not isinstance(context, dict):
+        return [str(n).strip() for n in (names or []) if str(n or "").strip()]
+    ui = str(context.get("_turn_user_input") or context.get("user_input") or "")
+    brought = names_brought_for_travel(context, ui)
+    site = str(context.get("scene") or "").strip()
+    from engine.context import get_active_character
+
+    kept: List[str] = []
+    for raw in names or []:
+        name = " ".join(str(raw or "").split())
+        if not name or name.lower() == "none":
+            continue
+        row = get_active_character(context, name)
+        if not isinstance(row, dict):
+            key = resolve_world_entity_key(name, context)
+            if key:
+                row = get_active_character(context, key)
+        if not isinstance(row, dict):
+            kept.append(name)
+            continue
+        shown = str(row.get("name") or name).strip()
+        if shown.lower() in brought:
+            kept.append(name)
+            continue
+        key = str(
+            row.get("character_id") or row.get("char_key") or ""
+        ).strip()
+        world_key = resolve_world_entity_key(key or shown, context) or key
+        origin = _presence_origin(
+            row,
+            site=site,
+            context=context,
+            world_key=world_key,
+        )
+        if origin in ("occupancy", "spawn"):
+            continue
+        kept.append(name)
+    return kept
+
+
+def with_session_companions_already_walking(
+    context: Dict[str, Any],
+    names: List[str],
+) -> List[str]:
+    """Keep session companions already here on an explicit move list.
+
+    The list still does not add an unasked local, and it does not add someone
+    who was not already in the scene. A line that leaves a companion behind
+    takes that name off the list.
+    """
+    if not isinstance(context, dict):
+        return [str(n).strip() for n in (names or []) if str(n or "").strip()]
+    ui = str(context.get("_turn_user_input") or context.get("user_input") or "")
+    left = _left_behind_names(ui, context)
+    from engine.context import is_session_player
+
+    kept: List[str] = []
+    seen: set[str] = set()
+    for raw in names or []:
+        name = " ".join(str(raw or "").split())
+        if not name or name.lower() == "none" or name.lower() in left:
+            continue
+        if name.lower() in seen:
+            continue
+        kept.append(name)
+        seen.add(name.lower())
+    site = str(context.get("scene") or "").strip()
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict) or is_session_player(row, context):
+            continue
+        shown = str(row.get("name") or "").strip()
+        if not shown or shown.lower() in seen or shown.lower() in left:
+            continue
+        key = str(row.get("character_id") or row.get("char_key") or "").strip()
+        world_key = resolve_world_entity_key(key or shown, context) or key
+        origin = _presence_origin(
+            row,
+            site=site,
+            context=context,
+            world_key=world_key,
+        )
+        if origin != "session":
+            continue
+        kept.append(shown)
+        seen.add(shown.lower())
+    return kept
 
 
 def _world_record_for_row(
@@ -463,9 +775,11 @@ def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
     found: set[str] = set()
     for name in roster:
         tokens = [name]
-        first = name.split()[0] if name else ""
-        if first and first.lower() != name.lower():
-            tokens.append(first)
+        parts = [part for part in name.split() if part]
+        if parts and parts[0].lower() != name.lower():
+            tokens.append(parts[0])
+        if parts and parts[-1].lower() not in {name.lower(), parts[0].lower()}:
+            tokens.append(parts[-1])
         for token in tokens:
             esc = re.escape(token)
             if re.search(rf"(?ix)\b(?:leave|leaving|left)(?:\s+behind)?\s+{esc}\b", blob):
@@ -473,6 +787,8 @@ def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
             elif re.search(rf"(?ix)\bwithout\s+{esc}\b", blob):
                 found.add(name.lower())
             elif re.search(rf"(?ix)\b{esc}\s+stays?\b", blob):
+                found.add(name.lower())
+            elif re.search(rf"(?ix)\b{esc}\s*,?\s+hold\s+the\s+room\b", blob):
                 found.add(name.lower())
     return found
 
@@ -508,6 +824,31 @@ def _locations_elsewhere(
     return out
 
 
+def _undo_companion_stamp(
+    row: Dict[str, Any],
+    inline_undo: tuple,
+    origin_undo: Optional[tuple],
+) -> None:
+    kind = inline_undo[0]
+    if kind == "dict":
+        _loc, had_current, previous_current = inline_undo[1], inline_undo[2], inline_undo[3]
+        if had_current:
+            _loc["current"] = previous_current
+        else:
+            _loc.pop("current", None)
+    elif inline_undo[1]:
+        row["location"] = inline_undo[2]
+    else:
+        row.pop("location", None)
+    if origin_undo is None:
+        return
+    had_origin, previous_origin = origin_undo
+    if had_origin:
+        row["_presence_origin"] = previous_origin
+    else:
+        row.pop("_presence_origin", None)
+
+
 def _stamp_companion_location(
     context: Dict[str, Any],
     row: Dict[str, Any],
@@ -518,13 +859,23 @@ def _stamp_companion_location(
     shown = str(row.get("name") or "").strip()
     loc = row.get("location")
     if isinstance(loc, dict):
+        inline_undo = ("dict", loc, "current" in loc, loc.get("current"))
         loc["current"] = label
     else:
+        inline_undo = ("replace", "location" in row, row.get("location"))
         row["location"] = {"current": label}
+    origin_undo = None
     if promote_session:
+        origin_undo = ("_presence_origin" in row, row.get("_presence_origin"))
         row["_presence_origin"] = "session"
-    if shown:
+    if not shown:
+        return
+    try:
         _restore_leaver_location(context, shown, label)
+    except Exception:
+        _undo_companion_stamp(row, inline_undo, origin_undo)
+        logger.exception("companion location stamp failed for %s", shown)
+        return
 
 
 def _roster_npc_candidates(context: Dict[str, Any]) -> List[tuple[str, str]]:
@@ -555,7 +906,7 @@ def build_travel_keep_names(
     user_input: str = "",
 ) -> set[str]:
     """Lowercase display names that stay on the cast after a macro site change."""
-    keep = set(_travel_companion_names(user_input, context))
+    keep = names_brought_for_travel(context, user_input)
     index = _location_index(context)
     dest = str(new_label or "").strip()
     from engine.context import get_active_character, is_session_player
@@ -709,12 +1060,10 @@ def sync_cast_on_player_site_change(
                 previous,
                 index,
             )
-        ok, shown = remove_entity_from_active_scene(key or name, context)
-        if not ok:
+        shown_name = _remove_with_recorded_location(context, key or name, name, restore)
+        if not shown_name:
             continue
-        shown_name = str(shown or name)
         removed.append(shown_name)
-        _restore_leaver_location(context, shown_name, restore)
     return removed
 
 

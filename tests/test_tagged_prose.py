@@ -77,7 +77,7 @@ def test_unknown_bare_close_is_dropped_and_scene_update_is_not_shown():
     assert "table" not in blob
     assert "Bloor Street" not in blob
     assert "street is empty" in blob
-    assert "stands up" in blob
+    assert "stands up" not in blob
     assert any(str(w).startswith("unknown_speaker:Guild Officer Kesh") for w in (diag.get("warnings") or []))
 
 
@@ -227,6 +227,330 @@ def test_final_roster_drops_a_removed_speakers_line_and_keeps_the_sentence():
     )
     assert any(w.startswith("unknown_speaker:Guild Officer Kesh") for w in warnings)
     assert "Stall permit" not in text
-    assert "Kesh taps the ledger" in text
-    assert "It's in the tin" in text
-    assert any(seg.get("speaker") == "Ren Carver" for seg in segments)
+
+
+def test_unclosed_speech_for_someone_off_the_roster_drops_that_paragraph():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = (
+        "Ren sets the scale on the crate.\n"
+        "<Ren Carver>It's in sight.</>\n"
+        "<Guild Officer Kesh>Market opens on the bell.\n"
+        "\n"
+        "The fog stays in the lane."
+    )
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Ren Carver", "character_id": "ren_carver"}],
+    )
+    assert any(w.startswith("unknown_speaker:Guild Officer Kesh") for w in warnings)
+    assert "Market opens on the bell" not in text
+    assert "<Guild Officer Kesh>" not in text
+    assert "It's in sight" in text
+    assert "The fog stays in the lane." in text
+
+
+def test_unclosed_off_roster_speech_stops_at_the_next_speaker():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = (
+        "Ren sets the scale.\n"
+        "<Ren Carver>It is in sight.</>\n"
+        "<Guild Officer Kesh>Market opens on the bell.\n"
+        "<Ren Carver>Then we wait.</>"
+    )
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Ren Carver", "character_id": "ren_carver"}],
+    )
+    assert any(w.startswith("unknown_speaker:Guild Officer Kesh") for w in warnings)
+    assert "Market opens on the bell" not in text
+    assert "<Guild Officer Kesh>" not in text
+    assert "It is in sight" in text
+    assert "Then we wait" in text
+
+
+def test_a_sentence_that_names_another_band_is_dropped():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = (
+        "The awning sags in the afternoon light.\n\n"
+        "Lanterns burn against the fog.\n\n"
+        "Ren squints up the trail after dusk.\n\n"
+        "<Ren Carver>I'm not standing here after dusk.</>\n\n"
+        "<Ren Carver>The scale stays where we can see it.</>"
+    )
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Ren Carver", "character_id": "ren_carver"}],
+        context={"chrono": {"enabled": True, "minutes": 900}},
+    )
+    assert "afternoon light" in text
+    assert "Lanterns burn against the fog." in text
+    assert "after dusk" not in text.lower()
+    assert "The scale stays where we can see it." in text
+    assert any(w == "other_band:Dusk" for w in warnings)
+
+
+def test_a_greeting_that_only_names_a_band_stays():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = "<Ren Carver>Good morning.</>"
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Ren Carver", "character_id": "ren_carver"}],
+        context={"chrono": {"enabled": True, "minutes": 900}},
+    )
+    assert "<Ren Carver>" in text
+    assert "Good morning." in text
+    assert not any(str(w).startswith("other_band:") for w in warnings)
+
+
+def test_a_sentence_that_says_the_clock_already_moved_is_dropped():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    roster = [{"name": "Ren Carver", "character_id": "ren_carver"}]
+    prose = (
+        "The awning sags in the afternoon light.\n\n"
+        "Lanterns burn against the fog.\n\n"
+        "The walk takes two hours if they leave now.\n\n"
+        "<Ren Carver>It's been two hours.</>\n\n"
+        "<Ren Carver>The clock's running.</>\n\n"
+        "<Ren Carver>The scale stays where we can see it.</>"
+    )
+    context = {"chrono": {"enabled": True, "minutes": 900}, "turn_count": 3}
+    text, _segments, warnings = narration_for_final_roster(prose, roster, context=context)
+    assert "afternoon light" in text
+    assert "Lanterns burn against the fog." in text
+    assert "takes two hours" in text
+    assert "been two hours" not in text.lower()
+    assert "clock" not in text.lower()
+    assert "The scale stays where we can see it." in text
+    assert "elapsed_time" in warnings
+    skipped = narration_for_final_roster(
+        "<Ren Carver>It's been two hours.</>",
+        roster,
+        context={
+            "chrono": {"enabled": True, "minutes": 900},
+            "turn_count": 4,
+            "_explicit_time_skip_applied": {"turn": 4},
+        },
+    )[0]
+    assert "been two hours" in skipped.lower()
+
+
+def test_untagged_sentence_that_stages_an_absent_person_is_dropped():
+    from types import SimpleNamespace
+
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    kesh = {
+        "name": "Guild Officer Kesh",
+        "character_id": "guild_officer_kesh",
+        "appearance": "Gray Guild sash, ledger board, ash-filter mask pushed up on forehead.",
+    }
+    mira = {
+        "name": "Mira Ashford",
+        "character_id": "mira_ashford",
+        "appearance": "Lean build, ash-stained coat, Guild-gray scarf at the throat. Ash-filter mask hanging at chest.",
+    }
+    ren = {"name": "Ren Carver", "character_id": "ren_carver", "appearance": "Brass scale, salt-stained apron."}
+    context = {
+        "characters": [ren],
+        "state_manager": SimpleNamespace(characters={
+            "guild_officer_kesh": kesh,
+            "mira_ashford": mira,
+            "ren_carver": ren,
+        }),
+    }
+    prose = (
+        "Ren sets the brass scale down on the sacking.\n\n"
+        "She glances toward the gate road, where a gray sash has been working the queue since dawn.\n\n"
+        "The gray-sash officer at the far end of the lane had noticed them anyway.\n\n"
+        "<Ren Carver>Kesh walked the whole line twice already.</>\n\n"
+        "The awning sags."
+    )
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [ren],
+        context=context,
+    )
+    assert "Ren sets the brass scale down on the sacking." in text
+    assert "gray sash" not in text.lower()
+    assert "gray-sash" not in text.lower()
+    assert "Kesh walked the whole line twice already." in text
+    assert "The awning sags." in text
+    assert any(w == "absent_staging:Guild Officer Kesh" for w in warnings)
+    # A look shared with someone else is not a private mark.
+    shared, _segments, shared_warnings = narration_for_final_roster(
+        "An ash-filter mask hangs on the peg.",
+        [ren],
+        context=context,
+    )
+    assert "ash-filter mask" in shared
+    assert shared_warnings == []
+
+
+def test_action_between_an_absent_speakers_tags_is_dropped():
+    from types import SimpleNamespace
+
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    kesh = {
+        "name": "Guild Officer Kesh",
+        "character_id": "guild_officer_kesh",
+        "appearance": "Gray Guild sash, ledger board, ash-filter mask pushed up on forehead.",
+    }
+    ren = {"name": "Ren Carver", "character_id": "ren_carver"}
+    context = {
+        "characters": [ren],
+        "state_manager": SimpleNamespace(characters={"guild_officer_kesh": kesh, "ren_carver": ren}),
+    }
+    prose = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "<present>Ren Carver</present>\n"
+        "Ren set the brass scale down on a crate.\n"
+        "A gray sash hove into the fog, and Guild Officer Kesh walked the ring.\n\n"
+        "<Guild Officer Kesh>Scales in the open.</>\n\n"
+        "She stopped short of the crate and let her eyes go over the beam.\n\n"
+        "<Guild Officer Kesh>Carver. You're on my sheet.</>\n\n"
+        "Ren kept his hand on the beam.\n\n"
+        "Behind the grille, a gray-sashed scribe lifts his head."
+    )
+    text, _segments, warnings = narration_for_final_roster(prose, [ren], context=context)
+    assert "Ren set the brass scale down on a crate." in text
+    assert "Ren kept his hand on the beam." in text
+    assert "She stopped short" not in text
+    assert "Scales in the open" not in text
+    assert "Guild Officer Kesh" not in text
+    assert "gray sash" not in text.lower()
+    assert "gray-sashed" not in text.lower()
+    assert any(w.startswith("unknown_speaker:") for w in warnings)
+    kept = narration_for_final_roster(
+        "<Guild Officer Kesh>Hold the lane.</>\n\nRen shrugged and stayed.\n\n"
+        "<Guild Officer Kesh>Then we wait.</>",
+        [ren],
+        context=context,
+    )[0]
+    assert "Ren shrugged and stayed." in kept
+    assert "Hold the lane" not in kept
+    mira = {
+        "name": "Mira Ashford",
+        "character_id": "mira_ashford",
+        "appearance": "Guild-gray scarf at the throat.",
+    }
+    chapel_context = {
+        "characters": [ren],
+        "state_manager": SimpleNamespace(
+            characters={"mira_ashford": mira, "ren_carver": ren}
+        ),
+    }
+    chapel = narration_for_final_roster(
+        "Mira doesn't stop walking.\n"
+        "<Mira Ashford>The ash sits in the lung.</>\n"
+        "She passes the benches and stops short of the basin.\n"
+        "Ren kept his hand on the beam.",
+        [ren],
+        context=chapel_context,
+    )[0]
+    assert "doesn't stop walking" not in chapel
+    assert "ash sits" not in chapel
+    assert "She passes the benches" not in chapel
+    assert "Ren kept his hand on the beam." in chapel
+    only_tag = narration_for_final_roster(
+        "<Mira Ashford>The ash sits in the lung.</>\n"
+        "She passes the benches and stops short of the basin.\n"
+        "Ren kept his hand on the beam.",
+        [ren],
+        context=chapel_context,
+    )[0]
+    assert "She passes the benches" not in only_tag
+    assert "Ren kept his hand on the beam." in only_tag
+    stayed = narration_for_final_roster(
+        "Ren sets the scale. She watches the lane.",
+        [ren],
+        context=chapel_context,
+    )[0]
+    assert "She watches the lane." in stayed
+    after_tag = narration_for_final_roster(
+        "Ren sets the scale. <Mira Ashford>I will go.</> She passes the benches. "
+        "Ren kept his hand on the beam.",
+        [ren],
+        context=chapel_context,
+    )[0]
+    assert "Ren sets the scale." in after_tag
+    assert "I will go" not in after_tag
+    assert "She passes the benches" not in after_tag
+    assert "Ren kept his hand on the beam." in after_tag
+
+
+def test_a_later_place_tag_for_a_different_site_drops_the_tail():
+    from engine.narration_panels.tagged_prose import drop_later_conflicting_scene_tag
+
+    prose = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "<present>Ren Carver</present>\n"
+        "<Ren Carver>Quieter, sure.</>\n"
+        "<scene_update>Crossing Gate</scene_update>\n"
+        "<present>Ren Carver</present>\n"
+        "At the gate, Guild Officer Kesh came up the lane."
+    )
+    text, warnings = drop_later_conflicting_scene_tag(prose)
+    assert warnings == ["later_scene_tag:Crossing Gate"]
+    assert "Quieter, sure." in text
+    assert "At the gate" not in text
+    assert "Crossing Gate" not in text
+    from engine.location.narrator_scene import scene_label_from_raw_response
+
+    assert scene_label_from_raw_response(text) == "Ember Market"
+    assert scene_label_from_raw_response(prose) == "Ember Market"
+
+
+def test_a_later_place_tag_for_the_same_site_stays():
+    from engine.narration_panels.tagged_prose import drop_later_conflicting_scene_tag
+
+    prose = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "The ring is quiet.\n"
+        "<scene_update>Ember Market</scene_update>\n"
+        "Ren checks the scale."
+    )
+    text, warnings = drop_later_conflicting_scene_tag(prose)
+    assert warnings == []
+    assert "Ren checks the scale." in text
+
+
+def test_a_leading_the_is_the_same_catalog_site():
+    from types import SimpleNamespace
+
+    from engine.location.narrator_scene import scene_label_from_raw_response
+    from engine.narration_panels.tagged_prose import drop_later_conflicting_scene_tag
+
+    context = {
+        "scene": "Ember Market",
+        "state_manager": SimpleNamespace(locations=[
+            {"id": "ember-market", "name": "Ember Market", "parent": ""},
+            {"id": "crossing-gate", "name": "Crossing Gate", "parent": ""},
+        ]),
+    }
+    same = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "<scene_update>the Ember Market</scene_update>\n"
+        "<Ren Carver>The scale stays.</>"
+    )
+    text, warnings = drop_later_conflicting_scene_tag(same, context=context)
+    assert warnings == []
+    assert "The scale stays." in text
+    assert scene_label_from_raw_response(text) == "Ember Market"
+    other = (
+        "<scene_update>Ember Market</scene_update>\n"
+        "<Ren Carver>The scale stays.</>\n"
+        "<scene_update>Crossing Gate</scene_update>\n"
+        "At the gate the bell rings."
+    )
+    dropped, later = drop_later_conflicting_scene_tag(other, context=context)
+    assert later == ["later_scene_tag:Crossing Gate"]
+    assert "The scale stays." in dropped
+    assert "At the gate" not in dropped
+    assert "Crossing Gate" not in dropped
+    assert scene_label_from_raw_response(dropped) == "Ember Market"

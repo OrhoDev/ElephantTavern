@@ -73,34 +73,277 @@ def _build_tag_open_re(names: Sequence[str]) -> Optional[re.Pattern[str]]:
     )
 
 
+_SCENE_TAG_RE = re.compile(
+    r"<\s*scene_update\b[^>]*>([^<]*?)(?:</\s*scene_update\s*>|&?</\s*>)",
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _catalog_site_label(label: str, context: Optional[dict]) -> str:
+    """Fold a place tag the way scene commit does, before sites are compared.
+
+    ``the Ember Market`` is Ember Market when that catalog name exists.
+    A label the catalog does not know stays itself.
+    """
+    raw = " ".join(str(label or "").split())
+    if not raw:
+        return ""
+    from engine.location.travel import authored_or_current_for_minor
+
+    folded = authored_or_current_for_minor(
+        raw, context if isinstance(context, dict) else None
+    )
+    return " ".join(str(folded or raw).split())
+
+
+def drop_later_conflicting_scene_tag(
+    prose: str,
+    *,
+    context: Optional[dict] = None,
+) -> Tuple[str, List[str]]:
+    """Drop from a later place tag that names a different site.
+
+    The first ``<scene_update>`` is the place. A later tag for another site,
+    and the prose after it, do not stay in the beat. A leading ``the`` on a
+    catalog name is the same site.
+    """
+    text = str(prose or "")
+    matches = list(_SCENE_TAG_RE.finditer(text))
+    if len(matches) < 2:
+        return text, []
+    first = " ".join(str(matches[0].group(1) or "").split())
+    if not first or first.lower() == "none":
+        return text, []
+    from engine.location import location_index_from_context, same_site
+
+    index = location_index_from_context(context if isinstance(context, dict) else None)
+    first_site = _catalog_site_label(first, context)
+    for later in matches[1:]:
+        label = " ".join(str(later.group(1) or "").split())
+        if not label or label.lower() == "none":
+            continue
+        if same_site(first_site, _catalog_site_label(label, context), index):
+            continue
+        kept = text[: later.start()].rstrip()
+        return kept, [f"later_scene_tag:{label}"]
+    return text, []
+
+
+def _same_absent_speaker(left: str, right: str) -> bool:
+    """Two off-roster tag labels for one person, full name or a shorter form."""
+    a = " ".join(str(left or "").casefold().split())
+    b = " ".join(str(right or "").casefold().split())
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    aw, bw = set(a.split()), set(b.split())
+    return bool(aw and bw and (aw <= bw or bw <= aw))
+
+
+def _sentence_names_roster(sentence: str, roster: Sequence[dict]) -> bool:
+    folded = re.sub(r"\s+", " ", str(sentence or "").casefold())
+    for row in roster or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        if re.search(
+            rf"(?<![a-z0-9]){re.escape(name.casefold())}(?![a-z0-9])",
+            folded,
+        ):
+            return True
+        parts = [
+            part for part in name.split()
+            if len(part) >= 3 and part.casefold() not in _NAME_TITLE
+        ]
+        for part in parts:
+            token = part.casefold()
+            if re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", folded):
+                return True
+    return False
+
+
+_PRONOUN_CONTINUATION_RE = re.compile(r"(?i)^\s*(?:she|he|they)\b")
+
+
+def _pronoun_continuation(sentence: str) -> bool:
+    return bool(_PRONOUN_CONTINUATION_RE.match(str(sentence or "")))
+
+
+def _strip_leading_pronoun_continuations(
+    text: str,
+    roster: Sequence[dict],
+    warnings: List[str],
+    label: str,
+) -> str:
+    """Drop she/he/they sentences that open the text and name nobody on the roster."""
+    raw = str(text or "")
+    if not raw.strip():
+        return raw
+    start = re.search(r"\S", raw)
+    if not start:
+        return raw
+    head = raw[: start.start()]
+    body = raw[start.start() :]
+    tag_at = body.find("<")
+    prose = body if tag_at < 0 else body[:tag_at]
+    tail = "" if tag_at < 0 else body[tag_at:]
+    sentences = re.findall(r"[^.!?]+(?:[.!?]+|$)", prose)
+    kept_from = 0
+    dropped = False
+    for index, sentence in enumerate(sentences):
+        if not sentence.strip():
+            continue
+        if _pronoun_continuation(sentence) and not _sentence_names_roster(sentence, roster):
+            warnings.append(f"absent_staging:{label}" if label else "absent_staging")
+            dropped = True
+            kept_from = index + 1
+            continue
+        break
+    if not dropped:
+        return raw
+    rest = " ".join(sentence.strip() for sentence in sentences[kept_from:] if sentence.strip())
+    if rest and tail:
+        return f"{head}{rest}\n\n{tail}"
+    return head + rest + tail
+
+
+def _roster_sentences(text: str, roster: Sequence[dict]) -> str:
+    """Sentences in a gap that name someone still on the roster."""
+    kept: List[str] = []
+    for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", text):
+        if sentence.strip() and _sentence_names_roster(sentence, roster):
+            kept.append(sentence.strip())
+    return " ".join(kept)
+
+
 def drop_unknown_speaker_spans(
     prose: str,
     active_roster: Optional[Sequence[dict]] = None,
 ) -> Tuple[str, List[str]]:
     """Remove closed tags whose name is not on the roster.
 
-    Reserved engine tags stay. Untagged prose that merely names someone stays.
-    The warning list uses ``unknown_speaker:<label>``.
+    Reserved engine tags stay. Narration between two tags for that same
+    absent person drops with them. A sentence in that gap that names someone
+    still on the roster stays. A she/he/they sentence that follows the dropped
+    tag, and names nobody still on the roster, drops with it. The warning
+    list uses ``unknown_speaker:<label>``.
     """
     raw = str(prose or "")
     if not raw:
         return raw, []
     roster = list(active_roster or [])
     warnings: List[str] = []
+    matches = list(_CLOSED_SPEAKER_TAG_RE.finditer(raw))
+    pieces: List[str] = []
+    pos = 0
+    index = 0
+    pending_pronoun = False
+    pending_label = ""
 
-    def _replace(match: re.Match[str]) -> str:
+    def _consume_narration(chunk: str) -> str:
+        nonlocal pending_pronoun, pending_label
+        if not pending_pronoun:
+            return chunk
+        if not str(chunk or "").strip():
+            return chunk
+        # The she/he/they sentence continues the speaker just removed, even
+        # when narration before that tag already ended on a period.
+        cleaned = _strip_leading_pronoun_continuations(
+            chunk, roster, warnings, pending_label
+        )
+        pending_pronoun = False
+        pending_label = ""
+        return cleaned
+
+    while index < len(matches):
+        match = matches[index]
         label = str(match.group(1) or "").strip()
-        if not label or label.lower() in _RESERVED_TAG_NAMES:
-            return match.group(0)
-        if resolve_roster_speaker(label, roster, fuzzy=True):
-            return match.group(0)
+        pieces.append(_consume_narration(raw[pos : match.start()]))
+        reserved = bool(label) and label.lower() in _RESERVED_TAG_NAMES
+        on_roster = bool(label) and bool(resolve_roster_speaker(label, roster, fuzzy=True))
+        if not label or reserved or on_roster:
+            pieces.append(match.group(0))
+            pending_pronoun = False
+            pending_label = ""
+            pos = match.end()
+            index += 1
+            continue
         warnings.append(f"unknown_speaker:{label}")
-        return ""
-
-    cleaned = _CLOSED_SPEAKER_TAG_RE.sub(_replace, raw)
+        pending_pronoun = True
+        pending_label = label
+        end = match.end()
+        while index + 1 < len(matches):
+            nxt = matches[index + 1]
+            gap = raw[end : nxt.start()]
+            if re.search(r"<\s*[^/\s]", gap):
+                break
+            nxt_label = str(nxt.group(1) or "").strip()
+            nxt_reserved = bool(nxt_label) and nxt_label.lower() in _RESERVED_TAG_NAMES
+            nxt_on = bool(nxt_label) and bool(
+                resolve_roster_speaker(nxt_label, roster, fuzzy=True)
+            )
+            if nxt_reserved or nxt_on or not _same_absent_speaker(label, nxt_label):
+                break
+            kept = _roster_sentences(gap, roster)
+            if kept:
+                pieces.append("\n\n" + kept + "\n\n")
+            warnings.append(f"unknown_speaker:{nxt_label}")
+            end = nxt.end()
+            index += 1
+        pos = end
+        index += 1
+    pieces.append(_consume_narration(raw[pos:]))
+    cleaned = "".join(pieces)
+    cleaned, unclosed = _drop_unclosed_unknown_speakers(cleaned, roster)
+    warnings.extend(unclosed)
     cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     return cleaned, warnings
+
+
+def _drop_unclosed_unknown_speakers(
+    prose: str,
+    roster: Sequence[dict],
+) -> Tuple[str, List[str]]:
+    """Drop an unclosed speech tag for someone who is not on the roster.
+
+    Those words run until the next speaker tag or the next blank line,
+    whichever comes first. The following roster line stays. A tag for
+    someone still on the roster stays, closed or not.
+    """
+    raw = str(prose or "")
+    warnings: List[str] = []
+    open_re = re.compile(r"<\s*([^<>/][^<>]{0,80}?)\s*>")
+    pieces: List[str] = []
+    pos = 0
+    while pos < len(raw):
+        match = open_re.search(raw, pos)
+        if not match:
+            pieces.append(raw[pos:])
+            break
+        label = str(match.group(1) or "").strip()
+        pieces.append(raw[pos : match.start()])
+        reserved = label.lower() in _RESERVED_TAG_NAMES
+        on_roster = bool(resolve_roster_speaker(label, roster, fuzzy=True))
+        close = speaker_close_re(label).search(raw, match.end()) if label else None
+        nxt = open_re.search(raw, match.end())
+        if close and nxt and close.start() > nxt.start():
+            close = None
+        if reserved or on_roster or close:
+            pieces.append(raw[match.start() : match.end()])
+            pos = match.end()
+            continue
+        warnings.append(f"unknown_speaker:{label}")
+        tail = raw[match.end() :]
+        blank = re.search(r"\n\s*\n", tail)
+        blank_at = blank.start() if blank else None
+        next_at = (nxt.start() - match.end()) if nxt else None
+        stops = [point for point in (blank_at, next_at) if point is not None]
+        pos = match.end() + min(stops) if stops else len(raw)
+    return "".join(pieces), warnings
 
 
 def roster_speakers_after_scene_update(
@@ -135,29 +378,409 @@ def roster_speakers_after_scene_update(
     return names
 
 
+# Appearance clauses stop at a function word. A two-word look that is only
+# these generics ("lean build") is not someone.
+_APPEARANCE_CUT = {
+    "a", "an", "the", "on", "at", "of", "up", "from", "with", "in", "over",
+    "under", "and", "or", "pushed", "hanging", "hangs", "to", "for", "her",
+    "his", "their",
+}
+_APPEARANCE_GENERIC = {
+    "lean", "build", "short", "dark", "hair", "hands", "coat", "tall", "thin",
+    "old", "young", "long", "small", "large",
+}
+_NAME_TITLE = {"guild", "officer", "sir", "lady", "lord", "captain", "sergeant"}
+_PROTECTED_BLOCK_RE = re.compile(
+    r"<\s*(?:scene_update|present|ledger)\b[^>]*>.*?<\s*/\s*(?:scene_update|present|ledger)\s*>"
+    r"|<\s*(?!/?(?:scene_update|present|ledger|narration)\b)([^<>/][^<>]{0,80}?)\s*>.*?&?</\s*(?:\1)?\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _known_people(context: Optional[dict]) -> List[dict]:
+    if not isinstance(context, dict):
+        return []
+    people: List[dict] = []
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) or {}
+    if isinstance(roster, dict):
+        for row in roster.values():
+            if isinstance(row, dict) and str(row.get("name") or "").strip():
+                people.append(row)
+    seen = {str(row.get("name") or "").strip().casefold() for row in people}
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name and name.casefold() not in seen:
+            people.append(row)
+            seen.add(name.casefold())
+    return people
+
+
+def _appearance_phrases(row: dict) -> List[str]:
+    text = str(row.get("appearance") or "")
+    found: List[str] = []
+    for clause in re.split(r"[.,;]", text):
+        words: List[str] = []
+        for raw in re.split(r"\s+", clause.strip()):
+            word = raw.strip(".").casefold()
+            if not word:
+                continue
+            if word in _APPEARANCE_CUT:
+                break
+            words.append(word)
+            if len(words) == 3:
+                break
+        if len(words) < 2 or all(word in _APPEARANCE_GENERIC for word in words):
+            continue
+        phrase = " ".join(word.replace("-", " ") for word in words)
+        phrase = re.sub(r"\s+", " ", phrase).strip()
+        if phrase:
+            found.append(phrase)
+        if len(words) == 3 and not all(word in _APPEARANCE_GENERIC for word in (words[0], words[2])):
+            short = " ".join(word.replace("-", " ") for word in (words[0], words[2]))
+            short = re.sub(r"\s+", " ", short).strip()
+            if short and short not in found:
+                found.append(short)
+    return found
+
+
+def _absent_staging_needles(
+    context: Optional[dict],
+    active_roster: Optional[Sequence[dict]],
+) -> Tuple[List[Tuple[str, str]], List[Tuple[str, str]]]:
+    """Name phrases and unique looks for people who are not on the roster."""
+    people = _known_people(context)
+    if not people:
+        return [], []
+    present = {
+        str(row.get("name") or "").strip().casefold()
+        for row in (active_roster or [])
+        if isinstance(row, dict) and str(row.get("name") or "").strip()
+    }
+    token_owners: dict[str, set[str]] = {}
+    for row in people:
+        name = str(row.get("name") or "").strip()
+        for part in name.split():
+            token_owners.setdefault(part.casefold(), set()).add(name.casefold())
+    names: List[Tuple[str, str]] = []
+    look_owners: dict[str, set[str]] = {}
+    for row in people:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        for phrase in _appearance_phrases(row):
+            look_owners.setdefault(phrase, set()).add(name)
+        if name.casefold() in present:
+            continue
+        names.append((name.casefold(), name))
+        for part in name.split():
+            key = part.casefold()
+            if key in _NAME_TITLE or len(key) < 3:
+                continue
+            if token_owners.get(key) == {name.casefold()}:
+                names.append((key, name))
+    looks = [
+        (phrase, next(iter(owners)))
+        for phrase, owners in look_owners.items()
+        if len(owners) == 1 and next(iter(owners)).casefold() not in present
+    ]
+    names.sort(key=lambda item: len(item[0]), reverse=True)
+    looks.sort(key=lambda item: len(item[0]), reverse=True)
+    return names, looks
+
+
+def _sentence_stages_absent(
+    sentence: str,
+    names: Sequence[Tuple[str, str]],
+    looks: Sequence[Tuple[str, str]],
+) -> str:
+    folded = re.sub(r"\s+", " ", sentence.casefold().replace("-", " "))
+    for phrase, who in names:
+        needle = re.sub(r"\s+", " ", phrase.replace("-", " "))
+        if re.search(rf"(?<![a-z0-9]){re.escape(needle)}(?![a-z0-9])", folded):
+            return who
+    for phrase, who in looks:
+        needle = re.sub(r"\s+", " ", phrase.replace("-", " "))
+        words = needle.split()
+        if not words:
+            continue
+        last = re.escape(words[-1]) + r"(?:ed|es|ing)?"
+        body = " ".join([re.escape(word) for word in words[:-1]] + [last])
+        if re.search(rf"(?<![a-z0-9]){body}(?![a-z0-9])", folded):
+            return who
+    return ""
+
+
+def drop_absent_staging_sentences(
+    prose: str,
+    context: Optional[dict] = None,
+    active_roster: Optional[Sequence[dict]] = None,
+) -> Tuple[str, List[str]]:
+    """Drop an untagged sentence that puts an absent person in the scene.
+
+    Speech, place tags, and the ledger stay, including talk about someone who
+    is elsewhere. A sentence stays when it does not name them and does not use
+    a look that belongs only to them. A she/he/they sentence that follows a
+    dropped sentence, and names nobody still on the roster, drops with it.
+    """
+    raw = str(prose or "")
+    names, looks = _absent_staging_needles(context, active_roster)
+    if not raw or (not names and not looks):
+        return raw, []
+    warnings: List[str] = []
+    roster = list(active_roster or [])
+    pieces: List[str] = []
+    pos = 0
+    for block in _PROTECTED_BLOCK_RE.finditer(raw):
+        pieces.append(
+            _narration_without_absent_staging(
+                raw[pos : block.start()], names, looks, warnings, roster
+            )
+        )
+        pieces.append(block.group(0))
+        pos = block.end()
+    pieces.append(
+        _narration_without_absent_staging(raw[pos:], names, looks, warnings, roster)
+    )
+    cleaned = "".join(pieces)
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned, warnings
+
+
+def _narration_without_absent_staging(
+    narration: str,
+    names: Sequence[Tuple[str, str]],
+    looks: Sequence[Tuple[str, str]],
+    warnings: List[str],
+    roster: Sequence[dict],
+) -> str:
+    if not narration.strip():
+        return narration
+    paragraphs = re.split(r"(\n\s*\n)", narration)
+    out: List[str] = []
+    dropping = False
+    last_who = ""
+    for part in paragraphs:
+        if re.fullmatch(r"\n\s*\n", part):
+            out.append(part)
+            continue
+        kept: List[str] = []
+        for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", part):
+            if not sentence.strip():
+                continue
+            who = _sentence_stages_absent(sentence, names, looks)
+            if who:
+                warnings.append(f"absent_staging:{who}")
+                dropping = True
+                last_who = who
+                continue
+            if (
+                dropping
+                and _pronoun_continuation(sentence)
+                and not _sentence_names_roster(sentence, roster)
+            ):
+                warnings.append(f"absent_staging:{last_who}" if last_who else "absent_staging")
+                continue
+            dropping = False
+            kept.append(sentence.strip())
+        out.append(" ".join(kept))
+    return "".join(out)
+
+
 def narration_for_final_roster(
     prose: str,
     active_roster: Optional[Sequence[dict]] = None,
+    context: Optional[dict] = None,
 ) -> Tuple[str, List[dict], List[str]]:
-    """Drop speech tags for people who are not on the roster. Prose stays.
+    """Drop speech and untagged staging for people who are not on the roster.
 
-    Returns the text, rebuilt segments, and ``unknown_speaker`` warnings.
+    Returns the text, rebuilt segments, and warnings.
     An empty warning list means the text and the caller's segments are unchanged.
+    Speech about an absent person stays. A sentence that stages them does not.
     """
     cleaned, warnings = drop_unknown_speaker_spans(prose, active_roster)
+    staged, staged_warnings = drop_absent_staging_sentences(
+        cleaned, context, active_roster
+    )
+    warnings.extend(staged_warnings)
+    banded, band_warnings = drop_foreign_band_sentences(staged, context)
+    warnings.extend(band_warnings)
     if not warnings:
         return str(prose or ""), [], []
     segments, _diag = tagged_prose_to_segments(
-        cleaned,
+        banded,
         active_roster=list(active_roster or []),
     )
     if segments:
         return format_segments_as_tagged_text(segments), segments, warnings
-    return cleaned, [], warnings
+    return banded, [], warnings
 
 
+def _clock_band_label(context: Optional[dict]) -> str:
+    if not isinstance(context, dict):
+        return ""
+    chrono = context.get("chrono")
+    if not isinstance(chrono, dict):
+        return ""
+    try:
+        minutes = int(chrono.get("minutes", 0) or 0)
+    except (TypeError, ValueError):
+        return ""
+    from engine.chrono.bands import band_for_minutes
+
+    return band_for_minutes(minutes)
+
+
+_HOUR_COUNT = r"(?:an|a|one|two|three|four|five|six|seven|eight|nine|ten|several|\d+)"
+_ELAPSED_TIME_RE = re.compile(
+    r"(?i)"
+    rf"(?:\bit(?:['’]s|\s+is|\s+has)?\s+been\s+{_HOUR_COUNT}\s+hours?\b)"
+    rf"|(?:\b{_HOUR_COUNT}\s+hours?\s+(?:later|ago)\b)"
+    r"|(?:\bhours?\s+(?:have|has)\s+passed\b)"
+    r"|(?:\ban\s+hour\s+(?:has\s+)?passed\b)"
+    r"|(?:\b(?:the\s+)?clock(?:['’]s|\s+is)\s+running\b)"
+    r"|(?:\btime(?:['’]s|\s+is)\s+running\b)"
+)
+
+
+def _time_skip_applied_this_turn(context: Optional[dict]) -> bool:
+    if not isinstance(context, dict):
+        return False
+    marker = context.get("_explicit_time_skip_applied")
+    if not isinstance(marker, dict):
+        return False
+    try:
+        return int(marker.get("turn") or -1) == int(context.get("turn_count") or 0)
+    except (TypeError, ValueError):
+        return False
+
+
+def _sentence_claims_elapsed_time(sentence: str) -> bool:
+    return bool(_ELAPSED_TIME_RE.search(str(sentence or "")))
+
+
+# "Good morning" is a salutation. "after dusk" is a claim about the clock.
+_BAND_GREETING_RE = re.compile(
+    r"(?i)(?:^\s*|(?<=[,;:])\s*|\b(?:hey|hi|hello|well|oh|and|but)\s+)"
+    r"good\s+(?:morning|afternoon|evening|night)\b"
+)
+
+
+def _foreign_bands_asserted(sentence: str, current: str) -> List[str]:
+    """Bands the sentence claims. A greeting that only names a band does not."""
+    from engine.chrono.bands import foreign_bands_named_in_text
+
+    other = foreign_bands_named_in_text(sentence, current)
+    if not other:
+        return []
+    without_greeting = _BAND_GREETING_RE.sub(" ", sentence)
+    if without_greeting == sentence:
+        return other
+    return foreign_bands_named_in_text(without_greeting, current)
+
+
+def drop_foreign_band_sentences(
+    prose: str,
+    context: Optional[dict] = None,
+) -> Tuple[str, List[str]]:
+    """Drop a sentence that asserts a time of day other than the clock's band.
+
+    A greeting that only uses the band word stays. Place tags and the ledger
+    stay. A sentence that names the current band stays. A sentence that says
+    hours already passed, or that the clock is running, drops too, unless
+    this turn already applied a time skip. A travel estimate stays.
+    """
+    raw = str(prose or "")
+    current = _clock_band_label(context)
+    if not raw or not current:
+        return raw, []
+    drop_elapsed = not _time_skip_applied_this_turn(context)
+    warnings: List[str] = []
+    pieces: List[str] = []
+    pos = 0
+    for block in _PROTECTED_BLOCK_RE.finditer(raw):
+        pieces.append(
+            _narration_without_foreign_band(
+                raw[pos : block.start()], current, warnings, drop_elapsed
+            )
+        )
+        pieces.append(
+            _block_without_foreign_band(block.group(0), current, warnings, drop_elapsed)
+        )
+        pos = block.end()
+    pieces.append(
+        _narration_without_foreign_band(raw[pos:], current, warnings, drop_elapsed)
+    )
+    cleaned = "".join(pieces)
+    cleaned = re.sub(r"[ \t]+\n", "\n", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    return cleaned, warnings
+
+
+def _narration_without_foreign_band(
+    narration: str,
+    current: str,
+    warnings: List[str],
+    drop_elapsed: bool = True,
+) -> str:
+    if not narration.strip():
+        return narration
+
+    paragraphs = re.split(r"(\n\s*\n)", narration)
+    out: List[str] = []
+    for part in paragraphs:
+        if re.fullmatch(r"\n\s*\n", part):
+            out.append(part)
+            continue
+        kept: List[str] = []
+        for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", part):
+            if not sentence.strip():
+                continue
+            other = _foreign_bands_asserted(sentence, current)
+            if other:
+                warnings.append(f"other_band:{other[0]}")
+                continue
+            if drop_elapsed and _sentence_claims_elapsed_time(sentence):
+                warnings.append("elapsed_time")
+                continue
+            kept.append(sentence.strip())
+        out.append(" ".join(kept))
+    return "".join(out)
+
+
+def _block_without_foreign_band(
+    block: str,
+    current: str,
+    warnings: List[str],
+    drop_elapsed: bool = True,
+) -> str:
+    if re.match(
+        r"<\s*(?:scene_update|present|ledger|narration)\b",
+        block,
+        re.IGNORECASE,
+    ):
+        return block
+    match = re.match(
+        r"(<\s*[^<>/][^<>]{0,80}?\s*>)(.*)(&?</\s*(?:[^<>]*)?\s*>)\s*\Z",
+        block,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return block
+    inner = _narration_without_foreign_band(
+        match.group(2), current, warnings, drop_elapsed
+    )
+    if not str(inner).strip():
+        return ""
+    return f"{match.group(1)}{inner.strip()}{match.group(3)}"
+
+
+# A later ``<Speaker>`` ends the open tag. Its ``</>`` does not close the earlier one.
 _CLOSED_SPEAKER_TAG_RE = re.compile(
-    r"<\s*([^<>/][^<>]{0,80}?)\s*>(.*?)(?:</\s*\1\s*>|&?</\s*>)",
+    r"<\s*([^<>/][^<>]{0,80}?)\s*>((?:(?!<\s*[^<>/]).)*?)(?:</\s*\1\s*>|&?</\s*>)",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -260,24 +883,29 @@ def tagged_prose_to_segments(
 
 # Standing place/cast law. The copyable sample opens with the place tag.
 _SCENE_COMMIT_LAW = (
-    "Site changes: the place in <now> is where this beat opened, not where it must "
-    "end. When the action has already reached a different authored establishment, "
-    "this beat is that place. Open with <scene_update>Named establishment</scene_update> "
-    "before any prose, using an authored place name, then write the beat at that place. "
-    "The sentence count is the prose only. The curb and the sidewalk of the place "
-    "in <now> keep that place's name. A generic kind like cafe or road names that kind. "
-    "Python updates location from that tag alone. Omit the tag while the beat stays "
-    "at the place in <now>, and start with the prose.\n"
-    "Company changes: before the prose, append one <present>Roster Name</present> per "
-    "roster character who belongs in the scene whenever company shifts. On a move, "
-    "those tags follow the place tag and still precede the prose. On a move with no "
-    "<present> tags, the people already with the player come along. List who came when "
-    "someone stays behind or someone new joins, keeping people who stayed behind off "
-    "the list and out of dialogue, and honoring anyone the player asked to meet at the "
-    "new site. On a party split or stay where someone leaves or joins, omit "
-    "<scene_update>, open with <present> for everyone still with the player, excluding "
-    "anyone who left, then write the prose. Include any newly speaking roster character "
-    "in <present>, since dialogue alone does not add them to the cast.\n"
+    "Site changes: the place in <now> is where this beat opened. When the action has "
+    "already reached a different named establishment, open with "
+    "<scene_update>Named establishment</scene_update> before any prose, using an "
+    "authored place name, then write the beat at that place. The sentence count is "
+    "the prose only. The curb and the sidewalk of the place in <now> keep that "
+    "place's name. A generic kind like cafe or road names that kind. Python updates "
+    "location from that tag alone. Omit the tag while the beat stays at the place "
+    "in <now>, and start with the prose. Walking back to a place already left is "
+    "that same site change. Its door, counter, or wicket still opens with the "
+    "place tag.\n"
+    "Company changes: on a move, after the place tag and before the prose, append "
+    "one <present>Roster Name</present> per person who leaves with the player. A "
+    "local of the place in <now> stays off that list, and out of dialogue, unless "
+    "the player asked them to come. Who is present is <active_entities>. On a move "
+    "with no <present> tags, the people already with the player come along, and a "
+    "local of the place in <now> stays behind. List who came when someone stays "
+    "behind or someone new joins, keeping people who stayed behind off the list "
+    "and out of dialogue, and honoring anyone the player asked to meet at the new "
+    "site. On a party split or stay where someone leaves or joins, omit "
+    "<scene_update>, open with <present> for everyone still with the player, "
+    "excluding anyone who left, then write the prose. Include any newly speaking "
+    "roster character in <present>, since dialogue alone does not add them to the "
+    "cast.\n"
 )
 
 
@@ -400,7 +1028,6 @@ def compose_tagged_prose_output_contract(
     scene_line = _SCENE_COMMIT_LAW if allow_scene_update else ""
     return f"""<output_contract>
 Write the scene in reading order as plain prose, wrapping each NPC's spoken lines inline in roster element tags.
-When this beat reaches a different named establishment than <now>, the first line is the place tag, then any company tags, then the prose.
 The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
 {example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
 {scene_example}{scene_line}{player_rule}

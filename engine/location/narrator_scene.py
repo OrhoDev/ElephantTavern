@@ -11,25 +11,43 @@ NARRATOR_PLACE_COMMITTED_LAST_BEAT = "_narrator_place_committed_last_beat"
 
 
 def remember_narrator_place_commit(context: dict, diagnostics: Optional[dict]) -> None:
-    """Record whether this narrator reply committed a place tag."""
+    """Record whether this narrator reply moved the place.
+
+    A tag that only repeats the place already open is not a move. The next
+    ``<now>`` can then say the previous beat did not move the place.
+    """
     if not isinstance(context, dict):
         return
     info = diagnostics.get("narrator_scene_update") if isinstance(diagnostics, dict) else None
-    committed = (
-        isinstance(info, dict)
-        and bool(str(info.get("label") or "").strip())
-        and not info.get("skipped")
-    )
+    label = ""
+    previous = ""
+    skipped = False
+    if isinstance(info, dict):
+        label = str(info.get("label") or "").strip()
+        previous = str(info.get("previous") or "").strip()
+        skipped = bool(info.get("skipped"))
+    committed = bool(label) and not skipped
+    if committed and previous:
+        from engine.location import location_index_from_context, same_site
+
+        if same_site(previous, label, location_index_from_context(context)):
+            committed = False
     context[NARRATOR_PLACE_COMMITTED_LAST_BEAT] = committed
 
 
+# A bare </> is the same close the speech tags use. The label cannot cross
+# another tag, so a later speech close is not this tag's end.
 _SCENE_TAG_RE = re.compile(
-    r"<\s*scene_update\b[^>]*>(.*?)</\s*scene_update\s*>",
+    r"<\s*scene_update\b[^>]*>([^<]*?)(?:</\s*scene_update\s*>|&?</\s*>)",
     re.DOTALL | re.IGNORECASE,
 )
 _PRESENT_TAG_RE = re.compile(
-    r"<\s*present\b[^>]*>(.*?)</\s*present\s*>",
+    r"<\s*present\b[^>]*>([^<]*?)(?:</\s*present\s*>|&?</\s*>)",
     re.DOTALL | re.IGNORECASE,
+)
+_UNCLOSED_SCENE_LINE_RE = re.compile(
+    r"<\s*scene_update\b[^>]*>\s*([^<]{1,80})\s*$",
+    re.IGNORECASE,
 )
 
 
@@ -53,6 +71,14 @@ def scene_label_from_raw_response(raw: str) -> str:
         if label.lower() == "none":
             return ""
         return label
+    # The contract puts the place tag on the first line. An unclosed tag there
+    # is still that place. A sentence with a period is prose, not a label.
+    first = text.lstrip().splitlines()[0] if text.strip() else ""
+    open_line = _UNCLOSED_SCENE_LINE_RE.match(first)
+    if open_line:
+        label = " ".join(open_line.group(1).split())
+        if label and label.lower() != "none" and "." not in label:
+            return label
     # Structured JSON fallback when a stub/model returns a document blob.
     stripped = text.strip()
     if stripped.startswith("{") and "scene_update" in stripped:
@@ -260,6 +286,7 @@ def apply_narrator_scene_update(
             publish_scene_move(context, out, diagnostics=diagnostics)
             diagnostics["narrator_scene_update"] = {
                 "label": canonical,
+                "previous": str(out.get("previous") or "").strip(),
                 "source": "narrator",
             }
         else:
@@ -272,6 +299,37 @@ def apply_narrator_scene_update(
     return out
 
 
+def _remember_bring_when_the_site_stayed(context: dict, scene_before: str) -> None:
+    """A bring on a beat that did not change site waits for the next place tag."""
+    if not isinstance(context, dict):
+        return
+    scene_now = str(context.get("scene") or "").strip()
+    opened = str(scene_before or "").strip()
+    if opened and scene_now:
+        from engine.location import location_index_from_context, same_site
+
+        if not same_site(opened, scene_now, location_index_from_context(context)):
+            return
+    from engine.presence.occupancy import remember_pending_brought
+
+    remember_pending_brought(context)
+
+
+def _label_leaves_the_open_site(context: dict, label: str) -> bool:
+    """True when the place tag names a different site than the one in <now>."""
+    if not isinstance(context, dict):
+        return False
+    current = str(context.get("scene") or "").strip()
+    proposed = str(label or "").strip()
+    if not current or not proposed:
+        return False
+    from engine.location import location_index_from_context, same_site
+
+    return not same_site(
+        proposed, current, location_index_from_context(context)
+    )
+
+
 def resolve_and_apply_narrator_scene(
     context: dict,
     *,
@@ -280,6 +338,19 @@ def resolve_and_apply_narrator_scene(
     turn_events: Optional[List[Dict[str, Any]]] = None,
     diagnostics: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
+    scene_before = ""
+    if isinstance(context, dict):
+        scene_before = str(context.get("scene") or "").strip()
+    # The place tag that survives into the beat is the proposal. A later tag
+    # for a different site, and everything after it, is not.
+    from engine.narration_panels.tagged_prose import drop_later_conflicting_scene_tag
+
+    raw_response, later_scene = drop_later_conflicting_scene_tag(
+        str(raw_response or ""),
+        context=context if isinstance(context, dict) else None,
+    )
+    if later_scene and isinstance(diagnostics, dict):
+        diagnostics.setdefault("later_scene_tag_dropped", list(later_scene))
     label = scene_label_from_narration_document(narration_document)
     if not label:
         label = scene_label_from_raw_response(raw_response)
@@ -289,10 +360,37 @@ def resolve_and_apply_narrator_scene(
 
     stashed = False
     omitted = False
+    moving = _label_leaves_the_open_site(context, label)
+    if moving and names and isinstance(context, dict):
+        from engine.presence.occupancy import without_unasked_departed_locals
+
+        # A local of the place being left stays off the list unless the player
+        # brought them, including a bring held from a beat that did not move.
+        # Copying <now> into <present> does not bring them. The held bring does
+        # not add a name the list left off.
+        kept = without_unasked_departed_locals(context, names)
+        if isinstance(diagnostics, dict) and kept != names:
+            diagnostics["present_unasked_locals"] = [
+                name for name in names if name not in kept
+            ]
+        # A session companion already walking stays unless this line left
+        # them. An emptied list falls through to omitted present.
+        if kept:
+            from engine.presence.occupancy import (
+                with_session_companions_already_walking,
+            )
+
+            walked = with_session_companions_already_walking(context, kept)
+            if isinstance(diagnostics, dict) and walked != kept:
+                diagnostics["present_session_kept"] = [
+                    name for name in walked if name not in kept
+                ]
+            kept = walked
+        names = kept
     if isinstance(context, dict) and label and names:
         from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
 
-        # An explicit <present> list is the only company for this move.
+        # An explicit <present> list plus session companions already walking.
         context[NARRATOR_TRAVEL_COMPANY] = list(names)
         stashed = True
     elif isinstance(context, dict) and label:
@@ -308,6 +406,15 @@ def resolve_and_apply_narrator_scene(
         speakers = roster_speakers_after_scene_update(
             raw_response, context.get("characters") or []
         )
+        if moving and speakers:
+            from engine.presence.occupancy import without_unasked_departed_locals
+
+            listed = list(speakers)
+            speakers = without_unasked_departed_locals(context, speakers)
+            if isinstance(diagnostics, dict) and speakers != listed:
+                diagnostics["present_unasked_locals"] = [
+                    name for name in listed if name not in speakers
+                ]
         if speakers:
             context[NARRATOR_SPEECH_KEEPS] = speakers
         omitted = True
@@ -333,6 +440,7 @@ def resolve_and_apply_narrator_scene(
             context.pop(NARRATOR_OMITTED_PRESENT, None)
             context.pop(NARRATOR_SPEECH_KEEPS, None)
         remember_narrator_place_commit(context, diagnostics)
+        _remember_bring_when_the_site_stayed(context, scene_before)
 
 
 def _resolve_and_apply_narrator_scene(
