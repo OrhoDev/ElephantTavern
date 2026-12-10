@@ -118,7 +118,12 @@ def _draft_ledger(entry: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], bool
 
 
 def _align_rewind_memory(merged: Dict[str, Any], anchor: Optional[Dict[str, Any]], max_turn: int) -> None:
-    """Drop rows after the anchor, then make that turn's ledger match the stored slot."""
+    """Make the anchor ledger match the stored slot, then drop rows after it.
+
+    The ledger replace can fail after its own writes. Forward rows are deleted
+    only once that step has returned, so a failure here cannot leave SQLite
+    truncated while the live session still shows the old turn.
+    """
     if not str(merged.get("memory_session_id") or "").strip():
         return
     from engine.memory.replay import purge_session_memory_after_turn
@@ -126,18 +131,16 @@ def _align_rewind_memory(merged: Dict[str, Any], anchor: Optional[Dict[str, Any]
 
     try:
         session_event_id = int(ensure_memory_event_id(merged))
-        purge_session_memory_after_turn(session_event_id, int(max_turn))
-        if anchor is None or int(max_turn) <= 0:
-            return
-        ledger, pending = _draft_ledger(anchor)
-        if pending or ledger is not None:
-            ok = replace_turn_analyst_ledger(
-                live_ctx=merged,
-                ese_ledger={} if pending or ledger is None else ledger,
-                turn_no=int(max_turn),
-            )
-            if not ok:
-                raise RuntimeError("replace_turn_analyst_ledger failed")
+        if anchor is not None and int(max_turn) > 0:
+            ledger, pending = _draft_ledger(anchor)
+            if pending or ledger is not None:
+                ok = replace_turn_analyst_ledger(
+                    live_ctx=merged,
+                    ese_ledger={} if pending or ledger is None else ledger,
+                    turn_no=int(max_turn),
+                )
+                if not ok:
+                    raise RuntimeError("replace_turn_analyst_ledger failed")
     except HTTPException:
         raise
     except Exception as ex:
@@ -145,6 +148,14 @@ def _align_rewind_memory(merged: Dict[str, Any], anchor: Optional[Dict[str, Any]
         raise HTTPException(
             status_code=500,
             detail="Could not rewind memory; the save was not changed.",
+        ) from ex
+    try:
+        purge_session_memory_after_turn(session_event_id, int(max_turn))
+    except Exception as ex:
+        logger.exception("snapshot rewind memory trim failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Memory could not be trimmed.",
         ) from ex
 
 
@@ -244,7 +255,7 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
         )
         _align_rewind_memory(merged, anchor, max_turn)
     elif is_event_sourced_context(live) and sid:
-        from engine.memory.replay import apply_event_sourced_rewind
+        from engine.memory.replay import MemoryTrimError, apply_event_sourced_rewind
 
         merged = deepcopy_context(live)
         merged["history"] = rebuild_history_from_turn_log(truncated, panels_to_text=_timeline_panels_to_text)
@@ -256,6 +267,12 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
         merged["memory_session_id"] = sid
         try:
             apply_event_sourced_rewind(merged, save_session_id=sid, target_turn=max_turn)
+        except MemoryTrimError as ex:
+            logger.exception("event-sourced rewind trim failed")
+            raise HTTPException(
+                status_code=500,
+                detail="Memory could not be trimmed.",
+            ) from ex
         except Exception as ex:
             logger.exception("event-sourced rewind replay failed")
             raise HTTPException(
@@ -263,27 +280,15 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
                 detail="Could not rewind memory; the save was not changed.",
             ) from ex
     else:
-        merged = merge_snapshot_into_context(live, None, truncated)
-        merged["turn_count"] = int(max_turn)
-        merged["event_log"] = truncate_event_log(
-            merged.get("event_log") or live.get("event_log") or [],
-            max_turn,
+        # No per-turn slot, and this session cannot rebuild the turn from events.
+        # Do not copy the live head, delete forward rows, or move the session.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Turn {max_turn} has no saved snapshot. "
+                "Refusing to rewind from the live session state."
+            ),
         )
-        if str(merged.get("memory_session_id") or "").strip():
-            try:
-                from engine.memory.replay import purge_session_memory_after_turn
-                from engine.memory_store import ensure_memory_event_id
-
-                purge_session_memory_after_turn(
-                    int(ensure_memory_event_id(merged)),
-                    int(max_turn),
-                )
-            except Exception as ex:
-                logger.exception("snapshot rewind memory purge failed")
-                raise HTTPException(
-                    status_code=500,
-                    detail="Could not rewind memory; the save was not changed.",
-                ) from ex
     set_game_session_context(merged)
     restored_inf = merged.get("inference")
     GAME_SESSION["inference"] = dict(restored_inf) if isinstance(restored_inf, dict) else {}

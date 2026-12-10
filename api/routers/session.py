@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from datetime import datetime
 from functools import wraps
 from typing import Any, Dict, List, Optional
@@ -45,8 +46,10 @@ from api.state import (
     acquire_session_mutation,
     analyst_pending_for_live,
     bump_analyst_generation,
+    deepcopy_context,
     refresh_pins_frozen_on_context,
     release_session_mutation,
+    set_game_session_context,
     sync_ui_prefs_into_context,
 )
 from engine.context import (
@@ -241,6 +244,9 @@ def session_live() -> Dict[str, Any]:
         play_context=ctx,
     )
     live_config = {}
+    live_event_log = ctx.get("event_log")
+    if not isinstance(live_event_log, list):
+        live_event_log = []
     sm = ctx.get("state_manager")
     cfg = getattr(sm, "config", None) if sm is not None else None
     if isinstance(cfg, dict):
@@ -265,6 +271,7 @@ def session_live() -> Dict[str, Any]:
         "systems_live": _live_systems(ctx, turn_diagnostics),
         "important": _live_pins(ctx),
         "turn_count": int(ctx.get("turn_count") or 0),
+        "event_log": live_event_log,
         "session_id": GAME_SESSION.get("session_id"),
         "play_profile": ctx.get("play_profile") or "adaptive",
         "analyst": analyst_info,
@@ -317,6 +324,8 @@ def park_game():
     if "context" not in GAME_SESSION:
         return {"status": "no_session", "session_id": None}
     sid = _autosave_game_session_turn_log()
+    if not sid:
+        raise HTTPException(status_code=500, detail="Could not save the session")
     GAME_SESSION.clear()
     return {"status": "parked", "session_id": sid}
 
@@ -389,6 +398,7 @@ def post_session_pins(body: SessionPinsBody):
     try:
         from engine.pins import toggle_pin
 
+        prior_pins = copy.deepcopy(ctx.get("important"))
         try:
             pins = toggle_pin(
                 ctx,
@@ -407,7 +417,9 @@ def post_session_pins(body: SessionPinsBody):
                 turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
             )
         except Exception as ex:
+            ctx["important"] = prior_pins
             print(f"[API] pins save warning: {ex}")
+            raise HTTPException(status_code=500, detail="Could not save the pin") from ex
         return {"status": "ok", "important": pins}
     finally:
         release_session_mutation()
@@ -423,6 +435,16 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex))
     try:
+        prior_ctx = deepcopy_context(ctx)
+        prior_turn_log = copy.deepcopy(GAME_SESSION.get("turn_log"))
+        prior_runtime = copy.deepcopy(GAME_SESSION.get("latest_turn_runtime"))
+        from engine.memory.attributes import restore_location_current, snapshot_location_current
+
+        loc_session = ctx.get("memory_session_id") or ctx.get("memory_event_id")
+        try:
+            loc_before = snapshot_location_current(loc_session)
+        except Exception:
+            loc_before = None
         if (body.lock_time is not None or body.lock_location is not None) and analyst_pending_for_live():
             raise HTTPException(status_code=409, detail="Wait for world-state update to finish")
         if body.advance_chrono_phase and analyst_pending_for_live():
@@ -484,17 +506,51 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
         runtime = (turn_log[-1].get("_runtime") if turn_log else None)
         if isinstance(runtime, dict):
             GAME_SESSION["latest_turn_runtime"] = runtime
+        try:
+            save_session(
+                ctx,
+                session_id=GAME_SESSION.get("session_id"),
+                label=GAME_SESSION.get("session_label"),
+                turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+            )
+        except Exception as ex:
+            failed_session = ctx.get("memory_session_id") or ctx.get("memory_event_id") or loc_session
+            failed_turn = int(ctx.get("turn_count") or 0) if str(ctx.get("turn_count") or "").strip() else 0
+            try:
+                from engine.memory.identity import world_id_from_context
+
+                failed_world = world_id_from_context(ctx)
+            except Exception:
+                failed_world = None
+            set_game_session_context(prior_ctx)
+            if prior_turn_log is None:
+                GAME_SESSION.pop("turn_log", None)
+            else:
+                GAME_SESSION["turn_log"] = prior_turn_log
+            if prior_runtime is None:
+                GAME_SESSION.pop("latest_turn_runtime", None)
+            else:
+                GAME_SESSION["latest_turn_runtime"] = prior_runtime
+            if loc_before is not None:
+                try:
+                    restore_location_current(
+                        failed_session,
+                        loc_before,
+                        turn_number=failed_turn,
+                        world_id=failed_world,
+                    )
+                except Exception as restore_ex:
+                    print(f"[API] play_prefs location restore warning: {restore_ex}")
+            try:
+                from engine.memory_store import sync_world_clock_from_chrono
+
+                sync_world_clock_from_chrono(GAME_SESSION.get("context"))
+            except Exception as clock_ex:
+                print(f"[API] play_prefs clock restore warning: {clock_ex}")
+            print(f"[API] play_prefs save warning: {ex}")
+            raise HTTPException(status_code=500, detail="Could not save play settings") from ex
         if sim:
             bump_analyst_generation()
-            try:
-                save_session(
-                    ctx,
-                    session_id=GAME_SESSION.get("session_id"),
-                    label=GAME_SESSION.get("session_label"),
-                    turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
-                )
-            except Exception as ex:
-                print(f"[API] play_prefs save warning: {ex}")
         prefs = _play_prefs_from_context(ctx)
         return {
             "status": "ok",
@@ -644,9 +700,16 @@ def branch_session(body: TimelineTurnBody):
     if not anchor:
         raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
     snap = anchor_slot_context(anchor)
-    if not snap:
-        # Legacy saves without per-turn checkpoints — history-only fork (degraded NCE rewind).
-        snap = None
+    if not isinstance(snap, dict) or not snap:
+        # No per-turn slot. Copying the live head would store turn-N labels on later
+        # stats. Public replay persists or deletes parent rows, so this request stops.
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Turn {max_turn} has no saved snapshot. "
+                "Refusing to branch from the live session state."
+            ),
+        )
     truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     parent_sid = str(GAME_SESSION.get("session_id") or "").strip()
@@ -686,7 +749,13 @@ def branch_session(body: TimelineTurnBody):
             world = branch_sandbox_id
         except Exception as ex:
             print(f"[timeline] branch sandbox copy failed: {ex}")
-            branch_sandbox_id = ""
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Could not copy the Character DM sandbox; "
+                    "the branch was not created."
+                ),
+            ) from ex
 
     new_sid = _generate_session_id(world, scene, label)
     merged = merge_snapshot_into_context(live, snap, truncated)
@@ -832,14 +901,19 @@ def migrate_to_event_sourced(body: MigrateEventSourcedBody):
         raise HTTPException(status_code=400, detail="No active session")
     ctx = GAME_SESSION["context"]
     from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_context
-    from engine.memory.replay import seed_event_sourced_session, write_checkpoint
+    from engine.memory.replay import (
+        _memory_lineage_id,
+        seed_event_sourced_session,
+        write_checkpoint,
+    )
     from engine.memory_store import ensure_memory_event_id
 
     if is_event_sourced_context(ctx):
         return {"status": "already_event_sourced", "session_id": sid or GAME_SESSION.get("session_id")}
     enable_event_sourced_mode(ctx)
-    if sid:
-        ctx["memory_session_id"] = sid
+    # Keep a memory id the save already has. The file id fills in only when
+    # that key is absent, and memory_event_id is bound to whichever id remains.
+    _memory_lineage_id(ctx, sid)
     ensure_memory_event_id(ctx)
     seed_event_sourced_session(ctx, turn_number=0)
     turn_no = int(ctx.get("turn_count") or 0)

@@ -267,6 +267,7 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
         ch["day"] = max(1, int(body.day))
     if body.minutes is not None:
         ch["minutes"] = max(0, min(24 * 60 - 1, int(body.minutes)))
+    clock_direct = body.day is not None or body.minutes is not None
     if body.start_weekday is not None:
         ch["start_weekday"] = int(body.start_weekday) % 7
     sp = ctx.setdefault("session_prefs", _default_session_prefs())
@@ -344,6 +345,13 @@ def _apply_play_prefs_patch(ctx: Dict[str, Any], body: SessionPlayPrefsBody) -> 
             "day": new_day,
             "minutes": new_minutes,
         }
+        try:
+            from engine.memory_store import sync_world_clock_from_chrono
+
+            sync_world_clock_from_chrono(ctx)
+        except Exception:
+            pass
+    elif clock_direct:
         try:
             from engine.memory_store import sync_world_clock_from_chrono
 

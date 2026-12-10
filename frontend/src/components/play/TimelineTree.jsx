@@ -11,6 +11,7 @@ import PrimaryButton from '../ui/PrimaryButton';
 import ProseColored from '../ProseColored';
 import { findCharacterByName } from '../CharacterHoverTip';
 import { API_BASE } from '../../utils/apiBase';
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 import { loadShowChatPortraits } from '../../utils/chatCardPortraits';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
@@ -25,6 +26,8 @@ import { clipPreview, layoutBranchTimeline } from '../../utils/timelineTree';
 
 const ZOOM_MIN = 0.34;
 const ZOOM_MAX = 1.7;
+const TREE_LOAD_ERROR = 'Could not load the timeline.';
+const EMPTY_FOREST = { nodes: [], edges: [], root: '' };
 
 function clampZoom(z) {
     return Number(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)).toFixed(2));
@@ -129,8 +132,10 @@ export default function TimelineTree({
     const zoomAnchorRef = useRef(null);
     const pendingZoomRef = useRef(null);
     const scrollToLatestRef = useRef(false);
+    const loadGenRef = useRef(0);
     const svgId = useId().replace(/:/g, '');
-    const [forest, setForest] = useState({ nodes: [], edges: [], root: '' });
+    const [forest, setForest] = useState(EMPTY_FOREST);
+    const [loadError, setLoadError] = useState('');
     const [zoom, setZoom] = useState(1);
     const [selectedKey, setSelectedKey] = useState('');
     const [stageH, setStageH] = useState(520);
@@ -210,17 +215,36 @@ export default function TimelineTree({
 
     const loadTree = useCallback(async () => {
         if (!sessionId) return;
+        const gen = ++loadGenRef.current;
+        const failTree = (message) => {
+            if (gen !== loadGenRef.current) return;
+            setLoadError(message || TREE_LOAD_ERROR);
+            setSelectedKey('');
+            setForest({ nodes: [], edges: [], root: '' });
+        };
         try {
             const res = await fetch(`${API_BASE}/api/session/tree?session_id=${encodeURIComponent(sessionId)}`);
-            if (!res.ok) return;
-            const data = await res.json();
+            let data = null;
+            try {
+                data = await res.json();
+            } catch {
+                data = null;
+            }
+            if (gen !== loadGenRef.current) return;
+            if (!res.ok || !data || typeof data !== 'object' || Array.isArray(data)) {
+                failTree(!res.ok
+                    ? (errorFromResponseBody(data, res.status) || TREE_LOAD_ERROR)
+                    : TREE_LOAD_ERROR);
+                return;
+            }
+            setLoadError('');
             setForest({
                 nodes: Array.isArray(data.nodes) ? data.nodes : [],
                 edges: Array.isArray(data.edges) ? data.edges : [],
                 root: data.root || '',
             });
-        } catch {
-            /* ignore */
+        } catch (err) {
+            failTree(describeApiError(err, TREE_LOAD_ERROR));
         }
     }, [sessionId]);
 
@@ -251,20 +275,24 @@ export default function TimelineTree({
     );
     layoutPadLRef.current = layout.padL;
 
-    const selected = useMemo(
-        () => layout.beads.find((b) => b.key === selectedKey)
+    const selected = useMemo(() => {
+        if (loadError) return null;
+        return layout.beads.find((b) => b.key === selectedKey)
             || layout.beads.find((b) => b.isActiveSession && b.isLatest)
             || layout.beads[layout.beads.length - 1]
-            || null,
-        [layout.beads, selectedKey],
-    );
+            || null;
+    }, [layout.beads, selectedKey, loadError]);
 
     useEffect(() => {
+        if (loadError) {
+            if (selectedKey) setSelectedKey('');
+            return;
+        }
         if (selectedKey && layout.beads.some((b) => b.key === selectedKey)) return;
         const fallback = layout.beads.find((b) => b.isActiveSession && b.isLatest)
             || layout.beads[layout.beads.length - 1];
         if (fallback) setSelectedKey(fallback.key);
-    }, [layout.beads, selectedKey]);
+    }, [layout.beads, selectedKey, loadError]);
 
     const applyZoom = useCallback((next, pointer) => {
         const oldZoom = zoomRef.current;
@@ -445,7 +473,9 @@ export default function TimelineTree({
                     onLostPointerCapture={endPan}
                     onAuxClick={(event) => event.preventDefault()}
                 >
-                    {layout.beads.length === 0 ? (
+                    {loadError ? (
+                        <p className="et-tl-empty" role="alert">{loadError}</p>
+                    ) : layout.beads.length === 0 ? (
                         <p className="et-tl-empty">No turns in this playthrough yet.</p>
                     ) : (
                         <div className="et-tl-canvas" style={{ width: layout.width, height: layout.height }}>
@@ -607,7 +637,9 @@ export default function TimelineTree({
                 </div>
 
                 <aside className="et-tl-inspect" aria-live="polite">
-                    {selected ? (
+                    {loadError ? (
+                        <p className="et-tl-inspect__muted">{loadError}</p>
+                    ) : selected ? (
                         <>
                             <p className="et-tl-inspect__meta">
                                 T{selected.turn}
@@ -648,14 +680,20 @@ export default function TimelineTree({
                                         <GhostButton
                                             type="button"
                                             className="et-btn--sm"
-                                            onClick={() => onRewindTurn?.(selected.turn)}
+                                            onClick={() => {
+                                                if (loadError || selected.turn == null) return;
+                                                onRewindTurn?.(selected.turn);
+                                            }}
                                         >
                                             Rewind here
                                         </GhostButton>
                                         <PrimaryButton
                                             type="button"
                                             className="et-btn--sm"
-                                            onClick={() => onBranchTurn?.(selected.turn)}
+                                            onClick={() => {
+                                                if (loadError || selected.turn == null) return;
+                                                onBranchTurn?.(selected.turn);
+                                            }}
                                         >
                                             <GitBranch size={14} aria-hidden />
                                             Fork here

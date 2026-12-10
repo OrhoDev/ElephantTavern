@@ -143,6 +143,18 @@ class TestPlayPrefsLocks(unittest.TestCase):
         self.assertTrue(prefs["lock_time"])
         self.assertTrue(prefs["lock_location"])
 
+    def test_play_prefs_day_mirrors_world_clock(self):
+        from api.routers.session_prefs import SessionPlayPrefsBody, _apply_play_prefs_patch
+        from engine.memory_store import get_world_time
+
+        ctx = _ctx()
+        ctx["chrono"]["minutes"] = 60
+        _apply_play_prefs_patch(ctx, SessionPlayPrefsBody(day=5))
+        self.assertEqual(ctx["chrono"]["day"], 5)
+        self.assertEqual(ctx["chrono"]["minutes"], 60)
+        ticks, _ = get_world_time()
+        self.assertEqual(ticks, 4 * 1440 + 60)
+
     def test_advance_chrono_phase_via_play_prefs(self):
         from api.routers.session_prefs import (
             SessionPlayPrefsBody,

@@ -4,6 +4,7 @@ import GhostButton from '../ui/GhostButton';
 import WingSection from './WingSection';
 import { useNotifications } from '../../context/NotificationContext';
 
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 import { API_BASE } from '../../utils/apiBase';
 import { chapterNumberFromTurn, getChapterName } from '../../utils/chapterNames';
 import { isHostBrowser } from '../../utils/pairToken';
@@ -50,6 +51,16 @@ function timeModeFromPrefs(p) {
     return hit ? String(mpt) : 'custom';
 }
 
+function timeModeFromPatch(patch) {
+    if (!patch || typeof patch !== 'object') return null;
+    if (!('chrono_enabled' in patch) && !('minutes_per_turn' in patch)) return null;
+    if (patch.chrono_enabled === false) return 'off';
+    const mpt = Number(patch.minutes_per_turn);
+    if (!Number.isFinite(mpt) || mpt <= 0) return 'pause';
+    const hit = TIME_PRESETS.find((x) => x.value === String(mpt));
+    return hit ? String(mpt) : 'custom';
+}
+
 export default function SessionCustomization({
     scene = '',
     chronoState = null,
@@ -82,6 +93,13 @@ export default function SessionCustomization({
     const [hpColorDraft, setHpColorDraft] = useState('#e05252');
     const [energyColorDraft, setEnergyColorDraft] = useState('#5b8af5');
     const debounceRef = useRef(null);
+    const pendingPatchRef = useRef(null);
+    const sceneBaselineRef = useRef(scene || '');
+    const serverRef = useRef({
+        scene: scene || '',
+        prefs: null,
+        sessionPrefs: sessionPrefs || null,
+    });
     const bgFileRef = useRef(null);
     const onSceneChangeRef = useRef(onSceneChange);
     const onSceneDisplayChangeRef = useRef(onSceneDisplayChange);
@@ -94,6 +112,18 @@ export default function SessionCustomization({
         onSessionPrefsChangeRef.current = onSessionPrefsChange;
     });
     const hasFetchedRef = useRef(false);
+    const prefsLoadedRef = useRef(false);
+    const prefsLoadGenRef = useRef(0);
+    const [prefsLoaded, setPrefsLoaded] = useState(false);
+    const [prefsLoadError, setPrefsLoadError] = useState('');
+
+    useEffect(() => {
+        serverRef.current.prefs = prefs;
+    }, [prefs]);
+
+    useEffect(() => {
+        serverRef.current.sessionPrefs = sessionPrefs || null;
+    }, [sessionPrefs]);
 
     const applySystemsFromResponse = useCallback((d) => {
         const next = d?.systems || d?.prefs?.systems;
@@ -108,13 +138,31 @@ export default function SessionCustomization({
     }, [setSessionSystems, setUseInventory]);
 
     const loadPrefs = useCallback(() => {
-        fetch(`${API_BASE}/api/session/play_prefs`)
-            .then((r) => r.json())
-            .then((d) => {
+        const gen = ++prefsLoadGenRef.current;
+        return fetch(`${API_BASE}/api/session/play_prefs`)
+            .then(async (r) => {
+                const d = await r.json().catch(() => ({}));
+                if (gen !== prefsLoadGenRef.current) return;
+                if (!r.ok || !d.prefs || typeof d.prefs !== 'object') {
+                    const msg = errorFromResponseBody(d, r.status) || 'Could not load play settings';
+                    setPrefsLoadError(msg);
+                    notify(msg, 'error');
+                    return;
+                }
+                setPrefsLoadError('');
+                prefsLoadedRef.current = true;
+                setPrefsLoaded(true);
                 if (d.prefs) {
                     setPrefs(d.prefs);
                     setCharacterDm(Boolean(d.prefs.character_dm));
-                    setSceneDraft(d.prefs.scene || scene || '');
+                    serverRef.current.prefs = d.prefs;
+                    const nextScene = d.prefs.scene || scene || '';
+                    serverRef.current.scene = nextScene;
+                    setSceneDraft((current) => {
+                        if (current !== sceneBaselineRef.current && current !== nextScene) return current;
+                        sceneBaselineRef.current = nextScene;
+                        return nextScene;
+                    });
                     const mode = timeModeFromPrefs(d.prefs);
                     setTimeMode(mode);
                     if (mode === 'custom') setCustomMinutes(String(d.prefs.minutes_per_turn ?? 0));
@@ -125,12 +173,18 @@ export default function SessionCustomization({
                         d.prefs.scene_display || d.prefs.scene || '',
                     );
                     onChronoChangeRef.current?.(d.chrono || chronoState);
+                    if (d.session_prefs) serverRef.current.sessionPrefs = d.session_prefs;
                     onSessionPrefsChangeRef.current?.(d.session_prefs || d.prefs);
                 }
                 applySystemsFromResponse(d);
             })
-            .catch(() => {});
-    }, [scene, chronoState, applySystemsFromResponse]);
+            .catch((err) => {
+                if (gen !== prefsLoadGenRef.current) return;
+                const msg = describeApiError(err, 'Could not load play settings');
+                setPrefsLoadError(msg);
+                notify(msg, 'error');
+            });
+    }, [scene, chronoState, applySystemsFromResponse, notify]);
 
     useEffect(() => {
         if (hasFetchedRef.current) return;
@@ -139,44 +193,174 @@ export default function SessionCustomization({
     }, [loadPrefs]);
 
     useEffect(() => {
-        setSceneDraft(scene || '');
+        const next = scene || '';
+        serverRef.current.scene = next;
+        const pending = pendingPatchRef.current;
+        if (pending && Object.prototype.hasOwnProperty.call(pending, 'scene')) return;
+        setSceneDraft((current) => {
+            const baseline = sceneBaselineRef.current;
+            if (current !== baseline && current !== next) return current;
+            sceneBaselineRef.current = next;
+            return next;
+        });
     }, [scene]);
 
     const commitPatch = useCallback((patch) => {
-        fetch(`${API_BASE}/api/session/play_prefs`, {
+        if (!prefsLoadedRef.current) {
+            notify('Play settings have not loaded', 'error');
+            return Promise.resolve(false);
+        }
+        const revertPatch = () => {
+            if (!patch || typeof patch !== 'object') return;
+            const savedPrefs = serverRef.current.prefs;
+            const savedSession = serverRef.current.sessionPrefs;
+            if ('scene' in patch) {
+                setSceneDraft((cur) => {
+                    if (cur !== String(patch.scene ?? '')) return cur;
+                    const latest = serverRef.current.scene || '';
+                    sceneBaselineRef.current = latest;
+                    return latest;
+                });
+            }
+            if ('author_note' in patch) {
+                const saved = String(savedPrefs?.author_note ?? savedSession?.author_note ?? '');
+                setAuthorNoteDraft((cur) => (cur === String(patch.author_note ?? '') ? saved : cur));
+            }
+            if ('weather' in patch) {
+                const saved = String(savedPrefs?.weather ?? savedSession?.weather ?? '');
+                setWeatherDraft((cur) => (cur === String(patch.weather ?? '') ? saved : cur));
+            }
+            if ('temp' in patch) {
+                const saved = String(savedPrefs?.temp ?? savedSession?.temp ?? '');
+                setTempDraft((cur) => (cur === String(patch.temp ?? '') ? saved : cur));
+            }
+            if ('offscreen_every_turns' in patch) {
+                setOffscreenTurns((cur) => (
+                    String(cur) === String(patch.offscreen_every_turns)
+                        ? String(savedPrefs?.offscreen_every_turns ?? 12)
+                        : cur
+                ));
+            }
+            if ('relation_neutral_below' in patch) {
+                setNeutralBelow((cur) => (
+                    String(cur) === String(patch.relation_neutral_below)
+                        ? String(savedPrefs?.relation_neutral_below ?? 0.35)
+                        : cur
+                ));
+            }
+            if ('chapter_turns' in patch) {
+                const saved = Number(savedSession?.chapter_turns ?? savedPrefs?.chapter_turns) || 20;
+                setChapterTurnsDraft((cur) => (Number(cur) === Number(patch.chapter_turns) ? saved : cur));
+            }
+            if ('chapter_name' in patch) {
+                const names = savedSession?.chapter_names ?? savedPrefs?.chapter_names ?? {};
+                const num = Number(patch.chapter_number);
+                const saved = getChapterName(names, Number.isFinite(num) ? num : 1);
+                setChapterNameDraft((cur) => (cur === String(patch.chapter_name ?? '') ? saved : cur));
+            }
+            if ('hp_color' in patch) {
+                const saved = String(savedPrefs?.hp_color ?? savedSession?.hp_color ?? '#e05252');
+                setHpColorDraft((cur) => (cur === patch.hp_color ? saved : cur));
+            }
+            if ('energy_color' in patch) {
+                const saved = String(savedPrefs?.energy_color ?? savedSession?.energy_color ?? '#5b8af5');
+                setEnergyColorDraft((cur) => (cur === patch.energy_color ? saved : cur));
+            }
+            const attemptedMode = timeModeFromPatch(patch);
+            if (attemptedMode && savedPrefs) {
+                const savedMode = timeModeFromPrefs(savedPrefs);
+                setTimeMode((cur) => (cur === attemptedMode ? savedMode : cur));
+                if ('minutes_per_turn' in patch) {
+                    setCustomMinutes((cur) => (
+                        String(cur) === String(patch.minutes_per_turn)
+                            ? String(savedPrefs?.minutes_per_turn ?? 0)
+                            : cur
+                    ));
+                }
+            }
+            if (patch.systems && savedPrefs?.systems && typeof savedPrefs.systems === 'object') {
+                applySystemsFromResponse({ prefs: savedPrefs, systems: savedPrefs.systems });
+            }
+        };
+
+        const fail = (message) => {
+            revertPatch();
+            notify(message || 'Could not save', 'error');
+            return false;
+        };
+
+        return fetch(`${API_BASE}/api/session/play_prefs`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(patch),
         })
-            .then((r) => r.json())
-            .then((d) => {
+            .then(async (r) => {
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok || (d.status && d.status !== 'ok')) {
+                    return fail(errorFromResponseBody(d, r.status) || 'Could not save');
+                }
                 if (d.prefs) {
+                    serverRef.current.prefs = d.prefs;
                     setPrefs(d.prefs);
                     if (typeof d.prefs.character_dm === 'boolean') {
                         setCharacterDm(d.prefs.character_dm);
                     }
                 }
-                if (d.scene != null) onSceneChangeRef.current?.(d.scene);
+                if (typeof d.scene === 'string') {
+                    serverRef.current.scene = d.scene;
+                    if (Object.prototype.hasOwnProperty.call(patch, 'scene')) {
+                        const sent = String(patch.scene ?? '');
+                        setSceneDraft((cur) => {
+                            if (cur !== sent && cur !== d.scene) return cur;
+                            sceneBaselineRef.current = d.scene;
+                            return d.scene;
+                        });
+                    }
+                    onSceneChangeRef.current?.(d.scene);
+                }
                 if (d.scene_display != null || d.prefs?.scene_display != null) {
                     onSceneDisplayChangeRef.current?.(
                         d.scene_display || d.prefs?.scene_display || d.scene || '',
                     );
                 }
                 if (d.chrono) onChronoChangeRef.current?.(d.chrono);
-                if (d.session_prefs) onSessionPrefsChangeRef.current?.(d.session_prefs);
+                if (d.session_prefs) {
+                    serverRef.current.sessionPrefs = d.session_prefs;
+                    onSessionPrefsChangeRef.current?.(d.session_prefs);
+                }
                 applySystemsFromResponse(d);
+                return true;
             })
-            .catch(() => {});
-    }, [applySystemsFromResponse]);
+            .catch((err) => fail(describeApiError(err, 'Could not save')));
+    }, [applySystemsFromResponse, notify]);
 
     const pushPatch = useCallback(
         (patch, { immediate = false } = {}) => {
-            if (debounceRef.current) window.clearTimeout(debounceRef.current);
-            if (immediate) {
-                commitPatch(patch);
-                return;
+            if (debounceRef.current) {
+                window.clearTimeout(debounceRef.current);
+                debounceRef.current = null;
             }
-            debounceRef.current = window.setTimeout(() => commitPatch(patch), 350);
+            const prev = pendingPatchRef.current;
+            const nextPatch = (
+                prev
+                && Object.prototype.hasOwnProperty.call(prev, 'scene')
+                && patch
+                && !Object.prototype.hasOwnProperty.call(patch, 'scene')
+            )
+                ? { ...prev, ...patch }
+                : patch;
+            if (immediate) {
+                pendingPatchRef.current = null;
+                return commitPatch(nextPatch);
+            }
+            pendingPatchRef.current = nextPatch;
+            return new Promise((resolve) => {
+                debounceRef.current = window.setTimeout(() => {
+                    debounceRef.current = null;
+                    pendingPatchRef.current = null;
+                    commitPatch(nextPatch).then(resolve);
+                }, 350);
+            });
         },
         [commitPatch],
     );
@@ -257,20 +441,20 @@ export default function SessionCustomization({
         timeMode === 'custom'
         && String(customMinutes).trim() !== String(p.minutes_per_turn ?? customMinutesSaved).trim();
 
-    const applyAtmosphere = () => {
-        pushPatch({ weather: weatherDraft, temp: tempDraft }, { immediate: true });
-        notify('Atmosphere saved', 'success');
+    const applyAtmosphere = async () => {
+        const ok = await pushPatch({ weather: weatherDraft, temp: tempDraft }, { immediate: true });
+        if (ok) notify('Atmosphere saved', 'success');
     };
 
-    const applyChapterPacing = () => {
+    const applyChapterPacing = async () => {
         const n = Math.max(1, Math.min(500, parseInt(String(chapterTurnsDraft), 10) || 20));
         setChapterTurnsDraft(n);
-        pushPatch({ chapter_turns: n, chapters_enabled: true }, { immediate: true });
-        notify('Chapter pacing saved', 'success');
+        const ok = await pushPatch({ chapter_turns: n, chapters_enabled: true }, { immediate: true });
+        if (ok) notify('Chapter pacing saved', 'success');
     };
 
-    const applyChapterName = () => {
-        pushPatch(
+    const applyChapterName = async () => {
+        const ok = await pushPatch(
             {
                 chapter_number: currentChapterNum,
                 chapter_name: chapterNameDraft,
@@ -278,17 +462,17 @@ export default function SessionCustomization({
             },
             { immediate: true },
         );
-        notify('Chapter name saved', 'success');
+        if (ok) notify('Chapter name saved', 'success');
     };
 
     const toggleChapters = (enabled) => {
         pushPatch({ chapters_enabled: Boolean(enabled) }, { immediate: true });
     };
 
-    const applyCustomMinutes = () => {
+    const applyCustomMinutes = async () => {
         const n = Math.max(0, parseInt(customMinutes, 10) || 0);
-        pushPatch({ chrono_enabled: true, minutes_per_turn: n }, { immediate: true });
-        notify('World time pace saved', 'success');
+        const ok = await pushPatch({ chrono_enabled: true, minutes_per_turn: n }, { immediate: true });
+        if (ok) notify('World time pace saved', 'success');
     };
 
     const setLiveSystemNumber = useCallback((key, n) => {
@@ -311,9 +495,24 @@ export default function SessionCustomization({
         </section>
     );
 
+    const prefsLoadNotice = prefsLoadError ? (
+        <div className="wing-custom-section" role="alert">
+            <p className="wing-custom-hint">{prefsLoadError}</p>
+            <GhostButton
+                type="button"
+                className="wing-custom-apply et-btn--sm"
+                onClick={() => loadPrefs()}
+            >
+                Retry
+            </GhostButton>
+        </div>
+    ) : null;
+
     if (phoneLookOnly) {
         return (
             <div className="wing-custom-stack wing-custom-stack--phone-look">
+                {prefsLoadNotice}
+                <fieldset disabled={!prefsLoaded} style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
                 {systemsSection}
                 <section className="wing-custom-section">
                     <div className="hud-audio-label">Scene</div>
@@ -500,12 +699,15 @@ export default function SessionCustomization({
                         options={VERBOSITY_OPTIONS}
                     />
                 </section>
+                </fieldset>
             </div>
         );
     }
 
     return (
         <div className="wing-custom-stack">
+            {prefsLoadNotice}
+            <fieldset disabled={!prefsLoaded} style={{ border: 'none', margin: 0, padding: 0, minWidth: 0 }}>
             <WingSection id="systems" title="Systems" defaultOpen={false}>
                 {systemsSection}
             </WingSection>
@@ -820,11 +1022,6 @@ export default function SessionCustomization({
                             onChange={(e) => {
                                 const v = e.target.value;
                                 setHpColorDraft(v);
-                                onSessionPrefsChangeRef.current?.({
-                                    ...(sessionPrefs || {}),
-                                    hp_color: v,
-                                    energy_color: energyColorDraft,
-                                });
                                 pushPatch({ hp_color: v, energy_color: energyColorDraft });
                             }}
                             className="wing-color-input"
@@ -838,11 +1035,6 @@ export default function SessionCustomization({
                             onChange={(e) => {
                                 const v = e.target.value;
                                 setEnergyColorDraft(v);
-                                onSessionPrefsChangeRef.current?.({
-                                    ...(sessionPrefs || {}),
-                                    hp_color: hpColorDraft,
-                                    energy_color: v,
-                                });
                                 pushPatch({ hp_color: hpColorDraft, energy_color: v });
                             }}
                             className="wing-color-input"
@@ -896,6 +1088,7 @@ export default function SessionCustomization({
                 </section>
             ) : null}
             </WingSection>
+            </fieldset>
             {isHostBrowser() ? <VoiceSettings notify={notify} characters={characters} /> : null}
         </div>
     );
