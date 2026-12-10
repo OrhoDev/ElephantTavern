@@ -320,7 +320,8 @@ def test_analyst_firewall_blocks_third_party_create(isolated_worlds):
     allowed = _build_dm_firewall(ctx)
     assert allowed is not None
 
-    # Player + target are allowed (substring match handles "Kesh" vs "Guild Officer Kesh").
+    # Player + target are allowed. A token of the allowlisted name matches
+    # ("Kesh" vs "Guild Officer Kesh"); a longer label that only contains it does not.
     assert not _firewall_blocks("Kesh", allowed)
     assert not _firewall_blocks("you", allowed)
     assert not _firewall_blocks("You", allowed)
@@ -352,6 +353,10 @@ def test_dm_firewall_allows_scene_places_not_extra_people():
     assert allowed is not None
     assert not _firewall_blocks("Alley", allowed)
     assert _firewall_blocks("Rival", allowed)
+    assert _firewall_blocks("Jordan Reed's Nemesis", {"jordan reed"}) is True
+    assert _firewall_blocks("Jordan Reed", {"jordan reed"}) is False
+    assert _firewall_blocks("JORDAN REED", {"jordan reed"}) is False
+    assert _firewall_blocks("Jordan Reederson", {"jordan reed"}) is True
     places = {"crossing gate", "alley"}
     assert not _firewall_blocks_extra_character("Crossing Gate", allowed, place_names=places)
     assert _firewall_blocks_extra_character("Rival", allowed, place_names=places)
