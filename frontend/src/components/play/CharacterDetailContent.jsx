@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import SceneSocialWeb from './SceneSocialWeb';
 import TruncText from '../ui/TruncText';
 import CustomSelect from '../ui/CustomSelect';
@@ -13,6 +13,7 @@ import {
 } from '../hud/characterSheetUi';
 import { GOD_VALENCE_OPTIONS } from '../../constants/godMoods';
 import { API_BASE } from '../../utils/apiBase';
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 
 const TEXT_FIELDS = [
     ['Appearance', 'appearance'],
@@ -266,12 +267,22 @@ function GodSecretForm({ subject, godEdit }) {
     );
 }
 
-function GodKnowledgeForm({ subject, godEdit, knowledge = [] }) {
+function GodKnowledgeForm({ subject, godEdit, knowledge = [], loadError = '', onRetry }) {
     const [topic, setTopic] = useState('');
     const [value, setValue] = useState('');
     if (!godEdit) return null;
     return (
         <div className="et-god-stack">
+            {loadError ? (
+                <div role="alert">
+                    <p className="wing-char-detail__muted">{loadError}</p>
+                    {onRetry ? (
+                        <GhostButton type="button" className="et-btn--sm" onClick={onRetry}>
+                            Retry
+                        </GhostButton>
+                    ) : null}
+                </div>
+            ) : null}
             {knowledge.length > 0 ? (
                 <ul className="wing-char-detail__list">
                     {knowledge.map((row) => (
@@ -281,7 +292,7 @@ function GodKnowledgeForm({ subject, godEdit, knowledge = [] }) {
                         </li>
                     ))}
                 </ul>
-            ) : (
+            ) : loadError ? null : (
                 <p className="wing-char-detail__muted">No knowledge attrs</p>
             )}
             <div className="et-god-row et-god-row--wrap">
@@ -363,22 +374,38 @@ export default function CharacterDetailContent({
     const { stats, cooldowns, statusList, invList } = useCharacterSheet(character, systemMath);
     const [sandboxGoal, setSandboxGoal] = useState('');
     const [knowledgeRows, setKnowledgeRows] = useState([]);
+    const [knowledgeError, setKnowledgeError] = useState('');
+    const [knowledgeReload, setKnowledgeReload] = useState(0);
+    const knowledgeForRef = useRef('');
     const sandboxOn = !!directStatEdit;
     const godMode = sandboxOn && !!(patchCharacter || godEdit);
     const characterName = character?.name || '';
 
     useEffect(() => {
         if (!sandboxOn || !characterName) {
+            knowledgeForRef.current = '';
             setSandboxGoal('');
             setKnowledgeRows([]);
+            setKnowledgeError('');
             return undefined;
+        }
+        if (knowledgeForRef.current !== characterName) {
+            knowledgeForRef.current = characterName;
+            setSandboxGoal('');
+            setKnowledgeRows([]);
+            setKnowledgeError('');
         }
         let cancelled = false;
         (async () => {
             try {
                 const res = await fetch(`${API_BASE}/api/god/state`);
-                if (!res.ok) return;
-                const data = await res.json();
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (!cancelled) {
+                        setKnowledgeError(errorFromResponseBody(data, res.status) || 'Could not load knowledge');
+                    }
+                    return;
+                }
                 const agendas = data.god?.agendas || data.agendas || [];
                 const roster = data.god?.characters || [];
                 const row = roster.find(
@@ -393,17 +420,18 @@ export default function CharacterDetailContent({
                         value: typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''),
                     }));
                 if (!cancelled) {
+                    setKnowledgeError('');
                     setSandboxGoal(topUnresolvedGoal(agendas, characterName));
                     setKnowledgeRows(knowledge);
                 }
-            } catch {
-                /* ignore */
+            } catch (err) {
+                if (!cancelled) setKnowledgeError(describeApiError(err, 'Could not load knowledge'));
             }
         })();
         return () => {
             cancelled = true;
         };
-    }, [sandboxOn, characterName, refreshKey]);
+    }, [sandboxOn, characterName, refreshKey, knowledgeReload]);
 
     if (!character) return null;
     const cdEntries = Object.entries(cooldowns || {});
@@ -611,6 +639,8 @@ export default function CharacterDetailContent({
                         subject={character.name}
                         godEdit={runGodEdit}
                         knowledge={knowledgeRows}
+                        loadError={knowledgeError}
+                        onRetry={() => setKnowledgeReload((n) => n + 1)}
                     />
                 </DetailSection>
             ) : null}

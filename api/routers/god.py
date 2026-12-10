@@ -18,7 +18,7 @@ from api.state import (
     release_session_mutation,
 )
 from engine.context import save_session
-from engine.god_mode import apply_god_ops, god_snapshot
+from engine.god_mode import apply_god_edit_batch, god_snapshot
 
 router = APIRouter(tags=["god"])
 
@@ -61,7 +61,12 @@ def get_god_state():
 
 @router.post("/god/edit")
 def post_god_edit(body: GodEditBody):
-    """Apply typed Python ops. Does not wait on the deferred analyst; bumps generation after."""
+    """Apply one batch of typed ops.
+
+    Any failed op rolls the batch back and skips save. A clean batch saves
+    once. If that save fails, the batch is rolled back: no draft write and no
+    analyst-generation bump. The error is returned.
+    """
     ctx = GAME_SESSION.get("context")
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
@@ -70,15 +75,7 @@ def post_god_edit(body: GodEditBody):
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex))
     try:
-        result = apply_god_ops(ctx, body.ops or [])
-        # Keep Unlock/God sim edits on the active draft take so select/rewind restore them.
-        try:
-            from api.play_runtime import store_live_on_active_draft
-
-            store_live_on_active_draft(ctx, autosave=False)
-        except Exception as ex:
-            print(f"[API] god edit draft write-back warning: {ex}")
-        try:
+        def _save_committed_batch() -> None:
             sid = save_session(
                 ctx,
                 session_id=GAME_SESSION.get("session_id"),
@@ -87,8 +84,26 @@ def post_god_edit(body: GodEditBody):
             )
             if sid and not GAME_SESSION.get("session_id"):
                 GAME_SESSION["session_id"] = sid
+
+        result = apply_god_edit_batch(
+            ctx,
+            body.ops or [],
+            on_success=_save_committed_batch,
+        )
+        # A failed op or a failed save rolls the batch back. Do not publish it.
+        if not result.get("committed"):
+            payload = _client_projection(ctx)
+            payload["applied"] = []
+            payload["errors"] = result.get("errors") or []
+            payload["status"] = "edited"
+            return payload
+        # Keep Unlock/God sim edits on the active draft take so select/rewind restore them.
+        try:
+            from api.play_runtime import store_live_on_active_draft
+
+            store_live_on_active_draft(ctx, autosave=False)
         except Exception as ex:
-            print(f"[API] god edit save warning: {ex}")
+            print(f"[API] god edit draft write-back warning: {ex}")
         bump_analyst_generation()
         payload = _client_projection(ctx)
         payload["applied"] = result.get("applied") or []

@@ -6,7 +6,10 @@ Mood is not a stored stat.
 
 from __future__ import annotations
 
+import copy
 import re
+import sqlite3
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.analyst.attributes import is_mood_attribute
@@ -679,7 +682,20 @@ def _apply_relation_clear(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[
     if not subj_id or not obj_id:
         return False, "relation entities missing"
     try:
-        delete_relation(subj_id, predicate, obj_id)
+        wid = _world_id(context)
+    except ValueError as ex:
+        return False, str(ex)
+    sid = _session_event_id(context)
+    if not sid:
+        return False, "relation_clear needs a live session"
+    try:
+        delete_relation(
+            subj_id,
+            predicate,
+            obj_id,
+            session_id=sid,
+            world_id=wid,
+        )
     except Exception as ex:
         return False, str(ex)
     subj = _char_by_name(context, subject)
@@ -809,6 +825,259 @@ _DISPATCH = {
     "commitment": _apply_commitment,
     "story_card": _apply_story_card,
 }
+
+
+_LIVE_CONTEXT_SKIP = frozenset({"state_manager"})
+
+
+def _open_loaded_connection(path: Any) -> sqlite3.Connection:
+    """Connection that can read a snapshot of a database which uses sqlite-vec."""
+    from engine.memory import schema as mem_schema
+    from engine.sqlite_connect import connect_sqlite
+
+    conn = connect_sqlite(path)
+    if mem_schema._SQLITE_VEC_AVAILABLE and mem_schema._sqlite_vec is not None:
+        try:
+            conn.enable_load_extension(True)
+            mem_schema._sqlite_vec.load(conn)
+            conn.enable_load_extension(False)
+        except Exception:
+            pass
+    return conn
+
+
+def _snapshot_memory_db() -> Dict[str, Any]:
+    """Consistent copy of the memory database before a god-edit batch.
+
+    God ops commit on their own connections, so the request cannot share one
+    SQL transaction with them. A backup taken here is what a failed batch
+    restores. Unshared ``:memory:`` has nothing to restore across connections.
+    """
+    from engine.memory.schema import _connect, resolve_db_path
+
+    path = resolve_db_path()
+    text = str(path)
+    snap: Dict[str, Any] = {"kind": "unavailable", "conn": None, "path": text, "error": ""}
+    if text == ":memory:":
+        snap["error"] = "unshared :memory: database cannot roll back across connections"
+        return snap
+    if not text.startswith("file:"):
+        file_path = Path(text)
+        if not file_path.exists():
+            snap["kind"] = "absent"
+            snap["path"] = file_path
+            return snap
+    src = None
+    dest = None
+    try:
+        src = _connect()
+        dest = _open_loaded_connection(":memory:")
+        src.backup(dest)
+    except Exception as ex:
+        if dest is not None:
+            try:
+                dest.close()
+            except Exception:
+                pass
+        snap["error"] = str(ex)
+        return snap
+    finally:
+        if src is not None:
+            try:
+                src.close()
+            except Exception:
+                pass
+    snap["kind"] = "ok"
+    snap["conn"] = dest
+    return snap
+
+
+def _close_db_snapshot(snap: Dict[str, Any]) -> None:
+    conn = snap.get("conn")
+    if conn is None:
+        return
+    try:
+        conn.close()
+    except Exception:
+        pass
+    snap["conn"] = None
+
+
+def _restore_memory_db(snap: Dict[str, Any]) -> Optional[str]:
+    """Put the memory database back. Returns a note when that could not be done."""
+    kind = snap.get("kind")
+    if kind == "absent":
+        file_path = snap.get("path")
+        if not isinstance(file_path, Path):
+            return "memory database path was missing from the rollback snapshot"
+        for candidate in (
+            file_path,
+            Path(str(file_path) + "-wal"),
+            Path(str(file_path) + "-shm"),
+        ):
+            try:
+                candidate.unlink(missing_ok=True)
+            except OSError as ex:
+                return f"memory database created by the failed batch was not removed: {ex}"
+        return None
+    if kind != "ok" or snap.get("conn") is None:
+        detail = str(snap.get("error") or "no snapshot")
+        return f"memory database was not restored: {detail}"
+    from engine.memory.schema import _connect
+
+    dst = None
+    try:
+        dst = _connect()
+        snap["conn"].backup(dst)
+    except Exception as ex:
+        return f"memory database was not restored: {ex}"
+    finally:
+        if dst is not None:
+            try:
+                dst.close()
+            except Exception:
+                pass
+    return None
+
+
+def _snapshot_live_context(context: Dict[str, Any]) -> tuple[Dict[str, Any], List[str]]:
+    snap: Dict[str, Any] = {}
+    failed: List[str] = []
+    for key, value in list(context.items()):
+        if key in _LIVE_CONTEXT_SKIP:
+            continue
+        try:
+            snap[key] = copy.deepcopy(value)
+        except Exception:
+            failed.append(str(key))
+    return snap, failed
+
+
+def _restore_live_context(
+    context: Dict[str, Any],
+    snap: Dict[str, Any],
+    failed: List[str],
+) -> None:
+    skip = set(_LIVE_CONTEXT_SKIP) | set(failed)
+    for key in list(context.keys()):
+        if key in skip or key in snap:
+            continue
+        context.pop(key, None)
+    for key, value in snap.items():
+        context[key] = value
+
+
+def _snapshot_authored_cards(context: Dict[str, Any]) -> Any:
+    """Copy catalog cards so a failed batch can undo in-place sheet edits.
+
+    Roster rows are often shallow copies of these dicts. Restoring only the
+    roster list would leave the catalog card on the mutated object.
+    """
+    sm = context.get("state_manager")
+    cards = getattr(sm, "characters", None)
+    if not isinstance(cards, dict):
+        return None
+    try:
+        return {key: copy.deepcopy(value) for key, value in cards.items()}
+    except Exception:
+        return "failed"
+
+
+def _restore_authored_cards(context: Dict[str, Any], snap: Any) -> Optional[str]:
+    if snap is None:
+        return None
+    if snap == "failed":
+        return "authored character cards could not be restored"
+    sm = context.get("state_manager")
+    cards = getattr(sm, "characters", None)
+    if not isinstance(cards, dict) or not isinstance(snap, dict):
+        return "authored character cards could not be restored"
+    for key in list(cards.keys()):
+        if key not in snap:
+            cards.pop(key, None)
+    for key, value in snap.items():
+        current = cards.get(key)
+        restored = copy.deepcopy(value)
+        if isinstance(current, dict) and isinstance(restored, dict):
+            current.clear()
+            current.update(restored)
+        else:
+            cards[key] = restored
+    return None
+
+
+def _memory_snapshot_usable(snap: Dict[str, Any]) -> Optional[str]:
+    """None when a failed batch can be put back. Otherwise the reason it cannot."""
+    kind = snap.get("kind")
+    if kind == "absent" and isinstance(snap.get("path"), Path):
+        return None
+    if kind == "ok" and snap.get("conn") is not None:
+        return None
+    detail = str(snap.get("error") or "no snapshot")
+    return f"memory database backup failed: {detail}"
+
+
+def apply_god_edit_batch(
+    context: Dict[str, Any],
+    ops: List[Dict[str, Any]],
+    *,
+    on_success: Any = None,
+) -> Dict[str, Any]:
+    """Apply one God edit request as a single unit.
+
+    ``apply_god_ops`` still runs each op. Those helpers commit on their own
+    connections, so this snapshot is the transaction boundary. Ops do not run
+    until that backup exists. Any error, including ``on_success``, rolls the
+    live context and the memory database back to the start of the request.
+    ``committed`` is true only when every op succeeded and ``on_success``
+    returned. The backup stays open until then.
+    """
+    if not isinstance(context, dict):
+        return {"applied": [], "errors": ["no context"], "committed": False}
+    live, live_failed = _snapshot_live_context(context)
+    authored = _snapshot_authored_cards(context)
+    db = _snapshot_memory_db()
+    backup_error = _memory_snapshot_usable(db)
+    if backup_error:
+        _close_db_snapshot(db)
+        return {"applied": [], "errors": [backup_error], "committed": False}
+
+    def _rollback() -> List[str]:
+        _restore_live_context(context, live, live_failed)
+        notes = [
+            str(note)
+            for note in (
+                _restore_authored_cards(context, authored),
+                _restore_memory_db(db),
+            )
+            if note
+        ]
+        _close_db_snapshot(db)
+        if live_failed:
+            notes.append("live context keys not restored: " + ", ".join(live_failed))
+        return notes
+
+    try:
+        result = apply_god_ops(context, ops)
+    except Exception:
+        _rollback()
+        raise
+    if result.get("errors"):
+        notes = _rollback()
+        errors = [str(err) for err in (result.get("errors") or [])]
+        errors.extend(notes)
+        return {"applied": [], "errors": errors, "committed": False}
+    if on_success is not None:
+        try:
+            on_success()
+        except Exception as ex:
+            notes = _rollback()
+            errors = [str(ex)]
+            errors.extend(notes)
+            return {"applied": [], "errors": errors, "committed": False}
+    _close_db_snapshot(db)
+    result["committed"] = True
+    return result
 
 
 def apply_god_ops(context: Dict[str, Any], ops: List[Dict[str, Any]]) -> Dict[str, Any]:

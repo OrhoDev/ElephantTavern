@@ -377,6 +377,340 @@ def test_play_prefs_non_sim_does_not_bump_generation(monkeypatch):
         mark_analyst_idle()
 
 
+def test_relation_clear_removes_this_session_row_and_the_live_bond():
+    """Session-scoped bonds leave RAM and that save's active row together.
+
+    A bootstrap row and another save's row stay active.
+    """
+    from engine.memory_store import (
+        _connect,
+        ensure_memory_event_id,
+        get_entity_id_by_name,
+        set_relation,
+        world_id_from_context,
+    )
+
+    sm, ctx = _ctx()
+    jordan = sm.get_character("jordan_reed") or sm.get_character("Jordan Reed")
+    assert jordan
+    jname = str(jordan.get("name") or "Jordan Reed")
+    ctx["characters"].append(dict(jordan))
+    player = str(ctx["characters"][0]["name"])
+    made = apply_god_ops(ctx, [{
+        "op": "relation",
+        "subject": player,
+        "predicate": "trusts",
+        "object": jname,
+        "strength": 0.8,
+        "valence": "positive",
+    }])
+    assert made["errors"] == [], made
+    wid = world_id_from_context(ctx)
+    subj = get_entity_id_by_name(player, world_id=wid)
+    obj = get_entity_id_by_name(jname, world_id=wid)
+    assert subj and obj
+    live_sid = int(ensure_memory_event_id(ctx))
+    other_sid = live_sid + 101
+    set_relation(subj, "trusts", obj, strength=0.2, source="analyst", session_id=other_sid)
+    set_relation(subj, "trusts", obj, strength=0.1, source="analyst", session_id=None)
+    rels = (ctx["characters"][0].get("state") or {}).get("relationships") or {}
+    assert rels.get(jname) == "trusts"
+
+    cleared = apply_god_ops(ctx, [{
+        "op": "relation_clear",
+        "subject": player,
+        "object": jname,
+        "predicate": "trusts",
+    }])
+    assert cleared["errors"] == [], cleared
+    rels = (ctx["characters"][0].get("state") or {}).get("relationships") or {}
+    assert jname not in rels
+    assert all(str(key).strip().lower() != jname.lower() for key in rels)
+
+    conn = _connect()
+    try:
+        def _active(session_clause, params):
+            return conn.execute(
+                f"""
+                SELECT COUNT(*) AS n FROM relations
+                WHERE subject_id = ? AND object_id = ? AND predicate = 'trusts'
+                  AND superseded_by IS NULL AND {session_clause}
+                """,
+                (subj, obj, *params),
+            ).fetchone()["n"]
+
+        assert _active("session_id = ?", (live_sid,)) == 0
+        assert _active("session_id = ?", (other_sid,)) == 1
+        assert _active("session_id IS NULL", ()) == 1
+    finally:
+        conn.close()
+
+
+def test_god_edit_batch_rolls_back_when_a_later_op_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_batch.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.god_mode import apply_god_edit_batch
+    from engine.memory_store import (
+        create_entity,
+        ensure_memory_event_id,
+        ensure_schema,
+        get_active_attributes,
+        get_entity_id_by_name,
+        set_attribute,
+        world_id_from_context,
+    )
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    wid = world_id_from_context(ctx)
+    sid = ensure_memory_event_id(ctx)
+    eid = get_entity_id_by_name(player, world_id=wid) or create_entity(
+        player, "character", world_id=wid
+    )
+    set_attribute(
+        eid, "knowledge.prior", "kept", "str", source="god", session_id=sid, turn_number=0,
+    )
+    ctx.setdefault("session_prefs", {})["weather"] = "Clear"
+
+    failed = apply_god_edit_batch(ctx, [
+        {"op": "weather", "weather": "Storm"},
+        {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+        {"op": "mood", "entity": player, "value": "angry"},
+    ])
+    assert failed["committed"] is False
+    assert failed["applied"] == []
+    assert any("mood is not stored" in err for err in failed["errors"])
+    assert not any("was not restored" in err for err in failed["errors"])
+    assert (ctx.get("session_prefs") or {}).get("weather") == "Clear"
+    attrs = get_active_attributes(eid, session_id=sid)
+    assert attrs.get("knowledge.prior") == "kept"
+    assert "knowledge.meet_code" not in attrs
+
+    ok = apply_god_edit_batch(ctx, [
+        {"op": "weather", "weather": "Storm"},
+        {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+    ])
+    assert ok["committed"] is True
+    assert ok["errors"] == []
+    assert (ctx.get("session_prefs") or {}).get("weather") == "Storm"
+    attrs = get_active_attributes(eid, session_id=sid)
+    assert attrs.get("knowledge.prior") == "kept"
+    assert attrs.get("knowledge.meet_code") == "plum-wire"
+
+
+def test_god_edit_http_does_not_save_a_failed_batch(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api as api_mod
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_http.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import (
+        create_entity,
+        ensure_memory_event_id,
+        ensure_schema,
+        get_active_attributes,
+        get_entity_id_by_name,
+        set_attribute,
+        world_id_from_context,
+    )
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    wid = world_id_from_context(ctx)
+    sid = ensure_memory_event_id(ctx)
+    eid = get_entity_id_by_name(player, world_id=wid) or create_entity(
+        player, "character", world_id=wid
+    )
+    set_attribute(
+        eid, "knowledge.prior", "kept", "str", source="god", session_id=sid, turn_number=0,
+    )
+    ctx.setdefault("session_prefs", {})["weather"] = "Clear"
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "god-batch"
+    GAME_SESSION["analyst_generation"] = 4
+    saves = []
+    drafts = []
+    monkeypatch.setattr("api.routers.god.save_session", lambda *a, **k: saves.append(True) or "god-batch")
+    monkeypatch.setattr(
+        "api.play_runtime.store_live_on_active_draft",
+        lambda *a, **k: drafts.append(True) or True,
+    )
+    client = TestClient(api_mod.app)
+    try:
+        failed = client.post("/api/god/edit", json={"ops": [
+            {"op": "weather", "weather": "Storm"},
+            {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+            {"op": "mood", "entity": player, "value": "angry"},
+        ]})
+        assert failed.status_code == 200
+        body = failed.json()
+        assert body["applied"] == []
+        assert any("mood is not stored" in err for err in body["errors"])
+        assert (body.get("session_prefs") or {}).get("weather") == "Clear"
+        assert (ctx.get("session_prefs") or {}).get("weather") == "Clear"
+        assert saves == []
+        assert drafts == []
+        assert GAME_SESSION["analyst_generation"] == 4
+        attrs = get_active_attributes(eid, session_id=sid)
+        assert attrs.get("knowledge.prior") == "kept"
+        assert "knowledge.meet_code" not in attrs
+
+        ok = client.post("/api/god/edit", json={"ops": [
+            {"op": "weather", "weather": "Storm"},
+        ]})
+        assert ok.status_code == 200
+        assert ok.json()["errors"] == []
+        assert (ctx.get("session_prefs") or {}).get("weather") == "Storm"
+        assert saves == [True]
+        assert drafts == [True]
+        assert GAME_SESSION["analyst_generation"] == 5
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_god_edit_batch_does_not_apply_when_the_backup_fails(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_backup.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.god_mode import apply_god_edit_batch, god_snapshot
+    from engine.memory_store import (
+        create_entity,
+        ensure_memory_event_id,
+        ensure_schema,
+        get_active_attributes,
+        get_entity_id_by_name,
+        set_attribute,
+        world_id_from_context,
+    )
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    wid = world_id_from_context(ctx)
+    sid = ensure_memory_event_id(ctx)
+    eid = get_entity_id_by_name(player, world_id=wid) or create_entity(
+        player, "character", world_id=wid
+    )
+    set_attribute(
+        eid, "knowledge.prior", "kept", "str", source="god", session_id=sid, turn_number=0,
+    )
+    ctx.setdefault("session_prefs", {})["weather"] = "Clear"
+
+    class _BrokenBackup:
+        def backup(self, _dest):
+            raise sqlite3.OperationalError("backup failed")
+
+        def close(self):
+            return None
+
+    from engine.memory import schema as mem_schema
+
+    real_connect = mem_schema._connect
+    monkeypatch.setattr("engine.memory.schema._connect", lambda: _BrokenBackup())
+    failed = apply_god_edit_batch(ctx, [
+        {"op": "weather", "weather": "Storm"},
+        {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+        {"op": "agenda", "action": "create", "entity": player, "goal": "Hold the gate"},
+    ])
+    monkeypatch.setattr("engine.memory.schema._connect", real_connect)
+    assert failed["committed"] is False
+    assert failed["applied"] == []
+    assert any("backup failed" in err for err in failed["errors"])
+    assert not any("was not restored" in err for err in failed["errors"])
+    assert (ctx.get("session_prefs") or {}).get("weather") == "Clear"
+    attrs = get_active_attributes(eid, session_id=sid)
+    assert attrs.get("knowledge.prior") == "kept"
+    assert "knowledge.meet_code" not in attrs
+    snap = god_snapshot(ctx)
+    assert not any(a.get("goal") == "Hold the gate" for a in snap.get("agendas") or [])
+
+
+def test_god_edit_http_restores_when_save_fails(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import api as api_mod
+    from api.state import GAME_SESSION, mark_analyst_idle
+    from engine.god_mode import god_snapshot
+
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "god_save.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import (
+        create_entity,
+        ensure_memory_event_id,
+        ensure_schema,
+        get_active_attributes,
+        get_entity_id_by_name,
+        set_attribute,
+        world_id_from_context,
+    )
+
+    ensure_schema()
+    _, ctx = _ctx()
+    player = str(ctx["characters"][0]["name"])
+    wid = world_id_from_context(ctx)
+    sid = ensure_memory_event_id(ctx)
+    eid = get_entity_id_by_name(player, world_id=wid) or create_entity(
+        player, "character", world_id=wid
+    )
+    set_attribute(
+        eid, "knowledge.prior", "kept", "str", source="god", session_id=sid, turn_number=0,
+    )
+    ctx.setdefault("session_prefs", {})["weather"] = "Clear"
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "god-save-fail"
+    GAME_SESSION["analyst_generation"] = 4
+    saves = []
+    drafts = []
+
+    def _disk_full(*_args, **_kwargs):
+        saves.append(True)
+        raise OSError("disk full")
+
+    monkeypatch.setattr("api.routers.god.save_session", _disk_full)
+    monkeypatch.setattr(
+        "api.play_runtime.store_live_on_active_draft",
+        lambda *a, **k: drafts.append(True) or True,
+    )
+    client = TestClient(api_mod.app)
+    try:
+        failed = client.post("/api/god/edit", json={"ops": [
+            {"op": "weather", "weather": "Storm"},
+            {"op": "attribute", "entity": player, "key": "knowledge.meet_code", "value": "plum-wire"},
+            {"op": "agenda", "action": "create", "entity": player, "goal": "Hold the gate"},
+        ]})
+        assert failed.status_code == 200
+        body = failed.json()
+        assert body["applied"] == []
+        assert any("disk full" in err for err in body["errors"])
+        assert (body.get("session_prefs") or {}).get("weather") == "Clear"
+        assert (ctx.get("session_prefs") or {}).get("weather") == "Clear"
+        assert saves == [True]
+        assert drafts == []
+        assert GAME_SESSION["analyst_generation"] == 4
+        attrs = get_active_attributes(eid, session_id=sid)
+        assert attrs.get("knowledge.prior") == "kept"
+        assert "knowledge.meet_code" not in attrs
+        snap = god_snapshot(ctx)
+        assert not any(a.get("goal") == "Hold the gate" for a in snap.get("agendas") or [])
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
 def test_play_prefs_409_when_mutation_lock_held(monkeypatch):
     from fastapi.testclient import TestClient
 

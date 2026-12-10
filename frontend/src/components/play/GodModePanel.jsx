@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 import CustomSelect from '../ui/CustomSelect';
 import PrimaryButton from '../ui/PrimaryButton';
 import WingSection, { WingAccordion } from './WingSection';
+import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 import { API_BASE } from '../../utils/apiBase';
 import { GOD_VALENCE_OPTIONS } from '../../constants/godMoods';
 
@@ -69,8 +70,12 @@ export default function GodModePanel({
     onNotify,
     editsOn = false,
     onEditsChange,
+    liveWeather = '',
+    liveCombat = false,
 }) {
     const [snap, setSnap] = useState(null);
+    const [loadError, setLoadError] = useState('');
+    const loadGenRef = useRef(0);
     const [spawnName, setSpawnName] = useState('');
     const [stageName, setStageName] = useState('');
     const [stageHp, setStageHp] = useState('40');
@@ -88,21 +93,34 @@ export default function GodModePanel({
     const [busy, setBusy] = useState(false);
 
     const loadState = useCallback(async () => {
+        const gen = ++loadGenRef.current;
         try {
             const res = await fetch(`${API_BASE}/api/god/state`);
-            if (!res.ok) return;
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
+            if (gen !== loadGenRef.current) return;
+            if (!res.ok) {
+                const msg = errorFromResponseBody(data, res.status) || 'Could not load sandbox';
+                setLoadError(msg);
+                setSnap(null);
+                onNotify?.(msg, 'error');
+                return;
+            }
+            setLoadError('');
             setSnap(data.god || data);
-        } catch {
-            /* ignore */
+        } catch (err) {
+            if (gen !== loadGenRef.current) return;
+            const msg = describeApiError(err, 'Could not load sandbox');
+            setLoadError(msg);
+            setSnap(null);
+            onNotify?.(msg, 'error');
         }
-    }, []);
+    }, [onNotify]);
 
     useEffect(() => {
         if (!editsOn) return undefined;
         loadState();
         return undefined;
-    }, [editsOn, loadState, characters]);
+    }, [editsOn, loadState, characters, liveWeather, liveCombat]);
 
     const run = useCallback(async (ops) => {
         if (!godEdit || !editsOn) return;
@@ -156,7 +174,15 @@ export default function GodModePanel({
                     <p className="et-god-hint">
                         Scene time and place edit on the chrono strip. Sheet vitals edit on the cards.
                     </p>
-
+                    {loadError ? (
+                        <>
+                            <p className="et-god-empty" role="alert">{loadError}</p>
+                            <GhostButton type="button" className="et-btn--sm" onClick={loadState}>
+                                Retry
+                            </GhostButton>
+                        </>
+                    ) : snap ? (
+                    <>
                     <section className="et-god-quick" aria-label="Quick scene">
                         <div className="et-god-quick__row">
                             <button
@@ -456,6 +482,8 @@ export default function GodModePanel({
                             </div>
                         </WingSection>
                     </WingAccordion>
+                    </>
+                    ) : null}
                 </>
             )}
         </div>
