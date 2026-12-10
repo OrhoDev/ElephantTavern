@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from engine.analyst import execute_analyst_pipeline
 from engine.analyst.attributes import cap_extractions, split_capped_extractions
 from engine.analyst.extract import parse_analyst_extraction
@@ -141,6 +143,81 @@ def test_keep_applies_once_and_mechanical_has_no_keep(tmp_path, monkeypatch):
     assert blocked["flag"] == "not_keepable"
     pending = list_archive([(7, 0, 12)], decided_on_session=7, pending_only=True)
     assert [item["ordinal"] for item in pending] == [1]
+
+
+def test_second_keep_of_a_relation_does_not_write_another_row(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    ctx = _ctx()
+    create_entity("Mara", "character", world_id="archive-world")
+    create_entity("Jon", "character", world_id="archive-world")
+    write_analyst_archive(
+        7,
+        4,
+        [
+            {
+                "type": "relation",
+                "subject": "Mara",
+                "predicate": "trusts",
+                "object": "Jon",
+                "confidence": 0.4,
+            }
+        ],
+    )
+    first = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert first["status"] == "kept"
+    assert not first.get("already")
+    second = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert second == {"status": "kept", "already": True}
+    assert _count(
+        "SELECT COUNT(*) FROM relations WHERE session_id = ? AND predicate = ?",
+        (7, "trusts"),
+    ) == 1
+
+
+def test_keep_rolls_back_the_attribute_when_the_decision_write_fails(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    ctx = _ctx()
+    create_entity("Mara", "character", world_id="archive-world")
+    write_analyst_archive(
+        7,
+        4,
+        [
+            {
+                "type": "attribute",
+                "entity": "Mara",
+                "attribute": "knowledge.gift",
+                "new_value": "silver necklace",
+                "confidence": 0.2,
+            }
+        ],
+    )
+
+    import engine.memory.archive as archive_mod
+
+    real_record = archive_mod._record_decision
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("decision crashed")
+
+    monkeypatch.setattr("engine.memory.archive._record_decision", _boom)
+    with pytest.raises(RuntimeError, match="decision crashed"):
+        keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert _count(
+        "SELECT COUNT(*) FROM attributes WHERE session_id = ? AND key = ?",
+        (7, "knowledge.gift"),
+    ) == 0
+    assert _count("SELECT COUNT(*) FROM analyst_archive_decisions") == 0
+
+    monkeypatch.setattr("engine.memory.archive._record_decision", real_record)
+    kept = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert kept["status"] == "kept"
+    assert not kept.get("already")
+    again = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert again == {"status": "kept", "already": True}
+    assert _count(
+        "SELECT COUNT(*) FROM attributes WHERE session_id = ? AND key = ?",
+        (7, "knowledge.gift"),
+    ) == 1
 
 
 def test_dismiss_does_not_write_the_ledger(tmp_path, monkeypatch):
@@ -371,3 +448,63 @@ def test_prompt_sources_do_not_read_the_archive():
     for path in scanned:
         text = path.read_text(encoding="utf-8")
         assert "analyst_archive" not in text
+
+
+def test_secret_and_lore_keep_publish_only_after_the_decision(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    ctx = _ctx()
+    create_entity("Mara", "character", world_id="archive-world")
+    write_analyst_archive(
+        7,
+        4,
+        [{"type": "secret_discover", "secret_id": "kitchen", "entity": "Mara"}],
+    )
+    monkeypatch.setattr(
+        "engine.analyst.epistemic_context.authored_secret_id_map",
+        lambda _context: {"kitchen": "kitchen"},
+    )
+    import engine.memory.archive as archive_mod
+
+    real_record = archive_mod._record_decision
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("decision crashed")
+
+    monkeypatch.setattr("engine.memory.archive._record_decision", _boom)
+    with pytest.raises(RuntimeError, match="decision crashed"):
+        keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert "kitchen" not in (ctx.get("_secret_discoveries") or {})
+    assert _count("SELECT COUNT(*) FROM analyst_archive_decisions") == 0
+
+    monkeypatch.setattr("engine.memory.archive._record_decision", real_record)
+    kept = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert kept["status"] == "kept"
+    assert not kept.get("already")
+    assert "Mara" in (ctx.get("_secret_discoveries") or {}).get("kitchen", [])
+    assert _count("SELECT COUNT(*) FROM analyst_archive_decisions") == 1
+    again = keep_archive_item(ctx, source_session_id=7, source_turn=4, ordinal=0)
+    assert again == {"status": "kept", "already": True}
+    assert _count("SELECT COUNT(*) FROM analyst_archive_decisions") == 1
+
+    lore_ctx = _ctx()
+    write_analyst_archive(
+        7,
+        5,
+        [{"type": "lore_invalidate", "entry_ids": ["lore-1"], "reason": "retconned"}],
+    )
+    monkeypatch.setattr(
+        "engine.analyst.epistemic_context.nce_enabled_entry_id_set",
+        lambda _context: {"lore-1"},
+    )
+    monkeypatch.setattr("engine.memory.archive._record_decision", _boom)
+    with pytest.raises(RuntimeError, match="decision crashed"):
+        keep_archive_item(lore_ctx, source_session_id=7, source_turn=5, ordinal=0)
+    assert "lore-1" not in (lore_ctx.get("nce_muted_entries") or {})
+
+    monkeypatch.setattr("engine.memory.archive._record_decision", real_record)
+    lore_kept = keep_archive_item(lore_ctx, source_session_id=7, source_turn=5, ordinal=0)
+    assert lore_kept["status"] == "kept"
+    assert not lore_kept.get("already")
+    assert "lore-1" in (lore_ctx.get("nce_muted_entries") or {})
+    lore_again = keep_archive_item(lore_ctx, source_session_id=7, source_turn=5, ordinal=0)
+    assert lore_again == {"status": "kept", "already": True}

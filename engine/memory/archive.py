@@ -8,6 +8,7 @@ asked.
 
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 import time
@@ -403,6 +404,13 @@ def keep_archive_item(
     except ValueError:
         world_id = "isolated"
 
+    decision = {
+        "viewer": viewer,
+        "source_session_id": int(source_session_id),
+        "source_turn": int(source_turn),
+        "ordinal": int(ordinal),
+        "decided_turn": decided_turn,
+    }
     applied = _apply_kept_payload(
         context,
         payload,
@@ -412,8 +420,13 @@ def keep_archive_item(
         is_allowed_analyst_attribute=is_allowed_analyst_attribute,
         inventory_precondition_conflict=inventory_precondition_conflict,
         get_entity_id_by_name=get_entity_id_by_name,
+        decision=decision,
     )
-    if applied.get("status") != "kept":
+    if applied.get("status") != "kept" or applied.get("already"):
+        return applied
+    if kind in ("attribute", "relation", "milestone", "secret_discover", "lore_invalidate"):
+        # Attribute, relation, and milestone commit the decision with the payload.
+        # Secret and lore record the decision before the live context is updated.
         return applied
 
     with memory_transaction() as db:
@@ -434,6 +447,36 @@ def keep_archive_item(
     return applied
 
 
+def _commit_keep_decision(decision: Optional[Dict[str, Any]]) -> str:
+    """Write the Keep row before the live context changes.
+
+    Returns ``already`` when this item was kept, ``recorded`` when this call
+    wrote the row. No decision dict means there is nothing to record.
+    """
+    if not decision:
+        return "recorded"
+    from engine.memory.schema import memory_transaction
+
+    key = (
+        int(decision["source_session_id"]),
+        int(decision["source_turn"]),
+        int(decision["ordinal"]),
+    )
+    with memory_transaction() as db:
+        if _decision_map(db, int(decision["viewer"])).get(key) == "kept":
+            return "already"
+        _record_decision(
+            db,
+            decided_on_session=int(decision["viewer"]),
+            source_session_id=int(decision["source_session_id"]),
+            source_turn=int(decision["source_turn"]),
+            ordinal=int(decision["ordinal"]),
+            status="kept",
+            decided_turn=int(decision["decided_turn"]),
+        )
+    return "recorded"
+
+
 def _apply_kept_payload(
     context: Dict[str, Any],
     payload: Dict[str, Any],
@@ -444,6 +487,7 @@ def _apply_kept_payload(
     is_allowed_analyst_attribute,
     inventory_precondition_conflict,
     get_entity_id_by_name,
+    decision: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     kind = str(payload.get("type") or "")
     change = dict(payload)
@@ -464,7 +508,9 @@ def _apply_kept_payload(
         if conflict:
             return {"status": "error", "flag": "contradiction"}
         change["_entity_id"] = int(eid)
-        return _apply_ese_one(context, change, session_id=session_id, turn_number=turn_number)
+        return _apply_ese_one(
+            context, change, session_id=session_id, turn_number=turn_number, decision=decision
+        )
 
     if kind == "relation":
         subject = str(change.get("subject") or "").strip()
@@ -478,12 +524,16 @@ def _apply_kept_payload(
             return {"status": "error", "flag": "entity_not_found"}
         change["_subject_id"] = int(subj_id)
         change["_object_id"] = int(obj_id)
-        return _apply_ese_one(context, change, session_id=session_id, turn_number=turn_number)
+        return _apply_ese_one(
+            context, change, session_id=session_id, turn_number=turn_number, decision=decision
+        )
 
     if kind == "milestone":
         if not str(change.get("content") or "").strip():
             return {"status": "error", "flag": "incomplete"}
-        return _apply_ese_one(context, change, session_id=session_id, turn_number=turn_number)
+        return _apply_ese_one(
+            context, change, session_id=session_id, turn_number=turn_number, decision=decision
+        )
 
     if kind == "secret_discover":
         from engine.analyst.epistemic_context import authored_secret_id_map
@@ -496,7 +546,15 @@ def _apply_kept_payload(
             return {"status": "error", "flag": "unknown_secret_id"}
         if not get_entity_id_by_name(entity_name, world_id=world_id):
             return {"status": "error", "flag": "entity_not_found"}
-        record_discovery(context, canon, entity_name)
+        staged = copy.deepcopy(context.get("_secret_discoveries") or {})
+        if not isinstance(staged, dict):
+            staged = {}
+        probe = {"_secret_discoveries": staged}
+        if not record_discovery(probe, canon, entity_name):
+            return {"status": "error", "flag": "not_applied"}
+        if _commit_keep_decision(decision) == "already":
+            return {"status": "kept", "already": True}
+        context["_secret_discoveries"] = probe.get("_secret_discoveries") or {}
         return {"status": "kept", "type": kind}
 
     if kind == "lore_invalidate":
@@ -508,13 +566,22 @@ def _apply_kept_payload(
         unknown = [eid for eid in entry_ids if eid not in enabled]
         if not entry_ids or unknown:
             return {"status": "error", "flag": "unknown_lore_id"}
-        apply_lore_mutes(
-            context,
+        staged_mutes = copy.deepcopy(context.get("nce_muted_entries") or {})
+        if not isinstance(staged_mutes, dict):
+            staged_mutes = {}
+        probe = {"nce_muted_entries": staged_mutes}
+        applied_ids = apply_lore_mutes(
+            probe,
             entry_ids,
             turn_number,
             reason=str(change.get("reason") or change.get("content") or "lore_invalidate"),
             source="archive",
         )
+        if not applied_ids:
+            return {"status": "error", "flag": "not_applied"}
+        if _commit_keep_decision(decision) == "already":
+            return {"status": "kept", "already": True}
+        context["nce_muted_entries"] = probe.get("nce_muted_entries") or {}
         return {"status": "kept", "type": kind}
 
     return {"status": "error", "flag": "not_keepable"}
@@ -526,21 +593,66 @@ def _apply_ese_one(
     *,
     session_id: int,
     turn_number: int,
+    decision: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    """Apply one op and, when asked, record Keep in that same commit.
+
+    ``apply_ese_ops`` opens its own connection when it persists. Running the
+    RAM apply first, then persisting and recording the decision on one
+    connection, means a crash cannot leave the payload applied while status
+    stays pending.
+    """
+    from engine.ese.persist import persist_applied_ese_ops
+    from engine.ese.work import _ese_work_context, _publish_ese_work
     from engine.ese_apply import apply_ese_ops
+    from engine.memory.schema import memory_transaction
 
     before = _attribute_row_count(session_id)
+    work = _ese_work_context(context)
     ese_out = apply_ese_ops(
         [change],
-        context,
+        work,
         session_id=session_id,
         turn_number=turn_number,
-        persist_changes=True,
+        persist_changes=False,
     )
     applied = [op for op in (ese_out.get("applied_ops") or []) if isinstance(op, dict)]
     if not applied:
         flag = str(change.get("flag") or "not_applied")
         return {"status": "error", "flag": flag}
+
+    already = False
+    with memory_transaction() as db:
+        if decision is not None:
+            key = (
+                int(decision["source_session_id"]),
+                int(decision["source_turn"]),
+                int(decision["ordinal"]),
+            )
+            if _decision_map(db, int(decision["viewer"])).get(key) == "kept":
+                already = True
+        if not already:
+            persist_applied_ese_ops(
+                ese_out,
+                work,
+                session_id=session_id,
+                turn_number=turn_number,
+                push_character_vitals=True,
+                conn=db,
+            )
+            if decision is not None:
+                _record_decision(
+                    db,
+                    decided_on_session=int(decision["viewer"]),
+                    source_session_id=int(decision["source_session_id"]),
+                    source_turn=int(decision["source_turn"]),
+                    ordinal=int(decision["ordinal"]),
+                    status="kept",
+                    decided_turn=int(decision["decided_turn"]),
+                )
+    if already:
+        return {"status": "kept", "already": True}
+    _publish_ese_work(context, work)
     after = _attribute_row_count(session_id)
     return {
         "status": "kept",
