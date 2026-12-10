@@ -102,6 +102,41 @@ def test_intent_receives_sampling_top_p(monkeypatch):
     assert captured["kw"]["top_p"] == 0.77
 
 
+def test_malformed_npc_intent_json_does_not_produce_hold_decisions(monkeypatch):
+    """A bad intent payload must not be stored as NPCs choosing to hold."""
+    calls = {"n": 0}
+
+    async def fake_ask(task, prompt, **kw):
+        calls["n"] += 1
+        return "{not json", 1, 1, "ok"
+
+    monkeypatch.setattr("engine.pipeline.llm_ask", fake_ask)
+    monkeypatch.setattr("engine.pipeline.build_decision_prompt", lambda *a, **k: "plan npcs")
+    monkeypatch.setattr("engine.pipeline.get_decision_system_prompt", lambda: "sys")
+
+    pipe = TurnPipeline.__new__(TurnPipeline)
+    pipe.tc = TurnContextState(
+        user_input="I stay low.",
+        context={
+            "inference": {},
+            "token_economy": {},
+            "characters": [{"name": "Ren Carver", "state": {"stats": {"hp": 20, "max_hp": 20}}}],
+        },
+        diagnostics={},
+    )
+    asyncio.run(pipe._stage_llm_decision())
+
+    decisions = pipe.tc.npc_decisions or ""
+    assert calls["n"] == 1
+    assert decisions.strip() == ""
+    assert "hold" not in decisions.lower()
+    assert pipe.tc.parsed_decisions is None
+    assert pipe.tc.diagnostics.get("npc_decisions_parsed") is None
+    assert pipe.tc.diagnostics.get("intent_parse") == "failed"
+    warnings = [e for e in pipe.tc.turn_events if e.get("type") == "system"]
+    assert any("Decision Engine malformed" in str(e.get("text") or "") for e in warnings)
+
+
 def test_turn_commit_embeds_when_embedder_enabled(monkeypatch):
     from engine.context.runtime import commit_episodic_for_pending_turn, set_pending_turn
 

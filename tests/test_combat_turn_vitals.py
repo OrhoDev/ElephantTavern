@@ -87,6 +87,113 @@ def test_extractor_hint_includes_committed_vitals():
     assert "rook" in prompt
 
 
+def _living(name, cid, hp=40):
+    return {
+        "name": name,
+        "character_id": cid,
+        "state": {"stats": {"hp": hp, "max_hp": hp}},
+    }
+
+
+def _player():
+    return {
+        "name": "Jordan",
+        "character_id": "jack",
+        "type": "persona",
+        "is_player": True,
+        "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 50, "max_energy": 50}},
+    }
+
+
+def test_untargeted_named_technique_does_not_damage_first_living_npc():
+    alice = _living("Alice", "alice")
+    bob = _living("Bob", "bob")
+    tc = _tc(
+        "I use Ember Lance",
+        [alice, bob, _player()],
+        is_combat=True,
+        tech_name="ember-lance",
+    )
+    out = resolve_and_apply_combat_vitals(tc)
+    assert alice["state"]["stats"]["hp"] == 40
+    assert bob["state"]["stats"]["hp"] == 40
+    assert not out.get("applied")
+
+
+def test_named_target_among_two_npcs_damages_only_the_named_npc():
+    alice = _living("Alice", "alice")
+    bob = _living("Bob", "bob")
+    tc = _tc(
+        "I use Ember Lance on Bob.",
+        [alice, bob, _player()],
+        is_combat=True,
+        tech_name="ember-lance",
+    )
+    out = resolve_and_apply_combat_vitals(tc)
+    assert alice["state"]["stats"]["hp"] == 40
+    assert bob["state"]["stats"]["hp"] < 40
+    assert out.get("applied")
+    assert out["applied"][0]["entity"] == "Bob"
+
+
+def test_npc_catalog_technique_severity_is_not_always_medium():
+    def _strike(action, catalog, *, hp=40):
+        victim = _living("Rook", "rook", hp)
+        tc = _tc("wait", [_player(), _living("Alice", "alice"), victim], dpr_mode="combat")
+        tc.state.techniques_catalog = catalog
+        tc.parsed_decisions = {
+            "actions": [
+                {
+                    "actor_name": "Alice",
+                    "actor_id": "alice",
+                    "action": action,
+                    "target_id": "Rook",
+                }
+            ]
+        }
+        resolve_and_apply_combat_vitals(tc)
+        return victim["state"]["stats"]["hp"], (tc.diagnostics.get("python_vitals") or {}).get("applied") or []
+
+    minor_hp, minor_applied = _strike(
+        "uses Needle Jab on Rook",
+        {
+            "needle-jab": {
+                "id": "needle-jab",
+                "name": "Needle Jab",
+                "mechanics": {"energy_cost": 5, "impact_severity": "minor"},
+            }
+        },
+    )
+    fatal_hp, fatal_applied = _strike(
+        "uses World Ender on Rook",
+        {
+            "world-ender": {
+                "id": "world-ender",
+                "name": "World Ender",
+                "mechanics": {"energy_cost": 40, "impact_severity": "fatal"},
+            }
+        },
+    )
+    plain_hp, plain_applied = _strike(
+        "uses Shoulder Shove on Rook",
+        {
+            "shoulder-shove": {
+                "id": "shoulder-shove",
+                "name": "Shoulder Shove",
+                "mechanics": {"energy_cost": 0},
+            }
+        },
+    )
+    assert minor_hp == 35
+    assert fatal_hp == 0
+    assert plain_hp == 25
+    assert minor_applied[0]["severity"] == "minor"
+    assert fatal_applied[0]["severity"] == "fatal"
+    assert plain_applied[0]["severity"] == "medium"
+    assert minor_hp != plain_hp
+    assert fatal_hp != plain_hp
+
+
 def test_a_named_punch_applies_no_python_hp():
     player = {
         "name": "Jordan",

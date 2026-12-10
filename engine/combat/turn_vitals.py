@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from engine.technique_mechanics import (
     NPC_TECHNIQUE_ABORT_ACTION,
     lookup_technique_entry,
-    mechanics_from_entry,
 )
 
 
@@ -28,8 +27,10 @@ def _combat_turn_active(tc: Any) -> bool:
 
 
 def _technique_severity(tech_key: str, catalog: Optional[Dict[str, Any]]) -> str:
+    """Catalog impact tier. Normalization drops these fields, so read the raw block."""
     entry = lookup_technique_entry(tech_key, catalog)
-    mech = mechanics_from_entry(entry) or {}
+    raw = entry.get("mechanics") if isinstance(entry, dict) else None
+    mech = raw if isinstance(raw, dict) else {}
     sev = str(mech.get("impact_severity") or mech.get("damage_tier") or "").strip().lower()
     if sev in ("minor", "medium", "major", "fatal", "none"):
         return sev if sev != "none" else "medium"
@@ -80,11 +81,37 @@ def _name_mentioned_in_user(name: str, user_lower: str) -> bool:
     return False
 
 
-def _infer_player_attack_target(
-    tc: Any,
-    *,
-    allow_fallback: bool = True,
-) -> Optional[Dict[str, Any]]:
+def _directed_order_victim(tc: Any, directive: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Someone the order names besides the NPC who was told to act.
+
+    Roster order is not a target. The acting NPC is not their own victim.
+    """
+    from engine.combat_state import is_defeated
+
+    context = tc.context or {}
+    user = str(getattr(tc, "user_input", "") or "").lower()
+    actor_name = str(directive.get("npc") or "").strip().lower()
+    actor_id = str(directive.get("character_id") or "").strip().lower()
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict) or is_defeated(row):
+            continue
+        name = str(row.get("name") or "").strip()
+        cid = str(row.get("character_id") or row.get("char_key") or "").strip().lower()
+        if actor_name and name.lower() == actor_name:
+            continue
+        if actor_id and cid and cid == actor_id:
+            continue
+        if name and _name_mentioned_in_user(name, user):
+            return row
+    return None
+
+
+def _infer_player_attack_target(tc: Any) -> Optional[Dict[str, Any]]:
+    """NPC the player line names.
+
+    Roster order is not a target. An omitted name deals no HP, even when
+    only one living NPC is present.
+    """
     from engine.combat_state import is_defeated
     from engine.context import is_session_player
 
@@ -98,13 +125,43 @@ def _infer_player_attack_target(
         name = str(row.get("name") or "").strip()
         if name and _name_mentioned_in_user(name, user):
             return row
-    if not allow_fallback:
+    return None
+
+
+def _technique_named_in_action(
+    action: str,
+    catalog: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """Catalog id when an NPC action names a technique in this turn's catalog."""
+    if not isinstance(catalog, dict) or not catalog:
         return None
-    for row in context.get("characters") or []:
-        if not isinstance(row, dict) or is_session_player(row, context):
+    import re
+
+    from engine.technique_mechanics import claimed_named_technique
+
+    labels: List[Tuple[str, str]] = []
+    for tid, entry in catalog.items():
+        key = str(tid or "").strip()
+        if not key:
             continue
-        if not is_defeated(row):
-            return row
+        labels.append((key, key))
+        if isinstance(entry, dict):
+            name = str(entry.get("name") or "").strip()
+            if name and name.lower() != key.lower():
+                labels.append((key, name))
+    claimed = claimed_named_technique(action)
+    if claimed:
+        needle = claimed.strip().lower()
+        for tid, label in labels:
+            if label.strip().lower() == needle:
+                return tid
+    hay = re.sub(r"[*.,!?]", "", str(action or "").lower())
+    for tid, label in sorted(labels, key=lambda pair: len(pair[1]), reverse=True):
+        lab = label.strip().lower()
+        if len(lab) < 3:
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(lab)}(?![a-z0-9])", hay):
+            return tid
     return None
 
 
@@ -176,6 +233,27 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
                         {"entity": target.get("name"), "severity": sev, "source": "player_technique"}
                     )
 
+    directive = {}
+    diag = getattr(tc, "diagnostics", None)
+    if isinstance(diag, dict) and isinstance(diag.get("technique_directive"), dict):
+        directive = diag["technique_directive"]
+    if directive.get("committed") and str(directive.get("tech") or "").strip():
+        victim = _directed_order_victim(tc, directive)
+        if victim:
+            sev = _technique_severity(str(directive.get("tech") or ""), catalog)
+            name_key = str(victim.get("name") or "").strip().lower()
+            if name_key and name_key not in applied_entities:
+                if _apply_vitals_row(victim, sev, context, turn_events, vitals_applied):
+                    applied_entities.add(name_key)
+                    out["applied"].append(
+                        {
+                            "entity": victim.get("name"),
+                            "severity": sev,
+                            "source": "npc_directive",
+                            "actor": directive.get("npc"),
+                        }
+                    )
+
     for row in _iter_intent_rows(tc):
         action = str(row.get("action") or row.get("do") or "").strip()
         if not action or NPC_TECHNIQUE_ABORT_ACTION in action:
@@ -195,10 +273,17 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
         name_key = str(victim.get("name") or "").strip().lower()
         if not name_key or name_key in applied_entities:
             continue
-        if _apply_vitals_row(victim, "medium", context, turn_events, vitals_applied):
+        tech_key = _technique_named_in_action(action, catalog)
+        severity = _technique_severity(tech_key, catalog) if tech_key else "medium"
+        if _apply_vitals_row(victim, severity, context, turn_events, vitals_applied):
             applied_entities.add(name_key)
             out["applied"].append(
-                {"entity": victim.get("name"), "severity": "medium", "source": "npc_intent", "actor": actor_name}
+                {
+                    "entity": victim.get("name"),
+                    "severity": severity,
+                    "source": "npc_intent",
+                    "actor": actor_name,
+                }
             )
 
     if vitals_applied:

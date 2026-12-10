@@ -230,7 +230,6 @@ class RefereeStages:
         
         top_p_raw = inf.get("top_p")
         top_p_f = float(top_p_raw) if top_p_raw is not None else None
-        model_s = str(inf.get("model")).strip() if inf.get("model") else None
 
         ask_kw = {}
         if tc.sampling:
@@ -258,8 +257,8 @@ class RefereeStages:
                 top_p_val = top_p_f
             if top_p_val is not None:
                 router_kw["top_p"] = top_p_val
-            if model_s:
-                router_kw["model"] = model_s
+            # Intent uses its routing assignment. inference.model is one shared
+            # field and must not replace the intent model (or the narrator's).
             if api_key_ov:
                 router_kw["api_key"] = api_key_ov
 
@@ -301,7 +300,11 @@ class RefereeStages:
             except Exception:
                 tc.diagnostics["intent_parse"] = tc.diagnostics.get("intent_parse") or "failed"
                 tc.turn_events.append({"type": "system", "text": "SYSTEM WARNING: Decision Engine malformed. Defaulting to passive."})
-                tc.npc_decisions = "NPCs hold their positions and observe."
+                # Parse failure is not an NPC choice. An invented hold would be
+                # stored as intent and applied like a real decision.
+                tc.npc_decisions = ""
+                if tc.diagnostics.get("intent_parse") == "failed":
+                    tc.parsed_decisions = None
 
         
         tc.diagnostics["npc_decisions_raw"] = tc.npc_decisions_raw
@@ -392,6 +395,11 @@ class RefereeStages:
                         "reason": "unknown_technique",
                     })
                     continue
+
+            from engine.pipeline.turn_combat import npc_technique_already_charged
+
+            if npc_technique_already_charged(tc, npc_char, npc_tech, catalog):
+                continue
 
             tc.technique_charge_snapshots.append(
                 (npc_char, snapshot_technique_charge_state(npc_char))

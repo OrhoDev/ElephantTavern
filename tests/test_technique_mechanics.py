@@ -11,6 +11,7 @@ from engine.technique_mechanics import (
     normalize_mechanics,
     snapshot_technique_charge_state,
     technique_use_blocker,
+    tick_cooldowns,
 )
 
 _CATALOG = {
@@ -198,13 +199,34 @@ def test_commit_refuses_unknown_and_gated_techniques():
     assert gated["state"]["stats"]["energy"] == 50
 
 
-def test_commit_does_not_fabricate_an_energy_pool():
+def test_missing_energy_blocks_positive_cost_without_inventing_a_pool():
     actor = _actor()
-    actor["state"]["stats"] = {"hp": 100}
-    ok, _ = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
-    assert ok
+    actor["state"]["stats"] = {"hp": 100, "max_hp": 100}
+    reason = technique_use_blocker(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert reason is not None
+    assert "needs" in reason
+    assert "0" in reason
+    ok, blocker = commit_technique_use(actor, "ember-lance", {}, catalog=_CATALOG)
+    assert not ok
+    assert blocker
     assert "energy" not in actor["state"]["stats"]
-    assert actor["state"]["cooldowns"]["ember-lance"] == 2
+    assert actor["state"]["cooldowns"] == {}
+
+
+def test_free_technique_does_not_fabricate_an_energy_pool():
+    catalog = {
+        "tap": {
+            "id": "tap",
+            "name": "Tap",
+            "mechanics": {"energy_cost": 0, "cooldown": 1},
+        }
+    }
+    actor = _actor(techniques=("tap",))
+    actor["state"]["stats"] = {"hp": 100}
+    ok, blocker = commit_technique_use(actor, "tap", {}, catalog=catalog)
+    assert ok and blocker is None
+    assert "energy" not in actor["state"]["stats"]
+    assert actor["state"]["cooldowns"]["tap"] == 1
 
 
 def test_technique_charge_rolls_back_on_hard_rule_block():
@@ -296,3 +318,21 @@ def test_lookup_by_name(tmp_path, monkeypatch):
     ops.update_technique(created["id"], {"mechanics": None})
     cleared = ops.get_technique(created["id"])
     assert "mechanics" not in cleared
+
+
+def test_tick_cooldowns_skips_a_bad_row_and_counts_the_rest():
+    ready = _actor("Ready")
+    ready["state"]["cooldowns"] = {"ember-lance": 1}
+    broken = {"name": "Broken", "state": {"cooldowns": {"ember-lance": "soon", "guard": "2"}}}
+    later = _actor("Later")
+    later["state"]["cooldowns"] = {"ember-lance": 2}
+    bare = {"name": "Bare"}
+
+    for person in (ready, broken, later, bare, "not-a-character"):
+        tick_cooldowns(person)
+
+    assert "ember-lance" not in ready["state"]["cooldowns"]
+    assert broken["state"]["cooldowns"]["ember-lance"] == "soon"
+    assert broken["state"]["cooldowns"]["guard"] == 1
+    assert later["state"]["cooldowns"]["ember-lance"] == 1
+    assert "state" not in bare

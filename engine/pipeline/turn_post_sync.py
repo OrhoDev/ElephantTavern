@@ -34,6 +34,33 @@ from engine.play_profile import enable_strict_analyst_runtime
 logger = logging.getLogger("engine.pipeline.turn")
 
 
+def append_technique_used_event(tc, event_log: list, turn_num: int) -> None:
+    """Record a committed technique on the actor who paid for it."""
+    directive = tc.diagnostics.get("technique_directive") if isinstance(tc.diagnostics, dict) else None
+    stamp = __import__("datetime").datetime.now().isoformat()
+    if (
+        isinstance(directive, dict)
+        and directive.get("committed")
+        and str(directive.get("tech") or "").strip()
+    ):
+        event_log.append({
+            "turn": turn_num,
+            "type": "technique_used",
+            "character": str(directive.get("npc") or ""),
+            "detail": str(directive.get("tech") or ""),
+            "timestamp": stamp,
+        })
+        return
+    if tc.is_combat:
+        event_log.append({
+            "turn": turn_num,
+            "type": "technique_used",
+            "character": tc.context["user_character"],
+            "detail": tc.tech_name,
+            "timestamp": stamp,
+        })
+
+
 def apply_analyst_usage_to_turn_totals(tc, usage: Optional[Dict[str, Any]]) -> None:
     """Fold analyst usage into the turn counters and republish the snapshots.
 
@@ -106,6 +133,53 @@ def build_turn_panels_from_narration(tc) -> List[Dict[str, Any]]:
         characters=characters,
         player_name=player_name,
     )
+
+
+def _mirror_dpr_combat_flag(diagnostics: Optional[Dict[str, Any]], active: bool) -> None:
+    """Keep the response DPR snapshot aligned with ``context['combat_active']``."""
+    if not isinstance(diagnostics, dict):
+        return
+    dpr = diagnostics.get("dpr")
+    if not isinstance(dpr, dict):
+        dpr = {}
+        diagnostics["dpr"] = dpr
+    dpr["combat_active"] = bool(active)
+    dpr["mode"] = "combat" if active else "social"
+    dpr["tier"] = "tier2" if active else "tier3"
+
+
+def sync_post_narration_combat(
+    context: Dict[str, Any],
+    applied_ops: Optional[List[Dict[str, Any]]],
+    *,
+    user_input: str = "",
+    narration: str = "",
+    is_combat_move: bool = False,
+    diagnostics: Optional[Dict[str, Any]] = None,
+) -> Optional[bool]:
+    """Sync sticky combat only after an extract has committed ops.
+
+    The pre-analyst call and the skipped-extract call both pass an empty op
+    list. ``turn_peaceful_for_combat_sync`` treats that as a social beat and
+    ``_derive_combat_active`` writes ``combat_active`` False before any extract
+    exists. Hold the sticky flag until real ops are present. A later sync with
+    those ops may still end combat on a peaceful extract.
+    """
+    ops = [row for row in (applied_ops or []) if isinstance(row, dict)]
+    if not ops:
+        return None
+    from engine.pipeline.dpr import sync_combat_active_after_analyst
+
+    write = sync_combat_active_after_analyst(
+        context,
+        ops,
+        user_input=user_input,
+        narration=narration,
+        is_combat_move=is_combat_move,
+    )
+    if write is not None:
+        _mirror_dpr_combat_flag(diagnostics, bool(write))
+    return write
 
 
 class PostSyncStages:
@@ -228,12 +302,8 @@ class PostSyncStages:
 
         event_log = tc.context.setdefault("event_log", [])
         turn_num = tc.context["turn_count"]
-        
-        if tc.is_combat:
-            event_log.append({
-                "turn": turn_num, "type": "technique_used", "character": tc.context["user_character"],
-                "detail": tc.tech_name, "timestamp": __import__("datetime").datetime.now().isoformat()
-            })
+
+        append_technique_used_event(tc, event_log, turn_num)
         
         for evt in tc.turn_events:
             if evt.get("type") == "impact":
@@ -334,14 +404,14 @@ class PostSyncStages:
         except Exception as ex:
             tc.diagnostics["world_clock_sync"] = {"error": str(ex)}
 
-        from engine.pipeline.dpr import sync_combat_active_after_analyst
-
-        post_narration_combat = sync_combat_active_after_analyst(
+        # Empty ops are pre-extract. Do not derive combat_active False yet.
+        post_narration_combat = sync_post_narration_combat(
             tc.context,
             [],
             user_input=tc.user_input,
             narration=tc.final_output,
             is_combat_move=bool(tc.is_combat),
+            diagnostics=tc.diagnostics,
         )
         tc.diagnostics["combat_sync"] = {"post_narration": post_narration_combat}
 
@@ -587,12 +657,14 @@ class PostSyncStages:
             tc.diagnostics["analyst_pipeline"] = {"skipped": True}
             llm_debug.record_stage_skip("analyst", analyst_reason)
             tc.diagnostics["vitals_applied"] = dict(tc.context.get("_turn_vitals_committed") or {})
-            sync_combat_active_after_analyst(
+            # Skipped extract: same empty-ops hold as the pre-analyst sync.
+            sync_post_narration_combat(
                 tc.context,
                 [],
                 user_input=tc.user_input,
                 narration=tc.final_output,
                 is_combat_move=bool(tc.is_combat),
+                diagnostics=tc.diagnostics,
             )
             from engine.location import (
                 resolve_scene_after_analyst,
@@ -652,32 +724,38 @@ class PostSyncStages:
                 "narration": tc.final_output,
             },
             applied_ops=committed_ops,
+            diagnostics=tc.diagnostics,
         )
 
-        for char in tc.context["characters"]:
-            cds = char["state"].get("cooldowns", {})
-            for tech in list(cds.keys()):
-                cds[tech] -= 1
-                if cds[tech] <= 0: del cds[tech]
+        from engine.technique_mechanics import tick_cooldowns
 
-            statuses = char["state"].get("status_effects", {})
-            from engine.resource_bars import tick_character_bars
-            from engine.status_mechanics import tick_character_statuses
-            if isinstance(statuses, dict) and statuses:
-                tick_events = tick_character_statuses(char)
-                for text in tick_events:
+        roster = tc.context.get("characters") if isinstance(tc.context, dict) else None
+        for char in roster or []:
+            try:
+                tick_cooldowns(char)
+                if not isinstance(char, dict):
+                    continue
+                state = char.get("state") if isinstance(char.get("state"), dict) else {}
+                statuses = state.get("status_effects", {})
+                from engine.resource_bars import tick_character_bars
+                from engine.status_mechanics import tick_character_statuses
+                if isinstance(statuses, dict) and statuses:
+                    tick_events = tick_character_statuses(char)
+                    for text in tick_events:
+                        tc.turn_events.append({"type": "system", "text": text})
+                for text in tick_character_bars(char, tc.context):
                     tc.turn_events.append({"type": "system", "text": text})
-            for text in tick_character_bars(char, tc.context):
-                tc.turn_events.append({"type": "system", "text": text})
-            
-            if push_state_to_db and ((not mem_isolated) or is_character_dm) and not self.defer_analyst:
-                await asyncio.to_thread(
-                    push_state_to_db,
-                    char,
-                    session_id=_mem_sid,
-                    turn_number=tc.context.get("turn_count"),
-                    world_id=world_id_from_context(tc.context),
-                )
+
+                if push_state_to_db and ((not mem_isolated) or is_character_dm) and not self.defer_analyst:
+                    await asyncio.to_thread(
+                        push_state_to_db,
+                        char,
+                        session_id=_mem_sid,
+                        turn_number=tc.context.get("turn_count"),
+                        world_id=world_id_from_context(tc.context),
+                    )
+            except Exception:
+                logger.exception("end-of-turn character tick failed")
 
         try:
             _fb_turn = int(tc.context.get("turn_count") or 0)

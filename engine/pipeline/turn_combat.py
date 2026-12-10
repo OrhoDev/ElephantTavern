@@ -16,6 +16,54 @@ from engine.context import get_active_character
 logger = logging.getLogger("engine.pipeline.turn")
 
 
+def canonical_technique_id(tech: str, catalog) -> str:
+    """Catalog id for a technique key or display name."""
+    from engine.technique_mechanics import lookup_technique_entry
+
+    key = str(tech or "").strip()
+    if not key:
+        return ""
+    entry = lookup_technique_entry(key, catalog)
+    if isinstance(entry, dict):
+        tid = str(entry.get("id") or "").strip()
+        if tid:
+            return tid.lower()
+        if isinstance(catalog, dict):
+            for cid, row in catalog.items():
+                if row is entry:
+                    found = str(cid or "").strip()
+                    if found:
+                        return found.lower()
+    return key.lower()
+
+
+def npc_technique_already_charged(tc, character, tech: str, catalog) -> bool:
+    """True when this turn already committed this NPC's use of this technique."""
+    if not isinstance(character, dict):
+        return False
+    tech_id = canonical_technique_id(tech, catalog)
+    if not tech_id:
+        return False
+    diagnostics = getattr(tc, "diagnostics", None) or {}
+    charges = diagnostics.get("npc_technique_charges")
+    if not isinstance(charges, list):
+        return False
+    name = str(character.get("name") or "").strip().lower()
+    cid = str(character.get("character_id") or character.get("char_key") or "").strip().lower()
+    for row in charges:
+        if not isinstance(row, dict):
+            continue
+        if canonical_technique_id(str(row.get("tech") or ""), catalog) != tech_id:
+            continue
+        row_name = str(row.get("npc") or "").strip().lower()
+        row_id = str(row.get("character_id") or "").strip().lower()
+        if name and row_name and name == row_name:
+            return True
+        if cid and row_id and cid == row_id:
+            return True
+    return False
+
+
 class CombatStages:
     """Preflight commands, technique math, and occupancy encounter."""
 
@@ -74,7 +122,8 @@ class CombatStages:
 
         if is_combat:
             # NPC-directed orders ("tell Mira to use X") are not player self-use.
-            # Defer charging to _apply_npc_technique_rules after intent.
+            # Commit them here. Intent is often skipped, and nothing else read
+            # the old deferred flag.
             directed = None
             if not use_tid:
                 directed = resolve_directed_technique_order(
@@ -82,14 +131,7 @@ class CombatStages:
                     tc.context,
                 )
             if directed:
-                npc_name, directed_tech = directed
-                tc.is_combat = False
-                tc.tech_name = None
-                tc.diagnostics["technique_directive"] = {
-                    "npc": npc_name,
-                    "tech": directed_tech,
-                    "deferred": "npc_intent",
-                }
+                self._commit_directed_npc_technique(directed[0], directed[1])
                 return
 
             active_char = get_active_character(tc.context, tc.context['user_character'])
@@ -144,6 +186,80 @@ class CombatStages:
                 claimed = claimed_named_technique(f"I use {rest}") or tip
                 if claimed and not lookup_technique_entry(claimed, catalog):
                     tc.diagnostics["unknown_player_technique"] = claimed
+
+    def _commit_directed_npc_technique(self, npc_name: str, tech_id: str) -> None:
+        """Charge a player-ordered NPC catalog technique without an intent LLM.
+
+        A successful commit is a real combat move (`is_combat`) but not a player
+        self-use (`tech_name` stays empty so vitals do not strike the named NPC
+        as if the player had cast). A later intent pass must not charge it again.
+        """
+        tc = self.tc
+        from engine.combat_state import is_defeated
+        from engine.context import get_active_character, is_session_player
+        from engine.technique_mechanics import (
+            commit_technique_use,
+            snapshot_technique_charge_state,
+        )
+
+        catalog = getattr(tc.state, "techniques_catalog", None)
+        npc = get_active_character(tc.context, npc_name)
+        display = str(npc_name or "").strip()
+        if isinstance(npc, dict):
+            display = str(npc.get("name") or display).strip() or display
+        tech_key = canonical_technique_id(tech_id, catalog) or str(tech_id or "").strip()
+
+        def _refuse(reason: str) -> None:
+            tc.is_combat = False
+            tc.tech_name = None
+            tc.diagnostics["technique_directive"] = {
+                "npc": display,
+                "tech": tech_key,
+                "committed": False,
+                "reason": reason,
+            }
+
+        if (
+            not isinstance(npc, dict)
+            or is_session_player(npc, tc.context)
+            or is_defeated(npc)
+        ):
+            _refuse("npc_unavailable")
+            return
+
+        tc.technique_charge_snapshots.append(
+            (npc, snapshot_technique_charge_state(npc))
+        )
+        ok, blocker = commit_technique_use(
+            npc,
+            tech_key,
+            getattr(tc.state, "config", None),
+            catalog=catalog,
+            turn_events=tc.turn_events,
+        )
+        if not ok:
+            tc.diagnostics["npc_technique_rejections"] = [{
+                "npc": display,
+                "technique": tech_key,
+                "reason": str(blocker or "blocked"),
+            }]
+            _refuse(str(blocker or "blocked"))
+            return
+
+        cid = str(npc.get("character_id") or npc.get("char_key") or "").strip()
+        tc.is_combat = True
+        tc.tech_name = None
+        tc.diagnostics["technique_directive"] = {
+            "npc": display,
+            "tech": tech_key,
+            "committed": True,
+            "character_id": cid,
+        }
+        tc.diagnostics["npc_technique_charges"] = [{
+            "npc": display,
+            "character_id": cid,
+            "tech": tech_key,
+        }]
 
     async def _stage_occupancy_encounter(self):
         """Drop old-site locals, stamp travel, then inject authored occupants."""

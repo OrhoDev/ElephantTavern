@@ -358,15 +358,47 @@ def technique_use_blocker(
 
     cost, _cd = calculate_technique_cost(tech, character, config or {}, catalog=catalog)
     stats = state.get("stats") or {}
-    if cost > 0 and isinstance(stats, dict) and "energy" in stats:
-        try:
-            have = int(stats.get("energy") or 0)
-        except (TypeError, ValueError):
-            have = 0
+    if cost > 0:
+        # A missing energy key is an empty pool, not a free cast.
+        have = 0
+        if isinstance(stats, dict) and "energy" in stats:
+            try:
+                have = int(stats.get("energy") or 0)
+            except (TypeError, ValueError):
+                have = 0
         if have < cost:
             energy_stat = ((config or {}).get("system_math") or {}).get("energy_stat", "MP")
             return f"{label} needs {cost} {energy_stat} (you have {have})."
     return None
+
+
+def tick_cooldowns(character: Any) -> None:
+    """Count down one turn of cooldowns. A bad row is left as it is.
+
+    Missing state, a non-dict cooldown map, or a value that is not an integer
+    does not raise. The caller can still advance the clock.
+    """
+    if not isinstance(character, dict):
+        return
+    state = character.get("state")
+    if not isinstance(state, dict):
+        return
+    cds = state.get("cooldowns")
+    if not isinstance(cds, dict):
+        return
+    for tech in list(cds.keys()):
+        raw = cds.get(tech)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            continue
+        try:
+            remaining = int(raw)
+        except (TypeError, ValueError):
+            continue
+        remaining -= 1
+        if remaining <= 0:
+            del cds[tech]
+        else:
+            cds[tech] = remaining
 
 
 def commit_technique_use(
@@ -394,20 +426,25 @@ def commit_technique_use(
     cost, cd = calculate_technique_cost(tech, character, config or {}, catalog=catalog)
 
     if cost > 0:
-        if isinstance(stats, dict) and "energy" in stats:
+        pooled = isinstance(stats, dict) and "energy" in stats
+        have = 0
+        if pooled:
             try:
                 have = int(stats.get("energy") or 0)
             except (TypeError, ValueError):
                 have = 0
-            stats["energy"] = max(0, have - cost)
         else:
-            # No authored energy pool: never fabricate one to charge against.
+            # Missing energy is 0. Do not invent a pool or commit the use.
             logger.warning(
-                "[technique] %r has no stats.energy — not charging %s for %r",
+                "[technique] %r has no stats.energy — refusing %s for %r",
                 character.get("name"),
                 cost,
                 tech,
             )
+        if have < cost:
+            energy_stat = ((config or {}).get("system_math") or {}).get("energy_stat", "MP")
+            return False, f"{tech} needs {cost} {energy_stat} (you have {have})."
+        stats["energy"] = max(0, have - cost)
     if cd > 0:
         cooldowns[tech] = cd
 
