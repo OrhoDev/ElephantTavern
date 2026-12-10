@@ -57,19 +57,34 @@ def test_shared_prompts_hide_edges_the_player_is_not_audience_of(tmp_path, monke
     prompt = build_decision_prompt(ctx, "What now?")
     assert SECRET not in social
     assert SECRET not in offscene
-    kim_at = prompt.find("## Ren Carver")
-    maki_at = prompt.find("## Guild Officer Kesh")
-    assert kim_at != -1 and maki_at != -1
-    if kim_at < maki_at:
-        ren_slice = prompt[kim_at:maki_at]
-        kesh_slice = prompt[maki_at:]
-    else:
-        kesh_slice = prompt[maki_at:kim_at]
-        ren_slice = prompt[kim_at:]
-    assert SECRET in ren_slice
-    assert SECRET not in kesh_slice
+    assert "## Ren Carver" in prompt and "## Guild Officer Kesh" in prompt
+    # One call plans both NPCs, so Ren's memo is not in the prompt Kesh is planned from.
+    assert SECRET not in prompt
+    assert "Only this person knows" not in prompt
     assert MUTUAL in social
     assert PUBLIC in social
+
+
+def test_solo_npc_intent_keeps_own_memo_and_shared_call_hides_it(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    sid = 16
+    kim, _jack, _maki = _people()
+    set_relation(kim, "adores", _maki, memo=SECRET, session_id=sid, visibility="secret")
+    body = "Ren keeps the cinder stairwell key"
+    ctx = _ctx(sid)
+    for char in ctx["characters"]:
+        if char["name"] == "Ren Carver":
+            char["secrets"] = [{"id": "stair", "body": body, "audiences": ["Ren Carver"]}]
+    shared = build_decision_prompt(ctx, "What now?")
+    assert "## Ren Carver" in shared and "## Guild Officer Kesh" in shared
+    assert SECRET not in shared
+    assert body not in shared
+    ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Guild Officer Kesh"]
+    solo = build_decision_prompt(ctx, "What now?")
+    assert "## Ren Carver" in solo
+    assert "## Guild Officer Kesh" not in solo
+    assert SECRET in solo
+    assert body in solo
 
 
 def test_character_read_follows_the_audience(tmp_path, monkeypatch):
