@@ -203,6 +203,12 @@ export function useTurnSubmit({
         };
 
         const applyCompletedTurn = (data) => {
+            const saveFailures = Array.isArray(data?.diagnostics?.persist_failures)
+                ? data.diagnostics.persist_failures
+                : [];
+            if (saveFailures.length) {
+                onNotify?.("Couldn't save this turn's state to disk.", 'error');
+            }
             const turnIsContinuation = Boolean(isContinuation || data?.continuation);
             if (data.error) {
                 replaceOrAppendTurn({
@@ -294,6 +300,8 @@ export function useTurnSubmit({
                     turnCount: data.turn_count,
                     userInput: cur,
                     draftIndex: data.active_draft_index,
+                    // Completion already showed these. The poll skips the same records.
+                    persistFailuresAnnounced: saveFailures,
                 });
             }
             const analystDeferred = isDeferredAnalystDiagnostics(data.diagnostics);
@@ -343,8 +351,27 @@ export function useTurnSubmit({
         };
 
         const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
+        // Set only after sync_complete/error (or a JSON body) has been applied once.
+        let streamTerminal = false;
+
+        const clearInFlightStreamBody = () => {
+            if (streamTerminal) return;
+            setTurns((prev) => {
+                if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                const row = prev[streamTurnIndex];
+                if (!row?._pending) return prev;
+                const out = [...prev];
+                out[streamTurnIndex] = {
+                    ...row,
+                    panels: [],
+                    narration_text: '',
+                };
+                return out;
+            });
+        };
 
         const runTurnRequest = async (useStream) => {
+            streamTerminal = false;
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('et-st-message-sent'));
                 const runInterceptors = window.SillyTavern?.runGenerationInterceptors;
@@ -374,11 +401,13 @@ export function useTurnSubmit({
             }
             if (!useStream || !res.body?.getReader) {
                 applyCompletedTurn(await res.json());
+                streamTerminal = true;
                 return;
             }
-            await consumeTurnNdjsonStream(res.body.getReader(), {
+            const delivered = await consumeTurnNdjsonStream(res.body.getReader(), {
                 extractStreamingNarration,
                 onStreamText: (text) => {
+                    if (streamTerminal) return;
                     setTurns((prev) => {
                         if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
                         const out = [...prev];
@@ -400,6 +429,7 @@ export function useTurnSubmit({
                     });
                 },
                 onStreamPhase: (evt) => {
+                    if (streamTerminal) return;
                     setTurns((prev) => {
                         if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
                         const out = [...prev];
@@ -408,21 +438,27 @@ export function useTurnSubmit({
                     });
                 },
                 onStreamClear: () => {
+                    if (streamTerminal) return;
                     setTurns((prev) => {
                         if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
+                        const prevTurn = prev[streamTurnIndex];
+                        // sync_complete already replaced this row. Those panels are final.
+                        if (!prevTurn?._pending) return prev;
                         const out = [...prev];
-                        const prevTurn = out[streamTurnIndex];
                         out[streamTurnIndex] = {
                             ...prevTurn,
                             _pending: true,
                             _isStreaming: true,
                             _streamPhase: 'retry',
                             _streamStatus: 'Rewriting narration…',
+                            panels: [],
+                            narration_text: '',
                         };
                         return out;
                     });
                 },
                 onStatus: (evt) => {
+                    if (streamTerminal) return;
                     const msg = String(evt?.message || '').trim();
                     if (!msg) return;
                     setTurns((prev) => {
@@ -438,6 +474,7 @@ export function useTurnSubmit({
                     });
                 },
                 onContentReady: (evt) => {
+                    if (streamTerminal) return;
                     const panels = Array.isArray(evt?.panels) ? evt.panels : [];
                     const narr = String(evt?.narration_text ?? '').trim();
                     setTurns((prev) => {
@@ -462,8 +499,27 @@ export function useTurnSubmit({
                         return out;
                     });
                 },
-                onComplete: (evt) => applyCompletedTurn(evt),
+                onComplete: (evt) => {
+                    if (streamTerminal) return;
+                    streamTerminal = true;
+                    try {
+                        applyCompletedTurn(evt);
+                    } catch (applyErr) {
+                        streamTerminal = false;
+                        throw applyErr;
+                    }
+                },
             });
+            if (!delivered && !streamTerminal) {
+                if (turnReq.signal?.aborted) {
+                    const reason = turnReq.signal.reason;
+                    if (reason) throw reason;
+                    throw new DOMException('The operation was aborted.', 'AbortError');
+                }
+                const failure = new Error('Turn stream ended without a result');
+                failure.streamIncomplete = true;
+                throw failure;
+            }
         };
 
         const wantStream = getStreamNarrationEnabled();
@@ -472,7 +528,12 @@ export function useTurnSubmit({
                 try {
                     await runTurnRequest(true);
                 } catch (streamErr) {
-                    if (streamErr?.busy || isUserAbortError(streamErr)) throw streamErr;
+                    // Terminal event already applied. Do not retry or replace that turn.
+                    if (streamTerminal) return;
+                    if (streamErr?.busy || isUserAbortError(streamErr) || streamErr?.streamIncomplete) {
+                        throw streamErr;
+                    }
+                    clearInFlightStreamBody();
                     await runTurnRequest(false);
                 }
             } else {

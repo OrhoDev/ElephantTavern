@@ -10,6 +10,17 @@ import {
     nextAnalystPollDelayMs,
 } from '../utils/analystPending';
 
+function persistFailureIdentity(failure) {
+    if (!failure || typeof failure !== 'object') return '';
+    return [
+        failure.stage,
+        failure.turn,
+        failure.error,
+        failure.at,
+        failure.memory_session_id,
+    ].map((part) => String(part ?? '')).join('\0');
+}
+
 function applySceneFromPayload(data, setScene, setSceneDisplay) {
     if (!data || typeof data !== 'object') return;
     if (typeof data.scene === 'string' && data.scene.trim()) {
@@ -249,8 +260,12 @@ export function useDeferredAnalystPoll({
                 }
                 if (!stillMine()) return;
                 applyLiveHud(data, data.turn_diagnostics || {});
+                const announced = Array.isArray(meta.persistFailuresAnnounced)
+                    ? new Set(meta.persistFailuresAnnounced.map(persistFailureIdentity))
+                    : null;
                 const saveFailures = (Array.isArray(data.persist_failures) ? data.persist_failures : [])
-                    .filter((f) => !Number.isFinite(expectedTurn) || Number(f?.turn) === expectedTurn);
+                    .filter((f) => !Number.isFinite(expectedTurn) || Number(f?.turn) === expectedTurn)
+                    .filter((f) => !announced || !announced.has(persistFailureIdentity(f)));
                 if (saveFailures.length && typeof onNotify === 'function') {
                     onNotify("Couldn't save this turn's state to disk.", 'error');
                 }

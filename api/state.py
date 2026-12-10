@@ -31,7 +31,8 @@ GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 _MUTATION_GUARD = threading.Lock()
 _ACTIVE_MUTATION: Optional[str] = None
 
-# Deferred analyst idle gate: timeline routes may wait; play turns coalesce instead.
+# Deferred analyst idle gate: timeline routes may wait; later beats stay queued
+# until the worker drains them. The queue does not drop a turn to bound RAM.
 ANALYST_IDLE_TIMEOUT_S = 180.0
 _ANALYST_IDLE = threading.Event()
 _ANALYST_IDLE.set()
@@ -41,7 +42,7 @@ _ANALYST_JOB_DRAFT: Optional[int] = None
 _ANALYST_JOB_GENERATION: Optional[int] = None
 _COALESCED_ANALYST_LOCK = threading.Lock()
 _COALESCED_ANALYST: List[Dict[str, Any]] = []
-_COALESCE_LIMIT = 4
+_QUEUE_UNSET = object()
 
 _MAX_REMEMBERED_REQUESTS = 32
 
@@ -126,14 +127,16 @@ def bump_analyst_generation() -> int:
         ctx["_analyst_generation"] = n
     # A bump invalidates the take the player is on. Earlier beats already queued
     # stay in the FIFO; their own turn row decides whether they may still commit.
+    # An empty log or a missing/unparsable turn number is not that take, so it
+    # must not discard the other beats.
     turn_log = GAME_SESSION.get("turn_log") or []
-    if turn_log and isinstance(turn_log[-1], dict):
+    latest = turn_log[-1] if isinstance(turn_log, list) and turn_log else None
+    raw_turn = latest.get("turn") if isinstance(latest, dict) else None
+    if raw_turn is not None and raw_turn != "":
         try:
-            drop_coalesced_for_turn(int(turn_log[-1].get("turn") or 0))
+            drop_coalesced_for_turn(int(raw_turn))
         except (TypeError, ValueError):
-            clear_coalesced_analyst()
-    else:
-        clear_coalesced_analyst()
+            pass
     # Unstick waiters on rewind/load/regen when no worker holds the gate. A live
     # worker keeps the gate cleared until its finally drains the coalesce queue.
     if not analyst_worker_busy():
@@ -145,26 +148,46 @@ def set_coalesced_analyst(
     deferred_payload: Dict[str, Any],
     context_snapshot: Dict[str, Any],
     turn_no: int,
-) -> Optional[int]:
-    """Queue a deferred-analyst job. Returns a turn_no only when the FIFO drops the oldest."""
-    global _COALESCED_ANALYST
-    dropped: Optional[int] = None
+    *,
+    prepared_analyst_out: Optional[Dict[str, Any]] = None,
+    prepared_scene_tail: Optional[Dict[str, Any]] = None,
+    lock_retries: int = 0,
+    generation: Any = _QUEUE_UNSET,
+    session_id: Any = _QUEUE_UNSET,
+) -> None:
+    """Queue a deferred-analyst job until the worker drains it.
+
+    Narration for the turn is already saved. A long queue must not discard that
+    turn's extract. A hung worker still times out on its own; this list does not
+    block the player.
+    """
+    if generation is _QUEUE_UNSET:
+        generation = current_analyst_generation()
+    else:
+        try:
+            generation = int(generation)
+        except (TypeError, ValueError):
+            generation = current_analyst_generation()
+    if session_id is _QUEUE_UNSET:
+        session_id = GAME_SESSION.get("session_id")
+    try:
+        retries = int(lock_retries or 0)
+    except (TypeError, ValueError):
+        retries = 0
     job = {
         "deferred_payload": deferred_payload,
         "context_snapshot": context_snapshot,
         "turn_no": int(turn_no),
-        "session_id": GAME_SESSION.get("session_id"),
-        "generation": current_analyst_generation(),
+        "session_id": session_id,
+        "generation": generation,
+        "lock_retries": retries,
     }
+    if isinstance(prepared_analyst_out, dict):
+        job["prepared_analyst_out"] = prepared_analyst_out
+    if isinstance(prepared_scene_tail, dict):
+        job["prepared_scene_tail"] = prepared_scene_tail
     with _COALESCED_ANALYST_LOCK:
-        if len(_COALESCED_ANALYST) >= _COALESCE_LIMIT:
-            old = _COALESCED_ANALYST.pop(0)
-            try:
-                dropped = int(old.get("turn_no") or 0)
-            except (TypeError, ValueError):
-                dropped = None
         _COALESCED_ANALYST.append(job)
-    return dropped
 
 
 def take_coalesced_analyst() -> Optional[Dict[str, Any]]:

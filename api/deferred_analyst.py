@@ -50,10 +50,11 @@ def _apply_committed_ledger_to_live(
     turn_no: int,
     started_scene: str,
 ) -> None:
-    """Patch committed mood, place, and stance onto the live cast.
+    """Patch a late beat onto the live cast without clobbering a newer turn.
 
-    The worker snapshot is not copied over. A newer turn that already moved
-    the scene keeps that scene.
+    The worker snapshot is not copied over. When ``live_turn > turn_no``, combat,
+    relations, and stance stay with the turn that already owns the session.
+    Location still applies unless that newer turn already owns the scene.
     """
     if not isinstance(live_ctx, dict):
         return
@@ -70,7 +71,8 @@ def _apply_committed_ledger_to_live(
     except (TypeError, ValueError):
         move_turn = 0
     live_scene = str(live_ctx.get("scene") or "").strip()
-    newer_owns_scene = live_turn > int(turn_no) and (
+    newer_turn_owns_live = live_turn > int(turn_no)
+    newer_owns_scene = newer_turn_owns_live and (
         move_turn > int(turn_no)
         or bool(started_scene and live_scene and live_scene != started_scene)
     )
@@ -81,9 +83,13 @@ def _apply_committed_ledger_to_live(
             continue
         op_type = str(op.get("type") or "").strip().lower()
         if op_type == "combat_state" and "combat_active" in op:
+            if newer_turn_owns_live:
+                continue
             live_ctx["combat_active"] = bool(op.get("combat_active"))
             continue
         if op_type == "relation":
+            if newer_turn_owns_live:
+                continue
             name = str(op.get("subject") or op.get("entity") or "").strip()
             stance = str(op.get("valence") or op.get("predicate") or "").strip()
             if not name or not stance:
@@ -128,6 +134,8 @@ def _apply_committed_ledger_to_live(
         if attribute in ("status.mood", "status.emotional_state"):
             continue
         if attribute == "status.stance":
+            if newer_turn_owns_live:
+                continue
             state = who.get("state")
             if not isinstance(state, dict):
                 state = {}
@@ -139,23 +147,21 @@ def _apply_committed_ledger_to_live(
             status["stance"] = new_val
 
 
-def _note_analyst_coalesced(*, dropped_turn: int, kept_turn: int) -> None:
-    turn_log = GAME_SESSION.get("turn_log") or []
-    if not turn_log:
-        return
-    latest = turn_log[-1]
-    if int(latest.get("turn") or 0) != int(kept_turn):
-        return
-    diag = latest.setdefault("diagnostics", {})
-    if not isinstance(diag, dict):
-        return
-    diag["analyst_coalesced"] = {
-        "dropped_turn": int(dropped_turn),
-        "kept_turn": int(kept_turn),
-    }
+# One requeue after the publish lock times out. A second timeout does not
+# enqueue again, so a held lock cannot spin the worker.
+_LOCK_TIMEOUT_REQUEUE_LIMIT = 1
 
 
-def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: Dict[str, Any], turn_no: int) -> None:
+def launch_deferred_analyst(
+    deferred_payload: Dict[str, Any],
+    context_snapshot: Dict[str, Any],
+    turn_no: int,
+    *,
+    prepared_analyst_out: Optional[Dict[str, Any]] = None,
+    prepared_scene_tail: Optional[Dict[str, Any]] = None,
+    lock_retries: int = 0,
+    queued_generation: Optional[int] = None,
+) -> None:
     import os
 
     from api.state import (
@@ -168,14 +174,31 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
     )
 
     if analyst_worker_busy():
-        dropped = set_coalesced_analyst(deferred_payload, context_snapshot, turn_no)
-        if dropped is not None and int(dropped) != int(turn_no):
-            _note_analyst_coalesced(dropped_turn=int(dropped), kept_turn=int(turn_no))
+        # Keep every accepted turn. Passing the prepared extract through matters
+        # when a lock-timeout retry lands while another worker is still busy.
+        gen_kw: Dict[str, Any] = {}
+        if queued_generation is not None:
+            gen_kw["generation"] = queued_generation
+        set_coalesced_analyst(
+            deferred_payload,
+            context_snapshot,
+            turn_no,
+            prepared_analyst_out=prepared_analyst_out,
+            prepared_scene_tail=prepared_scene_tail,
+            lock_retries=lock_retries,
+            **gen_kw,
+        )
         return
 
     launch_session_id = GAME_SESSION.get("session_id")
     launch_memory_sid = str(context_snapshot.get("memory_session_id") or "")
-    launch_generation = current_analyst_generation()
+    if queued_generation is None:
+        launch_generation = current_analyst_generation()
+    else:
+        try:
+            launch_generation = int(queued_generation)
+        except (TypeError, ValueError):
+            launch_generation = current_analyst_generation()
     launch_regen_nonce = str(context_snapshot.get("_regen_nonce") or "")
     try:
         launch_draft_index = int(deferred_payload.get("active_draft_index") or 0)
@@ -272,6 +295,9 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
         import time as _time
 
         worker_started = _time.monotonic()
+        requeue_after_lock_timeout = False
+        requeue_analyst_out: Optional[Dict[str, Any]] = None
+        requeue_scene_tail: Optional[Dict[str, Any]] = None
 
         def _emit_deferred_console() -> None:
             if console_outcome == "started" and not console_diag:
@@ -320,80 +346,85 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
 
             pipeline_scene = str(context_snapshot.get("scene") or "").strip()
 
-            routing_cfg = deferred_payload.get("routing_config")
-            message = str(deferred_payload.get("message") or "").strip()
-            memory_sid = str(deferred_payload.get("memory_session_id") or "").strip()
             run_sandbox_only = bool(deferred_payload.get("run_sandbox_only"))
             is_character_dm = bool(deferred_payload.get("is_character_dm"))
-            analyst_usage: Dict[str, Any] = {}
-            _routed_ask_fn = make_analyst_ask_fns(routing_cfg, usage=analyst_usage)
-            _classifier_ask_fn = make_classifier_ask_fns(routing_cfg, usage=analyst_usage)
+            # A lock-timeout retry already finished extract and finalize. Run that
+            # merge again instead of calling the model a second time.
+            if isinstance(prepared_analyst_out, dict):
+                analyst_out = dict(prepared_analyst_out)
+                scene_tail = dict(prepared_scene_tail) if isinstance(prepared_scene_tail, dict) else {}
+            else:
+                routing_cfg = deferred_payload.get("routing_config")
+                message = str(deferred_payload.get("message") or "").strip()
+                analyst_usage: Dict[str, Any] = {}
+                _routed_ask_fn = make_analyst_ask_fns(routing_cfg, usage=analyst_usage)
+                _classifier_ask_fn = make_classifier_ask_fns(routing_cfg, usage=analyst_usage)
 
-            _ANALYST_WORKER_TIMEOUT_S = float(
-                os.environ.get("ANALYST_WORKER_TIMEOUT_S", "120")
-            )
-
-            def _run_extract():
-                return execute_analyst_pipeline(
-                    message,
-                    context_snapshot,
-                    _routed_ask_fn,
-                    classifier_ask_fn=_classifier_ask_fn,
-                    persist_changes=False,
-                    intent_plan=str(deferred_payload.get("intent_plan") or ""),
+                _ANALYST_WORKER_TIMEOUT_S = float(
+                    os.environ.get("ANALYST_WORKER_TIMEOUT_S", "120")
                 )
 
-            import concurrent.futures
+                def _run_extract():
+                    return execute_analyst_pipeline(
+                        message,
+                        context_snapshot,
+                        _routed_ask_fn,
+                        classifier_ask_fn=_classifier_ask_fn,
+                        persist_changes=False,
+                        intent_plan=str(deferred_payload.get("intent_plan") or ""),
+                    )
 
-            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-            try:
-                fut = pool.submit(_run_extract)
+                import concurrent.futures
+
+                pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
                 try:
-                    analyst_out = fut.result(timeout=_ANALYST_WORKER_TIMEOUT_S)
-                except concurrent.futures.TimeoutError:
-                    analyst_out = {
-                        "status": "error",
-                        "reason": "worker_timeout",
-                        "extractions": [],
-                        "ese_ledger": {"applied_ops": []},
-                        "vitals_applied": {},
-                    }
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
-            analyst_out = dict(analyst_out)
-            # Deferred work is off the request path, so its spend is otherwise invisible.
-            analyst_out["analyst_tokens"] = analyst_usage
+                    fut = pool.submit(_run_extract)
+                    try:
+                        analyst_out = fut.result(timeout=_ANALYST_WORKER_TIMEOUT_S)
+                    except concurrent.futures.TimeoutError:
+                        analyst_out = {
+                            "status": "error",
+                            "reason": "worker_timeout",
+                            "extractions": [],
+                            "ese_ledger": {"applied_ops": []},
+                            "vitals_applied": {},
+                        }
+                finally:
+                    pool.shutdown(wait=False, cancel_futures=True)
+                analyst_out = dict(analyst_out)
+                # Deferred work is off the request path, so its spend is otherwise invisible.
+                analyst_out["analyst_tokens"] = analyst_usage
 
-            from engine.analyst.finalize import finalize_analyst_effects
-            from engine.location import (
-                extractions_committed_location,
-                scene_committed_this_turn,
-            )
+                from engine.analyst.finalize import finalize_analyst_effects
+                from engine.location import (
+                    extractions_committed_location,
+                    scene_committed_this_turn,
+                )
 
-            deferred_user = str(deferred_payload.get("user_input") or "")
-            deferred_narration = str(deferred_payload.get("narration") or "")
-            # Clock sync runs after live merge so chrono lands on the committed context.
-            scene_tail = finalize_analyst_effects(
-                context_snapshot,
-                analyst_out,
-                user_input=deferred_user,
-                narration=deferred_narration,
-                is_combat_move=bool(deferred_payload.get("is_combat_move")),
-                diagnostics=analyst_out,
-                sync_clock=False,
-            )
-            deferred_scene_move = scene_tail.get("scene_move")
-            # Roster merge copies snapshot scene onto live. When this draft did not
-            # commit location, keep the pipeline seed (pre-turn / regen baseline), not
-            # a stale label left on the worker snapshot from another draft's analyst.
-            if (
-                not extractions_committed_location(analyst_out.get("extractions"))
-                and not scene_committed_this_turn(context_snapshot)
-                and not analyst_out.get("soft_travel_finalize")
-                and not analyst_out.get("scene_move")
-                and pipeline_scene
-            ):
-                context_snapshot["scene"] = pipeline_scene
+                deferred_user = str(deferred_payload.get("user_input") or "")
+                deferred_narration = str(deferred_payload.get("narration") or "")
+                # Clock sync runs after live merge so chrono lands on the committed context.
+                scene_tail = finalize_analyst_effects(
+                    context_snapshot,
+                    analyst_out,
+                    user_input=deferred_user,
+                    narration=deferred_narration,
+                    is_combat_move=bool(deferred_payload.get("is_combat_move")),
+                    diagnostics=analyst_out,
+                    sync_clock=False,
+                )
+                # Roster merge copies snapshot scene onto live. When this draft did not
+                # commit location, keep the pipeline seed (pre-turn / regen baseline), not
+                # a stale label left on the worker snapshot from another draft's analyst.
+                if (
+                    not extractions_committed_location(analyst_out.get("extractions"))
+                    and not scene_committed_this_turn(context_snapshot)
+                    and not analyst_out.get("soft_travel_finalize")
+                    and not analyst_out.get("scene_move")
+                    and pipeline_scene
+                ):
+                    context_snapshot["scene"] = pipeline_scene
+            deferred_scene_move = scene_tail.get("scene_move") if isinstance(scene_tail, dict) else None
             sandbox_out = None
             persist_ok = False
             latest_diag: Optional[Dict[str, Any]] = None
@@ -408,6 +439,10 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 )
             except SessionBusyError:
                 console_outcome = "blocked_session_mutation"
+                if int(lock_retries) < _LOCK_TIMEOUT_REQUEUE_LIMIT and isinstance(analyst_out, dict):
+                    requeue_after_lock_timeout = True
+                    requeue_analyst_out = analyst_out
+                    requeue_scene_tail = scene_tail if isinstance(scene_tail, dict) else {}
                 return
 
             try:
@@ -573,6 +608,17 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                 if checkpoint_ctx is not None and _identity_allows_commit(checkpoint_ctx):
                     _play_runtime.write_turn_checkpoint(checkpoint_ctx)
             finally:
+                if requeue_after_lock_timeout and isinstance(requeue_analyst_out, dict):
+                    set_coalesced_analyst(
+                        deferred_payload,
+                        context_snapshot,
+                        int(turn_no),
+                        prepared_analyst_out=requeue_analyst_out,
+                        prepared_scene_tail=requeue_scene_tail if isinstance(requeue_scene_tail, dict) else None,
+                        lock_retries=int(lock_retries) + 1,
+                        generation=launch_generation,
+                        session_id=launch_session_id,
+                    )
                 _emit_deferred_console()
                 mark_analyst_idle(job_id)
                 refresh_pins_frozen_on_context(GAME_SESSION.get("context"))
@@ -590,10 +636,16 @@ def launch_deferred_analyst(deferred_payload: Dict[str, Any], context_snapshot: 
                     if expected_sid is not None and GAME_SESSION.get("session_id") != expected_sid:
                         pending = take_coalesced_analyst()
                         continue
+                    prepared = pending.get("prepared_analyst_out")
+                    tail = pending.get("prepared_scene_tail")
                     launch_deferred_analyst(
                         pending["deferred_payload"],
                         pending["context_snapshot"],
                         int(pending["turn_no"]),
+                        prepared_analyst_out=prepared if isinstance(prepared, dict) else None,
+                        prepared_scene_tail=tail if isinstance(tail, dict) else None,
+                        lock_retries=int(pending.get("lock_retries") or 0),
+                        queued_generation=pending.get("generation"),
                     )
                     break
 

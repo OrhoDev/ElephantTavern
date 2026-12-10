@@ -463,6 +463,167 @@ def test_draft_select_does_not_wait_or_bump_while_worker_busy(isolated_mem, monk
     GAME_SESSION.update(saved)
 
 
+def _pending_draft_select_session():
+    """Two still-deferred takes on the latest turn. Live context is take 0."""
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live = _live_ctx(6)
+    live["state_manager"] = _FakeSM()
+    ctx0 = copy.deepcopy(live)
+    ctx1 = copy.deepcopy(live)
+    ctx1["scene"] = "Bedroom"
+    pending = {"deferred": True, "reason": "queued_background"}
+    GAME_SESSION["context"] = live
+    GAME_SESSION["session_id"] = "save-select-pending"
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 6,
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "panels": [],
+                    "diagnostics": {"analyst_pipeline": dict(pending)},
+                    "scene": "Practice room",
+                },
+                {
+                    "panels": [],
+                    "diagnostics": {"analyst_pipeline": dict(pending)},
+                    "scene": "Bedroom",
+                },
+            ],
+            "_runtime": {
+                "turn": 6,
+                "user_input": "x",
+                "pre_context": copy.deepcopy(live),
+                "draft_contexts": [ctx0, ctx1],
+            },
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = GAME_SESSION["turn_log"][0]["_runtime"]
+    return saved
+
+
+def test_draft_select_bumps_other_inflight_before_empty_purge(monkeypatch):
+    """Selecting a pending take must invalidate a different in-flight extract first."""
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+    from api.state import GAME_SESSION, current_analyst_generation, mark_analyst_busy, mark_analyst_idle
+
+    saved = _pending_draft_select_session()
+    calls = []
+
+    def _replace(**kwargs):
+        calls.append(
+            {
+                "generation": current_analyst_generation(),
+                "ledger": kwargs.get("ese_ledger"),
+            }
+        )
+        return True
+
+    monkeypatch.setattr("api.routers.play.replace_turn_analyst_ledger", _replace)
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-select-pending")
+    job = mark_analyst_busy(draft_index=0, generation=3)
+    try:
+        payload = _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=1))
+        assert current_analyst_generation() == 4
+        assert GAME_SESSION["context"]["_analyst_generation"] == 4
+        assert calls == [{"generation": 4, "ledger": {}}]
+        assert payload["active_draft_index"] == 1
+        assert payload.get("pending_analyst") is False
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_draft_select_restores_the_previous_take_when_save_fails(monkeypatch):
+    """A failed save must not leave the live session on the take the player did not keep."""
+    from fastapi import HTTPException
+
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    saved = _pending_draft_select_session()
+    ledgers = []
+
+    def _replace(**kwargs):
+        ledgers.append(kwargs.get("ese_ledger"))
+        return True
+
+    monkeypatch.setattr("api.routers.play.replace_turn_analyst_ledger", _replace)
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: None)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=1))
+        assert exc.value.status_code == 500
+        assert GAME_SESSION["turn_log"][-1]["active_draft_index"] == 0
+        assert GAME_SESSION["context"]["scene"] == "Practice room"
+        assert ledgers == [{}, {}]
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_draft_select_does_not_rebump_a_stale_worker(monkeypatch):
+    """A worker whose generation already mismatches cannot commit; do not bump again."""
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+    from api.state import GAME_SESSION, current_analyst_generation, mark_analyst_busy, mark_analyst_idle
+
+    saved = _pending_draft_select_session()
+    calls = []
+
+    def _replace(**kwargs):
+        calls.append(kwargs.get("ese_ledger"))
+        return True
+
+    monkeypatch.setattr("api.routers.play.replace_turn_analyst_ledger", _replace)
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-select-pending")
+    job = mark_analyst_busy(draft_index=0, generation=1)
+    try:
+        _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=1))
+        assert current_analyst_generation() == 3
+        assert GAME_SESSION["context"]["_analyst_generation"] == 3
+        assert calls == [{}]
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_draft_select_keeps_inflight_rows_for_the_selected_take(monkeypatch):
+    """Do not empty-purge the take whose extract is still allowed to commit."""
+    from api.routers.play import TurnDraftSelectRequest, _select_turn_draft_locked
+    from api.state import GAME_SESSION, current_analyst_generation, mark_analyst_busy, mark_analyst_idle
+
+    saved = _pending_draft_select_session()
+    calls = []
+    monkeypatch.setattr(
+        "api.routers.play.replace_turn_analyst_ledger",
+        lambda **_k: calls.append(_k) or True,
+    )
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: "save-select-pending")
+    job = mark_analyst_busy(draft_index=1, generation=3)
+    try:
+        payload = _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=1))
+        assert current_analyst_generation() == 3
+        assert calls == []
+        assert payload["active_draft_index"] == 1
+        assert payload.get("pending_analyst") is True
+        assert payload.get("scene") == "Bedroom"
+    finally:
+        mark_analyst_idle(job)
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
 def test_draft_without_player_location_is_not_a_scene_commit():
     import api.play_runtime as pr
 

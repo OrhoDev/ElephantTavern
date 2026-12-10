@@ -238,6 +238,52 @@ class CharacterPatchBody(BaseModel):
     stats_patch: Optional[Dict[str, int]] = None
 
 
+def _snapshot_patch_character_live(ctx: dict) -> dict:
+    """Copy the live character writes this handler is about to replace.
+
+    ``save_session`` is the durable session document. The handler mutates the
+    roster, the carried sheet, and the active draft in RAM before that write.
+    A failed save has to put those back or the next autosave persists an edit
+    the client was told did not stick.
+    """
+    from engine.presence.carried import CARRIED_SHEETS_KEY
+
+    turn_log = GAME_SESSION.get("turn_log")
+    latest = turn_log[-1] if isinstance(turn_log, list) and turn_log else None
+    had_runtime = "latest_turn_runtime" in GAME_SESSION
+    return {
+        "characters": copy.deepcopy(ctx.get("characters")),
+        "had_characters": "characters" in ctx,
+        "carried": copy.deepcopy(ctx.get(CARRIED_SHEETS_KEY)) if CARRIED_SHEETS_KEY in ctx else None,
+        "had_carried": CARRIED_SHEETS_KEY in ctx,
+        "latest": copy.deepcopy(latest) if isinstance(latest, dict) else None,
+        "had_runtime": had_runtime,
+        "runtime": copy.deepcopy(GAME_SESSION.get("latest_turn_runtime")) if had_runtime else None,
+    }
+
+
+def _restore_patch_character_live(ctx: dict, snap: dict) -> None:
+    """Roll live character RAM back to the snapshot taken before this patch."""
+    from engine.presence.carried import CARRIED_SHEETS_KEY
+
+    if snap.get("had_characters"):
+        ctx["characters"] = snap.get("characters")
+    else:
+        ctx.pop("characters", None)
+    if snap.get("had_carried"):
+        ctx[CARRIED_SHEETS_KEY] = snap.get("carried")
+    else:
+        ctx.pop(CARRIED_SHEETS_KEY, None)
+    turn_log = GAME_SESSION.get("turn_log")
+    latest = snap.get("latest")
+    if isinstance(latest, dict) and isinstance(turn_log, list) and turn_log:
+        turn_log[-1] = latest
+    if snap.get("had_runtime"):
+        GAME_SESSION["latest_turn_runtime"] = snap.get("runtime")
+    else:
+        GAME_SESSION.pop("latest_turn_runtime", None)
+
+
 @router.post("/context/patch_character")
 def patch_character_state(body: CharacterPatchBody):
     """
@@ -260,6 +306,12 @@ def patch_character_state(body: CharacterPatchBody):
         key = (body.name or "").strip()
         if not key:
             raise HTTPException(status_code=400, detail="Character name required")
+
+        live_before = _snapshot_patch_character_live(ctx)
+        # Present-sheet vitals are mirrored into attribute rows. Hold that
+        # write until the session document commits so a failed save cannot
+        # leave SQLite ahead of the sheet the client was told did not change.
+        vitals_target = None
 
         if body.present is False:
             from engine.presence import remove_entity_from_active_scene
@@ -300,22 +352,13 @@ def patch_character_state(body: CharacterPatchBody):
                 stats = st.setdefault("stats", {})
                 stats.update(updates)
                 from engine.combat_state import sync_incapacitation_from_hp
-                from engine.memory_store import push_state_to_db, world_id_from_context
                 from engine.presence.carried import note_present_sheet
                 from engine.resource_bars import bars_from_context, refresh_resource_captions
 
                 sync_incapacitation_from_hp(target)
                 refresh_resource_captions(target, bars_from_context(ctx))
                 note_present_sheet(ctx, target)
-                try:
-                    push_state_to_db(
-                        target,
-                        session_id=ctx.get("memory_session_id"),
-                        turn_number=ctx.get("turn_count"),
-                        world_id=world_id_from_context(ctx),
-                    )
-                except Exception as ex:
-                    print(f"[API] patch_character push_state_to_db: {ex}")
+                vitals_target = target
 
         try:
             store_live_on_active_draft(ctx, autosave=False)
@@ -332,7 +375,28 @@ def patch_character_state(body: CharacterPatchBody):
             if not GAME_SESSION.get("session_id"):
                 GAME_SESSION["session_id"] = sid
         except Exception as ex:
-            print(f"[API] patch_character save warning: {ex}")
+            print(f"[API] patch_character save failed: {ex}")
+            try:
+                _restore_patch_character_live(ctx, live_before)
+            except Exception as restore_ex:
+                print(f"[API] patch_character rollback failed: {restore_ex}")
+            raise HTTPException(
+                status_code=500,
+                detail=f"Could not save character changes: {ex}",
+            ) from ex
+
+        if vitals_target is not None:
+            try:
+                from engine.memory_store import push_state_to_db, world_id_from_context
+
+                push_state_to_db(
+                    vitals_target,
+                    session_id=ctx.get("memory_session_id"),
+                    turn_number=ctx.get("turn_count"),
+                    world_id=world_id_from_context(ctx),
+                )
+            except Exception as ex:
+                print(f"[API] patch_character push_state_to_db: {ex}")
 
         bump_analyst_generation()
 
@@ -442,8 +506,16 @@ async def story_choices(req: StoryChoicesRequest):
         latest = turn_log[-1]
         if latest.get("turn") != turn_no:
             return {"status": "ok", "choices": []}
+        previous_choices = latest.get("story_choices")
+        had_choices = "story_choices" in latest
         latest["story_choices"] = choices
         sid = _autosave_game_session_turn_log()
+        if not sid:
+            if had_choices:
+                latest["story_choices"] = previous_choices
+            else:
+                latest.pop("story_choices", None)
+            raise HTTPException(status_code=500, detail="Could not save suggested lines")
         return {
             "status": "ok",
             "choices": choices,
@@ -993,6 +1065,15 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
     if not isinstance(active_draft, dict):
         raise HTTPException(status_code=400, detail="Active draft missing")
 
+    prior_entry = copy.deepcopy(target_entry)
+    prior_runtime = copy.deepcopy(GAME_SESSION.get("latest_turn_runtime"))
+    ctx_for_edit = GAME_SESSION.get("context")
+    prior_history = (
+        list(ctx_for_edit.get("history"))
+        if isinstance(ctx_for_edit, dict) and isinstance(ctx_for_edit.get("history"), list)
+        else None
+    )
+
     if body.panels is not None:
         if not isinstance(body.panels, list) or len(body.panels) == 0:
             raise HTTPException(status_code=400, detail="panels must be a non-empty list")
@@ -1052,11 +1133,23 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
 
     turn_log[target_idx] = target_entry
     GAME_SESSION["turn_log"] = turn_log
-    if is_latest:
-        # Edited prose of the turn the worker may still be extracting. Discard that extract.
-        bump_analyst_generation()
 
     sid = _autosave_game_session_turn_log()
+    if not sid:
+        turn_log[target_idx] = prior_entry
+        GAME_SESSION["turn_log"] = turn_log
+        if isinstance(ctx_for_edit, dict) and prior_history is not None:
+            ctx_for_edit["history"] = prior_history
+        if prior_runtime is None:
+            GAME_SESSION.pop("latest_turn_runtime", None)
+        else:
+            GAME_SESSION["latest_turn_runtime"] = prior_runtime
+        raise HTTPException(status_code=500, detail="Could not save that edit")
+    if is_latest:
+        # Edited prose of the turn the worker may still be extracting. Discard that extract
+        # only after the edit is on disk. A failed save leaves the previous text and worker.
+        bump_analyst_generation()
+
     payload = _public_turn_payload(target_entry)
     if sid:
         payload["session_id"] = sid
@@ -1076,6 +1169,46 @@ def select_turn_draft(req: TurnDraftSelectRequest):
         return _select_turn_draft_locked(req)
     finally:
         release_session_mutation()
+
+
+def _inflight_analyst_draft_index(entry: Dict[str, Any], drafts: list) -> Optional[int]:
+    """Draft index of a busy worker that can still pass the same-turn identity check.
+
+    ``analyst_pending_for_live`` is true only when the worker's generation matches
+    and its launch draft is the active one. A generation mismatch means the job
+    can no longer commit, so this returns None instead of bumping again.
+    """
+    if not analyst_worker_busy() or not isinstance(entry, dict):
+        return None
+    saved = entry.get("active_draft_index")
+    try:
+        for i in range(len(drafts)):
+            entry["active_draft_index"] = i
+            if analyst_pending_for_live():
+                return i
+        return None
+    finally:
+        entry["active_draft_index"] = saved
+
+
+def _draft_restore_ledger(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Ledger the outgoing take had published, so a failed select can put it back."""
+    drafts = entry.get("drafts") if isinstance(entry.get("drafts"), list) else []
+    try:
+        idx = int(entry.get("active_draft_index") or 0)
+    except (TypeError, ValueError):
+        idx = 0
+    draft = drafts[idx] if 0 <= idx < len(drafts) and isinstance(drafts[idx], dict) else {}
+    diag = draft.get("diagnostics") if isinstance(draft.get("diagnostics"), dict) else {}
+    pipeline = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    status = str(pipeline.get("status") or "").strip().lower()
+    pending = bool(
+        pipeline.get("deferred") or pipeline.get("reason") == "queued_background"
+    ) and status not in ("success", "skipped", "error", "failed")
+    ledger = pipeline.get("ese_ledger") if isinstance(pipeline.get("ese_ledger"), dict) else None
+    if pending or ledger is None:
+        return {}
+    return ledger
 
 
 def _select_turn_draft_locked(req: TurnDraftSelectRequest):
@@ -1110,6 +1243,10 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
         if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
             raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
 
+    prior_entry = copy.deepcopy(latest_entry)
+    prior_ctx = deepcopy_context(prefs_source) if isinstance(prefs_source, dict) else None
+    did_replace = False
+
     latest_entry["active_draft_index"] = idx
     latest_entry["story_choices"] = []
     _sync_turn_entry_active_fields(latest_entry)
@@ -1136,12 +1273,32 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
         or ap.get("reason") == "queued_background"
     ) and status not in ("success", "skipped", "error", "failed")
     ese_ledger = ap.get("ese_ledger") if isinstance(ap.get("ese_ledger"), dict) else None
-    if isinstance(live, dict):
+    # Empty replace purges this turn's rows. Do that only after an in-flight
+    # extract can no longer commit them onto the draft just selected.
+    skip_ledger_replace = False
+    installing_empty = pending or not isinstance(ese_ledger, dict)
+    inflight_idx = (
+        _inflight_analyst_draft_index(latest_entry, drafts)
+        if isinstance(live, dict) and installing_empty
+        else None
+    )
+    if inflight_idx is not None and inflight_idx == idx:
+        # This take's worker still owns the commit. A bump would make its
+        # identity check fail, and an empty purge would delete its rows.
+        skip_ledger_replace = True
+    elif inflight_idx is not None and isinstance(live, dict):
+        # Another take can still commit. Invalidate it before the empty purge
+        # so the same-turn generation check rejects a live commit here.
+        gen = bump_analyst_generation()
+        live["_analyst_generation"] = gen
+    if isinstance(live, dict) and not skip_ledger_replace:
         replace_turn_analyst_ledger(
             live_ctx=live,
             ese_ledger=ese_ledger if ese_ledger is not None and not pending else {},
             turn_no=latest_turn_no,
         )
+        did_replace = True
+    if isinstance(live, dict):
         try:
             client_chars = sanitize_characters_for_client(
                 live.get("characters") or [],
@@ -1158,6 +1315,19 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
             print(f"[draft/select] character sanitize: {ex}")
 
     sid = _autosave_game_session_turn_log()
+    if not sid:
+        if did_replace and isinstance(prior_ctx, dict):
+            replace_turn_analyst_ledger(
+                live_ctx=prior_ctx,
+                ese_ledger=_draft_restore_ledger(prior_entry),
+                turn_no=latest_turn_no,
+            )
+        turn_log[-1] = prior_entry
+        GAME_SESSION["turn_log"] = turn_log
+        if isinstance(prior_ctx, dict):
+            prior_ctx["_analyst_generation"] = current_analyst_generation()
+            set_game_session_context(prior_ctx)
+        raise HTTPException(status_code=500, detail="Could not save the selected draft")
     payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
     payload["pending_analyst"] = analyst_pending_for_live()
     return payload

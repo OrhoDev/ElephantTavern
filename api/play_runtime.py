@@ -597,23 +597,127 @@ def replace_turn_analyst_ledger(
     ese_ledger: Dict[str, Any],
     turn_no: int,
 ) -> bool:
-    """Purge same-turn durable writes, then persist ``ese_ledger`` for turn ``turn_no``."""
+    """Replace this turn's durable analyst rows with ``ese_ledger``.
+
+    The previous same-turn rows and the replacement ledger commit together.
+    If the write fails, that transaction rolls back and the anchor rows stay.
+    """
+    from engine.agenda_manager import purge_agenda_state_at_turn
     from engine.ese_apply import persist_applied_ese_ops
-    from engine.memory.replay import purge_session_memory_at_turn
-    from engine.memory_store import ensure_memory_event_id
+    from engine.memory.archive import purge_archive_at_turn
+    from engine.memory.replay import (
+        _delete_event_side_tables,
+        _relation_ids_at_turn,
+        _restore_superseded_attributes,
+        _restore_superseded_relations,
+        invalidate_cached_from_turn,
+    )
+    from engine.memory_store import ensure_memory_event_id, memory_transaction
 
     if not isinstance(live_ctx, dict):
         return False
     try:
         persisted_sid = ensure_memory_event_id(live_ctx)
-        purge_session_memory_at_turn(int(persisted_sid), int(turn_no))
-        persist_applied_ese_ops(
-            ese_ledger if isinstance(ese_ledger, dict) else {},
-            live_ctx,
-            session_id=persisted_sid,
-            turn_number=int(turn_no),
-            push_character_vitals=True,
-        )
+        session_event_id = int(persisted_sid)
+        turn_number = int(turn_no)
+        with memory_transaction() as conn:
+            # Same drop as purge_session_memory_at_turn, on this transaction.
+            # A failed ledger write rolls the delete back with it.
+            cur = conn.execute(
+                """
+                SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                """,
+                (session_event_id, turn_number),
+            )
+            doomed_ids = [int(r["id"]) for r in cur.fetchall()]
+            row_bounds = conn.execute(
+                """
+                SELECT MIN(created_at) AS lo, MAX(created_at) AS hi
+                FROM events
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                """,
+                (session_event_id, turn_number),
+            ).fetchone()
+            lo = row_bounds["lo"] if row_bounds else None
+            hi = row_bounds["hi"] if row_bounds else None
+            prev_hi = conn.execute(
+                """
+                SELECT MAX(created_at) AS ts FROM events
+                WHERE session_id = ? AND COALESCE(turn_number, 0) < ?
+                """,
+                (session_event_id, turn_number),
+            ).fetchone()
+            prev_cutoff = prev_hi["ts"] if prev_hi and prev_hi["ts"] is not None else None
+            _delete_event_side_tables(conn, doomed_ids)
+            conn.execute(
+                "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+                (session_event_id, turn_number),
+            )
+            conn.execute(
+                "DELETE FROM checkpoints WHERE session_id = ? AND turn_number = ?",
+                (session_event_id, turn_number),
+            )
+            attr_rows = conn.execute(
+                """
+                SELECT id FROM attributes
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                """,
+                (session_event_id, turn_number),
+            ).fetchall()
+            doomed_attr_ids = [int(r["id"]) for r in attr_rows]
+            _restore_superseded_attributes(conn, doomed_attr_ids)
+            conn.execute(
+                """
+                DELETE FROM attributes
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                """,
+                (session_event_id, turn_number),
+            )
+            doomed_rel_ids = _relation_ids_at_turn(
+                conn, session_event_id, turn_number, lo, hi, prev_cutoff
+            )
+            if doomed_rel_ids:
+                _restore_superseded_relations(conn, doomed_rel_ids)
+                placeholders = ",".join("?" * len(doomed_rel_ids))
+                conn.execute(
+                    f"DELETE FROM relations WHERE id IN ({placeholders})",
+                    doomed_rel_ids,
+                )
+            purge_agenda_state_at_turn(session_event_id, turn_number, conn=conn)
+            purge_archive_at_turn(session_event_id, turn_number, conn=conn)
+            persist_applied_ese_ops(
+                ese_ledger if isinstance(ese_ledger, dict) else {},
+                live_ctx,
+                session_id=persisted_sid,
+                turn_number=turn_number,
+                push_character_vitals=True,
+                conn=conn,
+            )
+        invalidate_cached_from_turn(session_event_id, turn_number)
+        from engine.memory.retrieval import _embed_and_store_event
+        from engine.memory.schema import _connect, spawn_db_thread
+
+        read = _connect()
+        try:
+            written = read.execute(
+                """
+                SELECT id, content FROM events
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                  AND type = 'milestone'
+                  AND TRIM(COALESCE(content, '')) != ''
+                """,
+                (session_event_id, turn_number),
+            ).fetchall()
+        finally:
+            read.close()
+        sm_cfg = getattr(live_ctx.get("state_manager"), "config", None)
+        for row in written:
+            event_id = int(row["id"])
+            content = str(row["content"])
+            spawn_db_thread(
+                lambda eid=event_id, text=content, cfg=sm_cfg: _embed_and_store_event(eid, text, cfg),
+                name="event-embed",
+            )
         return True
     except Exception as ex:
         record_persist_failure("replace_turn_ledger", turn_no, ex, live_ctx)

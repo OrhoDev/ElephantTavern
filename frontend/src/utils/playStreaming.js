@@ -42,6 +42,8 @@ export function applyStreamPhaseToTurn(prevTurn, evt) {
 
 /**
  * Read an NDJSON turn/regenerate stream (prose-first: chunk + stream_clear).
+ * Resolves true only when a sync_complete or error event was delivered.
+ * A body that ends first resolves false — callers must not treat that as a committed turn.
  * @param {ReadableStreamDefaultReader<Uint8Array>} reader
  * @param {{
  *   onStreamText?: (text: string) => void,
@@ -53,6 +55,7 @@ export function applyStreamPhaseToTurn(prevTurn, evt) {
  *   onComplete?: (evt: object) => void,
  *   extractStreamingNarration?: (raw: string) => string,
  * }} handlers
+ * @returns {Promise<boolean>}
  */
 export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     const {
@@ -66,6 +69,7 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     const decoder = new TextDecoder();
     let buffer = '';
     let rawStreamText = '';
+    let deliveredTerminal = false;
 
     const publishText = () => {
         const visible = extractStreamingNarration
@@ -78,40 +82,46 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
         onPanels?.(visible ? [{ type: 'narration', text: visible }] : []);
     };
 
+    const handleLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let evt;
+        try {
+            evt = JSON.parse(trimmed);
+        } catch {
+            return;
+        }
+        if (evt.type === 'chunk' && evt.text) {
+            rawStreamText += evt.text;
+            publishText();
+        } else if (evt.type === 'stream_clear' || evt.type === 'narration_clear') {
+            rawStreamText = '';
+            if (onStreamClear) {
+                onStreamClear(evt);
+            } else {
+                publishText();
+            }
+        } else if (evt.type === 'stream_phase') {
+            onStreamPhase?.(evt);
+        } else if (evt.type === 'content_ready') {
+            handlers.onContentReady?.(evt);
+        } else if (evt.type === 'status' && evt.message) {
+            handlers.onStatus?.(evt);
+        } else if (evt.type === 'sync_complete' || evt.type === 'error') {
+            deliveredTerminal = true;
+            onComplete?.(evt);
+        }
+    };
+
     while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
-        for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            let evt;
-            try {
-                evt = JSON.parse(trimmed);
-            } catch {
-                continue;
-            }
-            if (evt.type === 'chunk' && evt.text) {
-                rawStreamText += evt.text;
-                publishText();
-            } else if (evt.type === 'stream_clear' || evt.type === 'narration_clear') {
-                rawStreamText = '';
-                if (onStreamClear) {
-                    onStreamClear(evt);
-                } else {
-                    publishText();
-                }
-            } else if (evt.type === 'stream_phase') {
-                onStreamPhase?.(evt);
-            } else if (evt.type === 'content_ready') {
-                handlers.onContentReady?.(evt);
-            } else if (evt.type === 'status' && evt.message) {
-                handlers.onStatus?.(evt);
-            } else if (evt.type === 'sync_complete' || evt.type === 'error') {
-                onComplete?.(evt);
-            }
-        }
+        for (const line of lines) handleLine(line);
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleLine(buffer);
+    return deliveredTerminal;
 }

@@ -546,6 +546,53 @@ def test_patch_latest_does_not_wait_and_bumps_on_latest(monkeypatch):
         mark_analyst_idle()
 
 
+def test_patch_latest_restores_the_prose_when_save_fails(monkeypatch):
+    from fastapi import HTTPException
+
+    from api.routers.play import TurnPatchLatestRequest, patch_latest_turn
+    from api.state import current_analyst_generation
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["analyst_generation"] = 3
+    GAME_SESSION["context"] = {
+        "scene": "Hall",
+        "turn_count": 5,
+        "characters": [],
+        "history": ["hi", "There."],
+    }
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 5,
+            "user_input": "hi",
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "panels": [{"type": "narration", "text": "There."}],
+                    "narration_text": "There.",
+                    "diagnostics": {},
+                }
+            ],
+        }
+    ]
+    monkeypatch.setattr("api.routers.play._autosave_game_session_turn_log", lambda: None)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            patch_latest_turn(
+                TurnPatchLatestRequest(panels=[{"type": "narration", "text": "Edited."}])
+            )
+        assert exc.value.status_code == 500
+        prose = GAME_SESSION["turn_log"][-1]["drafts"][0]["narration_text"]
+        assert prose == "There."
+        assert GAME_SESSION["context"]["history"] == ["hi", "There."]
+        assert current_analyst_generation() == 3
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
 def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     """A later send does not drop the previous beat's committed mood or place."""
     import api.play_runtime as pr
@@ -628,7 +675,10 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     threads[0]()
     status = kim["state"]["status"]
     assert status["mood"] == "calm"
-    assert status["stance"] == "wary"
+    # Turn 6 already owns the live session, so turn 5's relation does not
+    # write stance onto the current roster. Place still applies: the scene
+    # was not moved by the newer turn.
+    assert "stance" not in status
     assert kim["location"]["current"] == "Kitchen"
     assert live_ctx["scene"] == "Hall"
 
@@ -770,3 +820,311 @@ def test_coalesce_fifo_runs_both_turns(monkeypatch):
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)
     mark_analyst_idle()
+
+
+def _drain_captured_workers(threads):
+    index = 0
+    while index < len(threads):
+        threads[index]()
+        index += 1
+
+
+def test_coalesce_overflow_keeps_every_turn(monkeypatch):
+    """A full pending queue must not drop an earlier turn's analyst job."""
+    import api.play_runtime as pr
+    from api.state import clear_coalesced_analyst
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    clear_coalesced_analyst()
+    live_ctx = {
+        "turn_count": 1,
+        "memory_session_id": "overflow",
+        "characters": [],
+        "scene": "Hall",
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-overflow"
+    GAME_SESSION["turn_log"] = [
+        {"turn": n, "active_draft_index": 0, "diagnostics": {}} for n in range(1, 7)
+    ]
+    GAME_SESSION["analyst_generation"] = 0
+    calls = []
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        calls.append(int(context.get("turn_count") or 0))
+        return {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}}
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-overflow")
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    try:
+        pr.launch_deferred_analyst(
+            deferred_payload={"message": "t1", "memory_session_id": "overflow"},
+            context_snapshot={"turn_count": 1, "memory_session_id": "overflow", "scene": "Hall", "characters": []},
+            turn_no=1,
+        )
+        assert len(threads) == 1
+        for turn_no in range(2, 7):
+            live_ctx["turn_count"] = turn_no
+            pr.launch_deferred_analyst(
+                deferred_payload={"message": f"t{turn_no}", "memory_session_id": "overflow"},
+                context_snapshot={
+                    "turn_count": turn_no,
+                    "memory_session_id": "overflow",
+                    "scene": "Hall",
+                    "characters": [],
+                },
+                turn_no=turn_no,
+            )
+        assert len(threads) == 1
+        _drain_captured_workers(threads)
+        assert calls == [1, 2, 3, 4, 5, 6]
+        assert wait_analyst_idle(timeout=0.05) is True
+    finally:
+        clear_coalesced_analyst()
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_late_merge_does_not_clobber_live_combat_stance_or_relation(monkeypatch):
+    """Turn 5's deferred job must not rewrite turn 6's live combat, stance, or relation."""
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    ren = {
+        "name": "Ren",
+        "character_id": "ren",
+        "state": {"status": {"stance": "steady", "mood": "calm"}},
+        "location": {"current": "Street"},
+    }
+    live_ctx = {
+        "turn_count": 6,
+        "memory_session_id": "late-guard",
+        "characters": [ren],
+        "scene": "Street",
+        "combat_active": False,
+        "_explicit_location_move_turn": 6,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-late-guard"
+    GAME_SESSION["turn_log"] = [
+        {"turn": 5, "active_draft_index": 0, "diagnostics": {}},
+        {"turn": 6, "active_draft_index": 0, "diagnostics": {}},
+    ]
+    GAME_SESSION["analyst_generation"] = 0
+    persisted = []
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        return {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {"type": "combat_state", "combat_active": True, "committed": True},
+                    {
+                        "type": "relation",
+                        "subject": "Ren",
+                        "valence": "wary",
+                        "committed": True,
+                    },
+                    {
+                        "type": "attribute",
+                        "attribute": "status.stance",
+                        "entity": "Ren",
+                        "new_value": "hostile",
+                        "committed": True,
+                    },
+                ]
+            },
+            "vitals_applied": {},
+        }
+
+    def _persist(ese_ledger, context, session_id=None, turn_number=0, **kwargs):
+        ops = (ese_ledger or {}).get("applied_ops") or []
+        persisted.append(
+            {
+                "turn": int(turn_number),
+                "types": [op.get("type") for op in ops if isinstance(op, dict)],
+            }
+        )
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", _persist)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-late-guard")
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    try:
+        pr.launch_deferred_analyst(
+            deferred_payload={"message": "t5", "memory_session_id": "late-guard"},
+            context_snapshot={
+                "turn_count": 5,
+                "memory_session_id": "late-guard",
+                "characters": [
+                    {
+                        "name": "Ren",
+                        "character_id": "ren",
+                        "state": {"status": {"stance": "steady", "mood": "calm"}},
+                        "location": {"current": "Street"},
+                    }
+                ],
+                "scene": "Hall",
+                "combat_active": False,
+            },
+            turn_no=5,
+        )
+        threads[0]()
+        assert live_ctx["combat_active"] is False
+        assert ren["state"]["status"]["stance"] == "steady"
+        assert ren["location"]["current"] == "Street"
+        assert persisted and persisted[0]["turn"] == 5
+        assert "combat_state" in persisted[0]["types"]
+        assert "relation" in persisted[0]["types"]
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_lock_timeout_retains_completed_extract(monkeypatch):
+    """A publish-lock timeout requeues the finished extract for one more attempt."""
+    import api.play_runtime as pr
+    from api.state import SessionBusyError, clear_coalesced_analyst
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    clear_coalesced_analyst()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "lock-retry",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-lock-retry"
+    GAME_SESSION["turn_log"] = [{"turn": 5, "active_draft_index": 0, "diagnostics": {}}]
+    GAME_SESSION["analyst_generation"] = 3
+    acquires = {"n": 0}
+    pipelines = []
+
+    def _acquire(operation="deferred analyst", blocking=False, timeout=0.0):
+        acquires["n"] += 1
+        if acquires["n"] == 1:
+            raise SessionBusyError("timeline load")
+        return None
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        pipelines.append(int(context.get("turn_count") or 0))
+        context["combat_active"] = True
+        return {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {"type": "combat_state", "combat_active": True, "committed": True}
+                ]
+            },
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("api.deferred_analyst.acquire_session_mutation", _acquire)
+    monkeypatch.setattr("api.deferred_analyst.release_session_mutation", lambda: None)
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-lock-retry")
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    try:
+        pr.launch_deferred_analyst(
+            deferred_payload={"message": "x", "memory_session_id": "lock-retry"},
+            context_snapshot=dict(live_ctx),
+            turn_no=5,
+        )
+        assert len(threads) == 1
+        threads[0]()
+        assert len(threads) == 2
+        assert pipelines == [5]
+        assert live_ctx["combat_active"] is False
+        threads[1]()
+        assert pipelines == [5]
+        assert acquires["n"] == 2
+        assert len(threads) == 2
+        assert live_ctx["combat_active"] is True
+    finally:
+        clear_coalesced_analyst()
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()
+
+
+def test_bump_without_turn_number_keeps_queued_jobs():
+    """Empty or unparsable turn logs must not drop other turns' analyst jobs."""
+    from api.state import (
+        bump_analyst_generation,
+        clear_coalesced_analyst,
+        set_coalesced_analyst,
+        take_coalesced_analyst,
+    )
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    clear_coalesced_analyst()
+
+    def _queue_pair():
+        clear_coalesced_analyst()
+        set_coalesced_analyst({"message": "t4"}, {"turn_count": 4}, 4)
+        set_coalesced_analyst({"message": "t5"}, {"turn_count": 5}, 5)
+
+    def _queued_turns():
+        turns = []
+        while True:
+            job = take_coalesced_analyst()
+            if not job:
+                return turns
+            turns.append(int(job.get("turn_no") or 0))
+
+    try:
+        GAME_SESSION["context"] = {}
+        GAME_SESSION["turn_log"] = []
+        _queue_pair()
+        bump_analyst_generation()
+        assert _queued_turns() == [4, 5]
+
+        GAME_SESSION["turn_log"] = [{"turn": "not-a-turn", "active_draft_index": 0}]
+        _queue_pair()
+        bump_analyst_generation()
+        assert _queued_turns() == [4, 5]
+
+        GAME_SESSION["turn_log"] = [{"active_draft_index": 0}]
+        _queue_pair()
+        bump_analyst_generation()
+        assert _queued_turns() == [4, 5]
+
+        GAME_SESSION["turn_log"] = [
+            {"turn": 4, "active_draft_index": 0},
+            {"turn": 5, "active_draft_index": 0},
+        ]
+        _queue_pair()
+        bump_analyst_generation()
+        assert _queued_turns() == [4]
+    finally:
+        clear_coalesced_analyst()
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()

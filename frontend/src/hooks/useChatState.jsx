@@ -31,6 +31,53 @@ function isMechanicalSlashCommand(text) {
     return !isOocSlashCommand(t);
 }
 
+/**
+ * Write post-undo turn_diagnostics onto the objects the combat meters
+ * already read. Replacing the take, or the diagnostics object, makes
+ * TurnStateReceipt rebuild its proof and clear the Undone flag.
+ */
+function overlayLiveDiagnosticsOnTake(turn, liveDiagnostics) {
+    if (!turn || typeof turn !== 'object') return false;
+    const targets = [];
+    const drafts = Array.isArray(turn.drafts) ? turn.drafts : null;
+    if (drafts && drafts.length > 0) {
+        const raw = Number(turn.active_draft_index ?? 0);
+        const draftIdx = Number.isFinite(raw)
+            ? Math.max(0, Math.min(drafts.length - 1, raw))
+            : 0;
+        const draft = drafts[draftIdx];
+        if (
+            draft
+            && typeof draft === 'object'
+            && Object.prototype.hasOwnProperty.call(draft, 'diagnostics')
+            && draft.diagnostics
+            && typeof draft.diagnostics === 'object'
+            && !Array.isArray(draft.diagnostics)
+        ) {
+            targets.push(draft.diagnostics);
+        }
+    } else if (
+        turn.diagnostics
+        && typeof turn.diagnostics === 'object'
+        && !Array.isArray(turn.diagnostics)
+    ) {
+        targets.push(turn.diagnostics);
+    }
+    if (
+        drafts
+        && drafts.length > 0
+        && turn.diagnostics
+        && typeof turn.diagnostics === 'object'
+        && !Array.isArray(turn.diagnostics)
+        && !targets.includes(turn.diagnostics)
+    ) {
+        targets.push(turn.diagnostics);
+    }
+    if (!targets.length) return false;
+    for (const diag of targets) Object.assign(diag, liveDiagnostics);
+    return true;
+}
+
 function applySceneFromPayload(data, setScene, setSceneDisplay) {
     if (!data || typeof data !== 'object') return;
     if (typeof data.scene === 'string' && data.scene.trim()) {
@@ -391,6 +438,7 @@ export function useChatState({
             const data = await res.json();
             if (!res.ok || data.status !== 'loaded') {
                 onNotify?.(data.detail || data.error || 'Session could not be loaded.', 'error');
+                return false;
             } else {
                 try {
                     localStorage.setItem('et_world_selected', '1');
@@ -452,9 +500,11 @@ export function useChatState({
                         applyPlayProjections(liveData);
                     }
                 } catch { /* HUD snapshot is optional after load */ }
+                return true;
             }
         } catch {
             onNotify?.('Could not load session.', 'error');
+            return false;
         } finally { setLoading(false); }
     }, [applyPlayProjections, onNotify, supersedeTurnRequest]);
 
@@ -504,11 +554,11 @@ export function useChatState({
         const npcs = overrides.characters !== undefined ? overrides.characters : (npcList || []);
 
         if (!skipRosterCheck) {
-            if (!w) { setInitError?.('Enter a world id before starting.'); return; }
-            if (!(roster || []).length) { setInitError?.('No characters in this world.'); return; }
-            if (!ucRaw) { setInitError?.('Choose who you play as.'); return; }
+            if (!w) { setInitError?.('Enter a world id before starting.'); return false; }
+            if (!(roster || []).length) { setInitError?.('No characters in this world.'); return false; }
+            if (!ucRaw) { setInitError?.('Choose who you play as.'); return false; }
         } else if (!ucRaw) {
-            setInitError?.('Pick a player character.'); return;
+            setInitError?.('Pick a player character.'); return false;
         }
 
         if (initAbortRef.current) {
@@ -541,6 +591,12 @@ export function useChatState({
                     scene: finalScene,
                     ...(overrides.starting_scenario
                         ? { starting_scenario: String(overrides.starting_scenario).trim() }
+                        : {}),
+                    ...(overrides.starting_opening != null
+                        ? { starting_opening: String(overrides.starting_opening).trim() }
+                        : {}),
+                    ...(overrides.author_note != null
+                        ? { author_note: String(overrides.author_note).trim() }
                         : {}),
                     session_label: overrides.session_label !== undefined ? overrides.session_label : sessionLabel || null,
                     rp_style: rpStyle,
@@ -729,6 +785,7 @@ export function useChatState({
                 setMusicPlaybackActive?.(false);
             }
         }
+        return entered;
     }, [supersedeTurnRequest]);
 
     const clearPlayUiState = useCallback(({
@@ -771,19 +828,24 @@ export function useChatState({
                 method: 'POST',
                 signal: AbortSignal.timeout(60000),
             });
-            if (res.ok) {
-                const d = await res.json();
-                parkedSid = d.session_id || null;
-                if (parkedSid) {
-                    try {
-                        localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', parkedSid);
-                    } catch {
-                        /* ignore */
-                    }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || (data.status !== 'parked' && data.status !== 'no_session')) {
+                onNotify?.(errorFromResponseBody(data, res.status) || 'Could not save the session', 'error');
+                return { ok: false, session_id: null };
+            }
+            if (data.status === 'no_session') {
+                return { ok: true, session_id: null };
+            }
+            parkedSid = data.session_id || null;
+            if (parkedSid) {
+                try {
+                    localStorage.setItem('ELEPHANTTAVERN_SESSION_ID', parkedSid);
+                } catch {
+                    /* ignore */
                 }
             }
-        } catch {
-            /* park failed */
+        } catch (err) {
+            onNotify?.(describeApiError(err, 'Could not save the session'), 'error');
             return { ok: false, session_id: null };
         }
         clearPlayUiState(callbacks, targetView);
@@ -797,14 +859,15 @@ export function useChatState({
             /* ignore */
         }
         return { ok: true, session_id: parkedSid };
-    }, [clearPlayUiState, supersedeTurnRequest]);
+    }, [clearPlayUiState, onNotify, supersedeTurnRequest]);
 
     const newSimulation = useCallback(async (callbacks = {}, targetView = 'HOME') => {
         supersedeTurnRequest();
         try {
-            await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
+            const res = await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
+            if (!res.ok) return { ok: false, session_id: null };
         } catch {
-            /* ignore */
+            return { ok: false, session_id: null };
         }
         try {
             localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
@@ -812,10 +875,16 @@ export function useChatState({
             /* ignore */
         }
         clearPlayUiState(callbacks, targetView);
-        fetch(`${API_BASE}/api/sessions`)
-            .then((res) => res.json())
-            .then((data) => setSavedSessions(data.sessions || []))
-            .catch(() => {});
+        try {
+            const listRes = await fetch(`${API_BASE}/api/sessions`);
+            if (listRes.ok) {
+                const data = await listRes.json();
+                setSavedSessions(data.sessions || []);
+            }
+        } catch {
+            /* the reset already landed */
+        }
+        return { ok: true, session_id: null };
     }, [clearPlayUiState, supersedeTurnRequest]);
 
     const regenerateLatestTurn = useCallback(async (opts = {}) => {
@@ -1102,9 +1171,9 @@ export function useChatState({
     ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
-        if (loading) return;
+        if (loading) return false;
         const latestIdx = turns.length - 1;
-        if (latestIdx < 0) return;
+        if (latestIdx < 0) return false;
         setDraftBusyTurnIdx(latestIdx);
         try {
             const res = await fetch(`${API_BASE}/api/turn/patch_latest`, {
@@ -1114,18 +1183,24 @@ export function useChatState({
                 signal: AbortSignal.timeout(30000),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.error) return;
+            if (!res.ok || data.error) {
+                onNotify?.(errorFromResponseBody(data, res.status) || data.error || 'Could not save that edit.', 'error');
+                return false;
+            }
             patchTurnByTurnNumber(data);
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('et-st-message-edited'));
             }
-        } catch { /* patch failed */ }
-        finally { setDraftBusyTurnIdx(null); }
-    }, [loading, turns.length, patchTurnByTurnNumber]);
+            return true;
+        } catch (err) {
+            onNotify?.(describeApiError(err, 'Could not save that edit.'), 'error');
+            return false;
+        } finally { setDraftBusyTurnIdx(null); }
+    }, [loading, turns.length, patchTurnByTurnNumber, onNotify]);
 
     const patchTurnAt = useCallback(async (turnIdx, patchBody) => {
-        if (loading) return;
-        if (turnIdx < 0 || turnIdx >= turns.length) return;
+        if (loading) return false;
+        if (turnIdx < 0 || turnIdx >= turns.length) return false;
         const target = turns[turnIdx];
         const turnNo = Number(target?.turn ?? target?.turn_count);
         setDraftBusyTurnIdx(turnIdx);
@@ -1140,20 +1215,28 @@ export function useChatState({
                 signal: AbortSignal.timeout(30000),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.error) return;
+            if (!res.ok || data.error) {
+                onNotify?.(errorFromResponseBody(data, res.status) || data.error || 'Could not save that edit.', 'error');
+                return false;
+            }
             patchTurnByTurnNumber(data);
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('et-st-message-edited'));
             }
-        } catch { /* patch failed */ }
-        finally { setDraftBusyTurnIdx(null); }
-    }, [loading, turns, patchTurnByTurnNumber]);
+            return true;
+        } catch (err) {
+            onNotify?.(describeApiError(err, 'Could not save that edit.'), 'error');
+            return false;
+        } finally { setDraftBusyTurnIdx(null); }
+    }, [loading, turns, patchTurnByTurnNumber, onNotify]);
 
     const selectDraftAtTurn = useCallback(async (turnIdx, draftIdx) => {
         if (turnIdx < 0) return;
+        let previous = null;
         setTurns((prev) => {
             const target = prev[turnIdx];
             if (!target || !Array.isArray(target.drafts) || target.drafts.length === 0) return prev;
+            previous = target;
             const out = [...prev];
             out[turnIdx] = withActiveDraftApplied(
                 { ...target, providerError: undefined },
@@ -1161,8 +1244,17 @@ export function useChatState({
             );
             return out;
         });
+        if (!previous) return;
         const latestIdx = turns.length - 1;
         if (turnIdx !== latestIdx) return;
+        const restorePrevious = () => {
+            setTurns((prev) => {
+                if (turnIdx < 0 || turnIdx >= prev.length) return prev;
+                const out = [...prev];
+                out[turnIdx] = previous;
+                return out;
+            });
+        };
         clearAnalystPoll();
         setAnalystPending(false);
         setDraftBusyTurnIdx(turnIdx);
@@ -1174,7 +1266,11 @@ export function useChatState({
                 signal: AbortSignal.timeout(30000),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok || data.error) return;
+            if (!res.ok || data.error) {
+                restorePrevious();
+                onNotify?.(errorFromResponseBody(data, res.status) || data.error || 'Could not switch drafts.', 'error');
+                return;
+            }
             patchTurnByTurnNumber(data);
             if (typeof window !== 'undefined') {
                 window.dispatchEvent(new CustomEvent('et-st-message-swiped'));
@@ -1206,9 +1302,11 @@ export function useChatState({
             } else {
                 setAnalystPending(false);
             }
-        } catch { /* draft select sync failed */ }
-        finally { setDraftBusyTurnIdx(null); }
-    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll]);
+        } catch (err) {
+            restorePrevious();
+            onNotify?.(describeApiError(err, 'Could not switch drafts.'), 'error');
+        } finally { setDraftBusyTurnIdx(null); }
+    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll, onNotify]);
 
     const refreshStoryChoices = useCallback(async ({ reroll = false } = {}) => {
         if (!storyChoicesRef.current) return;
@@ -1220,7 +1318,10 @@ export function useChatState({
                 body: JSON.stringify({ reroll: Boolean(reroll) }),
             });
             const data = await res.json().catch(() => ({}));
-            if (!res.ok) return;
+            if (!res.ok) {
+                onNotify?.(errorFromResponseBody(data, res.status) || 'Could not save suggested lines', 'error');
+                return;
+            }
             const choices = Array.isArray(data.choices) ? data.choices : [];
             const turnNo = Number(data.turn);
             setTurns((prev) => {
@@ -1233,12 +1334,12 @@ export function useChatState({
                 out[idx] = { ...out[idx], story_choices: choices };
                 return out;
             });
-        } catch {
-            /* choices are optional */
+        } catch (err) {
+            onNotify?.(describeApiError(err, 'Could not save suggested lines'), 'error');
         } finally {
             setChoicesBusy(false);
         }
-    }, []);
+    }, [onNotify]);
     refreshStoryChoicesRef.current = refreshStoryChoices;
 
     const chooseStoryChoice = useCallback((text) => {
@@ -1300,16 +1401,26 @@ export function useChatState({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
-            if (!res.ok) return;
-            const d = await res.json();
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                let err = d.detail || d.error || `Character update failed (${res.status})`;
+                if (Array.isArray(err)) err = err.map((row) => row?.msg || row).join('; ');
+                else if (err && typeof err === 'object') err = err.msg || JSON.stringify(err);
+                if (typeof onNotify === 'function') onNotify(String(err), 'error');
+                return;
+            }
             if (d.characters) setCharacters(d.characters);
             if (typeof d.world_state === 'string') setWorldState(d.world_state);
             mirrorLiveOntoActiveDraft({
                 characters: d.characters,
                 world_state: d.world_state,
             });
-        } catch { /* ignore */ }
-    }, [mirrorLiveOntoActiveDraft]);
+        } catch (err) {
+            if (typeof onNotify === 'function') {
+                onNotify(describeApiError(err, 'Character update failed.'), 'error');
+            }
+        }
+    }, [mirrorLiveOntoActiveDraft, onNotify]);
 
     const godEdit = useCallback(async (ops) => {
         const res = await fetch(`${API_BASE}/api/god/edit`, {
@@ -1347,6 +1458,7 @@ export function useChatState({
             });
             if (!res.ok) return;
             const data = await res.json();
+            if (!data || typeof data !== 'object') return;
             if (Array.isArray(data.characters)) setCharacters(data.characters);
             if (data.config && typeof data.config === 'object') setWorldConfig?.(data.config);
             if (typeof data.scene === 'string' && data.scene.trim()) {
@@ -1355,6 +1467,32 @@ export function useChatState({
             if (Array.isArray(data.global_inventory)) setGlobalInventory(data.global_inventory);
             if (data.chrono) setChronoState(data.chrono);
             if (typeof data.world_state === 'string') setWorldState(data.world_state);
+            // Same setters as a committed turn. Omit a missing event_log so a
+            // failed or partial payload cannot clear the log.
+            if (data.turn_count !== undefined) setTurnCount(data.turn_count);
+            if (Array.isArray(data.event_log)) setEventLog(data.event_log);
+            const liveDiagnostics = (
+                data.diagnostics
+                && typeof data.diagnostics === 'object'
+                && !Array.isArray(data.diagnostics)
+            )
+                ? data.diagnostics
+                : (
+                    data.turn_diagnostics
+                    && typeof data.turn_diagnostics === 'object'
+                    && !Array.isArray(data.turn_diagnostics)
+                        ? data.turn_diagnostics
+                        : null
+                );
+            if (liveDiagnostics) {
+                setTurns((prev) => {
+                    if (!Array.isArray(prev) || prev.length === 0) return prev;
+                    const idx = prev.length - 1;
+                    if (!overlayLiveDiagnosticsOnTake(prev[idx], liveDiagnostics)) return prev;
+                    return prev.slice();
+                });
+                setLastDiagnostics(liveDiagnostics);
+            }
             applyPlayProjections(data);
             mirrorLiveOntoActiveDraft({
                 scene: data.scene,
@@ -1364,7 +1502,7 @@ export function useChatState({
                 global_inventory: data.global_inventory,
             });
         } catch {
-            /* HUD refresh is best-effort after Undo */
+            /* HUD refresh is best-effort after Undo. Leave the previous HUD in place. */
         }
     }, [applyPlayProjections, mirrorLiveOntoActiveDraft, setWorldConfig]);
 
