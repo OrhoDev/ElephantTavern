@@ -791,6 +791,28 @@ def _other_saves_memory_event_ids(conn: sqlite3.Connection, sid: str) -> set:
     }
 
 
+def _other_saves_reference_sandbox(conn: sqlite3.Connection, sid: str, sandbox_world_id: str) -> bool:
+    """True when another save still points at this DM sandbox directory."""
+    want = str(sandbox_world_id or "").strip().lower()
+    if not want:
+        return False
+    rows = conn.execute(
+        """
+        SELECT world,
+               json_extract(metadata_json, '$.sandbox_world_id') AS meta_sandbox,
+               json_extract(metadata_json, '$.world') AS meta_world,
+               json_extract(context_json, '$.sandbox_world_id') AS ctx_sandbox
+        FROM save_sessions WHERE session_id != ?
+        """,
+        (sid,),
+    ).fetchall()
+    for row in rows:
+        for raw in (row["world"], row["meta_sandbox"], row["meta_world"], row["ctx_sandbox"]):
+            if str(raw or "").strip().lower() == want:
+                return True
+    return False
+
+
 def delete_session(session_id: str) -> bool:
     sid = str(session_id or "").strip()
     if not sid:
@@ -850,6 +872,9 @@ def delete_session(session_id: str) -> bool:
             except Exception:
                 logger.exception("delete_session: memory delete failed for %r; save kept", sid)
                 raise
+        shared_sandbox = bool(
+            sandbox_world_id and _other_saves_reference_sandbox(conn, sid, sandbox_world_id)
+        )
         conn.execute("DELETE FROM turns_fts WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM session_turns WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
@@ -866,7 +891,13 @@ def delete_session(session_id: str) -> bool:
             note_demo_deleted(sid)
         except Exception:
             pass
-        if sandbox_world_id:
+        if shared_sandbox:
+            logger.warning(
+                "delete_session: sandbox %s of %r is shared with another save; keeping it",
+                sandbox_world_id,
+                sid,
+            )
+        elif sandbox_world_id:
             try:
                 from engine.dm_sandbox import delete_dm_sandbox
 

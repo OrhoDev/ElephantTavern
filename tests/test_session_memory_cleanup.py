@@ -140,6 +140,85 @@ def test_delete_session_memory_clears_agenda_state(file_db):
     assert kept == 1
 
 
+def test_delete_session_memory_clears_archive_rows(file_db):
+    sid = normalize_memory_event_id("del-arch")
+    keep = normalize_memory_event_id("keep-arch")
+    conn = _connect()
+    try:
+        conn.execute(
+            """
+            INSERT INTO analyst_archive_items
+                (session_id, source_turn, ordinal, payload_json, created_at)
+            VALUES (?, 2, 0, '{}', 1)
+            """,
+            (sid,),
+        )
+        conn.execute(
+            """
+            INSERT INTO analyst_archive_items
+                (session_id, source_turn, ordinal, payload_json, created_at)
+            VALUES (?, 2, 0, '{}', 1)
+            """,
+            (keep,),
+        )
+        conn.execute(
+            """
+            INSERT INTO analyst_archive_decisions
+                (decided_on_session, source_session_id, source_turn, ordinal, status, decided_turn)
+            VALUES (?, ?, 2, 0, 'kept', 3)
+            """,
+            (sid, sid),
+        )
+        conn.execute(
+            """
+            INSERT INTO analyst_archive_decisions
+                (decided_on_session, source_session_id, source_turn, ordinal, status, decided_turn)
+            VALUES (?, ?, 2, 0, 'kept', 3)
+            """,
+            (keep, keep),
+        )
+        conn.execute(
+            """
+            INSERT INTO analyst_archive_decisions
+                (decided_on_session, source_session_id, source_turn, ordinal, status, decided_turn)
+            VALUES (?, ?, 2, 1, 'dismissed', 4)
+            """,
+            (keep, sid),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    delete_session_memory("del-arch")
+
+    conn = _connect()
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM analyst_archive_items WHERE session_id = ?",
+            (sid,),
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM analyst_archive_items WHERE session_id = ?",
+            (keep,),
+        ).fetchone()["n"] == 1
+        assert conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM analyst_archive_decisions
+            WHERE decided_on_session = ? OR source_session_id = ?
+            """,
+            (sid, sid),
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM analyst_archive_decisions
+            WHERE decided_on_session = ? AND source_session_id = ?
+            """,
+            (keep, keep),
+        ).fetchone()["n"] == 1
+    finally:
+        conn.close()
+
+
 def test_clone_copies_agenda_state_respecting_fork_turn(file_db):
     eid = create_entity("Hero", "character", world_id="clone_world")
     seed_entity_agendas(
@@ -252,3 +331,48 @@ def test_delete_session_memory_failure_keeps_save(file_db, monkeypatch):
     with pytest.raises(sqlite3.OperationalError):
         delete_session("save_b")
     assert load_session("save_b") is not None
+
+
+def test_delete_session_keeps_sandbox_shared_with_another_save(file_db, tmp_path, monkeypatch):
+    from engine.session_store import delete_session, load_session, persist_session
+
+    worlds = tmp_path / "worlds"
+    worlds.mkdir()
+    monkeypatch.setattr("engine.dm_sandbox.WORLDS_DIR", worlds)
+    sandbox = "dm_shareguard"
+    root = worlds / sandbox
+    root.mkdir()
+    (root / "world.json").write_text("{}", encoding="utf-8")
+
+    def _save(session_id: str, memory_id: str) -> None:
+        persist_session(
+            {
+                "metadata": {
+                    "session_id": session_id,
+                    "world": sandbox,
+                    "sandbox_world_id": sandbox,
+                },
+                "context": {
+                    "sandbox_world_id": sandbox,
+                    "memory_session_id": memory_id,
+                    "chat_mode": "character_dm",
+                },
+                "turn_log": [],
+            }
+        )
+
+    _save("save_parent", "mem-parent")
+    _save("save_branch", "mem-branch")
+
+    assert delete_session("save_branch") is True
+    assert root.is_dir()
+    assert (root / "world.json").is_file()
+    kept = load_session("save_parent")
+    assert kept is not None
+    meta = kept.get("metadata") or {}
+    ctx = kept.get("context") or {}
+    assert str(meta.get("sandbox_world_id") or "").lower() == sandbox
+    assert str(ctx.get("sandbox_world_id") or "").lower() == sandbox
+
+    assert delete_session("save_parent") is True
+    assert not root.exists()
