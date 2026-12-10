@@ -41,11 +41,12 @@ from engine.analyst.validate import (
     _firewall_blocks_extra_character,
     _location_extract_is_interior,
     _location_extract_ungrounded,
+    knowledge_claims_absent_person_at_scene,
     _relation_is_restated,
     _spawn_is_scheduled,
     milestone_is_trivial_scene_beat,
 )
-from engine.memory_store import get_entity_id_by_name, log_event
+from engine.memory_store import get_entity_id_by_name
 
 VALIDATE_REGISTRY = OpRegistry[Callable[["ValidateCtx"], None]](name="validate")
 
@@ -262,7 +263,6 @@ def _validate_complete_agenda(ctx: ValidateCtx) -> None:
 @VALIDATE_REGISTRY.register(OP_SECRET_DISCOVER)
 def _validate_secret_discover(ctx: ValidateCtx) -> None:
     from engine.analyst.epistemic_context import authored_secret_id_map
-    from engine.secrets import record_discovery
 
     ext = ctx.ext
     entity_name = str(ext.get("entity") or "").strip()
@@ -287,7 +287,6 @@ def _validate_secret_discover(ctx: ValidateCtx) -> None:
         return
     ext["secret_id"] = canon_sid
     ext["_entity_id"] = eid
-    record_discovery(ctx.context, canon_sid, entity_name)
     ext["committed"] = True
     _sandbox_if_needed(ctx)
     ctx.results.append(ext)
@@ -295,7 +294,14 @@ def _validate_secret_discover(ctx: ValidateCtx) -> None:
 
 @VALIDATE_REGISTRY.register(OP_SECRET_INVENT)
 def _validate_secret_invent(ctx: ValidateCtx) -> None:
-    from engine.secrets import scrub_invented_secret_extraction, store_invented_secret
+    import copy
+
+    from engine.secrets import (
+        SECRET_DISCOVERIES_KEY,
+        SESSION_SECRETS_KEY,
+        scrub_invented_secret_extraction,
+        store_invented_secret,
+    )
 
     ext = ctx.ext
     try:
@@ -303,8 +309,17 @@ def _validate_secret_invent(ctx: ValidateCtx) -> None:
             ext["committed"] = False
             ext["flag"] = "uncertain"
             return
+        # Same gates as the store, on a private copy. The pipeline context
+        # stays unchanged until the apply handler writes it.
+        probe = dict(ctx.context)
+        discoveries = probe.get(SECRET_DISCOVERIES_KEY)
+        if isinstance(discoveries, dict):
+            probe[SECRET_DISCOVERIES_KEY] = copy.deepcopy(discoveries)
+        session_rows = probe.get(SESSION_SECRETS_KEY)
+        if isinstance(session_rows, list):
+            probe[SESSION_SECRETS_KEY] = copy.deepcopy(session_rows)
         result = store_invented_secret(
-            ctx.context,
+            probe,
             body=ext.get("body"),
             about=ext.get("about"),
             audiences=ext.get("audiences"),
@@ -317,14 +332,15 @@ def _validate_secret_invent(ctx: ValidateCtx) -> None:
         ext["committed"] = True
         _sandbox_if_needed(ctx)
     finally:
-        scrub_invented_secret_extraction(ext)
+        if not ext.get("committed"):
+            scrub_invented_secret_extraction(ext)
         ctx.results.append(ext)
 
 
 @VALIDATE_REGISTRY.register(OP_LORE_INVALIDATE)
 def _validate_lore_invalidate(ctx: ValidateCtx) -> None:
     from engine.analyst.epistemic_context import nce_enabled_entry_id_set
-    from engine.nce.session_overrides import apply_lore_mutes, resolve_lore_mentions
+    from engine.nce.session_overrides import resolve_lore_mentions
 
     ext = ctx.ext
     enabled_ids = nce_enabled_entry_id_set(ctx.context)
@@ -358,35 +374,15 @@ def _validate_lore_invalidate(ctx: ValidateCtx) -> None:
             max_per_mention=2,
         )
         entry_ids = [eid for eid in entry_ids if eid in enabled_ids]
-    reason = str(ext.get("reason") or ext.get("content") or "").strip()
-    if not reason and mentions:
-        reason = "; ".join(str(m) for m in mentions if str(m).strip())
-    if entry_ids and ctx.persist_changes:
-        applied = apply_lore_mutes(
-            ctx.context,
-            entry_ids,
-            int(ctx.turn_number or 0),
-            reason=reason or OP_LORE_INVALIDATE,
-            source="analyst",
-        )
-        ext["muted_entry_ids"] = applied
-        ext["committed"] = True
-        if ctx.session_id:
-            log_event(
-                session_id=ctx.session_id,
-                turn_number=ctx.turn_number,
-                event_type=OP_LORE_INVALIDATE,
-                content=reason or f"Muted NCE entries: {', '.join(applied)}",
-                is_milestone=True,
-                witnesses=ctx.turn_witnesses,
-            )
-    elif entry_ids:
-        ext["muted_entry_ids"] = entry_ids
-        ext["committed"] = False
-        ext["flag"] = "sandbox_only"
-    else:
+    if not entry_ids:
         ext["committed"] = False
         ext["flag"] = "no_matching_lore"
+        ctx.results.append(ext)
+        return
+    ext["entry_ids"] = list(entry_ids)
+    ext["muted_entry_ids"] = list(entry_ids)
+    ext["committed"] = True
+    _sandbox_if_needed(ctx)
     ctx.results.append(ext)
 
 
@@ -401,6 +397,84 @@ _BOND_PARTY_RES = {
     "owe": re.compile(r"(?i)\bowe(?:s|d)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
     "trust": re.compile(r"(?i)\btrust(?:s|ed|ing)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
 }
+
+
+def _relation_predicate_stem(predicate: str) -> str:
+    """``trusts`` → trust, ``wary_of`` → wary, ``owes`` → owe."""
+    word = str(predicate or "").strip().lower().replace("-", " ").replace("_", " ")
+    token = word.split()[0] if word.split() else ""
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+def _party_named_in_sentence(name: str, sentence: str) -> bool:
+    folded = re.sub(r"\s+", " ", str(sentence or "").casefold())
+    raw = str(name or "").strip()
+    if not raw or not folded:
+        return False
+    if re.search(rf"(?<![a-z0-9]){re.escape(raw.casefold())}(?![a-z0-9])", folded):
+        return True
+    for part in raw.split():
+        token = part.casefold()
+        if len(token) < 3:
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", folded):
+            return True
+    return False
+
+
+# likes → like, then like/likes/liked. Not a prefix: likely, Owen, trustee.
+_PREDICATE_INFLECTION = r"(?:ing|ed|es|s|d)?"
+
+
+def _relation_established_in_message(ext: Dict[str, Any], message: str) -> bool:
+    """True when one sentence names both people and the predicate as a whole word."""
+    stem = _relation_predicate_stem(str(ext.get("predicate") or ""))
+    subject = str(ext.get("subject") or "").strip()
+    other = str(ext.get("object") or "").strip()
+    if not stem or not subject or not other:
+        return False
+    stem_re = re.compile(
+        rf"(?i)(?<![a-z0-9]){re.escape(stem)}{_PREDICATE_INFLECTION}(?![a-z0-9])"
+    )
+    for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", str(message or "")):
+        if not sentence.strip() or not stem_re.search(sentence):
+            continue
+        if _party_named_in_sentence(subject, sentence) and _party_named_in_sentence(other, sentence):
+            return True
+    return False
+
+
+def _inventory_named_in_text(attribute: str, message: str) -> bool:
+    """True when the turn text names this inventory id on a word boundary.
+
+    ``inventory.lantern`` needs ``lantern``. A multi-word id needs its longest
+    token (``inventory.red_wool_scarf`` needs ``scarf``) or the whole phrase.
+    """
+    key = str(attribute or "").strip().lower()
+    if not key.startswith("inventory."):
+        return True
+    token = key.split(".", 1)[1].strip()
+    text = re.sub(r"\s+", " ", str(message or "").casefold())
+    if not token or not text.strip():
+        return False
+    phrase = re.sub(r"[\s_\-]+", " ", token).strip()
+    if phrase and re.search(rf"(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])", text):
+        return True
+    if re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", text):
+        return True
+    parts = [part for part in re.split(r"[\s_\-]+", token) if part]
+    if not parts:
+        return False
+    longest = max(len(part) for part in parts)
+    if longest < 3:
+        return False
+    return any(
+        re.search(rf"(?<![a-z0-9]){re.escape(part)}(?![a-z0-9])", text)
+        for part in parts
+        if len(part) == longest
+    )
 
 
 def _bond_stem(predicate: str) -> str:
@@ -620,6 +694,12 @@ def _validate_relation(ctx: ValidateCtx) -> None:
         ctx.results.append(ext)
         return
 
+    if not _relation_established_in_message(ext, str(ctx.message or "")):
+        ext["committed"] = False
+        ext["flag"] = "relation_unearned"
+        ctx.results.append(ext)
+        return
+
     ext["_subject_id"] = subj_id
     ext["_object_id"] = obj_id
     ext["committed"] = True
@@ -787,6 +867,12 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
         ctx.results.append(ext)
         return
 
+    if knowledge_claims_absent_person_at_scene(str(attribute), new_val, ctx.context):
+        ext["committed"] = False
+        ext["flag"] = "absent_whereabouts"
+        ctx.results.append(ext)
+        return
+
     if str(attribute).startswith("location.") and not is_location_value_sane(new_val):
         ext["committed"] = False
         ext["flag"] = "invalid_location"
@@ -875,6 +961,14 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
     if _confidence(ctx) < 0.60:
         ext["committed"] = False
         ext["flag"] = "uncertain"
+        ctx.results.append(ext)
+        return
+
+    if str(attribute).lower().startswith("inventory.") and not _inventory_named_in_text(
+        str(attribute), str(ctx.message or "")
+    ):
+        ext["committed"] = False
+        ext["flag"] = "item_unearned"
         ctx.results.append(ext)
         return
 

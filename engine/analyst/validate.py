@@ -215,6 +215,193 @@ def _player_location_ungrounded(
     return _location_extract_ungrounded(ext, context, message)
 
 
+def _people_known_to_session(context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    people: List[Dict[str, Any]] = []
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) or {}
+    if isinstance(roster, dict):
+        for row in roster.values():
+            if isinstance(row, dict) and str(row.get("name") or "").strip():
+                people.append(row)
+    seen = {str(row.get("name") or "").strip().casefold() for row in people}
+    for row in context.get("characters") or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        if name and name.casefold() not in seen:
+            people.append(row)
+            seen.add(name.casefold())
+    return people
+
+
+def _person_for_knowledge_topic(
+    topic: str,
+    people: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    needle = " ".join(str(topic or "").replace("_", " ").split()).casefold()
+    if len(needle) < 2:
+        return None
+    exact: List[Dict[str, Any]] = []
+    by_token: List[Dict[str, Any]] = []
+    for row in people:
+        name = str(row.get("name") or "").strip()
+        cid = " ".join(
+            str(row.get("character_id") or row.get("char_key") or "")
+            .replace("_", " ")
+            .split()
+        )
+        if name.casefold() == needle or cid.casefold() == needle:
+            exact.append(row)
+            continue
+        parts = {part.casefold() for part in name.split() if part}
+        if needle in parts:
+            by_token.append(row)
+    if len(exact) == 1:
+        return exact[0]
+    if exact or len(by_token) != 1:
+        return None
+    return by_token[0]
+
+
+def _person_is_present(row: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    name = str(row.get("name") or "").strip().casefold()
+    cid = str(row.get("character_id") or row.get("char_key") or "").strip().casefold()
+    for active in context.get("characters") or []:
+        if not isinstance(active, dict):
+            continue
+        active_name = str(active.get("name") or "").strip().casefold()
+        active_id = str(
+            active.get("character_id") or active.get("char_key") or ""
+        ).strip().casefold()
+        if name and active_name == name:
+            return True
+        if cid and active_id == cid:
+            return True
+    return False
+
+
+_NON_LOCATIVE_IN = frozenset({
+    "interested", "believe", "believes", "believed", "believing",
+    "trust", "trusts", "trusted", "faith",
+    "resulting", "resulted", "results", "involved", "involving",
+})
+_PRESENCE_NEGATION_RE = re.compile(
+    r"(?i)\b(?:not|never|no|neither|nor|cannot)\b|n't\b"
+)
+_TOPIC_PRONOUN_RE = re.compile(r"(?i)\b(?:he|she|they|him|her|them)\b")
+_CLAUSE_SPLIT_RE = re.compile(
+    r"[.?!;]+|\b(?:while|but|whereas|although|though)\b",
+    re.IGNORECASE,
+)
+
+
+def _current_scene_labels(context: Dict[str, Any]) -> List[str]:
+    scene = str(context.get("scene") or "").strip()
+    if not scene:
+        return []
+    from engine.location import location_index_from_context, same_site
+
+    index = location_index_from_context(context)
+    labels = {scene}
+    seen: List[int] = []
+    for node in index.values():
+        if not isinstance(node, dict):
+            continue
+        marker = id(node)
+        if marker in seen:
+            continue
+        seen.append(marker)
+        name = str(node.get("name") or "").strip()
+        if name and same_site(name, scene, index):
+            labels.add(name)
+    return sorted((label for label in labels if len(label) >= 3), key=len, reverse=True)
+
+
+def _person_named_here(name: str, text: str) -> bool:
+    folded = re.sub(r"\s+", " ", str(text or "").casefold())
+    raw = str(name or "").strip()
+    if not raw or not folded:
+        return False
+    if re.search(rf"(?<![a-z0-9]){re.escape(raw.casefold())}(?![a-z0-9])", folded):
+        return True
+    for part in raw.split():
+        token = part.casefold()
+        if len(token) < 3:
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", folded):
+            return True
+    return False
+
+
+def _clause_places_person_at_label(clause: str, person_name: str, label: str) -> bool:
+    """True when this clause puts the person at ``label``, not merely names it."""
+    if not _person_named_here(person_name, clause) and not _TOPIC_PRONOUN_RE.search(clause):
+        return False
+    pattern = re.compile(
+        rf"(?i)\b(into|onto|inside|upon|at|on|in|to)\s+(?:the\s+)?{re.escape(label)}\b"
+    )
+    for match in pattern.finditer(clause):
+        prep = str(match.group(1) or "").casefold()
+        before = clause[: match.start()]
+        if prep == "in":
+            prior = re.search(r"([A-Za-z']+)\W*$", before)
+            if prior and prior.group(1).casefold() in _NON_LOCATIVE_IN:
+                continue
+        if _PRESENCE_NEGATION_RE.search(before):
+            continue
+        return True
+    return False
+
+
+def _value_names_current_scene(
+    value: str,
+    context: Dict[str, Any],
+    person_name: str = "",
+) -> bool:
+    """True when ``value`` places the person at the live scene.
+
+    Naming the scene, or saying the person is not there, is not that claim.
+    """
+    text = str(value or "")
+    if not text.strip():
+        return False
+    labels = _current_scene_labels(context)
+    if not labels:
+        return False
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        if not str(clause or "").strip():
+            continue
+        for label in labels:
+            if _clause_places_person_at_label(clause, person_name, label):
+                return True
+    return False
+
+
+def knowledge_claims_absent_person_at_scene(
+    attribute: str,
+    new_value: Any,
+    context: Optional[Dict[str, Any]],
+) -> bool:
+    """True when a knowledge note places an absent person at the current scene.
+
+    ``knowledge.kesh`` while Kesh is off the cast, and the note puts Kesh at
+    the live scene, is a whereabouts claim. Mentioning the scene, or saying
+    he is not there, is not. A note that names some other place stands.
+    """
+    key = str(attribute or "").strip()
+    if not key.lower().startswith("knowledge.") or not isinstance(context, dict):
+        return False
+    topic = key.split(".", 1)[1].strip() if "." in key else ""
+    person = _person_for_knowledge_topic(topic, _people_known_to_session(context))
+    if person is None or _person_is_present(person, context):
+        return False
+    return _value_names_current_scene(
+        str(new_value if new_value is not None else ""),
+        context,
+        str(person.get("name") or ""),
+    )
+
+
 def _location_extract_is_interior(
     ext: Dict[str, Any],
     context: Optional[Dict[str, Any]],
@@ -402,17 +589,38 @@ def _build_dm_firewall(context: Dict[str, Any]) -> Optional[set]:
     return allowed
 
 
+_FIREWALL_POSSESSIVE_RE = re.compile(r"['’]s\b", re.IGNORECASE)
+
+
+def _firewall_name_tokens(name: str) -> List[str]:
+    """Identity tokens. Possessive ``'s`` is not part of the name."""
+    folded = str(name or "").strip().casefold().replace("’", "'")
+    folded = _FIREWALL_POSSESSIVE_RE.sub(" ", folded)
+    return re.findall(r"[a-z0-9]+", folded)
+
+
 def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:
+    """Block a name that is not the allowlisted person.
+
+    Match the full normalized name, or one whole token of it (``Kesh`` against
+    ``Guild Officer Kesh``). A longer label that merely contains the allowlisted
+    name (``Jordan Reed's Nemesis``) stays blocked.
+    """
     if allowed is None:
         return False
-    n = str(name or "").strip().lower()
-    if not n:
+    candidate = _firewall_name_tokens(name)
+    if not candidate:
         return True
-    if n in allowed:
-        return False
-    # Permit substring match for honorific-style names ("the player", "Guild Officer Kesh").
-    for ok in allowed:
-        if ok and (n in ok or ok in n):
+    candidate_key = " ".join(candidate)
+    for raw in allowed:
+        ok = _firewall_name_tokens(str(raw or ""))
+        if not ok:
+            continue
+        if candidate_key == " ".join(ok):
+            return False
+        # "Kesh" is the person named "Guild Officer Kesh". The allowlisted
+        # name does not authorize a longer label that merely contains it.
+        if len(candidate) == 1 and candidate[0] in ok:
             return False
     return True
 

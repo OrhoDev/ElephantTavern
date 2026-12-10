@@ -171,11 +171,85 @@ def test_legal_rel_applies_and_does_not_ask_for_analyst(monkeypatch):
 
     monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
     _, ledger = peel_ledger_tail("She nods.\n<ledger>\nrel Mara Jon trusts\n</ledger>")
-    summary = commit_narrator_ledger(_cast(), ledger)
+    ctx = _cast()
+    ctx["_turn_narration"] = "Mara trusts Jon."
+    summary = commit_narrator_ledger(ctx, ledger)
     assert summary["status"] == "applied"
     assert applied["changes"][0]["type"] == "relation"
     assert applied["changes"][0]["predicate"] == "trusts"
     assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_unearned_rel_is_dropped(monkeypatch):
+    _quiet_memory(monkeypatch)
+    called = {"n": 0}
+
+    def fake_apply(*args, **kwargs):
+        called["n"] += 1
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, ledger = peel_ledger_tail("She nods.\n<ledger>\nrel Mara Jon trusts\n</ledger>")
+    ctx = _cast()
+    ctx["_turn_narration"] = "She nods."
+    summary = commit_narrator_ledger(ctx, ledger)
+    assert summary["status"] == "dropped"
+    assert called["n"] == 0
+    assert ledger_analyst_gate(ledger, "") == "suppress"
+
+
+def test_item_without_narration_is_dropped_and_a_named_item_applies(monkeypatch):
+    _quiet_memory(monkeypatch)
+    monkeypatch.setattr(
+        "engine.narration_panels.ledger_commit._resolved_item_id",
+        lambda context, token: "lantern" if str(token).lower() == "lantern" else "",
+    )
+    calls = []
+
+    def fake_apply(changes, context, **kwargs):
+        calls.append([dict(row) for row in changes])
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, ledger = peel_ledger_tail("<ledger>\nitem Mara lantern take\n</ledger>")
+    quiet = _cast()
+    quiet["_turn_narration"] = "She nods."
+    dropped = commit_narrator_ledger(quiet, ledger)
+    assert dropped["status"] == "dropped"
+    assert calls == []
+
+    named = _cast()
+    named["_turn_narration"] = "Mara takes the lantern off the hook."
+    applied = commit_narrator_ledger(named, ledger)
+    assert applied["status"] == "applied"
+    assert calls[0][0]["attribute"] == "inventory.lantern"
+    assert calls[0][0]["new_value"] is True
+
+
+def test_ledger_does_not_auto_clean_a_low_confidence_relation(monkeypatch):
+    _quiet_memory(monkeypatch)
+    from engine.narration_panels.ledger_tail import ledger_changes as real_changes
+
+    def low(rows):
+        changes = real_changes(rows)
+        for row in changes:
+            row["confidence"] = 0.7
+        return changes
+
+    monkeypatch.setattr("engine.narration_panels.ledger_commit.ledger_changes", low)
+    called = {"n": 0}
+
+    def fake_apply(*args, **kwargs):
+        called["n"] += 1
+        return {}
+
+    monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
+    _, ledger = peel_ledger_tail("<ledger>\nrel Mara Jon trusts\n</ledger>")
+    ctx = _cast()
+    ctx["_turn_narration"] = "Mara trusts Jon."
+    summary = commit_narrator_ledger(ctx, ledger)
+    assert summary["status"] == "dropped"
+    assert called["n"] == 0
 
 
 def test_unknown_item_is_dropped_without_analyst(monkeypatch):
@@ -209,7 +283,9 @@ def test_regen_take_replaces_the_previous_tail(monkeypatch):
 
     monkeypatch.setattr("engine.ese_apply.apply_ese_ops", fake_apply)
     _, first = peel_ledger_tail("<ledger>\nrel Mara Jon trusts\n</ledger>")
-    assert commit_narrator_ledger(_cast(), first)["status"] == "applied"
+    earned = _cast()
+    earned["_turn_narration"] = "Mara trusts Jon."
+    assert commit_narrator_ledger(earned, first)["status"] == "applied"
     # A regenerate seeds from the pre-turn context after the old take is purged.
     # The new completion's tail is the only proposal.
     _, second = peel_ledger_tail("<ledger>\nnone\n</ledger>")
@@ -301,6 +377,117 @@ def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
     _validate_relation(pocket)
     assert held["committed"] is False
     assert held["flag"] == "holds_is_pocket"
+
+
+def test_prose_fallback_rolls_back_a_ledger_peeled_from_the_failed_parse():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock
+
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    long_ok = (
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
+        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
+        "wide open outside the venue doors."
+    )
+    raw = f"{long_ok}\n<ledger>\nrel Mara Jon trusts\n</ledger>"
+    tc = TurnContextState(
+        user_input="hello",
+        context={
+            "characters": [{"name": "Mara"}, {"name": "Jon"}],
+            "turn_count": 1,
+            "session_prefs": {"narration_verbosity": "normal"},
+        },
+        diagnostics={},
+    )
+    tc.response = raw
+    host = MagicMock()
+    host.tc = tc
+    host.stream_events = None
+    stage = NarrationStages.__new__(NarrationStages)
+    stage.__dict__.update(host.__dict__)
+    stage._emit_stream_event = AsyncMock()
+
+    async def fake_llm(_prompt, _system, _kw):
+        tc.response = raw
+        stage._adopt_tagged_prose(raw)
+        return raw, ""
+
+    stage._narrator_llm_call = fake_llm
+    from unittest.mock import patch
+
+    with patch(
+        "engine.narration_quality.narration_turn_acceptance",
+        return_value=(False, "tagged_format_unparsed"),
+    ):
+        accepted, reason = asyncio.run(
+            stage._narrator_with_quality_gate("prompt", "sys", {}, 8192)
+        )
+    assert accepted is True
+    assert reason == ""
+    assert tc.diagnostics.get("narration_display_fallback") == "prose"
+    assert "Ren finishes the riff" in tc.final_output
+    ledger = tc.context.get("_narrator_ledger") or {}
+    assert ledger.get("rows") == []
+    assert ledger.get("closed") is False
+    assert tc.diagnostics.get("ledger_display_rollback") == "prose_fallback"
+
+
+def test_prose_fallback_shows_the_stripped_beat_not_the_conflicting_tail():
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    kept = (
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while the scale stays on the crate."
+    )
+    raw = (
+        "<scene_update>Ember Market</scene_update>\n"
+        f"{kept}\n"
+        "<scene_update>Crossing Gate</scene_update>\n"
+        "At the gate, Guild Officer Kesh came up the lane with the ledger."
+    )
+    tc = TurnContextState(
+        user_input="hello",
+        context={
+            "characters": [{"name": "Ren Carver"}],
+            "turn_count": 1,
+            "scene": "Home",
+            "session_prefs": {"narration_verbosity": "normal"},
+        },
+        diagnostics={},
+    )
+    tc.response = raw
+    host = MagicMock()
+    host.tc = tc
+    host.stream_events = None
+    stage = NarrationStages.__new__(NarrationStages)
+    stage.__dict__.update(host.__dict__)
+    stage._emit_stream_event = AsyncMock()
+
+    async def fake_llm(_prompt, _system, _kw):
+        tc.response = raw
+        stage._adopt_tagged_prose(raw)
+        return raw, ""
+
+    stage._narrator_llm_call = fake_llm
+    with patch(
+        "engine.narration_quality.narration_turn_acceptance",
+        return_value=(False, "tagged_format_unparsed"),
+    ):
+        accepted, reason = asyncio.run(
+            stage._narrator_with_quality_gate("prompt", "sys", {}, 8192)
+        )
+    assert accepted is True
+    assert reason == ""
+    assert "finishes the riff" in tc.final_output
+    assert "came up the lane" not in tc.final_output
+    assert "Guild Officer Kesh" not in tc.final_output
 
 
 def test_committed_trust_covers_a_trust_cue_and_not_an_item():

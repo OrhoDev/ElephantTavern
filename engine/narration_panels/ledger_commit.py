@@ -127,8 +127,20 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
     results: List[Dict[str, Any]] = []
     message = str(context.get("_turn_narration") or "")
 
-    def _clean(_idx: int, _ext: Dict[str, Any]) -> str:
-        return "clean"
+    def _validation_status(_idx: int, ext: Dict[str, Any]) -> str:
+        """Same clean/ambiguous split the extractor uses, without a validator LLM.
+
+        Physical rows and high-confidence skips are clean. Everything else stays
+        ambiguous, so a ledger line cannot skip a gate the extractor would hit.
+        """
+        from engine.analyst.validate import _physical_validator_bypass, _skip_validator_llm
+
+        if _physical_validator_bypass(ext):
+            return "clean"
+        social_mode = str(context.get("_dpr_mode") or "").strip().lower() == "social"
+        if _skip_validator_llm(ext, dm_firewall, social_mode=social_mode):
+            return "clean"
+        return "ambiguous"
 
     for idx, ext in enumerate(kept):
         dispatch_validate(
@@ -145,7 +157,7 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
                 session_id=session_id,
                 turn_number=turn_number,
                 turn_witnesses=list(context.get("_turn_witnesses") or chars),
-                validation_status_for=_clean,
+                validation_status_for=_validation_status,
                 message=message,
                 target_entities=dict(char_entities),
                 db_state=db_state,

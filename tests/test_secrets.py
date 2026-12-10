@@ -633,3 +633,96 @@ def test_narrator_prompt_hides_session_secret_body():
 
     assert INVENTED_BODY in holder_private_text(play, npc)
     assert INVENTED_BODY not in narrator_private_knowledge(play)
+
+
+def _validate_one(ctx, ext, *, persist_changes=False, char_entities=None):
+    from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
+
+    results = []
+    dispatch_validate(
+        ValidateCtx(
+            ext=ext,
+            idx=0,
+            results=results,
+            context=ctx,
+            persist_changes=persist_changes,
+            dm_firewall=None,
+            world_id="standalone",
+            agenda_allowlist=set(),
+            char_entities=char_entities or {9: "Joh", 11: "Ren Carver"},
+            session_id=None,
+            turn_number=1,
+            turn_witnesses=["Joh", "Ren Carver"],
+            validation_status_for=lambda _idx, _ext: "clean",
+            message="Joh learns something Ren had kept.",
+            target_entities=char_entities or {9: "Joh", 11: "Ren Carver"},
+            db_state={},
+            place_names=set(),
+            resolve_offcast_arrival_location=lambda *_a, **_k: None,
+        ),
+        str(ext.get("type") or ""),
+    )
+    return results
+
+
+def test_secret_discover_validate_does_not_record_until_apply():
+    sm = _sm_with_secret(["Ren Carver"])
+    ctx, *_rest = _cast(sm)
+    ext = {
+        "type": "secret_discover",
+        "entity": "Joh",
+        "secret_id": "kitchen",
+        "confidence": 0.9,
+    }
+    _validate_one(ctx, ext, persist_changes=False)
+    assert ext.get("committed") is True
+    assert discoveries_from_context(ctx).get("kitchen") in (None, [])
+    assert SECRET_DISCOVERIES_KEY not in ctx
+
+    out = apply_ese_ops([ext], ctx, persist_changes=False)
+    applied = out.get("applied_ops") or []
+    assert any(op.get("type") == "secret_discover" for op in applied)
+    assert "Joh" in discoveries_from_context(ctx).get("kitchen", [])
+
+
+def test_secret_discover_validate_only_does_not_stick():
+    sm = _sm_with_secret(["Ren Carver"])
+    ctx, *_rest = _cast(sm)
+    ext = {
+        "type": "secret_discover",
+        "entity": "Joh",
+        "secret_id": "kitchen",
+        "confidence": 0.9,
+    }
+    _validate_one(ctx, ext, persist_changes=False)
+    assert ext.get("committed") is True
+    assert discoveries_from_context(ctx).get("kitchen") in (None, [])
+    assert session_secrets(ctx) == []
+
+
+def test_secret_invent_validate_does_not_store_until_apply():
+    sm = _empty_sm()
+    ctx, *_rest = _cast(sm)
+    ext = {
+        "type": "secret_invent",
+        "about": "Ren Carver",
+        "body": INVENTED_BODY,
+        "audiences": ["Ren Carver"],
+        "confidence": 0.91,
+    }
+    _validate_one(ctx, ext, persist_changes=False)
+    assert ext.get("committed") is True
+    assert session_secrets(ctx) == []
+    assert SECRET_DISCOVERIES_KEY not in ctx
+    assert ext.get("body") == INVENTED_BODY
+
+    out = apply_ese_ops([ext], ctx, persist_changes=False)
+    applied = out.get("applied_ops") or []
+    assert len(applied) == 1
+    assert applied[0].get("type") == "secret_invent"
+    assert "body" not in applied[0]
+    assert INVENTED_BODY not in json.dumps(applied)
+    stored = session_secrets(ctx)
+    assert len(stored) == 1
+    assert stored[0]["body"] == INVENTED_BODY
+    assert str(stored[0]["id"]).startswith("sess_")

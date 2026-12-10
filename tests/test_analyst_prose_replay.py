@@ -208,7 +208,7 @@ def test_ren_anger_pipeline_commits_relation_only(isolated_memory):
     ctx["_turn_user_input"] = "Ren's voice comes out sharper than he intends."
     ctx["_turn_narration"] = "Ren snaps at Jordan across the wicket."
     out = execute_analyst_pipeline(
-        "Ren snaps.\nNarrator: Ren is angry.",
+        "Ren is hostile toward Jordan.\nNarrator: Ren is angry.",
         ctx,
         _ask(REN_ANGER),
         persist_changes=False,
@@ -282,7 +282,7 @@ HOSTILE = {
 def test_same_turn_duplicate_relation_restated(isolated_memory):
     payload = json.dumps({"changes": [HOSTILE, dict(HOSTILE)]})
     out = execute_analyst_pipeline(
-        "Ren snaps again.",
+        "Ren is hostile toward Jordan again.",
         _roster_context(),
         _ask(payload),
         persist_changes=False,
@@ -344,6 +344,115 @@ def test_location_commits_after_soft_tier_a_hud_move(isolated_memory):
     assert loc[0].get("flag") == "location_not_in_turn"
 
 
+def _with_absent_kesh(ctx: dict, scene: str) -> dict:
+    ctx["scene"] = scene
+
+    class _SM:
+        def __init__(self):
+            self.locations = [
+                {"id": "crossing-gate", "name": "Crossing Gate", "parent": ""},
+                {"id": "ember-market", "name": "Ember Market", "parent": ""},
+                {"id": "caldera-rim", "name": "Caldera Rim", "parent": ""},
+            ]
+            self.characters = {
+                "guild_officer_kesh": {
+                    "character_id": "guild_officer_kesh",
+                    "name": "Guild Officer Kesh",
+                    "work_location": "Crossing Gate",
+                }
+            }
+
+    ctx["state_manager"] = _SM()
+    return ctx
+
+
+def _kesh_note(value: str) -> str:
+    return json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "attribute",
+                    "entity": "Jordan Reed",
+                    "attribute": "knowledge.kesh",
+                    "new_value": value,
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+
+
+def test_knowledge_about_an_absent_person_at_this_scene_does_not_commit(isolated_memory):
+    ctx = _with_absent_kesh(_roster_context(scene="Caldera Rim"), "Caldera Rim")
+    message = "We have reached the Caldera Rim."
+    ctx["_turn_user_input"] = message
+    ctx["_turn_narration"] = (
+        "Guild Officer Kesh followed Jordan and Ren up the switchback "
+        "to the Caldera Rim without speaking."
+    )
+    out = execute_analyst_pipeline(
+        message,
+        ctx,
+        _ask(_kesh_note(ctx["_turn_narration"])),
+        persist_changes=False,
+    )
+    notes = [r for r in (out.get("extractions") or []) if r.get("attribute") == "knowledge.kesh"]
+    assert notes
+    assert notes[0].get("committed") is False
+    assert notes[0].get("flag") == "absent_whereabouts"
+
+
+def test_knowledge_about_an_absent_person_at_another_place_still_commits(isolated_memory):
+    ctx = _with_absent_kesh(_roster_context(scene="Ember Market"), "Ember Market")
+    message = "Ren, who is working the salt stall?"
+    ctx["_turn_user_input"] = message
+    note = "Kesh works the Crossing Gate and keeps the salt weight honest."
+    ctx["_turn_narration"] = note
+    out = execute_analyst_pipeline(
+        message, ctx, _ask(_kesh_note(note)), persist_changes=False
+    )
+    notes = [r for r in (out.get("extractions") or []) if r.get("attribute") == "knowledge.kesh"]
+    assert notes
+    assert notes[0].get("committed") is True
+    assert notes[0].get("flag") != "absent_whereabouts"
+
+
+def test_knowledge_that_says_an_absent_person_is_not_at_this_scene_still_commits(isolated_memory):
+    ctx = _with_absent_kesh(_roster_context(scene="Caldera Rim"), "Caldera Rim")
+    message = "Where is Kesh?"
+    note = "Kesh is not at the Caldera Rim; he kept the Crossing Gate."
+    ctx["_turn_user_input"] = message
+    ctx["_turn_narration"] = note
+    out = execute_analyst_pipeline(
+        message, ctx, _ask(_kesh_note(note)), persist_changes=False
+    )
+    notes = [r for r in (out.get("extractions") or []) if r.get("attribute") == "knowledge.kesh"]
+    assert notes
+    assert notes[0].get("committed") is True
+    assert notes[0].get("flag") != "absent_whereabouts"
+
+
+def test_knowledge_about_a_present_person_at_this_scene_still_commits(isolated_memory):
+    ctx = _with_absent_kesh(_roster_context(scene="Caldera Rim"), "Caldera Rim")
+    ctx["characters"].append(
+        {
+            "name": "Guild Officer Kesh",
+            "character_id": "guild_officer_kesh",
+            "state": {},
+        }
+    )
+    message = "Still at the Caldera Rim."
+    note = "Kesh is on the Caldera Rim with the ledger."
+    ctx["_turn_user_input"] = message
+    ctx["_turn_narration"] = note
+    out = execute_analyst_pipeline(
+        message, ctx, _ask(_kesh_note(note)), persist_changes=False
+    )
+    notes = [r for r in (out.get("extractions") or []) if r.get("attribute") == "knowledge.kesh"]
+    assert notes
+    assert notes[0].get("committed") is True
+
+
 def test_material_empty_extract_retries_once(isolated_memory):
     ctx = _roster_context()
     ctx["_analyst_material"] = {"hit": True, "reason": "material_cue"}
@@ -359,7 +468,7 @@ def test_material_empty_extract_retries_once(isolated_memory):
         return REN_ANGER, 0, 0, ""
 
     out = execute_analyst_pipeline(
-        "Ren snaps with real anger.",
+        "Ren is hostile toward Jordan.",
         ctx,
         ask_fn,
         persist_changes=False,
@@ -400,6 +509,94 @@ def test_existing_relation_is_not_recommitted(isolated_memory):
     assert rels
     assert rels[0].get("committed") is False
     assert rels[0].get("flag") == "relation_restated"
+
+
+def test_relation_the_beat_did_not_earn_does_not_commit(isolated_memory):
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "relation",
+                    "subject": "Ren Carver",
+                    "predicate": "trusts",
+                    "object": "Jordan Reed",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+    out = execute_analyst_pipeline(
+        "Ren watches the lane. The fog is thick.",
+        _roster_context(),
+        _ask(payload),
+        persist_changes=False,
+    )
+    rels = [r for r in (out.get("extractions") or []) if r.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is False
+    assert rels[0].get("flag") == "relation_unearned"
+
+
+@pytest.mark.parametrize(
+    ("predicate", "message"),
+    [
+        ("likes", "Ren Carver and Jordan Reed are likely to leave."),
+        ("owes", "Ren Carver tells Jordan Reed that Owen left."),
+        ("trusts", "Ren Carver and Jordan Reed met the trustee."),
+    ],
+)
+def test_relation_stem_does_not_match_inside_another_word(
+    isolated_memory, predicate, message
+):
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "relation",
+                    "subject": "Ren Carver",
+                    "predicate": predicate,
+                    "object": "Jordan Reed",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+    out = execute_analyst_pipeline(
+        message,
+        _roster_context(),
+        _ask(payload),
+        persist_changes=False,
+    )
+    rels = [r for r in (out.get("extractions") or []) if r.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is False
+    assert rels[0].get("flag") == "relation_unearned"
+
+
+def test_relation_the_sentence_likes_does_commit(isolated_memory):
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "relation",
+                    "subject": "Ren Carver",
+                    "predicate": "likes",
+                    "object": "Jordan Reed",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+    out = execute_analyst_pipeline(
+        "Ren likes Jordan.",
+        _roster_context(),
+        _ask(payload),
+        persist_changes=False,
+    )
+    rels = [r for r in (out.get("extractions") or []) if r.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is True
+    assert rels[0].get("flag") != "relation_unearned"
 
 
 def test_relation_strength_bump_commits(isolated_memory):
