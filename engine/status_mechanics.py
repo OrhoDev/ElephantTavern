@@ -304,6 +304,11 @@ def tick_character_statuses(character: Dict[str, Any]) -> List[str]:
         if signed:
             verb = "lost" if signed < 0 else "regained"
             events.append(f"{name} {verb} {abs(signed)} {mech['tick']['stat']} from {effect}")
+            tick_stat = str((mech.get("tick") or {}).get("stat") or "hp").lower()
+            if tick_stat == "hp":
+                from engine.combat_state import sync_incapacitation_from_hp
+
+                sync_incapacitation_from_hp(character)
 
         if not mech.get("auto_expire") or turns < 0:
             # Until cleared — keep key, do not decrement.

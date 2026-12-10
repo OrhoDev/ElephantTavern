@@ -156,3 +156,34 @@ def test_until_cleared_does_not_expire(tmp_path, monkeypatch):
     tick_character_statuses(char)
     tick_character_statuses(char)
     assert char["state"]["status_effects"]["Cursed Mark"] == -1
+
+
+def test_bleeding_tick_to_zero_leaves_incapacitated_and_bleeding(monkeypatch):
+    import engine.status_mechanics as sm
+
+    monkeypatch.setattr(sm, "lookup_status_entry", lambda _k: None)
+    char = {
+        "name": "Ice",
+        "state": {
+            "stats": {"hp": 3, "max_hp": 20},
+            "status_effects": {"Bleeding": -1},
+            "conditions": ["Bleeding"],
+        },
+    }
+    tick_character_statuses(char)
+    assert char["state"]["stats"]["hp"] == 0
+    assert char["state"]["conditions"] == ["Bleeding", "Incapacitated"]
+    assert "Bleeding" in char["state"]["status_effects"]
+
+    living = {
+        "name": "Mira",
+        "state": {
+            "stats": {"hp": 8, "max_hp": 20},
+            "status_effects": {"Bleeding": -1},
+            "conditions": ["Bleeding", "Incapacitated"],
+        },
+    }
+    tick_character_statuses(living)
+    assert living["state"]["stats"]["hp"] == 3
+    assert living["state"]["conditions"] == ["Bleeding"]
+    assert "Bleeding" in living["state"]["status_effects"]

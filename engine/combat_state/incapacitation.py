@@ -20,7 +20,11 @@ def resource_labels(context: Optional[dict]) -> Dict[str, str]:
 
 
 def sync_incapacitation_from_hp(character: dict) -> None:
-    """Mirror /damage behavior: HP at or below zero marks the character defeated."""
+    """Mirror /damage behavior: HP at or below zero marks the character defeated.
+
+    HP above zero clears Incapacitated even when other conditions remain.
+    Those other conditions stay on the sheet.
+    """
     if not character or not isinstance(character, dict):
         return
     st = character.setdefault("state", {})
@@ -36,8 +40,7 @@ def sync_incapacitation_from_hp(character: dict) -> None:
         if "Incapacitated" not in conditions:
             conditions.append("Incapacitated")
         st["conditions"] = conditions
-    elif hp > 0 and "Incapacitated" in conditions and len(conditions) == 1:
-        # Only auto-clear when Incapacitated was the sole condition and HP recovered above 0.
+    elif "Incapacitated" in conditions:
         st["conditions"] = [c for c in conditions if c != "Incapacitated"]
 
 

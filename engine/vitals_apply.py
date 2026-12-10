@@ -49,24 +49,106 @@ _STATED_HP_GAIN_RE = re.compile(
 )
 
 
-def stated_hp_delta(context: Optional[dict]) -> Optional[int]:
-    """A number the line states as damage or healing, or None when it states none.
+def _roster_names(context: Optional[dict], target: str) -> List[str]:
+    found: List[str] = []
+    if isinstance(context, dict):
+        for row in context.get("characters") or []:
+            if isinstance(row, dict):
+                name = str(row.get("name") or "").strip()
+                if name:
+                    found.append(name)
+    if target and target not in found:
+        found.append(target)
+    uniq: List[str] = []
+    seen: Set[str] = set()
+    for name in found:
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        uniq.append(name)
+    uniq.sort(key=len, reverse=True)
+    return uniq
 
-    Severity supplies the amount only when this returns None.
+
+def _names_in(text: str, names: List[str]) -> List[str]:
+    found: List[str] = []
+    occupied: List[Tuple[int, int]] = []
+    for name in names:
+        needle = name.strip()
+        if len(needle) < 2:
+            continue
+        for match in re.finditer(rf"(?i)(?<!\w){re.escape(needle)}(?!\w)", text):
+            span = match.span()
+            if any(span[0] < end and span[1] > start for start, end in occupied):
+                continue
+            occupied.append(span)
+            found.append(needle)
+            break
+    return found
+
+
+def _hp_hits(sentence: str) -> List[Tuple[int, int, int]]:
+    hits: List[Tuple[int, int, int]] = []
+    for match in _STATED_HP_LOSS_RE.finditer(sentence):
+        hits.append((match.start(), match.end(), -int(match.group(1))))
+    for match in _STATED_HP_GAIN_RE.finditer(sentence):
+        raw = match.group(1) or match.group(2)
+        if not raw:
+            continue
+        span = (match.start(), match.end())
+        if any(not (span[1] <= start or span[0] >= end) for start, end, _delta in hits):
+            continue
+        hits.append((span[0], span[1], int(raw)))
+    hits.sort()
+    return hits
+
+
+def stated_hp_delta(context: Optional[dict], character: Optional[dict] = None) -> Optional[int]:
+    """A damage or healing number the line states for this character.
+
+    Severity supplies the amount when this returns None. A number stated for
+    someone else does not land on this sheet.
     """
     if not isinstance(context, dict):
         return None
     text = str(context.get("_analyst_message") or "").strip()
     if not text:
         text = f"{context.get('_turn_user_input') or ''}\n{context.get('_turn_narration') or ''}"
-    loss = _STATED_HP_LOSS_RE.search(text)
-    if loss:
-        return -int(loss.group(1))
-    gain = _STATED_HP_GAIN_RE.search(text)
-    if gain:
-        raw = gain.group(1) or gain.group(2)
-        return int(raw)
-    return None
+    if not text:
+        return None
+    target = ""
+    if isinstance(character, dict):
+        target = str(character.get("name") or "").strip()
+    names = _roster_names(context, target)
+    assignments: Dict[str, int] = {}
+
+    def _bind(name: str, delta: int) -> None:
+        key = name.lower()
+        if key not in assignments:
+            assignments[key] = delta
+
+    prev_names: List[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        hits = _hp_hits(sentence)
+        sentence_names = _names_in(sentence, names)
+        if not hits:
+            if sentence_names:
+                prev_names = sentence_names
+            continue
+        for index, (start, end, delta) in enumerate(hits):
+            left = hits[index - 1][1] if index else 0
+            right = hits[index + 1][0] if index + 1 < len(hits) else len(sentence)
+            bound = _names_in(sentence[left:right], names)
+            if not bound and len(hits) == 1 and not sentence_names and len(prev_names) == 1:
+                bound = prev_names
+            for name in bound:
+                _bind(name, delta)
+        if sentence_names:
+            prev_names = sentence_names
+    if not target:
+        return next(iter(assignments.values()), None)
+    return assignments.get(target.lower())
 
 
 def _seed_hp_from_attribute(character: dict, context: Optional[dict]) -> Optional[int]:
@@ -138,7 +220,7 @@ def apply_vitals_delta(
     name = str(character.get("name") or delta.get("entity") or "")
 
     severity = str(delta.get("impact_severity") or "none").strip().lower()
-    stated = stated_hp_delta(context)
+    stated = stated_hp_delta(context, character)
     if stated is not None:
         hp_delta = stated
     else:
@@ -193,7 +275,17 @@ def apply_vitals_delta(
                 cur = int(stats.get(ce_key, 0))
             except (TypeError, ValueError):
                 cur = 0
-            stats[ce_key] = max(0, cur + ce_delta)
+            new_ce = max(0, cur + ce_delta)
+            ceiling_key = "max_ce" if ce_key == "ce" else "max_energy"
+            ceiling = stats.get(ceiling_key)
+            if ceiling is None and ce_key == "ce":
+                ceiling = stats.get("max_energy")
+            if ceiling is not None:
+                try:
+                    new_ce = min(int(ceiling), new_ce)
+                except (TypeError, ValueError):
+                    pass
+            stats[ce_key] = new_ce
             applied.add("ce")
         else:
             unapplied.add("ce")

@@ -21,6 +21,33 @@ def _char(hp=100, max_hp=100, ce=50):
     }
 
 
+def test_stated_damage_does_not_land_on_someone_else():
+    """A number stated for one person must not replace severity on another."""
+    kesh = _char(hp=100)
+    kaelen = {
+        "name": "Kaelen",
+        "state": {"stats": {"hp": 100, "max_hp": 100}, "conditions": []},
+    }
+    ctx = {
+        "characters": [kaelen, kesh],
+        "_analyst_message": (
+            "Kaelen takes 25 damage. Guild Officer Kesh takes 5 damage."
+        ),
+    }
+    apply_vitals_delta(
+        kesh,
+        {"entity": "Guild Officer Kesh", "impact_severity": "major", "ce_delta": 0},
+        ctx,
+    )
+    apply_vitals_delta(
+        kaelen,
+        {"entity": "Kaelen", "impact_severity": "minor", "ce_delta": 0},
+        ctx,
+    )
+    assert kesh["state"]["stats"]["hp"] == 95
+    assert kaelen["state"]["stats"]["hp"] == 75
+
+
 def test_stated_damage_seeds_hp_from_the_attribute(fresh_db):
     from engine.memory.attributes import set_attribute
     from engine.memory.identity import create_entity
@@ -157,6 +184,16 @@ def test_untracked_hp_is_reported_not_silently_dropped():
     assert changed
     assert kinds == {"ce"}
     assert delta["unapplied_kinds"] == ["hp"]
+
+
+def test_ce_delta_stops_at_the_authored_ceiling():
+    ch = {"name": "Kaelen", "state": {"stats": {"ce": 90, "max_energy": 100}, "conditions": []}}
+    changed, kinds = apply_vitals_delta(
+        ch, {"entity": "Kaelen", "impact_severity": "none", "ce_delta": 40}, {},
+    )
+    assert changed
+    assert kinds == {"ce"}
+    assert ch["state"]["stats"]["ce"] == 100
 
 
 def test_ce_delta_does_not_fabricate_an_energy_pool():
