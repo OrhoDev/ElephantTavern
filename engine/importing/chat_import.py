@@ -361,40 +361,46 @@ def import_chats_to_sessions(
         user_name = str(chat.get("user_name") or "You").strip() or "You"
         title = str(chat.get("title") or char_name).strip() or char_name
         messages = chat.get("messages") or []
-        turn_log = messages_to_turn_log(
-            messages,
-            character_name=char_name,
-            user_name=user_name,
-            scene=title,
-        )
-        match = _resolve_character(
-            char_name,
-            bind_char_id=bind_char_id,
-            bind_world_id=bind_world_id,
-        )
         created_stub = False
-        if match is None:
-            match = _create_stub_character(
-                char_name,
-                title=chat.get("character_title") or "",
-                source=fmt,
-                personality=str(chat.get("character_persona") or "").strip(),
+        match: Optional[Dict[str, str]] = None
+        try:
+            turn_log = messages_to_turn_log(
+                messages,
+                character_name=char_name,
+                user_name=user_name,
+                scene=title,
             )
-            created_stub = True
-            if stub_recommended or fmt in _STUB_FORMATS:
-                warnings.append(
-                    f"{char_name}: imported as a stub card. Personality is usually missing from "
-                    "chat exports. Drop a character PNG/JSON or paste a definition in Studio."
+            match = _resolve_character(
+                char_name,
+                bind_char_id=bind_char_id,
+                bind_world_id=bind_world_id,
+            )
+            if match is None:
+                match = _create_stub_character(
+                    char_name,
+                    title=chat.get("character_title") or "",
+                    source=fmt,
+                    personality=str(chat.get("character_persona") or "").strip(),
                 )
-        session_id = _write_character_dm_session(
-            source_world_id=match["world_id"],
-            char_id=match["char_id"],
-            char_name=str(match.get("name") or char_name),
-            user_name=user_name,
-            label=title,
-            turn_log=turn_log,
-            imported_from=fmt,
-        )
+                created_stub = True
+                if stub_recommended or fmt in _STUB_FORMATS:
+                    warnings.append(
+                        f"{char_name}: imported as a stub card. Personality is usually missing from "
+                        "chat exports. Drop a character PNG/JSON or paste a definition in Studio."
+                    )
+            session_id = _write_character_dm_session(
+                source_world_id=match["world_id"],
+                char_id=match["char_id"],
+                char_name=str(match.get("name") or char_name),
+                user_name=user_name,
+                label=title,
+                turn_log=turn_log,
+                imported_from=fmt,
+            )
+        except Exception:
+            if created_stub and match and match.get("char_id"):
+                _delete_import_stub(str(match["char_id"]))
+            raise
         created.append(
             {
                 "session_id": session_id,
@@ -588,6 +594,9 @@ def _write_character_dm_session(
     from engine.studio.library_manager import find_persona_by_id, get_default_persona_id
     from engine.timeline_ops import rebuild_history_from_turn_log
 
+    sandbox_id = ""
+    ctx: Optional[Dict[str, Any]] = None
+    session_id = ""
     provision = provision_dm_sandbox(source_world_id, char_id)
     sandbox_id = str(provision["world_id"])
     target_char_id = str(provision["char_key"])
@@ -607,8 +616,9 @@ def _write_character_dm_session(
             "char_key": user_id,
         }
 
-    state = StateManager(world_name=sandbox_id)
+    state = None
     try:
+        state = StateManager(world_name=sandbox_id)
         target_seed = state.get_character(target_char_id) or state.characters.get(target_char_id)
         active_chars: List[Dict[str, Any]] = []
         if target_seed is not None:
@@ -680,9 +690,49 @@ def _write_character_dm_session(
             seed_episodic_turns_from_turn_log(ctx, turn_log)
         except Exception:
             pass
-        return save_session(ctx, label=label, turn_log=turn_log)
+        session_id = save_session(ctx, label=label, turn_log=turn_log)
+        return session_id
+    except Exception:
+        _rollback_unfinished_dm_write(session_id, sandbox_id, ctx)
+        raise
     finally:
-        close_state_manager(state)
+        if state is not None:
+            close_state_manager(state)
+
+
+def _rollback_unfinished_dm_write(session_id: str, sandbox_id: str, context: Optional[Dict[str, Any]]) -> None:
+    """Drop a chat import that did not finish. Earlier chats are left alone."""
+    if session_id:
+        try:
+            from engine.session_store import delete_session
+
+            if delete_session(session_id):
+                return
+        except Exception:
+            pass
+    if isinstance(context, dict):
+        try:
+            from engine.memory_store import delete_session_memory
+
+            delete_session_memory(str(context.get("memory_session_id") or ""), context=context)
+        except Exception:
+            pass
+    if sandbox_id:
+        try:
+            from engine.dm_sandbox import delete_dm_sandbox
+
+            delete_dm_sandbox(sandbox_id)
+        except Exception:
+            pass
+
+
+def _delete_import_stub(char_id: str) -> None:
+    from engine.character_storage import delete_library_character
+
+    try:
+        delete_library_character(char_id)
+    except Exception:
+        pass
 
 
 def _resolve_character(

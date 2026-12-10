@@ -160,3 +160,42 @@ def test_byaf_zip_round_trip():
     assert [m["text"] for m in chat["messages"]] == ["Hey.", "Keep your voice down."]
     assert chat["messages"][0]["is_user"] is True
     assert chat["character_persona"] == "A night broker."
+
+
+def test_chat_upload_body_stops_at_archive_cap():
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from api.routers.import_chats import _CHAT_UPLOAD_MAX_BYTES, _read_capped_upload
+    from engine.importing.chat_archives import MAX_UNCOMPRESSED_TOTAL
+
+    assert _CHAT_UPLOAD_MAX_BYTES == MAX_UNCOMPRESSED_TOTAL
+    assert MAX_UNCOMPRESSED_TOTAL > 10 * 1024 * 1024
+
+    class _Upload:
+        def __init__(self, *, size=None, chunk=b"xxxx"):
+            self.size = size
+            self._chunk = chunk
+            self.reads = 0
+
+        async def read(self, n=-1):
+            self.reads += 1
+            if self.reads > 20:
+                return b""
+            return self._chunk
+
+    async def _go():
+        declared = _Upload(size=100)
+        with pytest.raises(HTTPException) as ei:
+            await _read_capped_upload(declared, 8)
+        assert ei.value.status_code == 413
+        assert declared.reads == 0
+
+        streamed = _Upload(chunk=b"xxxx")
+        with pytest.raises(HTTPException) as ei:
+            await _read_capped_upload(streamed, 8)
+        assert ei.value.status_code == 413
+        assert streamed.reads == 3
+
+    asyncio.run(_go())

@@ -384,6 +384,82 @@ def test_import_chats_writes_character_dm_session(tmp_path, monkeypatch):
     assert GAME_SESSION.get("context") is before.get("context")
 
 
+def _isolate_chat_import(tmp_path, monkeypatch):
+    worlds = tmp_path / "worlds"
+    worlds.mkdir()
+    lib = tmp_path / "library"
+    lib.mkdir()
+    (lib / "characters.json").write_text("{}", encoding="utf-8")
+    standalone = worlds / "standalone"
+    standalone.mkdir()
+    (standalone / "config.json").write_text("{}", encoding="utf-8")
+    (standalone / "characters.json").write_text("{}", encoding="utf-8")
+    (standalone / "world.json").write_text("{}", encoding="utf-8")
+    for mod in (
+        "engine.authoring",
+        "engine.character_storage",
+        "engine.dm_sandbox",
+        "engine.studio.library_manager",
+        "engine.studio.world_authoring",
+        "engine.catalog_resolve",
+    ):
+        monkeypatch.setattr(f"{mod}.WORLDS_DIR", worlds)
+    monkeypatch.setattr("engine.state_manager.ROOT_DIR", tmp_path)
+    sess_db = tmp_path / "saves" / "engine.db"
+    sess_db.parent.mkdir()
+    monkeypatch.setattr("engine.session_store.DB_PATH", sess_db)
+    monkeypatch.setattr("engine.session_store._schema_ready", False)
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "saves" / "mem.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    from engine.memory_store import ensure_schema
+
+    ensure_schema()
+    return worlds
+
+
+def test_failed_chat_rolls_back_its_stub(tmp_path, monkeypatch):
+    import pytest
+    from engine.chat_import import import_chats_to_sessions
+
+    _isolate_chat_import(tmp_path, monkeypatch)
+
+    def boom(**_kwargs):
+        raise RuntimeError("disk")
+
+    monkeypatch.setattr("engine.importing.chat_import._write_character_dm_session", boom)
+    parsed = parse_sillytavern_jsonl(_st_jsonl(), "nyx.jsonl")
+    with pytest.raises(RuntimeError, match="disk"):
+        import_chats_to_sessions(parsed)
+    chars = list((tmp_path / "library" / "characters").glob("*.json"))
+    assert chars == []
+
+
+def test_earlier_chat_stays_when_a_later_chat_fails(tmp_path, monkeypatch):
+    import pytest
+    from engine.chat_import import import_chats_to_sessions
+
+    _isolate_chat_import(tmp_path, monkeypatch)
+    calls = {"n": 0}
+
+    def write(**_kwargs):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise RuntimeError("disk")
+        return "sess-kept"
+
+    monkeypatch.setattr("engine.importing.chat_import._write_character_dm_session", write)
+    parsed = parse_sillytavern_jsonl(_st_jsonl(), "nyx.jsonl")
+    first = parsed["chats"][0]
+    second = dict(first)
+    second["character_name"] = "Other"
+    second["title"] = "Other"
+    parsed["chats"] = [first, second]
+    with pytest.raises(RuntimeError, match="disk"):
+        import_chats_to_sessions(parsed)
+    names = sorted(p.stem for p in (tmp_path / "library" / "characters").glob("*.json"))
+    assert names == ["nyx"]
+
+
 def test_import_session_seeds_lane_b_from_turn_log():
     from engine.context.session_persist import export_session, import_session
     from engine.memory.retrieval import filter_episodic_hits_for_prompt, retrieve_memory_context

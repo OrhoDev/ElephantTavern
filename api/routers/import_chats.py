@@ -11,6 +11,7 @@ from engine.chat_import import (
     parse_chat_upload,
     preview_chat_upload,
 )
+from engine.importing.chat_archives import MAX_UNCOMPRESSED_TOTAL
 
 router = APIRouter(tags=["import"])
 
@@ -51,6 +52,40 @@ def _parse_selected_indices(raw: Any) -> Optional[list]:
 
 from api.form_parsing import parse_form_bool as _form_bool
 
+# Chat archives are larger than the 10 MB portrait cap. The body limit matches the
+# uncompressed budget already enforced inside the archive, and reading stops there
+# instead of buffering an unbounded stream.
+_CHAT_UPLOAD_MAX_BYTES = MAX_UNCOMPRESSED_TOTAL
+_UPLOAD_READ_CHUNK = 1024 * 1024
+
+
+async def _read_capped_upload(file: UploadFile, limit: int) -> bytes:
+    """Read an upload, stopping once the body exceeds ``limit``."""
+    declared = getattr(file, "size", None)
+    try:
+        declared_n = int(declared) if declared is not None else None
+    except (TypeError, ValueError):
+        declared_n = None
+    if declared_n is not None and declared_n > limit:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Upload too large (max {limit // (1024 * 1024)} MB).",
+        )
+    parts: list[bytes] = []
+    total = 0
+    while True:
+        block = await file.read(_UPLOAD_READ_CHUNK)
+        if not block:
+            break
+        total += len(block)
+        if total > limit:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Upload too large (max {limit // (1024 * 1024)} MB).",
+            )
+        parts.append(block)
+    return b"".join(parts)
+
 
 @router.post("/import/chat")
 async def import_chat_file(
@@ -60,7 +95,7 @@ async def import_chat_file(
     selected_indices: Optional[str] = Form(None),
 ):
     """Import a dropped chat file into Character DM sessions."""
-    raw = await file.read()
+    raw = await _read_capped_upload(file, _CHAT_UPLOAD_MAX_BYTES)
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload.")
     try:
@@ -99,7 +134,7 @@ async def import_chat_file(
 @router.post("/import/chat/preview")
 async def preview_chat_file(file: UploadFile = File(...)):
     """List chat metadata without writing sessions. Archives skip full message bodies."""
-    raw = await file.read()
+    raw = await _read_capped_upload(file, _CHAT_UPLOAD_MAX_BYTES)
     if not raw:
         raise HTTPException(status_code=400, detail="Empty upload.")
     try:
@@ -143,9 +178,9 @@ async def ingest_dropped_file(
 
     PNG/JSON cards, chat JSON (SillyTavern/Chub, CAI Tools, Janitor, Backyard ChatItems,
     OpenAI/ChatGPT/ShareGPT), Character.AI GDPR ZIP, Backyard .byaf, plain Name:
-    transcripts, or an ElephantTavern session export. Generic ZIP is rejected.
+    transcripts, or an ElephantTavern session export.     Generic ZIP is rejected.
     """
-    raw = await file.read()
+    raw = await _read_capped_upload(file, _CHAT_UPLOAD_MAX_BYTES)
     from engine.ingest import IngestError, dispatch_import_bytes
 
     try:
