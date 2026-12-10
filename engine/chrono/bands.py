@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -62,6 +63,112 @@ def band_index_for_minutes(minutes: int) -> int:
 
 def band_for_minutes(minutes: int) -> str:
     return CHRONO_BANDS[band_index_for_minutes(minutes)].label
+
+
+# Length is only a tie-break when two phrases start on the same character.
+# The opening clock picks the earliest match in the scenario text.
+# Bare "night" is matched apart from this list so "night bell" is not a clock.
+_OPENING_CLOCK_PHRASES: Tuple[Tuple[str, str], ...] = (
+    ("late night", "late_night"),
+    ("late afternoon", "afternoon"),
+    ("early afternoon", "afternoon"),
+    ("late morning", "morning"),
+    ("early morning", "morning"),
+    ("late evening", "evening"),
+    ("early evening", "evening"),
+    ("midday", "midday"),
+    ("afternoon", "afternoon"),
+    ("morning", "morning"),
+    ("dawn", "dawn"),
+    ("dusk", "dusk"),
+    ("evening", "evening"),
+)
+
+# "night bell" is a noun. Bare "night" and "night has fallen" are the band.
+_NIGHT_BAND_RE = re.compile(r"(?i)\bnight\b(?!\s+bell\b)")
+
+
+def _opening_phrase_spans(text: str) -> List[Tuple[int, int, str]]:
+    """``(start, end, band_id)`` for each clock phrase in ``text``."""
+    spans: List[Tuple[int, int, str]] = []
+    for phrase, band_id in _OPENING_CLOCK_PHRASES:
+        for match in re.finditer(rf"(?i)\b{re.escape(phrase)}\b", text):
+            spans.append((match.start(), match.end(), band_id))
+    return spans
+
+
+def _night_spans(text: str, phrases: List[Tuple[int, int, str]]) -> List[Tuple[int, int]]:
+    """Bare night spans that are not the tail of a longer phrase such as late night."""
+    found: List[Tuple[int, int]] = []
+    for match in _NIGHT_BAND_RE.finditer(text):
+        start, end = match.start(), match.end()
+        inside = any(
+            start >= left and end <= right and (right - left) > (end - start)
+            for left, right, _band in phrases
+        )
+        if not inside:
+            found.append((start, end))
+    return found
+
+
+def minutes_named_in_text(text: str) -> Optional[int]:
+    """Anchor minute when ``text`` names a time of day, else None.
+
+    The earliest phrase in the text wins. Two phrases that start on the same
+    character keep the longer one. A noun like "night bell" is not a band.
+    """
+    raw = str(text or "")
+    if not raw.strip():
+        return None
+    phrases = _opening_phrase_spans(raw)
+    candidates: List[Tuple[int, int, str]] = [
+        (start, end - start, band_id) for start, end, band_id in phrases
+    ]
+    candidates.extend(
+        (start, end - start, "night") for start, end in _night_spans(raw, phrases)
+    )
+    if not candidates:
+        return None
+    _start, _length, band_id = min(candidates, key=lambda item: (item[0], -item[1]))
+    band = lookup_chrono_band(band_id)
+    if band is None:
+        return None
+    return band.anchor_minute
+
+
+def foreign_bands_named_in_text(text: str, current_label: str) -> List[str]:
+    """Band labels named in ``text`` that are not the current band."""
+    current = str(current_label or "").strip().casefold()
+    raw = str(text or "")
+    if not raw.strip() or not current:
+        return []
+    found: List[str] = []
+    seen: set[str] = set()
+    phrases = _opening_phrase_spans(raw)
+    for _phrase, band_id in _OPENING_CLOCK_PHRASES:
+        if not any(hit_id == band_id for _start, _end, hit_id in phrases):
+            continue
+        band = lookup_chrono_band(band_id)
+        if band is None or band.label.casefold() == current or band.label in seen:
+            continue
+        seen.add(band.label)
+        found.append(band.label)
+    if _night_spans(raw, phrases):
+        band = lookup_chrono_band("night")
+        if band is not None and band.label.casefold() != current and band.label not in seen:
+            found.append(band.label)
+    return found
+
+
+def opening_clock_minutes(start_minutes: int, scenario: str) -> int:
+    """Session open. A scenario that names the time of day wins over the default."""
+    named = minutes_named_in_text(scenario)
+    if named is not None:
+        return named
+    try:
+        return int(start_minutes)
+    except (TypeError, ValueError):
+        return 9 * 60
 
 
 def lookup_chrono_band(spec: str) -> Optional[ChronoBand]:

@@ -1168,6 +1168,33 @@ def commit_time_skip(
     )
 
 
+def commit_day_set(
+    context: Dict[str, Any],
+    day: int,
+    *,
+    label: str = "",
+    source: str = "slash_day",
+) -> Optional[Dict[str, Any]]:
+    """Set the in-world day and mirror SQLite ``world_clock`` from live chrono."""
+    if not isinstance(context, dict):
+        return None
+    try:
+        day_n = max(1, int(day))
+    except (TypeError, ValueError):
+        return None
+    ch = context.setdefault("chrono", {})
+    ch["day"] = day_n
+    from engine.memory_store import sync_world_clock_from_chrono
+
+    sync_world_clock_from_chrono(context)
+    return {
+        "day": day_n,
+        "turn": int(context.get("turn_count") or 0),
+        "source": str(source or "slash_day"),
+        "label": str(label or ""),
+    }
+
+
 def commit_clock_set(
     context: Dict[str, Any],
     minutes_from_midnight: int,

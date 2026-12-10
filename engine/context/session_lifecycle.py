@@ -60,6 +60,9 @@ def create_context(
         authored_pace = 0
     if authored_pace == 5:
         authored_pace = 0
+    from engine.chrono.bands import opening_clock_minutes
+
+    start_minutes = opening_clock_minutes(start_minutes, starting_scenario)
 
     if use_inventory is None:
         use_inventory = rp_style not in {"romance", "slice", "slice_of_life"}
