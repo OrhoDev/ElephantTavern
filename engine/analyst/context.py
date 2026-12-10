@@ -242,7 +242,7 @@ def build_analyst_episodic_slice(
 ) -> str:
     """Rank-fused episodic recall (BM25 + semantic), scene-public witness rules."""
     from engine.context.prompt_assemble import _clip_retrieval_fragment, _sort_scene_characters
-    from engine.memory.replay import episodic_lineage_scope
+    from engine.memory.replay import episodic_retrieval_scope
     from engine.memory.retrieval import (
         filter_episodic_hits_for_prompt,
         retrieve_memory_context,
@@ -271,8 +271,8 @@ def build_analyst_episodic_slice(
 
     sid_int = resolve_memory_event_id(ctx)
     mem_scope: list = []
-    if int(ctx.get("fork_turn_number") or 0) > 0:
-        mem_scope = episodic_lineage_scope(mem_session, ctx)
+    if mem_session:
+        mem_scope = episodic_retrieval_scope(mem_session, ctx)
 
     active_sorted = _sort_scene_characters(ctx.get("characters") or [])
     active_names = [c.get("name") for c in active_sorted if c.get("name")] or None
