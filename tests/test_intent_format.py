@@ -105,6 +105,44 @@ def test_build_decision_prompt_includes_bounded_history():
     assert prompt.index("<recent_history>") < prompt.index("What now?")
 
 
+def test_decision_history_does_not_label_a_player_row_as_scene():
+    from engine.context import user_character_label_for_prompt
+
+    sm = StateManager(world_name="standalone")
+    player = {
+        "name": "Mira",
+        "character_id": "scott",
+        "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
+    }
+    npc = {
+        "name": "Ren",
+        "personality": "Dry wit.",
+        "goals": [],
+        "enemies": [],
+        "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
+    }
+    ctx = create_context(
+        state_manager=sm,
+        characters=[player, npc],
+        user_character="scott",
+        scene="Alley",
+        mode="api",
+    )
+    ctx["characters"] = [player, npc]
+    ctx["history"] = [
+        {"role": "player", "content": "I look at the door."},
+        {"role": "player", "content": "I look at the door again."},
+    ]
+    prompt = build_decision_prompt(ctx, "What now?")
+    hist = prompt.split("<recent_history>", 1)[1].split("</recent_history>", 1)[0]
+    label = user_character_label_for_prompt(ctx)
+    assert f"{label}: I look at the door." in hist
+    assert f"{label}: I look at the door again." in hist
+    assert "Scene: I look at the door." not in hist
+    assert "Scene: I look at the door again." not in hist
+    assert "Scene:" not in hist
+
+
 def test_build_prompt_gates_voice_sample_to_voice_reference():
     sm = StateManager(world_name="standalone")
     player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}

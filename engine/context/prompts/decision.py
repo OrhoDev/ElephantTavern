@@ -107,7 +107,7 @@ def _build_decision_history_block(
         return ""
 
     from engine.authoring import expand_dialogue_placeholders as _expand_dp
-    from engine.turn_history import history_entry_content, history_entry_role
+    from engine.turn_history import ROLE_PLAYER, history_entry_content, history_entry_role
 
     world_nm = getattr(context.get("state_manager"), "world_name", "") or ""
     target_nm = str(context.get("target_character_name") or "").strip()
@@ -117,35 +117,43 @@ def _build_decision_history_block(
         return ""
 
     start = len(hist) - len(tail)
-    expanded: list[str] = []
+    labeled: list[tuple[str, str]] = []
     for offset, raw in enumerate(tail):
         idx = start + offset
         role = history_entry_role(raw, index=idx)
-        char_name = target_nm if role != "player" else ""
-        expanded.append(
-            _expand_dp(
-                history_entry_content(raw, index=idx),
-                user=user_cn,
-                character_name=char_name,
-                world=world_nm,
+        char_name = target_nm if role != ROLE_PLAYER else ""
+        labeled.append(
+            (
+                role,
+                _expand_dp(
+                    history_entry_content(raw, index=idx),
+                    user=user_cn,
+                    character_name=char_name,
+                    world=world_nm,
+                ),
             )
         )
 
     lines: list[str] = []
-    pairs: list[tuple[str, str]] = []
-    for i in range(0, len(expanded), 2):
-        pairs.append((expanded[i], expanded[i + 1] if i + 1 < len(expanded) else ""))
-    for idx, (player_line, scene_line) in enumerate(pairs):
-        if idx == len(pairs) - 1:
+    groups: list[list[tuple[str, str]]] = []
+    for i in range(0, len(labeled), 2):
+        groups.append(labeled[i : i + 2])
+    for idx, group in enumerate(groups):
+        if idx == len(groups) - 1:
             label = "most recent"
-        elif idx == len(pairs) - 2:
+        elif idx == len(groups) - 2:
             label = "previous"
         else:
-            label = f"{len(pairs) - idx} turns ago"
+            label = f"{len(groups) - idx} turns ago"
         lines.append(f"--- {label} ---")
-        lines.append(f"{user_cn}: {player_line}")
-        if scene_line:
-            lines.append(f"Scene: {scene_line}")
+        for role, text in group:
+            body = str(text or "").strip()
+            if not body:
+                continue
+            if role == ROLE_PLAYER:
+                lines.append(f"{user_cn}: {body}")
+            else:
+                lines.append(f"Scene: {body}")
 
     while lines and len("\n".join(lines)) > max_chars:
         if len(lines) <= 3:
@@ -309,12 +317,17 @@ def build_decision_prompt(context, user_input):
             lines.append(_clamp_plain_text(witnessed, limits.get("history_chars", 800)))
         from engine.private_knowledge import holder_private_text
 
-        # One shared prompt. Secret bodies stay only when a single NPC is in it.
-        private = holder_private_text(
-            context,
-            npc,
-            include_secret_bodies=len(scene_npcs) <= 1,
-        )
+        # One call plans every NPC in this prompt. A memo or secret body
+        # under any name would be readable while choosing the others, so
+        # holder-private lines exist only when the scene has a single NPC.
+        private = ""
+        if len(scene_npcs) <= 1:
+            private = holder_private_text(
+                context,
+                npc,
+                include_secret_bodies=True,
+                include_private_memos=True,
+            )
         if private:
             lines.append("**Only this person knows:**\n" + private)
         npc_blocks.append("\n".join(lines))
