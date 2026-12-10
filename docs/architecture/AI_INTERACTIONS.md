@@ -178,7 +178,8 @@ verbs, exterior leaves, or party splits. Authoritative place writes are narrator
 commit (`apply_scene_side_effects`). `<now>` in the narrator prompt is the place
 before this beat. If the beat is somewhere else, the narrator names that place
 in `<scene_update>`. Prose does not move the scene. A missing tag leaves the
-place as it was.
+place as it was. The first `<scene_update>` is the place. A later tag that
+names a different site, and the prose after it, are dropped from the stored beat.
 Dialogue tags for an off-scene roster character still require `<present>`; speech
 alone does not spawn. Acceptable tag destinations are authored catalog / session
 nodes, habitable rooms, and venue/dwelling hints (`diner`, `street`, `venue`,
@@ -196,16 +197,23 @@ street is not one of those sites: the label keeps the authored place it names,
 or the current place when it names none. "The venue" is that current place, so
 "alley behind the venue" does not open a site. On a macro site change occupancy
 drops inject locals of the departed site and `/spawn` arrivals there, unless an
-explicit `<present>` list names them. A narrator `<scene_update>` that changes
-the macro site keeps that list, and the arrival beat does not add a destination
-local the list left off. When those tags are absent, the people already with
-the player come along, a local who works at the new site is not added on that
-beat, and a name that appeared only in the player line is not attached. A
-speech tag after the place tag keeps that person when they were already on
-the roster. It does not summon someone who was off the roster, and an
-explicit `<present>` list ignores it. The
+explicit `<present>` list names them and, on a narrator move, the player
+brought that local on this line or on an earlier beat that did not change the
+site (`with X`, `bring X`, `I and X`, or `X, come with`). A
+narrator `<scene_update>` that changes the macro site keeps that list after
+those unasked locals are removed, and the arrival beat does not add a
+destination local the list left off. When those tags are absent, the people
+already with the player come along, a local who works at the new site is not
+added on that beat, and a name that appeared only in the player line is not
+attached. A speech tag after the place tag keeps a session companion who was
+already on the roster, and keeps a local of the site being left only when the
+player brought them on this line or on an earlier beat that did not change the
+site. That hold lasts until the next committed site change, and a line that
+leaves them behind clears it. It does not summon someone who was off the roster,
+and an explicit `<present>` list ignores it. The
 site is not stamped seen, so the next turn's occupancy check, which runs
-before the prompt, can add that local and `<now>` lists them first. A missing
+before the prompt, can add that local and `<active_entities>` includes them
+before the model writes. `<now>` names them only when they have a bag or a status. A missing
 location row is not a departure.
 Interior `same_site` moves do not clear the cast by themselves.
 
@@ -218,15 +226,28 @@ a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
 attaches world-roster characters only; unknown roles are dropped. No `<present>`
 tags leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
-explicit `<present>` list is who came, including a local of the site being left.
-The arrival beat does not add someone that list left off. Omitting the tags
-keeps the people already with the player. A speech tag after the place tag
-keeps that person when they were already on the roster. It does not summon
-someone who was off the roster, and an explicit list ignores it. A local who works at the new site
-is not added on that beat; the next occupancy check, before the prompt, can
+explicit `<present>` list is who came. A session companion already with the
+player stays on that list unless this line leaves them (`leave X`, `without X`,
+`X stays`, `X, hold the room`). A local of the site being left is taken
+off that list unless the player brought them on this line or on an earlier
+beat that did not change the site (`with X`, `bring X`, `I and X`, or
+`X, come with`). The arrival beat does not add someone that
+list left off. Omitting the tags keeps the people already with the player. A
+speech tag after the place tag keeps a session companion who was already on
+the roster, and keeps a local of the site being left only when the player
+brought them on this line or on an earlier beat that did not change the site.
+That hold lasts until the next committed site change, and a line that leaves
+them behind clears it. An explicit list does not gain anyone from the hold.
+It does not summon someone who was off the roster, and an
+explicit list ignores it. A local who works at the new site
+is not added on that beat, and an explicit company list does not stamp the site seen. The next occupancy check, before the prompt, can
 add them. Speech tags are checked again after that roster is final, so
-a person who did not remain does not keep a line in the beat. A sentence that
-only mentions them stays. When an analyst,
+a person who did not remain does not keep a line in the beat. An unclosed
+speech tag for that person drops through the end of its paragraph. Narration
+between two speech tags for that same person drops with them, except a
+sentence that names someone still on the roster. An untagged
+sentence that names someone off the roster, or a look that belongs only to them,
+including that look with -ed, -es, or -ing on its last word, is dropped. Speech about them stays. When an analyst,
 `/location`, or ensure commit moves the site, roster names already in the player
 line are attached even if the narrator omitted `<present>`. A narrator
 `<scene_update>` that changes the macro site does not. Waypoints, fixtures, and
@@ -396,32 +417,45 @@ The prompt includes:
   block). The speech sample stays on those compiles, and it uses one live
   roster display name when the cast is known. The standing place law in
   `<output_contract>` is a few lines, and when moves are allowed the contract
-  also shows worked endings beside the speech sample. Each ending is the speech
-  line plus `<scene_update>` naming another authored site from this world's
-  catalog, never the place in `<now>`. With no catalog, the sample stays
-  `<scene_update>Exact site name</scene_update>`. The sentence count is the
-  prose. On a move, that tag is the first line, before the prose, when the beat
-  is at a different named establishment than `<now>`.
+  shows worked openings beside the speech sample. Each opening is
+  `<scene_update>` naming another authored site from this world's catalog,
+  then the speech line, never the place in `<now>`. With no catalog, the
+  sample stays `<scene_update>Exact site name</scene_update>`. The sentence
+  count is the prose. On a move, that tag is the first line, before any
+  `<present>` tags and before the prose, when the beat is at a different
+  named establishment than `<now>`.
   The curb and the sidewalk of the place in `<now>` keep that name. Omit the
   tag while the beat stays there, and start with the prose. `<now>` is where
-  this beat opened. Time and the company listed there are live at that open.
+  this beat opened. Time of day is live at that open. Who is present is
+  `<active_entities>`. `<now>` names a person only to attach a bag or a status.
   When the action has already reached a different authored establishment, the
   beat is that place. Open with the place tag, then write that place.
+  Walking back to a place already left is that same site change. Its door,
+  counter, or wicket still opens with the place tag.
   After a narrator reply that committed no place tag, the next `<now>` says
   the previous beat did not move the place and names the place that is still
-  live. A reply that did commit a tag does not add that sentence. The first
-  beat has no previous reply, so it does not either.
+  live. On any beat whose player line names a different authored place, `<now>`
+  says the place is still the open one, those words did not move it, and the
+  reply has to open with that place tag. It also names who works at that place
+  and is not in the scene yet. This beat does not bring them in. The next
+  occupancy check, before the following prompt, adds them, and that prompt
+  already carries the arrival note.   A reply that did commit a tag does not add the
+  previous-beat sentence. A tag that only repeats the place already open is not
+  a commit, so the next `<now>` can say the previous beat did not move the
+  place. The first beat has no previous reply, so it does not either.
   Prose does not move the scene. No `<present>` tags
   leaves the company unchanged. Tags while the place stays list everyone still
   with the player; omitting a name removes them. On a real site change,
-  an explicit `<present>` list is who came, and omitting the tags keeps the
-  people already with the player.
+  an explicit `<present>` list is who came. A local of the place in `<now>`
+  stays off that list unless the player asked them to come, and omitting the
+  tags keeps the people already with the player. A local of that place stays
+  behind when the tags are absent, including when they speak after the place tag.
   No turn-frame line tells the model that this beat relocates.
   Marker settings still come from `GET/POST /api/settings/prose_markers`.
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- One `<now>` block after `<history>`: place, the time-of-day band, weather, who is here, statuses, open agendas, and one line per attached bar. The band is Morning, Afternoon, and the rest of that list. The day number and the clock are not in the prompt. The line does not forbid a weekday or an hour when the scene itself named one. That bar line is the committed value, the band caption, and the band instruction. Python selects the time-of-day band from the stored minutes. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
+- One `<now>` block after `<history>`: place, the time-of-day band, weather, a bag or status line only for someone who has one, open agendas, and one line per attached bar. Who is present is `<active_entities>`. The band is Morning, Afternoon, and the rest of that list. The day number and the clock are not in the prompt. The time line says this beat stays in that light and does not pass hours. A sentence that says hours already passed, or that the clock is running, is dropped unless this turn already applied a time skip. A travel estimate stays. The line does not forbid a weekday or an hour when the scene itself named one. That bar line is the committed value, the band caption, and the band instruction. Python selects the time-of-day band from the stored minutes. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
 - Permission-gated techniques (omitted from the narrator user prompt on social
   DPR when combat is inactive). The same gate drops combat vitals and technique
   lines on character cards, and drops fight-procedure world rules from `<canon>`:
@@ -691,7 +725,9 @@ deferred analyst. Chat projects a fuzzy time-of-day band from `engine/chrono_ban
 `advance_chrono_phase`) is a manual host control—same class as `/time`; it does not
 run through the analyst. The clock does **not** creep by a few minutes each turn;
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
-unless the player opts into a rate (`chrono.tick_opt_in`). Players move time
+unless the player opts into a rate (`chrono.tick_opt_in`). A starting scenario
+that names a time of day opens the clock on that band. `<now>` states the band
+and that this beat stays in that light. A sentence that names a different band than that clock is dropped. Players move time
 with skip language, `/time`, `/pass`, Advance phase, or that
 opt-in per-turn rate. The narrator prompt
 includes a TIME CUTS hint so prose does not linger after sleep or departure,
@@ -723,15 +759,18 @@ writes abort on session swap or a missing draft index, not because the player se
 the next line, and not because live `_regen_nonce` moved when the player selected a
 different take.
 Draft select never waits on or launches an LLM: it restores the
-stored slot and replays that take's ledger (or purges turn-N rows while the slot is
-still pending). Rewind uses that same slot. When the anchor turn has
+stored slot and replays that take's ledger. While the selected slot is still pending,
+an in-flight extract of that same draft is left to commit its rows; an in-flight
+extract of a different draft is invalidated with `analyst_generation` before the
+empty turn-N purge, so that job cannot commit the previous take onto the selected
+draft. Rewind uses that same slot. When the anchor turn has
 ``draft_contexts`` or a draft overlay, Python installs that context and purges
 later rows; it does not reconstruct the turn from checkpoints. Replay remains
 only for a legacy anchor with neither snapshot nor overlay, and a replay failure
 aborts the rewind. Durable saves keep ``turn_log[..]._runtime`` for recent turns (same window
 as live RAM retention) so each draft slot restores from disk; older turns fall back to
-``drafts[i]`` plus ``coerce_latest_runtime`` rebuild. Regen/rewind/load/init bump `analyst_generation`; draft select does
-not. God Mode, character patch, and simulation play prefs bump after a Python write
+``drafts[i]`` plus ``coerce_latest_runtime`` rebuild. Regen/rewind/load/init bump `analyst_generation`. Draft select bumps only
+to invalidate a different take's in-flight extract before an empty ledger replace. God Mode, character patch, and simulation play prefs bump after a Python write
 and do not wait for idle. A successful canon slash (`/rel`, `/place`,
 `/combat`) bumps the same way when command-mode persist commits the God helper write. Editing the latest turn's stored prose also bumps so an
 in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
@@ -771,7 +810,12 @@ the narrator, play payloads, and logs), `lore_invalidate`
 (NCE mute by catalog id), agenda completion when agendas exist, a one-bit
 `combat_state` (emit only when the beat clearly starts or ends a fight), and
 itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.
-Freeform `knowledge.*` attributes are not secret discovery.
+Freeform `knowledge.*` attributes are not secret discovery. A
+`knowledge.<person>` note whose value names the current scene does not commit
+while that person is absent from the present cast (`absent_whereabouts`). A
+note that names some other place still stands. A relation commits only when
+one sentence of the turn names both people and the bond. A row the beat did
+not earn stays uncommitted (`relation_unearned`).
 Python resolves entities, applies confidence/allowlist rules, validates changes,
 and dispatches committed operations through ESE. Occupancy, `/spawn`, explicit
 clock skips, sticky `combat_active` (DPR + `sync_combat_active_after_analyst` /
@@ -785,9 +829,13 @@ lock still ends on a peaceful turn. After extract, the pipeline injects arrival
 live scene and the turn names them (`engine/presence/arrival.py`). Arrival verbs
 do not spawn anyone.
 A milestone alone cannot join or clear cast. Post-narration combat sync
-runs on every turn (including deferred analyst); `engine/context/session_hygiene.py`
-reconciles stuck flags on session load and at turn end, and leaves a manual
-combat lock alone. Successful `/spawn` sets the same canon flag as `/combat`
+runs on every turn (including deferred analyst) and holds sticky
+`combat_active` while the op list is empty. End-of-turn session hygiene
+(`engine/context/session_hygiene.py`) uses that same hold when the committed
+extract list is empty (analyst skipped or deferred). A peaceful extract with
+real ops may still clear the flag, and that write updates the turn
+`diagnostics["dpr"]` snapshot the client receives. Session load still clears
+a stuck flag from the last turn's text. A manual combat lock is left alone. Successful `/spawn` sets the same canon flag as `/combat`
 so an in-flight analyst cannot merge a pre-spawn roster over the new cast member.
 `run_extractor` and `run_bulk_validator_detailed` now send JSON Schema
 (`engine/analyst_schema.py`, `json_schema_strict=False`) on the same provider path

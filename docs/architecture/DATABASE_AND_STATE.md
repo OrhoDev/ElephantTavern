@@ -303,11 +303,15 @@ the committed transaction. The next `/api/turn` waits for the worker to go idle
 before `TurnPipeline.run`, so a successful merge is visible as `combat_active` on
 the following turn. Identity is also checked before the extractor LLM.
 
-**Session hygiene (`engine/context/session_hygiene.py`).** On `/api/load` and at
-end-of-turn post-sync, Python may clear stuck `combat_active` (not a manual
-`/combat on` lock) and ephemeral turn keys (`_combat_technique_turn`,
-`_turn_allowed_spawns`, etc.) on live `context` only. It does not rewrite
-SQLite ESE rows or replay checkpoints.
+**Session hygiene (`engine/context/session_hygiene.py`).** On `/api/load`,
+Python may clear stuck `combat_active` from the last turn's text (not a manual
+`/combat on` lock). At end-of-turn post-sync the same clear runs only when the
+committed extract list is non-empty. An empty list (analyst skipped or
+deferred) leaves sticky `combat_active` in place. When that sync does change
+the flag, it mirrors `diagnostics["dpr"]` on the turn snapshot. Ephemeral turn
+keys (`_combat_technique_turn`, `_turn_allowed_spawns`, etc.) are still removed
+on live `context` only. It does not rewrite SQLite ESE rows or replay
+checkpoints.
 
 ## Checkpoints and replay
 
@@ -466,9 +470,12 @@ composed against state the player never saw. `/api/turn` and regenerate **invali
 an in-flight deferred analyst (`bump_analyst_generation` when the worker gate is
 held) and proceed without the former 180s idle wait or 409 timeout. Timeline rewind,
 branch, and load still use `await_idle_analyst` where the session lock requires a
-quiet worker. The deferred worker coalesces overload: at most one pending job slot;
-superseded turn numbers may never receive a durable `ese_ledger` until the latest
-catch-up job finishes. Replay and checkpoints still rely on Python-committed
+quiet worker. The deferred worker queues overload as an unbounded FIFO: finished
+extracts wait until the worker drains them, and a session-lock timeout requeues
+that extract once. A late `ese_ledger` for an older turn is still written, but it
+must not supersede a newer turn's active attribute or relation row, or push that
+older snapshot's vitals and combat flag onto the current database mirror. Replay
+and checkpoints still rely on Python-committed
 pre-analyst state plus the newest successful Analyst merge. Waiting under the mutation
 lock deadlocks the worker, which needs a short blocking acquire (`deferred analyst`, 30s) for
 persist/merge/diagnostics/autosave after the unlocked LLM call. God
