@@ -365,11 +365,11 @@ def _inventory_item_token(key: str) -> str:
 
 
 def snap_inventory_key(key: str, existing_keys: Any) -> str:
-    """Collapse an invented inventory key onto an equivalent one already on record.
+    """Collapse a quantity alias onto the stack already on record.
 
-    The extractor tends to coin variants ("inventory.gold_coins" when
-    "inventory.gold" exists), which forks one item into two pieces of state and
-    hides preconditions from any check that looks at the original key.
+    ``inventory.gold_coins`` is the same stack as ``inventory.gold``.
+    A different object that only shares a prefix (``inventory.gold_medallion``)
+    stays on its own key. Sharing ``existingkey_`` is not enough.
     """
     k = str(key or "").strip()
     if not k.lower().startswith("inventory.") or not existing_keys:
@@ -392,9 +392,8 @@ def snap_inventory_key(key: str, existing_keys: Any) -> str:
         other = _inventory_item_token(candidate)
         if not other:
             continue
+        # Quantity-word alias only (gold_coins → gold). Not every prefix.
         if other == token or other == stripped:
-            return candidate
-        if token.startswith(f"{other}_") or stripped == other:
             return candidate
     return k
 

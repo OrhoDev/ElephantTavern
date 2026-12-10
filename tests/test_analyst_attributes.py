@@ -52,6 +52,8 @@ def test_snap_inventory_key_collapses_invented_variants():
     existing = ["inventory.gold", "status.mood"]
     assert snap_inventory_key("inventory.gold_coins", existing) == "inventory.gold"
     assert snap_inventory_key("inventory.gold", existing) == "inventory.gold"
+    # A different object that only shares the gold_ prefix stays distinct.
+    assert snap_inventory_key("inventory.gold_medallion", existing) == "inventory.gold_medallion"
     # Unrelated items are left alone.
     assert snap_inventory_key("inventory.iron_key", existing) == "inventory.iron_key"
     # Non-inventory keys are never touched.
