@@ -26,6 +26,48 @@ def _math_and_config(raw: Optional[Dict[str, Any]]) -> tuple:
     return raw, {}
 
 
+def _system_vital_caps(character: Dict[str, Any], math_cfg: Dict[str, Any]) -> tuple:
+    """HP/energy ceiling from ``system_math`` plus matching trait overrides.
+
+    Same numbers the fill path uses as defaults: ``base_max_health`` /
+    ``base_max_energy``, or 100 when those are absent, then the last matching
+    ``trait_overrides`` row for a technique the character has.
+    """
+    defaults = default_stats_from_system_math(math_cfg)
+    max_hp = int(defaults.get("max_hp") or 100)
+    max_energy = int(defaults.get("max_energy") or 100)
+    all_techs = list(character.get("base_techniques") or [])
+    st = character.get("state") if isinstance(character.get("state"), dict) else {}
+    unlocked = st.get("unlocked_techniques") if isinstance(st, dict) else None
+    if isinstance(unlocked, list):
+        all_techs.extend(unlocked)
+    overrides = math_cfg.get("trait_overrides") if isinstance(math_cfg.get("trait_overrides"), dict) else {}
+    for tech in all_techs:
+        row = overrides.get(tech) if isinstance(overrides, dict) else None
+        if not isinstance(row, dict):
+            continue
+        if row.get("max_health") is not None:
+            max_hp = int(row["max_health"])
+        if row.get("max_energy") is not None:
+            max_energy = int(row["max_energy"])
+    return max_hp, max_energy
+
+
+def _clamp_vitals(stats: Dict[str, Any], max_hp: int, max_energy: int) -> None:
+    """Lower hp/energy (and their maxes) that sit above the world cap. Leave the rest."""
+    for key, cap in (
+        ("hp", max_hp),
+        ("max_hp", max_hp),
+        ("energy", max_energy),
+        ("max_energy", max_energy),
+    ):
+        val = stats.get(key)
+        if isinstance(val, bool) or not isinstance(val, (int, float)):
+            continue
+        if val > cap:
+            stats[key] = cap
+
+
 def ensure_character_stats(
     character: Dict[str, Any],
     system_math: Optional[Dict[str, Any]] = None,
@@ -46,33 +88,15 @@ def ensure_character_stats(
         from engine.resource_bars import fill_bar_stats, refresh_resource_captions, resolve_attached_bars
 
         bars = resolve_attached_bars(world_cfg)
-    if not _stats_incomplete(existing) and not bars:
-        st.setdefault("cooldowns", {})
-        return character
-
+    max_hp, max_energy = _system_vital_caps(character, math_cfg)
     if not _stats_incomplete(existing):
+        _clamp_vitals(existing, max_hp, max_energy)
         if bars:
             fill_bar_stats(existing, bars)
             refresh_resource_captions(character, bars)
         st.setdefault("cooldowns", {})
         return character
     defaults = default_stats_from_system_math(math_cfg)
-
-    max_hp = int(defaults.get("max_hp") or 100)
-    max_energy = int(defaults.get("max_energy") or 100)
-    all_techs = list(character.get("base_techniques") or [])
-    unlocked = st.get("unlocked_techniques")
-    if isinstance(unlocked, list):
-        all_techs.extend(unlocked)
-    overrides = math_cfg.get("trait_overrides") if isinstance(math_cfg.get("trait_overrides"), dict) else {}
-    for tech in all_techs:
-        row = overrides.get(tech) if isinstance(overrides, dict) else None
-        if not isinstance(row, dict):
-            continue
-        if row.get("max_health") is not None:
-            max_hp = int(row["max_health"])
-        if row.get("max_energy") is not None:
-            max_energy = int(row["max_energy"])
 
     merged = {
         "hp": max_hp,
@@ -87,6 +111,7 @@ def ensure_character_stats(
     for key in ("hp", "max_hp", "energy", "max_energy"):
         if merged.get(key) is None:
             merged[key] = defaults.get(key, merged.get("max_hp" if "hp" in key else "max_energy", 100))
+    _clamp_vitals(merged, max_hp, max_energy)
 
     st["stats"] = merged
     if bars:
