@@ -110,10 +110,21 @@ def _note_promise_relation(
         other_id = get_entity_id_by_name(other, world_id=wid)
         if not who_id or not other_id:
             return
-        if not open_:
-            delete_relation(who_id, "promised", other_id)
-            return
         sid = resolve_memory_event_id(context)
+        if not open_:
+            if sid:
+                delete_relation(
+                    who_id,
+                    "promised",
+                    other_id,
+                    session_id=sid,
+                    world_id=wid,
+                )
+            return
+        try:
+            source_turn = int(context.get("turn_count") or 0) or None
+        except (TypeError, ValueError):
+            source_turn = None
         set_relation(
             who_id,
             "promised",
@@ -124,14 +135,16 @@ def _note_promise_relation(
             source="social_stage",
             session_id=sid,
             visibility="acknowledged",
+            source_turn=source_turn,
         )
     except Exception:
         return
 
 
-def _face_name(context: Dict[str, Any]) -> str:
+def _present_npc_names(context: Dict[str, Any]) -> List[str]:
     from engine.context.runtime import is_session_player
 
+    names: List[str] = []
     for char in context.get("characters") or []:
         if not isinstance(char, dict):
             continue
@@ -141,8 +154,32 @@ def _face_name(context: Dict[str, Any]) -> str:
             continue
         name = str(char.get("name") or "").strip()
         if name:
-            return name
-    return "them"
+            names.append(name)
+    return names
+
+
+def _named_in_line(name: str, text: str) -> bool:
+    import re
+
+    token = re.escape(name.strip())
+    if not token:
+        return False
+    return re.search(rf"(?<!\w){token}(?!\w)", text, re.IGNORECASE) is not None
+
+
+def _face_name(context: Dict[str, Any], user_input: str = "") -> str:
+    """The NPC this line is talking to.
+
+    One present NPC is that person. Several present NPCs bind only when the
+    line names exactly one of them. Otherwise there is no addressee.
+    """
+    present = _present_npc_names(context)
+    if len(present) == 1:
+        return present[0]
+    named = [name for name in present if _named_in_line(name, user_input)]
+    if len(named) == 1:
+        return named[0]
+    return ""
 
 
 def player_line_offers_promise(user_input: str) -> Optional[str]:
@@ -178,9 +215,11 @@ def apply_social_take(
     if take in {"", "none"}:
         return None
     rows = session_commitments_list(context)
-    who = _face_name(context)
+    who = _face_name(context, user_input)
     other = _player_name(context)
     if take == "offer_promise":
+        if not who:
+            return None
         label = player_line_offers_promise(user_input) or "soon"
         cid = _slug(label)
         if any(r["id"] == cid and r["status"] not in {"broken", "kept"} for r in rows):

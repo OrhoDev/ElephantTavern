@@ -102,6 +102,46 @@ def test_pop_social_take_strips_from_chat():
     assert "Thursday" in cleaned
 
 
+def test_break_promise_clears_only_this_session(fresh_db):
+    from engine.memory.attributes import get_active_relations, set_relation
+    from engine.memory.identity import create_entity
+
+    ren = create_entity("Ren Carver", "character", world_id="test")
+    alex = create_entity("Alex", "character", world_id="test")
+    set_relation(
+        ren, "promised", alex,
+        strength=0.0, session_id=11, source="social_stage", valence="neutral",
+        memo="open promise: thursday",
+    )
+    set_relation(
+        ren, "promised", alex,
+        strength=0.0, session_id=22, source="social_stage", valence="neutral",
+        memo="open promise: thursday",
+    )
+    ctx = _talk_ctx(
+        memory_session_id=11,
+        state_manager=type("SM", (), {"world_name": "test"})(),
+        session_commitments=[{
+            "id": "thursday",
+            "who": "Ren Carver",
+            "with": "Alex",
+            "what": "thursday",
+            "status": "open",
+        }],
+    )
+    applied = apply_social_take(ctx, "break", user_input="I can't make Thursday.")
+    assert applied and applied["status"] == "broken"
+
+    def _promised(session_id):
+        return [
+            row for row in get_active_relations(session_id)
+            if str(row.get("predicate") or "") == "promised"
+        ]
+
+    assert _promised(22)
+    assert _promised(11) == []
+
+
 def test_keep_offer_and_regen_snapshot():
     ctx = _talk_ctx(turn_count=3)
     stage = build_social_stage(ctx, "See you Thursday.")
