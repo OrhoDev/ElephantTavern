@@ -51,6 +51,67 @@ def test_explicit_combat_off_clears_manual_lock():
     assert "_combat_manual" not in ctx
 
 
+def test_pre_analyst_empty_ops_keep_sticky_combat():
+    from engine.pipeline.turn_post_sync import sync_post_narration_combat
+
+    ctx = {
+        "combat_active": True,
+        "_dpr_mode": "combat",
+    }
+    diagnostics = {
+        "dpr": {
+            "mode": "combat",
+            "tier": "tier2",
+            "combat_active": True,
+            "npc_count": 2,
+            "is_combat_move": False,
+        }
+    }
+    write = sync_post_narration_combat(
+        ctx,
+        [],
+        user_input="How much does membership cost?",
+        narration="Ren shrugs and quotes a price.",
+        is_combat_move=False,
+        diagnostics=diagnostics,
+    )
+    assert write is None
+    assert ctx["combat_active"] is True
+    assert ctx.get("_dpr_mode") == "combat"
+    assert diagnostics["dpr"]["combat_active"] is True
+    assert diagnostics["dpr"]["mode"] == "combat"
+
+
+def test_post_narration_sync_with_peaceful_ops_updates_dpr():
+    from engine.pipeline.turn_post_sync import sync_post_narration_combat
+
+    ctx = {"combat_active": True, "_dpr_mode": "combat"}
+    diagnostics = {
+        "dpr": {
+            "mode": "combat",
+            "tier": "tier2",
+            "combat_active": True,
+            "npc_count": 1,
+            "is_combat_move": False,
+        }
+    }
+    write = sync_post_narration_combat(
+        ctx,
+        [{"type": "attribute", "attribute": "status.mood", "new_value": "calm", "committed": True}],
+        user_input="We talk.",
+        narration="They talk.",
+        is_combat_move=False,
+        diagnostics=diagnostics,
+    )
+    assert write is False
+    assert ctx["combat_active"] is False
+    assert ctx["_dpr_mode"] == "social"
+    assert diagnostics["dpr"]["combat_active"] is False
+    assert diagnostics["dpr"]["mode"] == "social"
+    assert diagnostics["dpr"]["tier"] == "tier3"
+    assert diagnostics["dpr"]["npc_count"] == 1
+
+
 def test_sync_combat_active_clears_on_social_banter():
     ctx = {
         "combat_active": True,

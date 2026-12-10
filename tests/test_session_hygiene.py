@@ -64,6 +64,83 @@ def test_reconcile_clears_stuck_combat_on_load():
     assert "_combat_technique_turn" not in ctx
 
 
+def test_reconcile_empty_extract_keeps_sticky_combat():
+    """Skipped or deferred extract: empty committed ops must not end combat."""
+    ctx = {
+        "combat_active": True,
+        "_dpr_mode": "combat",
+        "_combat_technique_turn": True,
+        "characters": [{"name": "Ren", "state": {}}],
+    }
+    diagnostics = {
+        "dpr": {
+            "mode": "combat",
+            "tier": "tier2",
+            "combat_active": True,
+            "npc_count": 1,
+        }
+    }
+    out = reconcile_simulation_hygiene(
+        ctx,
+        apply=True,
+        current_turn={
+            "user_input": "How much does that membership cost?",
+            "narration": "Ren rolls her eyes and names a monthly fee.",
+        },
+        applied_ops=[],
+        diagnostics=diagnostics,
+    )
+    assert ctx["combat_active"] is True
+    assert ctx.get("_dpr_mode") == "combat"
+    assert "cleared_combat_active" not in out["fixes_applied"]
+    assert "removed__combat_technique_turn" in out["fixes_applied"]
+    assert "_combat_technique_turn" not in ctx
+    assert diagnostics["dpr"]["combat_active"] is True
+    assert diagnostics["dpr"]["mode"] == "combat"
+    assert diagnostics["dpr"]["tier"] == "tier2"
+    assert diagnostics["dpr"]["npc_count"] == 1
+
+
+def test_reconcile_peaceful_extract_clears_combat_and_dpr():
+    ctx = {
+        "combat_active": True,
+        "_dpr_mode": "combat",
+        "characters": [{"name": "Ren", "state": {}}],
+    }
+    diagnostics = {
+        "dpr": {
+            "mode": "combat",
+            "tier": "tier2",
+            "combat_active": True,
+            "npc_count": 1,
+        }
+    }
+    out = reconcile_simulation_hygiene(
+        ctx,
+        apply=True,
+        current_turn={
+            "user_input": "We talk.",
+            "narration": "They talk.",
+        },
+        applied_ops=[
+            {
+                "type": "attribute",
+                "attribute": "status.mood",
+                "new_value": "calm",
+                "committed": True,
+            }
+        ],
+        diagnostics=diagnostics,
+    )
+    assert "cleared_combat_active" in out["fixes_applied"]
+    assert ctx["combat_active"] is False
+    assert ctx["_dpr_mode"] == "social"
+    assert diagnostics["dpr"]["combat_active"] is False
+    assert diagnostics["dpr"]["mode"] == "social"
+    assert diagnostics["dpr"]["tier"] == "tier3"
+    assert diagnostics["dpr"]["npc_count"] == 1
+
+
 def test_next_resolve_dpr_social_after_peaceful_sync():
     ctx = {
         "combat_active": False,

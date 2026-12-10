@@ -125,8 +125,20 @@ def reconcile_simulation_hygiene(
     turn_log: Optional[List[Any]] = None,
     current_turn: Optional[Dict[str, str]] = None,
     applied_ops: Optional[List[Dict[str, Any]]] = None,
+    diagnostics: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Apply safe fixes to live context (combat flag + ephemeral keys only)."""
+    """Apply safe fixes to live context (combat flag + ephemeral keys only).
+
+    An explicit ``applied_ops`` list is the committed extract from end-of-turn
+    post-sync. Empty means the analyst was skipped or deferred, so sticky
+    ``combat_active`` is held by ``sync_post_narration_combat`` until real ops
+    exist. A non-empty peaceful extract may still clear the flag. When that
+    write changes the flag and ``diagnostics`` is the pre-sync snapshot the
+    client receives, the same helper mirrors ``diagnostics["dpr"]``.
+
+    Omitting ``applied_ops`` is session load. No extract is in flight, so
+    peaceful last-turn text may still clear a stuck flag.
+    """
     report = scan_simulation_hygiene(
         context,
         turn_log=turn_log,
@@ -143,16 +155,28 @@ def reconcile_simulation_hygiene(
         current_turn=current_turn,
     )
     if context.get("combat_active") and (user_in or narr):
-        from engine.pipeline.dpr import sync_combat_active_after_analyst
-
         before = bool(context.get("combat_active"))
-        sync_combat_active_after_analyst(
-            context,
-            list(applied_ops or []),
-            user_input=user_in,
-            narration=narr,
-            is_combat_move=False,
-        )
+        if applied_ops is None:
+            from engine.pipeline.dpr import sync_combat_active_after_analyst
+
+            sync_combat_active_after_analyst(
+                context,
+                [],
+                user_input=user_in,
+                narration=narr,
+                is_combat_move=False,
+            )
+        else:
+            from engine.pipeline.turn_post_sync import sync_post_narration_combat
+
+            sync_post_narration_combat(
+                context,
+                applied_ops,
+                user_input=user_in,
+                narration=narr,
+                is_combat_move=False,
+                diagnostics=diagnostics,
+            )
         if before and not context.get("combat_active"):
             fixes.append("cleared_combat_active")
 
