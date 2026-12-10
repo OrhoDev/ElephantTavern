@@ -324,6 +324,16 @@ def delete_session_memory(session_id: str, context: Optional[dict] = None) -> No
         conn.execute("DELETE FROM checkpoints WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM session_memory_stats WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM agenda_session_state WHERE session_id = ?", (sid,))
+        # Overflow Keep/dismiss rows are not events. Leaving them lets a later
+        # branch apply a decision for a save that no longer exists.
+        conn.execute("DELETE FROM analyst_archive_items WHERE session_id = ?", (sid,))
+        conn.execute(
+            """
+            DELETE FROM analyst_archive_decisions
+            WHERE decided_on_session = ? OR source_session_id = ?
+            """,
+            (sid, sid),
+        )
 
 def clone_session_memory_upto(
     src_sid: str,

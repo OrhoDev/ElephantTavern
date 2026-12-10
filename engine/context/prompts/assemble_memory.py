@@ -104,12 +104,13 @@ def assemble_memory_recall(
     _mem_k_i = int(_mem_k) if _mem_k is not None else 5
 
     # A branch owns only its post-fork events; without lineage it would read as a
-    # session with no past. Unforked sessions skip the lineage query entirely.
+    # session with no past. The save row's parent is enough when the context
+    # lost fork_turn_number. Unforked saves get an empty scope.
     _mem_scope: list = []
-    if _mem_session and int(context.get("fork_turn_number") or 0) > 0:
-        from engine.memory.replay import episodic_lineage_scope
+    if _mem_session:
+        from engine.memory.replay import episodic_retrieval_scope
 
-        _mem_scope = episodic_lineage_scope(_mem_session, context)
+        _mem_scope = episodic_retrieval_scope(_mem_session, context)
 
     _mem_hits: list = []
     _mem_broaden_dbg: dict = {}

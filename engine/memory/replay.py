@@ -16,6 +16,11 @@ from engine.memory.policy import is_event_sourced_context
 
 logger = logging.getLogger(__name__)
 
+
+class MemoryTrimError(RuntimeError):
+    """Target state was produced, but forward durable rows could not be removed."""
+
+
 CHECKPOINT_SCHEMA_VERSION = 1
 ESE_OPS_FORMAT_VERSION = 1
 
@@ -63,6 +68,16 @@ def invalidate_session(session_event_id: int, *, after_turn: Optional[int] = Non
             _CACHE.pop(k, None)
 
 
+def invalidate_cached_from_turn(session_event_id: int, turn_number: int) -> None:
+    """Drop cached snapshots at ``turn_number`` and every later turn.
+
+    A purge or rewind that removes or replaces this turn's rows must not
+    serve a snapshot materialized before that write. Snapshots for earlier
+    turns were replayed only from rows this purge keeps.
+    """
+    invalidate_session(session_event_id, after_turn=int(turn_number) - 1)
+
+
 # Dense by default: ESE omits some mechanics (see docs/architecture/KNOWN_DEFECTS.md D2).
 DEFAULT_CHECKPOINT_INTERVAL = 1
 HIGH_LOAD_CHECKPOINT_INTERVAL = 20
@@ -95,6 +110,12 @@ CHECKPOINT_STATE_KEYS = (
     "session_items",
     "_offscreen_checked_turn",
     "carried_sheets",
+    # Director state a full turn snapshot already keeps.
+    "session_itinerary",
+    "session_locations",
+    "session_commitments",
+    "music_mood",
+    "session_staged_npcs",
 )
 
 
@@ -348,11 +369,18 @@ def maybe_write_checkpoint(context: Dict[str, Any]) -> bool:
 
 
 def clear_session_scoped_rows(session_event_id: int) -> None:
+    """Delete every attribute and relation row for one session.
+
+    Replay does not call this when a checkpoint is missing. Inspecting turn N,
+    or failing to replay it, must not wipe this session or any other session.
+    """
     from engine.memory_store import memory_transaction
 
     with memory_transaction() as conn:
         conn.execute("DELETE FROM attributes WHERE session_id = ?", (session_event_id,))
         conn.execute("DELETE FROM relations WHERE session_id = ?", (session_event_id,))
+    # Every turn's scoped rows were removed, so no cached snapshot is still valid.
+    invalidate_session(session_event_id)
 
 
 def _delete_event_side_tables(conn, doomed_ids: list[int]) -> None:
@@ -472,6 +500,45 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
         from engine.agenda_manager import purge_agenda_state_after_turn
 
         purge_agenda_state_after_turn(session_event_id, target_turn, conn=conn)
+    # Forward rows are gone, and the anchor snapshot may still hold state this
+    # rewind is about to replace. Earlier turns were not built from those rows.
+    invalidate_cached_from_turn(session_event_id, target_turn)
+
+
+def _relation_ids_at_turn(
+    conn,
+    session_event_id: int,
+    turn_number: int,
+    lo,
+    hi,
+    prev_cutoff,
+) -> List[int]:
+    """Relations written on ``turn_number``.
+
+    Event timestamps bound the created_at window when this turn has events.
+    ``source_turn`` still names the turn when the events table has no row, and
+    must not be inferred from other turns' clocks.
+    """
+    doomed: Set[int] = set()
+    if lo is not None and hi is not None:
+        rel_lo = (prev_cutoff + 1) if prev_cutoff is not None else lo
+        rows = conn.execute(
+            """
+            SELECT id FROM relations
+            WHERE session_id = ? AND created_at >= ? AND created_at <= ?
+            """,
+            (session_event_id, rel_lo, hi),
+        ).fetchall()
+        doomed.update(int(r["id"]) for r in rows)
+    stamped = conn.execute(
+        """
+        SELECT id FROM relations
+        WHERE session_id = ? AND source_turn = ?
+        """,
+        (session_event_id, int(turn_number)),
+    ).fetchall()
+    doomed.update(int(r["id"]) for r in stamped)
+    return sorted(doomed)
 
 
 def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> None:
@@ -534,23 +601,15 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
             (session_event_id, turn_number),
         )
 
-        if lo is not None and hi is not None:
-            rel_lo = (prev_cutoff + 1) if prev_cutoff is not None else lo
-            rel_rows = conn.execute(
-                """
-                SELECT id FROM relations
-                WHERE session_id = ? AND created_at >= ? AND created_at <= ?
-                """,
-                (session_event_id, rel_lo, hi),
-            ).fetchall()
-            doomed_rel_ids = [int(r["id"]) for r in rel_rows]
+        doomed_rel_ids = _relation_ids_at_turn(
+            conn, session_event_id, turn_number, lo, hi, prev_cutoff
+        )
+        if doomed_rel_ids:
             _restore_superseded_relations(conn, doomed_rel_ids)
+            placeholders = ",".join("?" * len(doomed_rel_ids))
             conn.execute(
-                """
-                DELETE FROM relations
-                WHERE session_id = ? AND created_at >= ? AND created_at <= ?
-                """,
-                (session_event_id, rel_lo, hi),
+                f"DELETE FROM relations WHERE id IN ({placeholders})",
+                doomed_rel_ids,
             )
         from engine.agenda_manager import purge_agenda_state_at_turn
 
@@ -558,6 +617,8 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
         from engine.memory.archive import purge_archive_at_turn
 
         purge_archive_at_turn(session_event_id, turn_number, conn=conn)
+    # This turn's rows were replaced, so the anchor snapshot is stale too.
+    invalidate_cached_from_turn(session_event_id, turn_number)
 
 
 def fetch_ese_events(
@@ -649,19 +710,27 @@ def replay_events(
             replay_mode=True,
         )
         applied_total += len(ops)
+    result: Dict[str, Any] = {"applied_ops": applied_total, "event_count": len(events)}
     if persist:
+        push_error: Optional[str] = None
         for char in context.get("characters") or []:
-            if isinstance(char, dict):
-                try:
-                    push_state_to_db(
-                        char,
-                        session_id=session_id,
-                        turn_number=turn_no,
-                        world_id=world_id_from_context(context),
-                    )
-                except Exception as ex:
-                    logger.debug("push_state_to_db after replay: %s", ex)
-    return {"applied_ops": applied_total, "event_count": len(events)}
+            if not isinstance(char, dict):
+                continue
+            try:
+                push_state_to_db(
+                    char,
+                    session_id=session_id,
+                    turn_number=turn_no,
+                    world_id=world_id_from_context(context),
+                )
+            except Exception as ex:
+                logger.warning("push_state_to_db after replay failed: %s", ex)
+                if push_error is None:
+                    push_error = str(ex)
+        if push_error is not None:
+            result["push_state_failed"] = True
+            result["push_state_error"] = push_error
+    return result
 
 
 def resolve_lineage_segments(
@@ -735,6 +804,48 @@ def episodic_lineage_scope(
     return out
 
 
+def _context_lineage_hint(context: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(context, dict):
+        return False
+    try:
+        fork = int(context.get("fork_turn_number") or context.get("branch_point_turn") or 0)
+    except (TypeError, ValueError):
+        fork = 0
+    if fork > 0:
+        return True
+    if str(context.get("parent_session_id") or "").strip():
+        return True
+    return bool(context.get("is_branch"))
+
+
+def episodic_retrieval_scope(
+    save_session_id: str,
+    context: Optional[Dict[str, Any]] = None,
+) -> List[Tuple[int, int, int]]:
+    """Lineage ranges episodic retrieval should search.
+
+    Mechanical replay already inherits pre-fork turns from
+    ``save_sessions.parent_session_id``. Retrieval has to use that same
+    lineage when the context still marks a branch, and when the context lost
+    ``fork_turn_number`` but the save row did not. An unforked save returns
+    an empty list so the caller keeps a single-session predicate.
+    """
+    sid = str(save_session_id or "").strip()
+    if not sid:
+        return []
+    if not _context_lineage_hint(context):
+        try:
+            from engine.session_store import resolve_session_lineage
+
+            rows = resolve_session_lineage(sid)
+        except Exception as exc:
+            logger.warning("Episodic lineage lookup failed for %s: %s", sid, exc)
+            return []
+        if not any(str(row.get("parent_session_id") or "").strip() for row in rows):
+            return []
+    return episodic_lineage_scope(sid, context)
+
+
 def replay_session_to_context(
     context: Dict[str, Any],
     target_turn: int,
@@ -765,8 +876,12 @@ def replay_session_to_context(
 
     if checkpoint_state is not None:
         load_checkpoint_into_context(checkpoint_state, context)
-    else:
-        clear_session_scoped_rows(session_event_id)
+    # No checkpoint: replay ese_ledger from the start of the lineage onto the
+    # context we were given. Do not delete attribute or relation rows. The
+    # session id resolved here can belong to a parent, and a missing
+    # checkpoint is not evidence that those rows are past the replay horizon.
+    # Forward rows are removed only by purge_session_memory_after_turn after
+    # a rewind's replay has succeeded.
 
     context["turn_count"] = int(target_turn)
     events = fetch_ese_events(segments, checkpoint_turn, target_turn)
@@ -829,16 +944,49 @@ def maybe_flatten_deep_lineage(save_session_id: str, *, depth_threshold: int = 1
         return False
 
 
+def _memory_lineage_id(context: Dict[str, Any], save_session_id: Optional[str]) -> str:
+    """File save id for lineage lookup, without replacing a memory id.
+
+    An existing ``memory_session_id`` stays so graph, export, and lineage
+    rows stored under it still match. The file id is copied onto the context
+    only when that key is absent. A stale ``memory_event_id`` is dropped so
+    the caller binds it to the id that remains. A session with neither id is
+    left blank here so ``ensure_memory_event_id`` can mint one.
+    """
+    from engine.memory_store import ensure_memory_event_id
+
+    file_sid = str(save_session_id or "").strip()
+    if file_sid and not str(context.get("memory_session_id") or "").strip():
+        context["memory_session_id"] = file_sid
+    kept = str(context.get("memory_session_id") or "").strip()
+    if kept:
+        expected = int(ensure_memory_event_id({"memory_session_id": kept}))
+        current = context.get("memory_event_id")
+        try:
+            current_n = int(current) if current is not None and str(current).strip() != "" else 0
+        except (TypeError, ValueError):
+            current_n = 0
+        if current_n != expected:
+            context.pop("memory_event_id", None)
+    return file_sid or kept
+
+
 def hydrate_event_sourced_session(
     context: Dict[str, Any],
     *,
     save_session_id: str,
     metadata: Optional[Dict[str, Any]] = None,
     target_turn: Optional[int] = None,
+    persist: bool = True,
 ) -> Dict[str, Any]:
     """
     Replay ese_ledger into ``context`` for event-sourced saves (checkpoint + short replay).
     Uses in-process LRU cache when the same (session, turn) was loaded recently.
+
+    Session load keeps ``persist=True`` so vitals are mirrored and the snapshot
+    can be cached. A caller that only needs to read turn N passes ``persist=False``
+    and this does not write vitals, bump the load counter, cache the snapshot,
+    or flatten lineage.
     """
     from engine.memory.policy import is_event_sourced_session
     from engine.memory_store import ensure_memory_event_id
@@ -846,9 +994,7 @@ def hydrate_event_sourced_session(
     if not is_event_sourced_session(context, metadata):
         return {"skipped": True, "reason": "not_event_sourced"}
 
-    sid = str(save_session_id or context.get("memory_session_id") or "").strip()
-    if sid:
-        context["memory_session_id"] = sid
+    sid = _memory_lineage_id(context, save_session_id)
     turn_no = int(target_turn if target_turn is not None else context.get("turn_count") or 0)
     session_event_id = ensure_memory_event_id(context)
 
@@ -858,16 +1004,25 @@ def hydrate_event_sourced_session(
         context["turn_count"] = turn_no
         return {"cache_hit": True, "turn": turn_no, "session_event_id": session_event_id}
 
-    record_session_load(session_event_id)
+    if persist:
+        record_session_load(session_event_id)
     out = replay_session_to_context(
         context,
         turn_no,
         save_session_id=sid or None,
-        persist=True,
+        persist=persist,
     )
-    set_cached_state(session_event_id, turn_no, materialize_checkpoint_state(context))
+    if persist and out.get("push_state_failed"):
+        logger.warning(
+            "event-sourced hydrate left vitals unmirrored session=%s turn=%s: %s",
+            session_event_id,
+            turn_no,
+            out.get("push_state_error") or "push_state_to_db failed",
+        )
+    elif persist and not out.get("skipped"):
+        set_cached_state(session_event_id, turn_no, materialize_checkpoint_state(context))
     try:
-        if sid:
+        if persist and sid and not out.get("push_state_failed"):
             maybe_flatten_deep_lineage(sid)
     except Exception as ex:
         logger.debug("lineage flatten skipped: %s", ex)
@@ -883,24 +1038,42 @@ def apply_event_sourced_rewind(
     save_session_id: str,
     target_turn: int,
 ) -> Dict[str, Any]:
-    """Purge forward memory rows and replay simulation state to ``target_turn``."""
+    """Replay simulation state to ``target_turn``, then drop durable rows after it.
+
+    Purge runs only after hydrate has produced the target state. A failed
+    replay leaves forward rows in place. A failed purge raises
+    ``MemoryTrimError`` and does not claim the rewind deleted nothing.
+    """
     from engine.memory.policy import is_event_sourced_context
     from engine.memory_store import ensure_memory_event_id
 
     if not is_event_sourced_context(context):
         return {"skipped": True, "reason": "not_event_sourced"}
-    sid = str(save_session_id or context.get("memory_session_id") or "").strip()
-    if sid:
-        context["memory_session_id"] = sid
+    sid = _memory_lineage_id(context, save_session_id)
     session_event_id = ensure_memory_event_id(context)
     target_turn = int(target_turn)
-    purge_session_memory_after_turn(session_event_id, target_turn)
-    invalidate_session(session_event_id, after_turn=target_turn)
-    return hydrate_event_sourced_session(
+    # The anchor cache can still describe this turn from before the rewind.
+    # Drop that snapshot only. Forward SQLite rows stay until replay has
+    # produced the target state, so a failed replay cannot leave the database
+    # truncated while the live session still shows the old turn.
+    invalidate_cached_from_turn(session_event_id, target_turn)
+    out = hydrate_event_sourced_session(
         context,
         save_session_id=sid,
         target_turn=target_turn,
+        persist=True,
     )
+    if out.get("skipped"):
+        return out
+    if out.get("push_state_failed"):
+        raise RuntimeError(
+            out.get("push_state_error") or "push_state_to_db failed during rewind"
+        )
+    try:
+        purge_session_memory_after_turn(session_event_id, target_turn)
+    except Exception as ex:
+        raise MemoryTrimError("Memory could not be trimmed.") from ex
+    return out
 
 
 def seed_event_sourced_session(context: Dict[str, Any], *, turn_number: int = 0) -> Optional[int]:

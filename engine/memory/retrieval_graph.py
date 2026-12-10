@@ -78,10 +78,20 @@ def query_relations_graph(
         conn.close()
 
 
+def _relation_session_sql(alias: str, session_id: int | None) -> tuple[str, list]:
+    if session_id is None:
+        return "", []
+    return (
+        f" AND ({alias}.session_id IS NULL OR {alias}.session_id = ?)",
+        [int(session_id)],
+    )
+
+
 def query_relations_recursive(
     start_entity: str,
     limit_depth: int = 3,
     max_rows: int = 8,
+    session_id: int | None = None,
 ) -> list[dict]:
     """
     N-hop relation traversal via WITH RECURSIVE.
@@ -93,10 +103,11 @@ def query_relations_recursive(
     depth = max(1, min(int(limit_depth or 3), 5))
     cap = max(1, int(max_rows or 8))
 
+    scope_sql, scope_params = _relation_session_sql("r", session_id)
     conn = get_db_connection()
     try:
         rows = conn.execute(
-            """
+            f"""
             WITH RECURSIVE chain AS (
                 SELECT
                     s.name AS start_name,
@@ -113,6 +124,7 @@ def query_relations_recursive(
                 WHERE s.name = ?
                   AND r.superseded_by IS NULL
                   AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
+                  {scope_sql}
 
                 UNION ALL
                 
@@ -131,6 +143,7 @@ def query_relations_recursive(
                 WHERE o.name = ?
                   AND r.superseded_by IS NULL
                   AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
+                  {scope_sql}
 
                 UNION ALL
 
@@ -150,6 +163,7 @@ def query_relations_recursive(
                 JOIN entities mid ON mid.name = c.end_name
                 JOIN relations r ON r.subject_id = mid.id AND r.superseded_by IS NULL
                   AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
+                  {scope_sql}
                 JOIN entities o ON r.object_id = o.id
                 WHERE c.depth < ?
                   AND instr(c.visited, '|' || o.name || '|') = 0
@@ -172,6 +186,7 @@ def query_relations_recursive(
                 JOIN entities mid ON mid.name = c.end_name
                 JOIN relations r ON r.object_id = mid.id AND r.superseded_by IS NULL
                   AND NOT (r.predicate = 'holds' AND COALESCE(r.strength, 0) <= 0)
+                  {scope_sql}
                 JOIN entities s ON r.subject_id = s.id
                 WHERE c.depth < ?
                   AND instr(c.visited, '|' || s.name || '|') = 0
@@ -181,7 +196,17 @@ def query_relations_recursive(
             ORDER BY compounded_strength DESC, depth ASC
             LIMIT ?
             """,
-            (start, start, depth, depth, cap),
+            (
+                start,
+                *scope_params,
+                start,
+                *scope_params,
+                *scope_params,
+                depth,
+                *scope_params,
+                depth,
+                cap,
+            ),
         ).fetchall()
         return [dict(r) for r in rows]
     except Exception as e:

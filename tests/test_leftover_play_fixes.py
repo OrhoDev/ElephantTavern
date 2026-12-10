@@ -27,7 +27,7 @@ def mem(tmp_path, monkeypatch):
     ensure_schema()
 
 
-def test_snapshot_rewind_drops_later_events_and_reopens_agenda(mem, monkeypatch):
+def test_snapshot_rewind_without_a_slot_keeps_later_rows(mem, monkeypatch):
     from api.routers.session_timeline import _timeline_apply_to_active
     from api.state import GAME_SESSION
 
@@ -66,7 +66,13 @@ def test_snapshot_rewind_drops_later_events_and_reopens_agenda(mem, monkeypatch)
         lambda *_a, **_k: None,
     )
     try:
-        _timeline_apply_to_active(5)
+        with pytest.raises(HTTPException) as exc:
+            _timeline_apply_to_active(5)
+        assert exc.value.status_code == 400
+        assert "no saved snapshot" in str(exc.value.detail)
+        assert GAME_SESSION["context"] is ctx
+        assert int(GAME_SESSION["context"]["turn_count"]) == 8
+        assert len(GAME_SESSION["turn_log"]) == 8
     finally:
         GAME_SESSION.clear()
 
@@ -75,12 +81,12 @@ def test_snapshot_rewind_drops_later_events_and_reopens_agenda(mem, monkeypatch)
         row = conn.execute("SELECT id FROM events WHERE id = ?", (later,)).fetchone()
     finally:
         conn.close()
-    assert row is None
+    assert row is not None
     statuses = {
         str(a.get("agenda_key")): a.get("status")
         for a in get_session_agendas(sid, "rewind_world", include_done=True, prompt_visible_only=False)
     }
-    assert statuses.get("win_duel") == "active"
+    assert statuses.get("win_duel") == "done"
 
 
 def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch):
@@ -174,12 +180,12 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
     assert "Jordan Reed" in names
 
 
-def test_snapshot_rewind_does_not_persist_when_purge_fails(mem, monkeypatch):
+def test_snapshot_rewind_without_a_slot_does_not_persist(mem, monkeypatch):
     from api.routers.session_timeline import _timeline_apply_to_active
     from api.state import GAME_SESSION
 
     def _boom(*_a, **_k):
-        raise RuntimeError("disk")
+        raise AssertionError("rewind without a slot must not trim memory")
 
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_after_turn", _boom)
     ctx = {
@@ -203,11 +209,252 @@ def test_snapshot_rewind_does_not_persist_when_purge_fails(mem, monkeypatch):
     try:
         with pytest.raises(HTTPException) as exc:
             _timeline_apply_to_active(1)
-        assert exc.value.status_code == 500
+        assert exc.value.status_code == 400
+        assert "no saved snapshot" in str(exc.value.detail)
         assert persisted["n"] == 0
         assert GAME_SESSION["context"]["turn_count"] == 3
     finally:
         GAME_SESSION.clear()
+
+
+def _event_exists(event_id) -> bool:
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT id FROM events WHERE id = ?", (int(event_id),)).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def _session_events(session_id):
+    conn = _connect()
+    try:
+        return [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT id, turn_number, type, content
+                FROM events WHERE session_id = ? ORDER BY id
+                """,
+                (int(session_id),),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def _rewind_turns(last, *, snapshot_at=None, slot=None):
+    turns = []
+    for n in range(1, last + 1):
+        row = {
+            "turn": n,
+            "user_input": "go",
+            "panels": [{"type": "narration", "text": f"beat {n}"}],
+        }
+        if snapshot_at is not None and n == snapshot_at and isinstance(slot, dict):
+            row["active_draft_index"] = 0
+            row["drafts"] = [{
+                "diagnostics": {
+                    "analyst_pipeline": {
+                        "status": "success",
+                        "ese_ledger": {"applied_ops": [{"type": "milestone", "content": "kept"}]},
+                    }
+                }
+            }]
+            row["_runtime"] = {
+                "turn": n,
+                "user_input": "go",
+                "pre_context": dict(slot),
+                "draft_contexts": [slot],
+            }
+        turns.append(row)
+    return turns
+
+
+def test_failed_ledger_rewind_keeps_forward_rows(mem, monkeypatch):
+    """Ledger replace fails before the forward purge. Those rows stay, and the save is unchanged."""
+    from api.routers.session_timeline import _timeline_apply_to_active
+    from api.state import GAME_SESSION
+    from engine.memory_store import ensure_memory_event_id
+
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "rewind-ledger-fail",
+        "memory_mode": "event_sourced",
+        "turn_count": 20,
+        "characters": [{"name": "Hero"}],
+        "history": [],
+        "event_log": [],
+        "scene": "Later",
+        "chrono": {},
+        "global_inventory": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    sid = int(ensure_memory_event_id(ctx))
+    forward = log_event(sid, 20, "turn", "still in the future")
+    slot = dict(ctx)
+    slot["turn_count"] = 12
+    slot["scene"] = "Earlier"
+
+    monkeypatch.setattr(
+        "api.routers.session_timeline.replace_turn_analyst_ledger",
+        lambda **_kwargs: False,
+    )
+    persisted = {"n": 0}
+    monkeypatch.setattr("engine.session_store.persist_session", lambda _pkg: persisted.__setitem__("n", persisted["n"] + 1))
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "rewind-ledger-fail"
+    GAME_SESSION["turn_log"] = _rewind_turns(20, snapshot_at=12, slot=slot)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            _timeline_apply_to_active(12)
+        detail = str(exc.value.detail)
+        assert exc.value.status_code == 500
+        assert _event_exists(forward)
+        assert "not changed" in detail
+        assert persisted["n"] == 0
+        assert GAME_SESSION["context"]["turn_count"] == 20
+    finally:
+        GAME_SESSION.clear()
+
+
+def test_failed_event_sourced_replay_keeps_forward_rows(mem, monkeypatch):
+    from api.routers.session_timeline import _timeline_apply_to_active
+    from api.state import GAME_SESSION
+    from engine.memory_store import ensure_memory_event_id
+
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "rewind-replay-fail",
+        "memory_mode": "event_sourced",
+        "turn_count": 20,
+        "characters": [{"name": "Hero"}],
+        "history": [],
+        "event_log": [],
+        "scene": "Later",
+        "chrono": {},
+        "global_inventory": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    sid = int(ensure_memory_event_id(ctx))
+    forward = log_event(sid, 20, "turn", "still in the future")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("replay broke")
+
+    monkeypatch.setattr("engine.memory.replay.replay_events", _boom)
+    persisted = {"n": 0}
+    monkeypatch.setattr("engine.session_store.persist_session", lambda _pkg: persisted.__setitem__("n", persisted["n"] + 1))
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "rewind-replay-fail"
+    GAME_SESSION["turn_log"] = _rewind_turns(20)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            _timeline_apply_to_active(12)
+        detail = str(exc.value.detail)
+        assert exc.value.status_code == 500
+        assert _event_exists(forward)
+        assert "not changed" in detail
+        assert "trimmed" not in detail.lower()
+        assert persisted["n"] == 0
+        assert GAME_SESSION["context"]["turn_count"] == 20
+    finally:
+        GAME_SESSION.clear()
+
+
+def test_trim_failure_after_replay_does_not_claim_the_save_was_unchanged(mem, monkeypatch):
+    from api.routers.session_timeline import _timeline_apply_to_active
+    from api.state import GAME_SESSION
+    from engine.memory.replay import write_checkpoint
+    from engine.memory_store import ensure_memory_event_id
+
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "rewind-trim-fail",
+        "memory_mode": "event_sourced",
+        "turn_count": 12,
+        "characters": [{"name": "Hero"}],
+        "history": [],
+        "event_log": [],
+        "scene": "Earlier",
+        "chrono": {},
+        "global_inventory": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    sid = int(ensure_memory_event_id(ctx))
+    write_checkpoint(ctx, turn_number=12)
+    forward = log_event(sid, 20, "turn", "still in the future")
+    ctx["turn_count"] = 20
+    ctx["scene"] = "Later"
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("archive trim failed")
+
+    monkeypatch.setattr("engine.memory.archive.purge_archive_after_turn", _boom)
+    persisted = {"n": 0}
+    monkeypatch.setattr("engine.session_store.persist_session", lambda _pkg: persisted.__setitem__("n", persisted["n"] + 1))
+    GAME_SESSION.clear()
+    GAME_SESSION["context"] = ctx
+    GAME_SESSION["session_id"] = "rewind-trim-fail"
+    GAME_SESSION["turn_log"] = _rewind_turns(20)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            _timeline_apply_to_active(12)
+        detail = str(exc.value.detail)
+        assert exc.value.status_code == 500
+        assert detail == "Memory could not be trimmed."
+        assert "not changed" not in detail
+        assert _event_exists(forward)
+        assert persisted["n"] == 0
+        assert GAME_SESSION["context"]["turn_count"] == 20
+    finally:
+        GAME_SESSION.clear()
+
+
+def test_failed_anchor_replace_keeps_previous_rows(mem, monkeypatch):
+    """The replacement write and the anchor delete commit together.
+
+    When the write fails after the delete has run, the transaction rolls back
+    and the previous anchor rows are still there.
+    """
+    from api.play_runtime import replace_turn_analyst_ledger
+    from engine.memory_store import ensure_memory_event_id
+
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "anchor-replace",
+        "turn_count": 4,
+        "characters": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    sid = int(ensure_memory_event_id(ctx))
+    monkeypatch.setattr("engine.memory.retrieval._embed_and_store_event", lambda *_a, **_k: None)
+    assert replace_turn_analyst_ledger(
+        live_ctx=ctx,
+        ese_ledger={"applied_ops": [{"type": "milestone", "content": "kept oath"}]},
+        turn_no=4,
+    ) is True
+    before = [(row["id"], row["type"], row["content"]) for row in _session_events(sid)]
+    assert any(content == "kept oath" for _event_id, _event_type, content in before)
+
+    real = log_event
+
+    def _log(*args, **kwargs):
+        if kwargs.get("event_type") == "ese_ledger":
+            raise RuntimeError("ledger write failed")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("engine.ese_apply.log_event", _log)
+    assert replace_turn_analyst_ledger(
+        live_ctx=ctx,
+        ese_ledger={"applied_ops": [{"type": "milestone", "content": "lost oath"}]},
+        turn_no=4,
+    ) is False
+    after = [(row["id"], row["type"], row["content"]) for row in _session_events(sid)]
+    assert after == before
+    assert not any(content == "lost oath" for _event_id, _event_type, content in after)
 
 
 def test_milestone_embed_starts_only_after_commit(mem, monkeypatch):
@@ -265,6 +512,89 @@ def test_milestone_embed_skipped_when_transaction_rolls_back(mem, monkeypatch):
     finally:
         conn.close()
     assert left is None
+
+
+def test_replay_mode_does_not_duplicate_milestone_events(mem, monkeypatch):
+    """Replaying the same milestone op does not insert a second event or search row.
+
+    A normal persist still logs the event once. A later persist of that same op
+    does not log it again. Replay still completes an agenda without writing that
+    completion's milestone again.
+    """
+    monkeypatch.setattr("engine.memory.retrieval._embed_and_store_event", lambda *_a, **_k: None)
+    from engine.memory_store import ensure_memory_event_id
+
+    sid = int(ensure_memory_event_id({"memory_session_id": "replay-milestone", "world": "rewind_world"}))
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "replay-milestone",
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+        "characters": [],
+    }
+    ledger = {
+        "applied_ops": [
+            {"type": "milestone", "content": "The bell rang."},
+            {"type": "spawn_entity", "spawned_name": "Scout", "entity_id": "scout"},
+            {"type": "despawn_entity", "despawned_name": "Scout", "entity_id": "scout"},
+        ]
+    }
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3)
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3, replay_mode=True)
+
+    def _typed(event_type, content=None):
+        return [
+            row
+            for row in _session_events(sid)
+            if row["type"] == event_type and (content is None or row["content"] == content)
+        ]
+
+    bell = _typed("milestone", "The bell rang.")
+    assert len(bell) == 1
+    assert len(_typed("spawn_entity")) == 1
+    assert len(_typed("despawn_entity")) == 1
+    conn = _connect()
+    try:
+        search_rows = conn.execute(
+            "SELECT COUNT(*) AS n FROM events_fts WHERE rowid = ?",
+            (int(bell[0]["id"]),),
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+    assert search_rows == 1
+
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3)
+    assert len(_typed("milestone", "The bell rang.")) == 1
+    assert len(_typed("spawn_entity")) == 1
+    assert len(_typed("despawn_entity")) == 1
+
+    eid = create_entity("Hero", "character", world_id="rewind_world")
+    seed_entity_agendas(eid, [{"goal": "Ring the bell", "agenda_key": "ring_bell"}])
+    hydrate_session_agendas(sid, "rewind_world")
+    persist_applied_ese_ops(
+        {
+            "applied_ops": [
+                {
+                    "type": "complete_agenda",
+                    "entity": "Hero",
+                    "agenda_key": "ring_bell",
+                    "_entity_id": eid,
+                    "_milestone_content": "Hero rang the bell.",
+                }
+            ]
+        },
+        ctx,
+        session_id=sid,
+        turn_number=4,
+        replay_mode=True,
+    )
+    statuses = {
+        str(row.get("agenda_key")): row.get("status")
+        for row in get_session_agendas(
+            sid, "rewind_world", include_done=True, prompt_visible_only=False
+        )
+    }
+    assert statuses.get("ring_bell") == "done"
+    assert _typed("milestone", "Hero rang the bell.") == []
 
 
 def test_stream_interrupted_is_a_failed_turn_not_saved_prose():

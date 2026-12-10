@@ -304,11 +304,17 @@ def _append_graph_hits(
     *,
     active_entity_names: list[str] | None,
     total_limit: int,
+    session_id: int | None = None,
 ) -> list[dict]:
     if not active_entity_names or len(results) >= total_limit:
         return results
     for entity_name in active_entity_names[:2]:
-        chains = query_relations_recursive(entity_name, limit_depth=3, max_rows=4)
+        chains = query_relations_recursive(
+            entity_name,
+            limit_depth=3,
+            max_rows=4,
+            session_id=session_id,
+        )
         for r in chains:
             pseudo_id = (
                 f"graph_{r.get('start_name')}_{r.get('end_name')}_"
@@ -425,6 +431,7 @@ def _retrieve_memory_context_legacy_fill(
             seen_ids,
             active_entity_names=active_entity_names,
             total_limit=total_limit,
+            session_id=session_id,
         )
     _record_lane_debug(
         out_debug,
@@ -566,6 +573,7 @@ def retrieve_memory_context(
             seen_ids,
             active_entity_names=active_entity_names,
             total_limit=total_limit,
+            session_id=session_id,
         )
     results = exclude_turn_numbers(results, exclude_turn_nos)
     return results[:total_limit]

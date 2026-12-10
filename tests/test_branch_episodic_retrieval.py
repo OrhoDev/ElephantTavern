@@ -10,7 +10,7 @@ from datetime import datetime
 import pytest
 
 from engine.memory.policy import enable_event_sourced_mode
-from engine.memory.replay import episodic_lineage_scope
+from engine.memory.replay import episodic_lineage_scope, episodic_retrieval_scope
 from engine.memory.retrieval import (
     normalize_session_scope,
     scene_public_turn_numbers,
@@ -98,6 +98,26 @@ def test_branch_scope_reads_inherited_turns_and_stops_at_the_fork(forked_world):
     assert "smashed" in contents[3]
     # The parent kept playing past the fork; that future is not this branch's past.
     assert all("sold" not in c for c in contents.values())
+
+
+def test_retrieval_scope_follows_the_save_when_context_lost_the_fork(forked_world):
+    """Replay inherits pre-fork turns from save_sessions even if the context forgot the fork."""
+    ctx = dict(forked_world["branch_ctx"])
+    assert int(ctx.get("fork_turn_number") or 0) == 0
+    assert not ctx.get("parent_session_id")
+
+    scope = episodic_retrieval_scope("branch", ctx)
+    hits = search_events_bm25(
+        "obsidian lantern",
+        forked_world["branch_eid"],
+        limit=10,
+        session_scope=scope,
+    )
+    contents = {h["turn_number"]: h["content"] for h in hits}
+    assert sorted(contents) == [1, 2, 3]
+    assert "smashed" in contents[3]
+    assert all("sold" not in c for c in contents.values())
+    assert episodic_retrieval_scope("parent", forked_world["parent_ctx"]) == []
 
 
 def test_unforked_session_scope_is_a_single_unbounded_segment(forked_world):

@@ -9,20 +9,26 @@ import pytest
 from engine.memory.policy import enable_event_sourced_mode
 from engine.memory.replay import (
     CHECKPOINT_SCHEMA_VERSION,
+    CHECKPOINT_STATE_KEYS,
+    MemoryTrimError,
+    apply_event_sourced_rewind,
     fetch_ese_events,
     find_checkpoint,
+    get_cached_state,
     hydrate_event_sourced_session,
-    hydrate_event_sourced_session,
+    load_checkpoint_into_context,
+    materialize_checkpoint_state,
     maybe_write_checkpoint,
     purge_session_memory_after_turn,
     purge_session_memory_at_turn,
     replay_session_to_context,
     resolve_lineage_segments,
     seed_event_sourced_session,
+    set_cached_state,
     write_checkpoint,
     LineageSegment,
 )
-from engine.memory_store import ensure_schema, log_event, normalize_memory_event_id
+from engine.memory_store import create_entity, ensure_schema, log_event, normalize_memory_event_id
 
 
 @pytest.fixture()
@@ -345,3 +351,496 @@ def test_purge_at_turn_clears_relation_supersede_fk(mem_db):
     assert row is not None
     assert row[0] is None
     conn.close()
+
+
+def test_purge_at_turn_drops_relations_when_the_turn_has_no_events(mem_db):
+    ctx = _ctx("rel-no-event", turn=5)
+    sid = normalize_memory_event_id("rel-no-event", ctx)
+    other = normalize_memory_event_id("rel-other-sess")
+    conn = sqlite3.connect(str(mem_db))
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('A', 'character', 'test')")
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('B', 'character', 'test')")
+    a_id = conn.execute("SELECT id FROM entities WHERE name = 'A'").fetchone()[0]
+    b_id = conn.execute("SELECT id FROM entities WHERE name = 'B'").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn
+        ) VALUES (?, 'trusts', ?, 0.4, 'neutral', 'analyst', ?, 10, 4)
+        """,
+        (a_id, b_id, sid),
+    )
+    turn4 = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn
+        ) VALUES (?, 'trusts', ?, 0.9, 'positive', 'analyst', ?, 50, 5)
+        """,
+        (a_id, b_id, sid),
+    )
+    turn5 = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn
+        ) VALUES (?, 'trusts', ?, 0.2, 'neutral', 'analyst', ?, 50, 5)
+        """,
+        (a_id, b_id, other),
+    )
+    other_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_at_turn(sid, 5)
+
+    conn = sqlite3.connect(str(mem_db))
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (turn5,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (turn4,)).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (other_id,)).fetchone()[0] == 1
+    conn.close()
+
+
+def test_hydrate_after_purge_does_not_restore_the_pre_purge_snapshot(mem_db):
+    ctx = _ctx("cache-anchor", turn=0)
+    ctx["scene"] = "origin"
+    ctx["characters"][0]["state"]["stats"]["hp"] = 100
+    seed_event_sourced_session(ctx, turn_number=0)
+    ctx["turn_count"] = 5
+    ctx["scene"] = "from-sqlite"
+    ctx["characters"][0]["state"]["stats"]["hp"] = 40
+    write_checkpoint(ctx, turn_number=5)
+    sid = normalize_memory_event_id("cache-anchor", ctx)
+    set_cached_state(
+        sid,
+        3,
+        {
+            "scene": "kept-three",
+            "turn_count": 3,
+            "schema_version": CHECKPOINT_SCHEMA_VERSION,
+        },
+    )
+
+    loaded = _ctx("cache-anchor", turn=5)
+    first = hydrate_event_sourced_session(loaded, save_session_id="cache-anchor", target_turn=5)
+    assert first.get("cache_hit") is False
+    assert loaded["scene"] == "from-sqlite"
+    assert loaded["characters"][0]["state"]["stats"]["hp"] == 40
+
+    purge_session_memory_at_turn(sid, 5)
+    assert get_cached_state(sid, 5) is None
+    assert get_cached_state(sid, 3)["scene"] == "kept-three"
+
+    again = _ctx("cache-anchor", turn=5)
+    again["scene"] = "untouched"
+    again["characters"][0]["state"]["stats"]["hp"] = 1
+    second = hydrate_event_sourced_session(again, save_session_id="cache-anchor", target_turn=5)
+    assert second.get("cache_hit") is not True
+    assert again["scene"] == "origin"
+    hero = next(c for c in again["characters"] if c["name"] == "Hero")
+    assert hero["state"]["stats"]["hp"] == 100
+
+
+def test_rewind_hydrate_does_not_return_the_cached_anchor(mem_db):
+    ctx = _ctx("cache-rewind", turn=5)
+    ctx["scene"] = "from-sqlite"
+    ctx["characters"][0]["state"]["stats"]["hp"] = 40
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=5)
+    sid = normalize_memory_event_id("cache-rewind", ctx)
+    set_cached_state(
+        sid,
+        5,
+        {
+            "scene": "from-cache",
+            "characters": [
+                {"name": "Hero", "character_id": "hero", "state": {"stats": {"hp": 1}}}
+            ],
+            "turn_count": 5,
+            "schema_version": CHECKPOINT_SCHEMA_VERSION,
+        },
+    )
+    set_cached_state(
+        sid,
+        3,
+        {"scene": "kept-three", "turn_count": 3, "schema_version": CHECKPOINT_SCHEMA_VERSION},
+    )
+
+    fresh = _ctx("cache-rewind", turn=5)
+    out = apply_event_sourced_rewind(fresh, save_session_id="cache-rewind", target_turn=5)
+    assert out.get("cache_hit") is not True
+    assert fresh["scene"] == "from-sqlite"
+    hero = next(c for c in fresh["characters"] if c["name"] == "Hero")
+    assert hero["state"]["stats"]["hp"] == 40
+    assert get_cached_state(sid, 3)["scene"] == "kept-three"
+
+
+def test_hydrate_does_not_cache_when_vitals_push_fails(mem_db, monkeypatch):
+    ctx = _ctx("push-fail", turn=2)
+    ctx["scene"] = "yard"
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=2)
+    sid = normalize_memory_event_id("push-fail", ctx)
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("mirror down")
+
+    monkeypatch.setattr("engine.memory_store.push_state_to_db", _boom)
+    fresh = _ctx("push-fail", turn=2)
+    out = hydrate_event_sourced_session(fresh, save_session_id="push-fail", target_turn=2)
+    assert out.get("push_state_failed") is True
+    assert out.get("cache_hit") is False
+    assert "mirror down" in str(out.get("push_state_error") or "")
+    assert get_cached_state(sid, 2) is None
+
+
+def _plant_attribute(db_path, *, entity_id, session_id, turn, key, value="kept"):
+    conn = sqlite3.connect(str(db_path))
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO attributes (
+                entity_id, key, value, value_type, confidence, source,
+                session_id, turn_number, created_at
+            ) VALUES (?, ?, ?, 'str', 1.0, 'analyst', ?, ?, 1)
+            """,
+            (int(entity_id), key, value, int(session_id), int(turn)),
+        )
+        conn.commit()
+        return int(cur.lastrowid)
+    finally:
+        conn.close()
+
+
+def _row_exists(db_path, table, row_id) -> bool:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        row = conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (int(row_id),)).fetchone()
+        return row is not None
+    finally:
+        conn.close()
+
+
+def test_replay_without_checkpoint_does_not_delete_attribute_rows(mem_db):
+    """A missing checkpoint replays from events. It does not wipe attributes."""
+    ctx = _ctx("replay-nocheck", turn=4)
+    sid = normalize_memory_event_id("replay-nocheck", ctx)
+    other = normalize_memory_event_id("other-sess", _ctx("other-sess", turn=4))
+    eid = create_entity("Hero", "character", world_id="test")
+    own_early = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=2, key="status.early")
+    own_late = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=6, key="status.late")
+    other_late = _plant_attribute(
+        mem_db, entity_id=eid, session_id=other, turn=6, key="status.other"
+    )
+    assert find_checkpoint(sid, 4) is None
+
+    inspected = _ctx("replay-nocheck", turn=4)
+    read = replay_session_to_context(inspected, 4, save_session_id="replay-nocheck", persist=False)
+    assert read["checkpoint_turn"] == 0
+    assert _row_exists(mem_db, "attributes", own_early)
+    assert _row_exists(mem_db, "attributes", own_late)
+    assert _row_exists(mem_db, "attributes", other_late)
+
+    persisted = _ctx("replay-nocheck", turn=4)
+    replay_session_to_context(persisted, 4, save_session_id="replay-nocheck", persist=True)
+    assert _row_exists(mem_db, "attributes", own_early)
+    assert _row_exists(mem_db, "attributes", own_late)
+    assert _row_exists(mem_db, "attributes", other_late)
+
+
+def test_hydrate_read_does_not_persist_or_wipe_attributes(mem_db, monkeypatch):
+    pushes = []
+    monkeypatch.setattr(
+        "engine.memory_store.push_state_to_db",
+        lambda *args, **kwargs: pushes.append(args),
+    )
+    ctx = _ctx("hydrate-read", turn=4)
+    sid = normalize_memory_event_id("hydrate-read", ctx)
+    eid = create_entity("Hero", "character", world_id="test")
+    attr_id = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=4, key="status.mood")
+    fresh = _ctx("hydrate-read", turn=4)
+    out = hydrate_event_sourced_session(
+        fresh,
+        save_session_id="hydrate-read",
+        target_turn=4,
+        persist=False,
+    )
+    assert out.get("skipped") is not True
+    assert pushes == []
+    assert get_cached_state(sid, 4) is None
+    assert _row_exists(mem_db, "attributes", attr_id)
+    conn = sqlite3.connect(str(mem_db))
+    try:
+        loads = conn.execute(
+            "SELECT load_count FROM session_memory_stats WHERE session_id = ?",
+            (sid,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert loads is None or int(loads[0] or 0) == 0
+
+
+def test_rewind_without_checkpoint_trims_only_rows_after_the_horizon(mem_db):
+    ctx = _ctx("horizon", turn=8)
+    sid = normalize_memory_event_id("horizon", ctx)
+    other = normalize_memory_event_id("horizon-other", _ctx("horizon-other", turn=8))
+    eid = create_entity("Hero", "character", world_id="test")
+    kept = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=3, key="status.kept")
+    anchor = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=4, key="status.anchor")
+    later = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=8, key="status.later")
+    foreign = _plant_attribute(
+        mem_db, entity_id=eid, session_id=other, turn=8, key="status.foreign"
+    )
+    assert find_checkpoint(sid, 4) is None
+
+    fresh = _ctx("horizon", turn=8)
+    out = apply_event_sourced_rewind(fresh, save_session_id="horizon", target_turn=4)
+    assert out.get("skipped") is not True
+    assert _row_exists(mem_db, "attributes", kept)
+    assert _row_exists(mem_db, "attributes", anchor)
+    assert not _row_exists(mem_db, "attributes", later)
+    assert _row_exists(mem_db, "attributes", foreign)
+
+
+def test_failed_rewind_leaves_forward_rows_in_place(mem_db, monkeypatch):
+    ctx = _ctx("rewind-fail-rows", turn=20)
+    sid = normalize_memory_event_id("rewind-fail-rows", ctx)
+    eid = create_entity("Hero", "character", world_id="test")
+    early = log_event(sid, 12, "action", "anchor beat")
+    forward = log_event(sid, 20, "action", "later beat")
+    early_attr = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=12, key="status.early")
+    late_attr = _plant_attribute(mem_db, entity_id=eid, session_id=sid, turn=20, key="status.late")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("replay broke")
+
+    monkeypatch.setattr("engine.memory.replay.replay_events", _boom)
+    fresh = _ctx("rewind-fail-rows", turn=20)
+    with pytest.raises(RuntimeError, match="replay broke"):
+        apply_event_sourced_rewind(fresh, save_session_id="rewind-fail-rows", target_turn=12)
+    assert _row_exists(mem_db, "events", early)
+    assert _row_exists(mem_db, "events", forward)
+    assert _row_exists(mem_db, "attributes", early_attr)
+    assert _row_exists(mem_db, "attributes", late_attr)
+
+
+def test_rewind_push_failure_does_not_drop_forward_rows(mem_db, monkeypatch):
+    ctx = _ctx("rewind-push", turn=8)
+    sid = normalize_memory_event_id("rewind-push", ctx)
+    forward = log_event(sid, 8, "action", "still ahead")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("mirror down")
+
+    monkeypatch.setattr("engine.memory_store.push_state_to_db", _boom)
+    fresh = _ctx("rewind-push", turn=8)
+    with pytest.raises(RuntimeError, match="mirror down"):
+        apply_event_sourced_rewind(fresh, save_session_id="rewind-push", target_turn=4)
+    assert _row_exists(mem_db, "events", forward)
+
+
+def test_rewind_trim_failure_keeps_forward_rows(mem_db, monkeypatch):
+    ctx = _ctx("rewind-trim", turn=8)
+    ctx["scene"] = "kept"
+    seed_event_sourced_session(ctx, turn_number=0)
+    ctx["turn_count"] = 4
+    write_checkpoint(ctx, turn_number=4)
+    sid = normalize_memory_event_id("rewind-trim", ctx)
+    forward = log_event(sid, 8, "action", "not trimmed yet")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("archive trim failed")
+
+    monkeypatch.setattr("engine.memory.archive.purge_archive_after_turn", _boom)
+    fresh = _ctx("rewind-trim", turn=8)
+    with pytest.raises(MemoryTrimError, match="could not be trimmed"):
+        apply_event_sourced_rewind(fresh, save_session_id="rewind-trim", target_turn=4)
+    assert _row_exists(mem_db, "events", forward)
+
+
+def _director_state() -> dict:
+    return {
+        "session_itinerary": [{"id": "diner", "label": "Diner", "status": "pending"}],
+        "session_locations": [{"name": "The Diner"}],
+        "session_commitments": [{"who": "Ren", "what": "meet at dusk", "status": "open"}],
+        "music_mood": "social",
+        "session_staged_npcs": ["Ren"],
+    }
+
+
+def test_checkpoint_round_trip_keeps_director_state(mem_db):
+    """Director keys that a full turn snapshot already keeps survive a checkpoint."""
+    for key in (
+        "session_itinerary",
+        "session_locations",
+        "session_commitments",
+        "music_mood",
+        "session_staged_npcs",
+    ):
+        assert key in CHECKPOINT_STATE_KEYS
+    for key in ("history", "narration", "retrieval"):
+        assert key not in CHECKPOINT_STATE_KEYS
+
+    director = _director_state()
+    ctx = _ctx("director-rt", turn=3)
+    ctx.update(director)
+    ctx["history"] = [{"role": "assistant", "content": "The door opens."}]
+    ctx["retrieval"] = ["untrusted snippet"]
+    snap = materialize_checkpoint_state(ctx)
+    for key, value in director.items():
+        assert snap[key] == value
+    assert "history" not in snap
+    assert "retrieval" not in snap
+
+    blank = _ctx("director-rt", turn=3)
+    blank["music_mood"] = "combat"
+    blank["session_itinerary"] = [{"id": "later", "label": "Later"}]
+    blank["session_locations"] = [{"name": "Alley"}]
+    blank["session_commitments"] = [{"what": "later promise"}]
+    blank["session_staged_npcs"] = ["Other"]
+    load_checkpoint_into_context(snap, blank)
+    for key, value in director.items():
+        assert blank[key] == value
+
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=3)
+    fresh = _ctx("director-rt", turn=3)
+    fresh["music_mood"] = "combat"
+    fresh["session_locations"] = [{"name": "Alley"}]
+    out = replay_session_to_context(fresh, 3, save_session_id="director-rt", persist=False)
+    assert out["checkpoint_turn"] == 3
+    for key, value in director.items():
+        assert fresh[key] == value
+
+    loaded = _ctx("director-rt", turn=3)
+    loaded["session_staged_npcs"] = ["Other"]
+    hydrate_event_sourced_session(loaded, save_session_id="director-rt", target_turn=3, persist=False)
+    for key, value in director.items():
+        assert loaded[key] == value
+
+    later = _ctx("director-rt", turn=5)
+    later.update({
+        "session_itinerary": [{"id": "later", "label": "Later"}],
+        "session_locations": [{"name": "Alley"}],
+        "session_commitments": [{"what": "later promise"}],
+        "music_mood": "combat",
+        "session_staged_npcs": ["Other"],
+    })
+    apply_event_sourced_rewind(later, save_session_id="director-rt", target_turn=3)
+    for key, value in director.items():
+        assert later[key] == value
+
+
+def test_old_checkpoint_does_not_erase_director_state(mem_db):
+    ctx = _ctx("old-director", turn=2)
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=2)
+    fresh = _ctx("old-director", turn=2)
+    kept = _director_state()
+    fresh.update(kept)
+    replay_session_to_context(fresh, 2, save_session_id="old-director", persist=False)
+    for key, value in kept.items():
+        assert fresh[key] == value
+
+
+def test_hydrate_and_rewind_keep_existing_memory_session_id(mem_db):
+    """A file save id must not replace the id graph and export rows were stored under."""
+    from engine.memory.attributes import get_active_attributes
+    from engine.memory.identity import coerce_scoped_session_id
+    from engine.memory.transfer import dump_session_memory_graph
+
+    memory_id = "6f1e8c2a-9b34-4d5e-8a11-0c2d3e4f5a6b"
+    file_id = "ashfall_gate_save"
+    assert normalize_memory_event_id(memory_id) != normalize_memory_event_id(file_id)
+
+    ctx = _ctx(memory_id, turn=2)
+    ctx["scene"] = "kept-site"
+    ctx.update(_director_state())
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=2)
+    bound = int(ctx["memory_event_id"])
+    assert bound == normalize_memory_event_id(memory_id)
+    eid = create_entity("Ren", "character", world_id="test")
+    _plant_attribute(
+        mem_db, entity_id=eid, session_id=bound, turn=2, key="mood.kept", value="steady"
+    )
+    log_event(bound, 2, "milestone", "lineage under the memory id", is_milestone=True)
+
+    fresh = _ctx(memory_id, turn=2)
+    fresh.pop("memory_event_id", None)
+    fresh["scene"] = "wrong"
+    hydrate_event_sourced_session(fresh, save_session_id=file_id, target_turn=2, persist=False)
+    assert fresh["memory_session_id"] == memory_id
+    assert fresh["memory_event_id"] == bound
+    assert fresh["scene"] == "kept-site"
+    assert fresh["music_mood"] == "social"
+    scoped = coerce_scoped_session_id(fresh["memory_session_id"])
+    assert scoped == bound
+    assert get_active_attributes(eid, session_id=scoped)["mood.kept"] == "steady"
+    exported = dump_session_memory_graph(dict(fresh))
+    assert any(row.get("key") == "mood.kept" for row in exported["attributes"])
+    assert exported["checkpoints"]
+    assert any(row.get("content") == "lineage under the memory id" for row in exported["events"])
+
+    preset = _ctx(memory_id, turn=2)
+    preset["memory_event_id"] = bound
+    hydrate_event_sourced_session(preset, save_session_id=file_id, target_turn=2, persist=False)
+    assert preset["memory_session_id"] == memory_id
+    assert preset["memory_event_id"] == bound
+
+    rewound = _ctx(memory_id, turn=4)
+    rewound.pop("memory_event_id", None)
+    rewound["scene"] = "later"
+    apply_event_sourced_rewind(rewound, save_session_id=file_id, target_turn=2)
+    assert rewound["memory_session_id"] == memory_id
+    assert rewound["memory_event_id"] == bound
+    assert rewound["scene"] == "kept-site"
+    assert coerce_scoped_session_id(rewound["memory_session_id"]) == bound
+
+
+def test_hydrate_binds_file_id_only_when_memory_id_is_absent(mem_db):
+    fresh = {
+        "memory_mode": "event_sourced",
+        "turn_count": 1,
+        "characters": [],
+        "scene": "yard",
+        "world": "test",
+        "event_log": [],
+    }
+    out = hydrate_event_sourced_session(fresh, save_session_id="file-new", target_turn=1, persist=False)
+    assert out.get("skipped") is not True
+    assert fresh["memory_session_id"] == "file-new"
+    assert fresh["memory_event_id"] == normalize_memory_event_id("file-new")
+
+
+def test_hydrate_mints_a_memory_id_when_neither_id_is_set(mem_db):
+    fresh = {
+        "memory_mode": "event_sourced",
+        "turn_count": 0,
+        "characters": [],
+        "scene": "yard",
+        "world": "test",
+    }
+    out = hydrate_event_sourced_session(fresh, save_session_id="", target_turn=0, persist=False)
+    assert out.get("skipped") is not True
+    minted = str(fresh.get("memory_session_id") or "").strip()
+    assert minted
+    assert fresh["memory_event_id"] == normalize_memory_event_id(minted)
+
+
+def test_rewind_mints_a_memory_id_when_neither_id_is_set(mem_db):
+    fresh = {
+        "memory_mode": "event_sourced",
+        "turn_count": 0,
+        "characters": [],
+        "scene": "yard",
+        "world": "test",
+    }
+    out = apply_event_sourced_rewind(fresh, save_session_id="", target_turn=0)
+    assert out.get("skipped") is not True
+    minted = str(fresh.get("memory_session_id") or "").strip()
+    assert minted
+    assert int(fresh["memory_event_id"]) == normalize_memory_event_id(minted)
