@@ -257,3 +257,138 @@ def test_sanitize_without_session_context_ignores_other_session_dynamic_attrs(tm
         memory_isolated=False,
     )
     assert out[0].get("current_location") == "Living Room"
+
+
+def test_revert_tombstones_the_live_session_row_not_bootstrap_or_another_save(tmp_path, monkeypatch):
+    """Two active rows that differ only by session_id: revert the one being played."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    from engine.memory_store import _connect, delete_attribute, delete_relation
+
+    subject = create_entity("Ren Carver", "character", world_id="revert-world")
+    obj = create_entity("Jordan Reed", "character", world_id="revert-world")
+    conn = _connect()
+    try:
+        def _attr(session_id, value):
+            cur = conn.execute(
+                """
+                INSERT INTO attributes (
+                    entity_id, key, value, value_type, confidence, source,
+                    session_id, turn_number, created_at
+                ) VALUES (?, 'status.mood', ?, 'text', 1.0, 'analyst', ?, 3, 1)
+                """,
+                (subject, value, session_id),
+            )
+            return int(cur.lastrowid)
+
+        def _rel(session_id, strength):
+            cur = conn.execute(
+                """
+                INSERT INTO relations (
+                    subject_id, predicate, object_id, strength, valence, source,
+                    session_id, created_at, source_turn
+                ) VALUES (?, 'trusts', ?, ?, 'neutral', 'analyst', ?, 1, 3)
+                """,
+                (subject, obj, strength, session_id),
+            )
+            return int(cur.lastrowid)
+
+        boot = _attr(None, "bootstrap")
+        live = _attr(11, "live")
+        other = _attr(22, "other")
+        rel_boot = _rel(None, 0.1)
+        rel_live = _rel(11, 0.8)
+        rel_other = _rel(22, 0.3)
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert delete_attribute(subject, "status.mood", session_id=11, world_id="other-world") is False
+    assert delete_attribute(subject, "status.mood", session_id=11, world_id="revert-world") is True
+    assert delete_relation(subject, "trusts", obj, session_id=11, world_id="revert-world") is True
+
+    conn = _connect()
+    try:
+        def _superseded(table, row_id):
+            return conn.execute(
+                f"SELECT superseded_by FROM {table} WHERE id = ?",
+                (row_id,),
+            ).fetchone()["superseded_by"]
+
+        assert _superseded("attributes", boot) is None
+        assert _superseded("attributes", other) is None
+        assert _superseded("attributes", live) is not None
+        assert conn.execute("SELECT value FROM attributes WHERE id = ?", (other,)).fetchone()["value"] == "other"
+        assert conn.execute("SELECT value FROM attributes WHERE id = ?", (boot,)).fetchone()["value"] == "bootstrap"
+        assert _superseded("relations", rel_boot) is None
+        assert _superseded("relations", rel_other) is None
+        assert _superseded("relations", rel_live) is not None
+        assert conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM attributes
+            WHERE entity_id = ? AND key = 'status.mood' AND session_id = 11
+              AND superseded_by IS NULL
+            """,
+            (subject,),
+        ).fetchone()["n"] == 0
+        assert conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM relations
+            WHERE subject_id = ? AND predicate = 'trusts' AND session_id = 11
+              AND superseded_by IS NULL
+            """,
+            (subject,),
+        ).fetchone()["n"] == 0
+    finally:
+        conn.close()
+
+
+def test_other_playthrough_relation_memo_is_not_world_backstory(tmp_path, monkeypatch):
+    """A save's relation memo is not the authored backstory of every other save."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    from engine.memory_store import get_relationship_memo_text, set_relation, upsert_relationship_memo
+    from engine.relationship_context import resolve_relationship_backstory
+
+    subject = create_entity("Ren Carver", "character", world_id="camp")
+    obj = create_entity("Mira Ashford", "character", world_id="camp")
+    set_relation(
+        subject,
+        "knows",
+        obj,
+        memo="Session A private: the spare key is under the mat.",
+        source="analyst",
+        session_id=11,
+    )
+
+    assert get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="camp") is None
+    assert (
+        resolve_relationship_backstory(
+            {"name": "Ren Carver"},
+            "Mira Ashford",
+            world_id="camp",
+        )
+        == ""
+    )
+
+    upsert_relationship_memo(
+        "Ren Carver",
+        "Mira Ashford",
+        "Authored: they met at the crossing.",
+        session_id=11,
+        world_id="camp",
+    )
+    text = get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="camp")
+    assert text == "Authored: they met at the crossing."
+    assert "spare key" not in text
+    assert (
+        resolve_relationship_backstory(
+            {"name": "Ren Carver"},
+            "Mira Ashford",
+            world_id="camp",
+        )
+        == "Authored: they met at the crossing."
+    )
+    assert get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="other-world") is None

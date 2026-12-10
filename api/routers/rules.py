@@ -229,7 +229,13 @@ class AnalystRevertBody(BaseModel):
 def analyst_revert(body: AnalystRevertBody):
     """God-mode: undo a single Analyst-committed attribute, relation, or secret."""
     from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
-    from engine.memory_store import get_entity_id_by_name, delete_attribute, delete_relation, world_id_from_context
+    from engine.memory_store import (
+        get_entity_id_by_name,
+        delete_attribute,
+        delete_relation,
+        world_id_from_context,
+        ensure_memory_event_id,
+    )
 
     ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
     if not ctx:
@@ -263,6 +269,7 @@ def analyst_revert(body: AnalystRevertBody):
             return {"status": "reverted", "type": "itinerary"}
 
         world_id = world_id_from_context(ctx)
+        session_event_id = ensure_memory_event_id(ctx)
         if not body.entity_name:
             raise HTTPException(status_code=400, detail="entity_name required")
         subject_id = get_entity_id_by_name(body.entity_name, world_id=world_id)
@@ -270,7 +277,12 @@ def analyst_revert(body: AnalystRevertBody):
             raise HTTPException(status_code=404, detail=f"Entity not found: {body.entity_name!r}")
 
         if body.attribute:
-            reverted = delete_attribute(subject_id, body.attribute)
+            reverted = delete_attribute(
+                subject_id,
+                body.attribute,
+                session_id=session_event_id,
+                world_id=world_id,
+            )
             # Best-effort live rollback for common analyst keys.
             try:
                 from engine.god_mode import apply_god_ops
@@ -305,7 +317,13 @@ def analyst_revert(body: AnalystRevertBody):
             object_id = get_entity_id_by_name(body.object_name, world_id=world_id)
             if not object_id:
                 raise HTTPException(status_code=404, detail=f"Object entity not found: {body.object_name!r}")
-            reverted = delete_relation(subject_id, body.predicate, object_id)
+            reverted = delete_relation(
+                subject_id,
+                body.predicate,
+                object_id,
+                session_id=session_event_id,
+                world_id=world_id,
+            )
             try:
                 from engine.god_mode import apply_god_ops
 

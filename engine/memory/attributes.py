@@ -329,75 +329,292 @@ def set_relation(subject_id: int, predicate: str, object_id: int, strength: floa
     finally:
         conn.close()
 
-def delete_attribute(entity_id: int, key: str) -> bool:
-    """Remove the active attribute value for an entity key (Analyst revert).
-    Marks the active row as superseded by a sentinel so get_active_attributes
-    omits it. Returns True if a row was actually cleared."""
+def _revert_world_id(world_id: Optional[str]) -> str:
+    return str(world_id or "").strip()
+
+
+def _attribute_rows_for_revert(
+    conn: sqlite3.Connection,
+    entity_id: int,
+    key: str,
+    session_id: Optional[int],
+    world_id: str,
+) -> List[sqlite3.Row]:
+    """Active rows this revert may tombstone.
+
+    A named session touches only that playthrough. A bootstrap row
+    (``session_id IS NULL``) and any other save stay active. With no session,
+    the newest active row is the single deterministic target.
+    """
+    clauses = ["a.entity_id = ?", "a.key = ?", "a.superseded_by IS NULL"]
+    params: List[Any] = [entity_id, key]
+    join = ""
+    if world_id:
+        join = "JOIN entities e ON e.id = a.entity_id"
+        clauses.append("e.world_id = ?")
+        params.append(world_id)
+    if session_id is not None:
+        clauses.append("a.session_id = ?")
+        params.append(session_id)
+    sql = (
+        f"SELECT a.id, a.session_id, a.turn_number FROM attributes a {join} "
+        f"WHERE {' AND '.join(clauses)} ORDER BY a.id DESC"
+    )
+    rows = conn.execute(sql, params).fetchall()
+    if session_id is None:
+        return rows[:1]
+    return list(rows)
+
+
+def _relation_rows_for_revert(
+    conn: sqlite3.Connection,
+    subject_id: int,
+    predicate: str,
+    object_id: int,
+    session_id: Optional[int],
+    world_id: str,
+) -> List[sqlite3.Row]:
+    clauses = [
+        "r.subject_id = ?",
+        "r.predicate = ?",
+        "r.object_id = ?",
+        "r.superseded_by IS NULL",
+    ]
+    params: List[Any] = [subject_id, predicate, object_id]
+    join = ""
+    if world_id:
+        join = "JOIN entities e ON e.id = r.subject_id"
+        clauses.append("e.world_id = ?")
+        params.append(world_id)
+    if session_id is not None:
+        clauses.append("r.session_id = ?")
+        params.append(session_id)
+    sql = (
+        "SELECT r.id, r.session_id, r.source_turn, r.visibility "
+        f"FROM relations r {join} "
+        f"WHERE {' AND '.join(clauses)} ORDER BY r.id DESC"
+    )
+    rows = conn.execute(sql, params).fetchall()
+    if session_id is None:
+        return rows[:1]
+    return list(rows)
+
+
+def snapshot_location_current(session_id: Optional[Any]) -> Dict[int, str]:
+    """Active ``location.current`` values for one playthrough.
+
+    A session row wins over a NULL-session bootstrap row for the same entity.
+    """
+    sid = coerce_scoped_session_id(session_id)
+    if sid is None:
+        return {}
     ensure_schema()
     conn = _connect()
     try:
-        cur = conn.execute(
-            "SELECT id FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
-            (entity_id, key),
-        )
-        row = cur.fetchone()
-        if not row:
+        rows = conn.execute(
+            """
+            SELECT entity_id, value
+            FROM attributes
+            WHERE key = 'location.current' AND superseded_by IS NULL
+              AND (session_id = ? OR session_id IS NULL)
+            ORDER BY CASE WHEN session_id IS NULL THEN 0 ELSE 1 END, id
+            """,
+            (sid,),
+        ).fetchall()
+    finally:
+        conn.close()
+    current: Dict[int, str] = {}
+    for row in rows:
+        current[int(row["entity_id"])] = str(row["value"] if row["value"] is not None else "")
+    return current
+
+
+def restore_location_current(
+    session_id: Optional[Any],
+    previous: Dict[int, str],
+    *,
+    turn_number: Optional[int] = None,
+    world_id: Optional[str] = None,
+) -> None:
+    """Put ``location.current`` back to ``previous`` for this playthrough."""
+    sid = coerce_scoped_session_id(session_id)
+    if sid is None:
+        return
+    wanted = {int(eid): str(value) for eid, value in (previous or {}).items()}
+    current = snapshot_location_current(sid)
+    for eid, value in wanted.items():
+        if current.get(eid) != value:
+            set_attribute(
+                eid,
+                "location.current",
+                value,
+                "text",
+                source="system",
+                session_id=sid,
+                turn_number=turn_number,
+            )
+    for eid in current:
+        if eid not in wanted:
+            delete_attribute(eid, "location.current", session_id=sid, world_id=world_id)
+
+
+def delete_attribute(
+    entity_id: int,
+    key: str,
+    *,
+    session_id: Optional[int] = None,
+    world_id: Optional[str] = None,
+) -> bool:
+    """Remove the active attribute value for an entity key (Analyst revert).
+
+    Marks the active row as superseded by a sentinel so readers omit it.
+    When ``session_id`` is set, only that playthrough's row is cleared.
+    Returns True if a row was actually cleared.
+    """
+    if session_id is not None:
+        session_id = coerce_scoped_session_id(session_id)
+        if session_id is None:
             return False
-        # Insert a tombstone (empty string value) to supersede it
-        from datetime import datetime
+    world = _revert_world_id(world_id)
+    ensure_schema()
+    conn = _connect()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        rows = _attribute_rows_for_revert(conn, entity_id, key, session_id, world)
+        if not rows:
+            conn.rollback()
+            return False
+        newest = rows[0]
         cur2 = conn.execute(
-            "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, created_at) "
-            "VALUES (?, ?, '', 'string', 1.0, 'manual_revert', ?)",
-            (entity_id, key, int(datetime.now().timestamp())),
+            "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) "
+            "VALUES (?, ?, '', 'string', 1.0, 'manual_revert', ?, ?, ?)",
+            (
+                entity_id,
+                key,
+                newest["session_id"],
+                newest["turn_number"],
+                int(datetime.now().timestamp()),
+            ),
         )
         tombstone_id = cur2.lastrowid
+        for row in rows:
+            conn.execute(
+                "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+                (tombstone_id, row["id"]),
+            )
+        # The empty sentinel is not a new current value for unscoped readers.
+        # Session reads still see it as the newest row and skip the blank.
         conn.execute(
             "UPDATE attributes SET superseded_by = ? WHERE id = ?",
-            (tombstone_id, row["id"]),
+            (tombstone_id, tombstone_id),
         )
         conn.commit()
         return True
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
-def delete_relation(subject_id: int, predicate: str, object_id: int) -> bool:
+def delete_relation(
+    subject_id: int,
+    predicate: str,
+    object_id: int,
+    *,
+    session_id: Optional[int] = None,
+    world_id: Optional[str] = None,
+) -> bool:
     """Remove an active relation (Analyst revert). Marks the row superseded.
-    Returns True if a row was actually cleared."""
+
+    When ``session_id`` is set, only that playthrough's edge is cleared.
+    Returns True if a row was actually cleared.
+    """
+    if session_id is not None:
+        session_id = coerce_scoped_session_id(session_id)
+        if session_id is None:
+            return False
+    world = _revert_world_id(world_id)
     ensure_schema()
     conn = _connect()
     try:
-        cur = conn.execute(
-            "SELECT id FROM relations "
-            "WHERE subject_id = ? AND predicate = ? AND object_id = ? AND superseded_by IS NULL",
-            (subject_id, predicate, object_id),
+        conn.execute("BEGIN IMMEDIATE")
+        rows = _relation_rows_for_revert(
+            conn, subject_id, predicate, object_id, session_id, world
         )
-        row = cur.fetchone()
-        if not row:
+        if not rows:
+            conn.rollback()
             return False
-        from datetime import datetime
+        newest = rows[0]
+        visibility = str(newest["visibility"] or "public")
         cur2 = conn.execute(
-            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, source, created_at) "
-            "VALUES (?, ?, ?, 0, 'neutral', 'manual_revert', ?)",
-            (subject_id, predicate, object_id, int(datetime.now().timestamp())),
+            "INSERT INTO relations (subject_id, predicate, object_id, strength, valence, source, session_id, created_at, visibility, source_turn) "
+            "VALUES (?, ?, ?, 0, 'neutral', 'manual_revert', ?, ?, ?, ?)",
+            (
+                subject_id,
+                predicate,
+                object_id,
+                newest["session_id"],
+                int(datetime.now().timestamp()),
+                visibility,
+                newest["source_turn"],
+            ),
         )
         tombstone_id = cur2.lastrowid
+        for row in rows:
+            conn.execute(
+                "UPDATE relations SET superseded_by = ? WHERE id = ?",
+                (tombstone_id, row["id"]),
+            )
         conn.execute(
             "UPDATE relations SET superseded_by = ? WHERE id = ?",
-            (tombstone_id, row["id"]),
+            (tombstone_id, tombstone_id),
         )
         conn.commit()
         return True
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
-def get_active_attributes(entity_id: int) -> Dict[str, Any]:
+def get_active_attributes(
+    entity_id: int,
+    session_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Active attribute map for one entity.
+
+    Omit ``session_id`` for today's unscoped read: every active row, including
+    other saves and a NULL-session bootstrap row. A named session sees that
+    playthrough's rows and a NULL-session bootstrap row, not another save's.
+    An explicit session id that does not coerce to a playthrough yields an
+    empty map rather than the unscoped read.
+    """
+    scoped = session_id is not None
+    if scoped:
+        session_id = coerce_scoped_session_id(session_id)
+        if session_id is None:
+            return {}
     ensure_schema()
     conn = _connect()
     try:
-        cur = conn.execute(
-            "SELECT key, value, value_type FROM attributes WHERE entity_id = ? AND superseded_by IS NULL",
-            (entity_id,)
-        )
+        if not scoped:
+            cur = conn.execute(
+                "SELECT key, value, value_type FROM attributes WHERE entity_id = ? AND superseded_by IS NULL",
+                (entity_id,),
+            )
+        else:
+            # Bootstrap (session_id IS NULL) still counts. Another save does not.
+            # Session rows are applied after the bootstrap row so they win the key.
+            cur = conn.execute(
+                """
+                SELECT key, value, value_type
+                FROM attributes
+                WHERE entity_id = ? AND superseded_by IS NULL
+                  AND (session_id = ? OR session_id IS NULL)
+                ORDER BY CASE WHEN session_id IS NULL THEN 0 ELSE 1 END, id
+                """,
+                (entity_id, session_id),
+            )
         attrs = {}
         for row in cur.fetchall():
             val = row['value']
@@ -543,6 +760,12 @@ def get_entity_memos(entity_id: int) -> List[Dict[str, Any]]:
         conn.close()
 
 def get_relationship_memo_text(subject_name: str, object_name: str, *, world_id: str) -> Optional[str]:
+    """Authored backstory for this world (``session_id IS NULL`` only).
+
+    Playthrough memos stay on the save that wrote them. The narrator reads
+    those through the live relation row. This helper is the card/studio note,
+    so another save's memo must not become this save's backstory.
+    """
     subject = str(subject_name or "").strip()
     obj = str(object_name or "").strip()
     if not subject or not obj:
@@ -557,8 +780,9 @@ def get_relationship_memo_text(subject_name: str, object_name: str, *, world_id:
         row = conn.execute(
             """SELECT memo FROM relations
                WHERE subject_id = ? AND object_id = ? AND superseded_by IS NULL
+                 AND session_id IS NULL
                  AND memo IS NOT NULL AND trim(memo) != ''
-               ORDER BY CASE WHEN session_id IS NULL THEN 0 ELSE 1 END, id DESC
+               ORDER BY id DESC
                LIMIT 1""",
             (sub_id, obj_id),
         ).fetchone()
