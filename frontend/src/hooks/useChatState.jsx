@@ -756,7 +756,7 @@ export function useChatState({
                     msg = typeof j.detail === 'string' ? j.detail : (Array.isArray(j.detail) ? j.detail.map(x => x.msg || JSON.stringify(x)).join(' ') : t || `Error ${res.status}`);
                 } catch { msg = t || `Error ${res.status}`; }
                 if (res.status === 404) setInitError?.(`World '${w}' wasn't found. Check the name or create a new world.`);
-                else if (res.status >= 500) setInitError?.('Server error on startup.');
+                else if (res.status >= 500) setInitError?.(msg || 'Server error on startup.');
                 else setInitError?.(msg || "Couldn't start. Check your world and try again.");
             }
         } catch (err) {

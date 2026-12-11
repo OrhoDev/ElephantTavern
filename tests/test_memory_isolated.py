@@ -79,7 +79,7 @@ def test_run_init_injects_persona_bootstrap_once(monkeypatch):
     )
     monkeypatch.setattr(
         "api.routers.session_init._autosave_game_session_turn_log",
-        lambda: None,
+        lambda: "sess-init",
     )
     monkeypatch.setattr(
         "engine.studio.library_manager.find_persona_by_id",

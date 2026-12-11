@@ -269,6 +269,10 @@ def launch_deferred_analyst(
         if not _identity_allows_extract(live_ctx):
             return False
         row = _turn_log_row()
+        # Missing means an older caller. Explicit False means this beat's save
+        # failed, so the extract must not become session truth.
+        if isinstance(row, dict) and row.get("durable_save") is False:
+            return False
         if _row_draft_index(row) != launch_draft_index:
             return False
         try:

@@ -119,6 +119,70 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
     mark_analyst_idle()
 
 
+def test_unsaved_turn_does_not_let_the_analyst_commit(monkeypatch):
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "wait-merge",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-wait"
+    GAME_SESSION["turn_log"] = [{
+        "turn": 5,
+        "active_draft_index": 0,
+        "diagnostics": {},
+        "durable_save": False,
+    }]
+    GAME_SESSION["analyst_generation"] = 0
+
+    writes = []
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: writes.append("checkpoint"))
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        context["combat_active"] = True
+        return {
+            "extractions": [],
+            "ese_ledger": {
+                "applied_ops": [
+                    {"type": "combat_state", "combat_active": True, "committed": True}
+                ]
+            },
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr(
+        "engine.ese_apply.persist_applied_ese_ops",
+        lambda *a, **k: writes.append("persist"),
+    )
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}]
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "wait-merge"},
+        context_snapshot=snap,
+        turn_no=5,
+    )
+    threads[0]()
+    assert writes == []
+    assert live_ctx.get("combat_active") is False
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
 def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     import api.play_runtime as pr
     from api.state import bump_analyst_generation

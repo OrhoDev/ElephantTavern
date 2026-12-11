@@ -22,7 +22,7 @@ from api.routers.session_prefs import (
     _default_session_prefs,
     _scene_display,
 )
-from api.state import GAME_SESSION, set_game_session_context, sync_ui_prefs_into_context
+from api.state import GAME_SESSION, sync_ui_prefs_into_context
 from engine.chapter_prefs import apply_init_chapter_names, chapter_names_from_prefs
 from engine.context import create_context, ensure_user_character_label
 from engine.message_format import opening_message_to_panels
@@ -84,6 +84,41 @@ def _normalize_rp_style(raw: Optional[str]) -> str:
     if s in {"balanced", "romance", "slice", "tactical"}:
         return s
     return "balanced"
+
+
+def _snapshot_live_session() -> Dict[str, Any]:
+    return {
+        "context": GAME_SESSION.get("context"),
+        "turn_log": GAME_SESSION.get("turn_log"),
+        "session_id": GAME_SESSION.get("session_id"),
+        "session_label": GAME_SESSION.get("session_label"),
+        "latest_turn_runtime": GAME_SESSION.get("latest_turn_runtime"),
+    }
+
+
+def _restore_live_session(previous: Dict[str, Any], new_state: Any) -> None:
+    """Put the previous session back and drop the state manager this init opened."""
+    new_ctx = GAME_SESSION.get("context")
+    new_sm = new_ctx.get("state_manager") if isinstance(new_ctx, dict) else None
+    GAME_SESSION["context"] = previous.get("context")
+    GAME_SESSION["turn_log"] = previous.get("turn_log")
+    GAME_SESSION["session_id"] = previous.get("session_id")
+    GAME_SESSION["session_label"] = previous.get("session_label")
+    GAME_SESSION["latest_turn_runtime"] = previous.get("latest_turn_runtime")
+    prev_ctx = previous.get("context")
+    prev_sm = prev_ctx.get("state_manager") if isinstance(prev_ctx, dict) else None
+    if new_sm is not None and new_sm is not prev_sm:
+        close_state_manager(new_sm)
+    elif new_state is not None and new_state is not prev_sm:
+        close_state_manager(new_state)
+
+
+def _retire_previous_state_manager(previous: Dict[str, Any], new_ctx: Dict[str, Any]) -> None:
+    prev_ctx = previous.get("context")
+    prev_sm = prev_ctx.get("state_manager") if isinstance(prev_ctx, dict) else None
+    new_sm = new_ctx.get("state_manager") if isinstance(new_ctx, dict) else None
+    if prev_sm is not None and prev_sm is not new_sm:
+        close_state_manager(prev_sm)
 
 
 def run_init_game(req: InitRequest):
@@ -258,7 +293,10 @@ def run_init_game(req: InitRequest):
             scenario_opening = scenario_oil
         else:
             scenario_opening = str(req.starting_opening or "").strip()
-        set_game_session_context(create_context(
+        previous_session = _snapshot_live_session()
+        # Keep the previous state manager open until this session is on disk.
+        # set_game_session_context would close it before the save can fail.
+        GAME_SESSION["context"] = create_context(
             state_manager=state,
             characters=active_chars,
             user_character=req.user_character,
@@ -267,7 +305,7 @@ def run_init_game(req: InitRequest):
             mode=req.mode,
             rp_style=rp_style,
             use_inventory=bool(systems.get("inventory", True)),
-        ))
+        )
         GAME_SESSION["context"]["starting_opening"] = scenario_opening
         installed = True
     finally:
@@ -432,20 +470,30 @@ def run_init_game(req: InitRequest):
         }
         _ensure_turn_entry_drafts(bootstrap_entry)
         GAME_SESSION["turn_log"] = [bootstrap_entry]
-        try:
-            init_sid = _autosave_game_session_turn_log()
-            if init_sid:
-                GAME_SESSION["session_id"] = init_sid
-                ctx_init = GAME_SESSION["context"]
-                ctx_init["session_id"] = init_sid
-                ctx_init["memory_session_id"] = init_sid
-                from engine.memory_store import ensure_memory_event_id
-                from engine.memory.replay import seed_event_sourced_session
 
-                ensure_memory_event_id(ctx_init)
-                seed_event_sourced_session(ctx_init, turn_number=0)
-        except Exception as ex:
-            print(f"[API] init autosave: {ex}")
+    try:
+        init_sid = _autosave_game_session_turn_log()
+    except Exception as ex:
+        print(f"[API] init autosave: {ex}")
+        init_sid = None
+    if not init_sid:
+        _restore_live_session(previous_session, state)
+        raise HTTPException(status_code=500, detail="Could not save the new session.")
+    GAME_SESSION["session_id"] = init_sid
+    ctx_init = GAME_SESSION["context"]
+    ctx_init["session_id"] = init_sid
+    ctx_init["memory_session_id"] = init_sid
+    try:
+        from engine.memory_store import ensure_memory_event_id
+        from engine.memory.replay import seed_event_sourced_session
+
+        ensure_memory_event_id(ctx_init)
+        seed_event_sourced_session(ctx_init, turn_number=0)
+    except Exception as ex:
+        print(f"[API] init autosave: {ex}")
+        _restore_live_session(previous_session, state)
+        raise HTTPException(status_code=500, detail="Could not save the new session.") from ex
+    _retire_previous_state_manager(previous_session, ctx_init)
 
     play_world = _play_world_id(GAME_SESSION.get("context") or {})
     ctx_after_init = GAME_SESSION.get("context") or {}

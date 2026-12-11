@@ -548,6 +548,10 @@ def persist_turn_from_data(
         )
 
     sid = autosave_game_session_turn_log()
+    # The analyst may already be extracting. It must not write SQLite for a
+    # turn the save file does not contain. The lock is still held here, so
+    # the worker cannot commit before this flag is set.
+    turn_entry["durable_save"] = bool(sid)
     payload = public_turn_payload(turn_entry)
     payload = enrich_turn_payload(payload, sid)
     if not deferred_payload:

@@ -889,6 +889,9 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
         sync_turn_count_from_turn_log(live, turn_log)
 
     sid = _autosave_game_session_turn_log()
+    # Same gate as a normal turn. A failed first save must not block a regenerate
+    # that did save, and a failed regenerate save must not let the analyst write.
+    latest_entry["durable_save"] = bool(sid)
     # Same enrich as persist_turn_from_data: sanitize roster (vitals/portraits) from the
     # new draft's live context so the HUD can apply sync HP/energy before deferred analyst.
     payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)

@@ -296,6 +296,8 @@ def test_checkpoint_is_deferred_when_the_analyst_still_has_writes(
     Replay skips the ledger at or below the checkpoint turn. Checkpointing before the
     deferred analyst commits therefore drops the analyst's writes permanently.
     """
+    from api.state import GAME_SESSION
+
     pr = stub_play_session
     calls = []
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: calls.append("checkpoint"))
@@ -306,6 +308,17 @@ def test_checkpoint_is_deferred_when_the_analyst_still_has_writes(
     assert calls == ["analyst"], (
         "the checkpoint must be written by the analyst once it commits, not inline"
     )
+    assert GAME_SESSION["turn_log"][-1]["durable_save"] is True
+
+
+def test_failed_turn_save_marks_the_beat_unsaved(stub_play_session, monkeypatch):
+    from api.state import GAME_SESSION
+
+    pr = stub_play_session
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: None)
+    monkeypatch.setattr(pr, "launch_deferred_analyst", lambda **kw: None)
+    pr.persist_turn_from_data("look around", _turn_data(deferred=True), {})
+    assert GAME_SESSION["turn_log"][-1]["durable_save"] is False
 
 
 def test_checkpoint_is_written_inline_when_nothing_is_deferred(
@@ -1114,13 +1127,59 @@ def test_load_does_not_carry_another_sessions_groq_key(tmp_path, monkeypatch):
         close_state_manager(sm)
 
 
-def test_init_drops_previous_groq_key(tmp_path, monkeypatch):
+def test_init_save_failure_keeps_the_previous_session(tmp_path, monkeypatch):
+    from fastapi import HTTPException
+
     from api.routers.session_init import InitRequest, run_init_game
     from api.state import GAME_SESSION
     from engine.state_manager import close_state_manager
 
     monkeypatch.setattr("api.routers.session_init._inject_persona_bootstrap", lambda ctx, char: None)
     monkeypatch.setattr("api.routers.session_init._autosave_game_session_turn_log", lambda: None)
+    monkeypatch.setattr(
+        "engine.studio.library_manager.find_persona_by_id",
+        lambda pid: {"character": {"name": "Jordan Reed", "background": "resident"}},
+    )
+    monkeypatch.setattr("engine.studio.world_authoring.ensure_standalone_world", lambda: None)
+    seeded = []
+    monkeypatch.setattr(
+        "engine.memory.replay.seed_event_sourced_session",
+        lambda *a, **k: seeded.append("seed"),
+    )
+    GAME_SESSION["context"] = {"scene": "Old room"}
+    GAME_SESSION["session_id"] = "old-save"
+    GAME_SESSION["turn_log"] = [{"turn": 1}]
+    try:
+        with pytest.raises(HTTPException) as raised:
+            run_init_game(
+                InitRequest(
+                    standalone=True,
+                    persona_id="jordan_reed",
+                    characters=[],
+                    user_character="jordan_reed",
+                    scene="Apartment",
+                )
+            )
+        assert raised.value.status_code == 500
+        assert raised.value.detail == "Could not save the new session."
+        assert GAME_SESSION["context"]["scene"] == "Old room"
+        assert GAME_SESSION["session_id"] == "old-save"
+        assert GAME_SESSION["turn_log"] == [{"turn": 1}]
+        assert seeded == []
+    finally:
+        ctx = GAME_SESSION.get("context")
+        sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+        GAME_SESSION.clear()
+        close_state_manager(sm)
+
+
+def test_init_drops_previous_groq_key(tmp_path, monkeypatch):
+    from api.routers.session_init import InitRequest, run_init_game
+    from api.state import GAME_SESSION
+    from engine.state_manager import close_state_manager
+
+    monkeypatch.setattr("api.routers.session_init._inject_persona_bootstrap", lambda ctx, char: None)
+    monkeypatch.setattr("api.routers.session_init._autosave_game_session_turn_log", lambda: "sess-init")
     monkeypatch.setattr(
         "engine.studio.library_manager.find_persona_by_id",
         lambda pid: {"character": {"name": "Jordan Reed", "background": "resident"}},

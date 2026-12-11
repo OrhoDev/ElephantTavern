@@ -824,6 +824,88 @@ def test_hud_context_prefers_active_draft_runtime_scene():
     assert hud["scene"] == "Practice room"
 
 
+def test_finalize_regenerate_sets_the_save_gate_before_the_analyst(monkeypatch):
+    from api.routers.play import _finalize_regenerate
+    from api.state import GAME_SESSION
+
+    seen = []
+
+    def _launch(**kwargs):
+        row = GAME_SESSION["turn_log"][-1]
+        seen.append(row.get("durable_save"))
+
+    monkeypatch.setattr("api.routers.play.launch_deferred_analyst", _launch)
+    monkeypatch.setattr(
+        "api.play_runtime.sanitize_characters_for_client",
+        lambda chars, *_a, **_k: copy.deepcopy(chars),
+    )
+    monkeypatch.setattr("engine.ledger_view.project_play_ledger", lambda *_a, **_k: None)
+    monkeypatch.setattr("engine.systems_view.project_play_systems", lambda *_a, **_k: {})
+
+    def _run(save_result, prior_flag):
+        pre = {
+            "turn_count": 4,
+            "scene": "Apartment",
+            "_rehydrate_world": "test",
+            "characters": [{"name": "Ren Carver", "character_id": "ren_carver"}],
+            "chrono": {"day": 1, "minutes": 600},
+            "global_inventory": [],
+            "world_state": "",
+        }
+        runtime = {
+            "turn": 4,
+            "user_input": "again",
+            "pre_context": copy.deepcopy(pre),
+            "draft_contexts": [copy.deepcopy(pre)],
+        }
+        GAME_SESSION.clear()
+        GAME_SESSION["context"] = copy.deepcopy(pre)
+        GAME_SESSION["session_id"] = "save-regen-gate"
+        GAME_SESSION["analyst_generation"] = 0
+        GAME_SESSION["turn_log"] = [{
+            "turn": 4,
+            "user_input": "again",
+            "active_draft_index": 0,
+            "durable_save": prior_flag,
+            "drafts": [{"panels": [], "diagnostics": {}, "scene": "Apartment"}],
+            "_runtime": runtime,
+        }]
+        GAME_SESSION["latest_turn_runtime"] = runtime
+        monkeypatch.setattr(
+            "api.routers.play._autosave_game_session_turn_log",
+            lambda: save_result,
+        )
+        _finalize_regenerate(
+            {
+                "panels": [],
+                "narration_text": "Again.",
+                "characters": copy.deepcopy(pre["characters"]),
+                "scene": "Apartment",
+                "world_state": "",
+                "chrono": pre["chrono"],
+                "global_inventory": [],
+                "diagnostics": {
+                    "analyst_pipeline": {"deferred": True},
+                    "_deferred_analyst_payload": {"message": "x"},
+                },
+            },
+            base_ctx=copy.deepcopy(pre),
+            runtime=runtime,
+            latest_entry=GAME_SESSION["turn_log"][0],
+            regen_attempt=1,
+        )
+
+    saved = dict(GAME_SESSION)
+    try:
+        _run("save-regen-gate", False)
+        _run(None, True)
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+
+    assert seen == [True, False]
+
+
 def test_finalize_regenerate_keeps_pipeline_scene_with_place_receipt(monkeypatch):
     """Regen must not wipe a narrator sublocation while leaving ``scene_move`` on the draft."""
     from api.routers.play import _finalize_regenerate
