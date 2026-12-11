@@ -905,8 +905,6 @@ function HomeScreen({
                 if (ok) {
                     notify('Session renamed successfully', 'success');
                     await fetchCatalog();
-                } else {
-                    notify("Couldn't rename that session.", 'error');
                 }
             })();
         },
@@ -925,7 +923,6 @@ function HomeScreen({
                 if (!ok) return;
                 const deleted = await deleteSession(sid);
                 if (deleted) notify('Session deleted.', 'info');
-                else notify('Could not delete session.', 'error');
                 await fetchCatalog();
             })();
         },

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNotifications } from '../context/NotificationContext';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import { EtRow, EtRowItem, EtRowLine, EtRowList, EtRowTag } from '../components/ui/EtRow';
@@ -9,6 +10,7 @@ import { entriesObjectFromJson, postLibraryImport } from './utils/jsonBulk';
 import { filterBySearch } from './utils/studioListFilter';
 
 export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
+    const { notify } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
     const [items, setItems] = useState([]);
     const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -34,14 +36,21 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
     useEffect(() => { load(); }, [load, onRefreshToken]);
 
     const handleDelete = async (id, force = false) => {
-        const r = await fetch(`${base}/api/library/items/${encodeURIComponent(id)}?force=${force}`, { method: 'DELETE' });
-        if (!r.ok) return;
+        try {
+            const r = await fetch(`${base}/api/library/items/${encodeURIComponent(id)}?force=${force}`, { method: 'DELETE' });
+            if (!r.ok) {
+                notify("Couldn't delete that item.", 'error');
+                return;
+            }
         const data = await r.json();
         if (data.blocked) {
             setDeleteConfirm({ id, used_by: data.used_by });
         } else {
             setDeleteConfirm(null);
             load();
+        }
+        } catch {
+            notify("Couldn't delete that item.", 'error');
         }
     };
 

@@ -388,8 +388,7 @@ function AppContent() {
             });
             if (!ok) return;
             const deleted = await deleteSession(id);
-            if (!deleted) notify('Could not delete session.', 'error');
-            else notify('Session deleted.', 'info', 2400);
+            if (deleted) notify('Session deleted.', 'info', 2400);
         },
         [savedSessions, modalConfirm, deleteSession, notify],
     );

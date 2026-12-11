@@ -41,29 +41,42 @@ export function useSavedSessionsApi({
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ label: trimmed }),
             });
-            if (!res.ok) return false;
+            if (!res.ok) {
+                onNotify?.("Couldn't rename that session.", 'error');
+                return false;
+            }
             await refetchSessions();
             return true;
-        } catch { return false; }
-    }, [refetchSessions]);
+        } catch {
+            onNotify?.("Couldn't rename that session.", 'error');
+            return false;
+        }
+    }, [onNotify, refetchSessions]);
 
     const deleteSession = useCallback(async (sid) => {
         const id = String(sid || '').trim();
-        if (!id) return false;
+        if (!id) {
+            onNotify?.('Could not delete session.', 'error');
+            return false;
+        }
         try {
             const res = await fetch(`${API_BASE}/api/sessions/${encodeURIComponent(id)}`, {
                 method: 'DELETE',
             });
-            if (!res.ok) return false;
+            if (!res.ok) {
+                onNotify?.('Could not delete session.', 'error');
+                return false;
+            }
             setSavedSessions((prev) => prev.filter((s) => s.session_id !== id));
             if (id === sessionId) {
                 localStorage.removeItem('ELEPHANTTAVERN_SESSION_ID');
             }
             return true;
         } catch {
+            onNotify?.('Could not delete session.', 'error');
             return false;
         }
-    }, [sessionId, setSavedSessions]);
+    }, [onNotify, sessionId, setSavedSessions]);
 
     const exportSession = useCallback(async (sid) => {
         const targetSid = sid || sessionId;
