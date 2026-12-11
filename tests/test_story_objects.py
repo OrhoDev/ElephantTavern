@@ -121,6 +121,64 @@ def test_missed_correction_stays_off_the_block(fresh_db):
     assert "gold" not in block
 
 
+def test_offscene_inventory_is_on_the_sheet_they_return_with(fresh_db):
+    import copy
+
+    from engine.presence.carried import CARRIED_SHEETS_KEY, apply_carried_sheet, remember_departure
+
+    card = {
+        "name": "Mira",
+        "character_id": "mira",
+        "state": {"inventory": [], "stats": {"hp": 10, "max_hp": 100}},
+    }
+
+    class _Cards:
+        world_name = "card-world"
+        items_catalog = {"necklace": {"id": "necklace", "name": "Sister gift"}}
+        characters = {"mira": card}
+
+        def get_character(self, key):
+            token = str(key or "").strip().lower()
+            for row in self.characters.values():
+                if token in {
+                    str(row.get("name") or "").lower(),
+                    str(row.get("character_id") or "").lower(),
+                }:
+                    return row
+            return None
+
+    ctx = _ctx("save-away", names=[])
+    ctx["state_manager"] = _Cards()
+    ctx["characters"] = []
+    wounded = copy.deepcopy(card)
+    wounded["state"]["inventory"] = [{"id": "old", "name": "Old", "qty": 1}]
+    wounded["state"]["stats"]["hp"] = 10
+    ctx["turn_count"] = 1
+    remember_departure(ctx, wounded)
+    ctx["turn_count"] = 4
+
+    assert _apply_inventory_attribute(
+        {"entity": "Mira", "attribute": "inventory.necklace", "new_value": 1},
+        "inventory.necklace",
+        ctx,
+        [],
+        turn_number=4,
+    )
+    assert ctx["characters"] == []
+    stored = next(iter(ctx[CARRIED_SHEETS_KEY].values()))
+    assert stored["left_turn"] == 1
+    ids = [row.get("id") for row in stored["pocket"]]
+    assert "necklace" in ids
+    assert "old" in ids
+
+    arriving = copy.deepcopy(card)
+    assert apply_carried_sheet(ctx, arriving)
+    arrived = [row.get("id") for row in arriving["state"]["inventory"]]
+    assert "necklace" in arrived
+    assert "old" in arrived
+    assert arriving["state"]["stats"]["hp"] != 10
+
+
 def test_inventory_add_writes_holds_and_the_pocket(fresh_db):
     ctx = _ctx("save-pocket", names=["Ren"])
     change = {

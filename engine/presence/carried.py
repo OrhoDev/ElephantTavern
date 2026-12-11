@@ -189,6 +189,55 @@ def park_absent_for_edit(context: Dict[str, Any], name: str) -> Optional[Dict[st
     return row
 
 
+def edit_absent_pocket(context: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    """A detached copy of the body an off-scene character will walk back in with.
+
+    The live roster is not changed. An existing departure keeps its recovery
+    clock. The caller edits ``state.inventory`` and then ``commit_absent_pocket``.
+    """
+    if not isinstance(context, dict):
+        return None
+    stub_name = str(name or "").strip()
+    if not stub_name:
+        return None
+    card = _card_char(context, stub_name)
+    holder = card if isinstance(card, dict) else {"name": stub_name}
+    record = _get(context, holder)
+    if isinstance(card, dict):
+        row = copy.deepcopy(card)
+    elif isinstance(record, dict):
+        row = {"name": stub_name, "state": {}}
+    else:
+        return None
+    if isinstance(record, dict):
+        _install_exact(row, record)
+        row["_absent_had_sheet"] = bool(record.get("away"))
+        row["_absent_left_turn"] = record.get("left_turn")
+        row["_absent_source"] = record.get("source")
+    else:
+        row["_absent_had_sheet"] = False
+    row["_absent_edit"] = True
+    return row
+
+
+def commit_absent_pocket(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    """Store the edited pocket. The recovery clock stays on an existing departure."""
+    if not isinstance(context, dict) or not isinstance(character, dict):
+        return
+    if not character.get("_absent_edit"):
+        return
+    record = _capture(character)
+    record["away"] = True
+    if character.get("_absent_had_sheet"):
+        record["left_turn"] = character.get("_absent_left_turn")
+        record["source"] = character.get("_absent_source") or "departure"
+    else:
+        record["left_turn"] = None
+        record["source"] = "absent-pocket"
+    holder = _card_char(context, str(record.get("name") or "")) or character
+    _put(context, holder, record)
+
+
 def unpark_absent(context: Dict[str, Any], character: Dict[str, Any]) -> None:
     """Drop a parked row and store it as the new departure, clock restarted."""
     if not isinstance(context, dict) or not isinstance(character, dict):

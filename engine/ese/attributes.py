@@ -97,7 +97,14 @@ def _apply_inventory_attribute(
     catalog = effective_items_catalog(context)
     item_id = resolve_catalog_item_key(catalog, token)
 
-    target = get_active_character(context, str(change.get("entity") or ""))
+    entity_name = str(change.get("entity") or "")
+    target = get_active_character(context, entity_name)
+    absent_body = None
+    if target is None:
+        from engine.presence.carried import edit_absent_pocket
+
+        absent_body = edit_absent_pocket(context, entity_name)
+        target = absent_body
     if target:
         current = item_qty(target, item_id) if item_id else item_qty(target, token)
     else:
@@ -132,7 +139,8 @@ def _apply_inventory_attribute(
         return False
 
     if not target:
-        return True
+        change["flag"] = "not_in_scene"
+        return False
 
     current = item_qty(target, item_id)
     wanted = _possession_target_qty(change.get("new_value"), current)
@@ -159,6 +167,10 @@ def _apply_inventory_attribute(
         held=wanted > 0,
         turn_number=turn_number,
     )
+    if absent_body is not None:
+        from engine.presence.carried import commit_absent_pocket
+
+        commit_absent_pocket(context, absent_body)
     if turn_events is not None:
         turn_events.append({"type": "system", "text": text})
     return True
