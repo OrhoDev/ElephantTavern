@@ -486,16 +486,34 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
             (session_event_id, target_turn),
         ).fetchone()
         cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
+        # Stamped rows follow the turn that wrote them. A shared wall-clock
+        # second must not keep a later turn or drop this turn's relation.
+        # Unstamped session rows still use the event clock; a null source_turn
+        # is an authored baseline and is not selected here.
+        rel_rows = conn.execute(
+            """
+            SELECT id FROM relations
+            WHERE session_id = ? AND source_turn > ?
+            """,
+            (session_event_id, target_turn),
+        ).fetchall()
+        doomed_rel_ids = {int(r["id"]) for r in rel_rows}
         if cutoff is not None:
-            rel_rows = conn.execute(
-                "SELECT id FROM relations WHERE session_id = ? AND created_at > ?",
+            legacy = conn.execute(
+                """
+                SELECT id FROM relations
+                WHERE session_id = ? AND source_turn IS NULL AND created_at > ?
+                """,
                 (session_event_id, cutoff),
             ).fetchall()
-            doomed_rel_ids = [int(r["id"]) for r in rel_rows]
-            _restore_superseded_relations(conn, doomed_rel_ids)
+            doomed_rel_ids.update(int(r["id"]) for r in legacy)
+        if doomed_rel_ids:
+            ordered = sorted(doomed_rel_ids)
+            _restore_superseded_relations(conn, ordered)
+            placeholders = ",".join("?" * len(ordered))
             conn.execute(
-                "DELETE FROM relations WHERE session_id = ? AND created_at > ?",
-                (session_event_id, cutoff),
+                f"DELETE FROM relations WHERE id IN ({placeholders})",
+                ordered,
             )
         from engine.agenda_manager import purge_agenda_state_after_turn
 

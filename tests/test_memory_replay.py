@@ -353,6 +353,92 @@ def test_purge_at_turn_clears_relation_supersede_fk(mem_db):
     conn.close()
 
 
+def test_rewind_keeps_this_turn_relation_and_drops_the_next_same_second(mem_db):
+    ctx = _ctx("rel-clock", turn=5)
+    sid = normalize_memory_event_id("rel-clock", ctx)
+    other = normalize_memory_event_id("rel-clock-other")
+    conn = sqlite3.connect(str(mem_db))
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('A', 'character', 'test')")
+    conn.execute("INSERT INTO entities (name, type, world_id) VALUES ('B', 'character', 'test')")
+    a_id = conn.execute("SELECT id FROM entities WHERE name = 'A'").fetchone()[0]
+    b_id = conn.execute("SELECT id FROM entities WHERE name = 'B'").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO events (session_id, turn_number, type, content, created_at)
+        VALUES (?, 5, 'action', 'kept', 1000)
+        """,
+        (sid,),
+    )
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn
+        ) VALUES (?, 'trusts', ?, 0.4, 'neutral', 'analyst', ?, 1005, 5)
+        """,
+        (a_id, b_id, sid),
+    )
+    kept = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn, superseded_by
+        ) VALUES (?, 'trusts', ?, 0.9, 'positive', 'analyst', ?, 1000, 6, NULL)
+        """,
+        (a_id, b_id, sid),
+    )
+    later = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute("UPDATE relations SET superseded_by = ? WHERE id = ?", (later, kept))
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at
+        ) VALUES (?, 'knows', ?, 0.2, 'neutral', 'analyst', ?, 1005)
+        """,
+        (a_id, b_id, sid),
+    )
+    legacy = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            created_at
+        ) VALUES (?, 'met', ?, 0.2, 'neutral', 'author', 2000)
+        """,
+        (a_id, b_id),
+    )
+    authored = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO relations (
+            subject_id, predicate, object_id, strength, valence, source,
+            session_id, created_at, source_turn
+        ) VALUES (?, 'trusts', ?, 0.1, 'neutral', 'analyst', ?, 1000, 9)
+        """,
+        (a_id, b_id, other),
+    )
+    other_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    conn.commit()
+    conn.close()
+
+    purge_session_memory_after_turn(sid, 5)
+
+    conn = sqlite3.connect(str(mem_db))
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (later,)).fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (legacy,)).fetchone()[0] == 0
+    kept_row = conn.execute(
+        "SELECT superseded_by FROM relations WHERE id = ?",
+        (kept,),
+    ).fetchone()
+    assert kept_row is not None
+    assert kept_row[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (authored,)).fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM relations WHERE id = ?", (other_id,)).fetchone()[0] == 1
+    conn.close()
+
+
 def test_purge_at_turn_drops_relations_when_the_turn_has_no_events(mem_db):
     ctx = _ctx("rel-no-event", turn=5)
     sid = normalize_memory_event_id("rel-no-event", ctx)
