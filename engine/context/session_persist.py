@@ -223,11 +223,27 @@ def patch_session_metadata(session_id: str, *, label: Optional[str]) -> bool:
     return True
 
 
+_EXPORT_SECRET_KEYS = frozenset({"groq_api_key_override"})
+
+
+def _strip_export_secrets(node) -> None:
+    """Drop session API keys from an export tree. The save on disk is unchanged."""
+    if isinstance(node, dict):
+        for key in _EXPORT_SECRET_KEYS:
+            node.pop(key, None)
+        for value in node.values():
+            _strip_export_secrets(value)
+    elif isinstance(node, list):
+        for item in node:
+            _strip_export_secrets(item)
+
+
 def export_session(session_id):
     """Package a saved session plus canonical memory graph for download/export."""
     data = load_session(session_id)
     if not data:
         return None
+    data = copy.deepcopy(data)
     ctx = data.get("context") if isinstance(data.get("context"), dict) else {}
     from engine.memory.transfer import dump_session_memory_graph
 
@@ -240,6 +256,7 @@ def export_session(session_id):
         "storage": "sqlite",
         "has_memory_graph": True,
     }
+    _strip_export_secrets(data)
     return data
 
 
