@@ -555,3 +555,37 @@ def test_set_key_clears_that_provider_cooldown(monkeypatch, tmp_path):
             os.environ.pop("SAMBANOVA_API_KEY", None)
         else:
             os.environ["SAMBANOVA_API_KEY"] = previous
+
+
+def test_zero_max_tokens_is_not_sent_to_the_provider():
+    from engine.llm_router import _provider_call_kwargs
+    from engine.providers.groq import _completion_cap
+
+    assignment = ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=0, temperature=0.2)
+    assert "max_tokens" not in _provider_call_kwargs(assignment, {})
+    assert _provider_call_kwargs(assignment, {"max_tokens": 0}).get("max_tokens") is None
+    assert _provider_call_kwargs(assignment, {"max_tokens": 128})["max_tokens"] == 128
+    assert _completion_cap(None) == 1024
+    assert _completion_cap(0) == 1024
+    assert _completion_cap(64) == 64
+
+
+def test_key_status_names_a_refused_provider(monkeypatch, tmp_path):
+    from engine.keys import get_all_key_status
+    from engine.llm_router.cooldowns import clear_provider_cooldown, note_provider_failure
+
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "engine.keys.get_key",
+        lambda name: "sk-test-value" if name == "MISTRAL_API_KEY" else None,
+    )
+    clear_provider_cooldown()
+    note_provider_failure(
+        "mistral",
+        "API Error: 402 You need a subscription billing_no_api_budget",
+    )
+    row = get_all_key_status()["MISTRAL_API_KEY"]
+    assert row["skip"] == "billing"
+    assert row["skip_label"] == "No subscription"
+    assert "sk-test-value" not in str(row["preview"])
+    clear_provider_cooldown()

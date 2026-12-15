@@ -48,6 +48,19 @@ def _message_text_from_choice(message: Optional[dict]) -> str:
     return _visible_completion_text(message)
 
 
+def _completion_cap(max_tokens, default: int = 1024) -> int:
+    """A missing or non-positive cap means the provider default.
+
+    Assignments store ``0`` for "no explicit cap". Groq rejects that as
+    ``max_tokens must be positive``.
+    """
+    try:
+        cap = int(default if max_tokens is None else max_tokens)
+    except (TypeError, ValueError):
+        cap = int(default)
+    return cap if cap > 0 else int(default)
+
+
 def _apply_gpt_oss_options(payload: dict, model_id: str, **kwargs) -> None:
     """Keep answer tokens in ``content`` — gpt-oss otherwise burns the budget on reasoning."""
     if not _is_gpt_oss_model(model_id):
@@ -212,7 +225,7 @@ def ask(
     messages.append({"role": "user", "content": prompt})
 
     temp = TEMPERATURE if temperature is None else float(temperature)
-    mt = 1024 if max_tokens is None else int(max_tokens)
+    mt = _completion_cap(max_tokens)
     key = (api_key or kwargs.get("api_key_override") or "").strip() or get_key("GROQ_API_KEY") or ""
     if not key:
         return "API Error: No GROQ_API_KEY configured.", 0, 0, ""
@@ -322,7 +335,7 @@ async def ask_stream(
     messages.append({"role": "user", "content": prompt})
 
     temp = TEMPERATURE if temperature is None else float(temperature)
-    mt = 1024 if max_tokens is None else int(max_tokens)
+    mt = _completion_cap(max_tokens)
     key = (api_key or kwargs.get("api_key_override") or "").strip() or get_key("GROQ_API_KEY") or ""
     if not key:
         yield "API Error: No GROQ_API_KEY configured."

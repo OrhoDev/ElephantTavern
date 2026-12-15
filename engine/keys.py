@@ -91,6 +91,23 @@ def ollama_url(path: str) -> str:
     return f"{get_ollama_base_url()}{p}"
 
 
+def _provider_skip_status(provider: str) -> tuple[str, str]:
+    """Why this provider is being skipped, if it is. Empty when it is eligible."""
+    from engine.llm_router.cooldowns import cooldown_skip_reason
+
+    prov = str(provider or "").strip().lower()
+    if prov == "qwen_endpoint":
+        prov = "qwen"
+    if not prov or prov == "elevenlabs":
+        return "", ""
+    reason = cooldown_skip_reason(prov) or ""
+    if reason == "invalid key":
+        return reason, "Invalid key"
+    if reason == "billing":
+        return reason, "No subscription"
+    return reason, reason
+
+
 def get_all_key_status() -> dict:
     """
     Return status of all managed keys for the frontend.
@@ -109,11 +126,14 @@ def get_all_key_status() -> dict:
             }
             continue
         value = get_key(env_var)
+        skip, skip_label = _provider_skip_status(meta["provider"]) if value else ("", "")
         result[env_var] = {
             "provider": meta["provider"],
             "label": meta["label"],
             "set": value is not None,
             "preview": _mask_key(value) if value else None,
+            "skip": skip,
+            "skip_label": skip_label,
         }
     return result
 

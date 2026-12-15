@@ -367,6 +367,17 @@ _PROVIDER_MODULES = {
 }
 
 
+def _positive_max_tokens(value) -> int | None:
+    """``0`` on an assignment means "no explicit cap", not a request for zero tokens."""
+    if value is None or value == "":
+        return None
+    try:
+        cap = int(value)
+    except (TypeError, ValueError):
+        return None
+    return cap if cap > 0 else None
+
+
 def _provider_call_kwargs(assignment: ModelAssignment, kwargs: dict) -> dict:
     """Task defaults, then caller kwargs. Local hops may also get a base URL."""
     call_kwargs = {
@@ -375,6 +386,11 @@ def _provider_call_kwargs(assignment: ModelAssignment, kwargs: dict) -> dict:
         "model": assignment.model,
         **kwargs,
     }
+    cap = _positive_max_tokens(call_kwargs.get("max_tokens"))
+    if cap is None:
+        call_kwargs.pop("max_tokens", None)
+    else:
+        call_kwargs["max_tokens"] = cap
     provider = assignment.provider
     if provider == "openrouter" and assignment.or_model_route:
         call_kwargs["or_model_route"] = list(assignment.or_model_route)
