@@ -115,12 +115,11 @@ def _clear_stamp_after_commit_departure(
 ) -> None:
     """Drop the last-seen stamp when this commit already departed that site.
 
-    An omitted ``<present>`` or an explicit company list removes old locals and
-    does not schedule the destination. Leaving ``_encounter_last_location`` on
-    the site just left makes the next occupancy pass depart the same transition
-    again, before ``encounter_blocker``. A same-site room move keeps the stamp.
-    A site change that has not dropped yet is untouched, so that pass still
-    drops once.
+    Used when a same-site omitted-``<present>`` path, or a company path that
+    did not apply an arrival, still cleared old locals. Leaving
+    ``_encounter_last_location`` on the site just left makes the next
+    occupancy pass depart the same transition again. A same-site room move
+    keeps the stamp. A site change that has not dropped yet is untouched.
     """
     prev = str(previous or "").strip()
     current = str(new_label or "").strip()
@@ -150,11 +149,11 @@ def after_scene_commit(
     left-behind ``spawn`` from the old site.
 
     A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps that
-    list. A session companion already with the player stays on it unless this
-    line leaves them. An occupancy or spawn local of the site being left is taken off it
-    unless the player brought them on this line or on an earlier beat that did
-    not change the site, and the commit does not reattach
-    player-line names or inject a destination local the list left off.
+    list as who traveled. A session companion already with the player stays
+    on it unless this line leaves them. An occupancy or spawn local of the
+    site being left is taken off it unless the player brought them on this
+    line or on an earlier beat that did not change the site. The commit does
+    not reattach player-line names as travelers.
     A narrator move that omitted ``<present>`` sets ``NARRATOR_OMITTED_PRESENT``:
     session companions travel, and a name that appeared only in the player line
     is not attached. Someone already on the roster who speaks after the place
@@ -162,12 +161,12 @@ def after_scene_commit(
     unless the player brought them on this line or that held bring. That speech does not summon a person
     who was off the roster, and an explicit ``<present>`` list ignores it.
 
-    On a **macro** site change with no ``<present>`` list, destination
-    occupants are injected on this same commit so the live cast matches the
-    place. An interior / same-site room move still skips inject
-    (``present_omitted``) and keeps the encounter stamp. An explicit company
-    list still skips inject (``company_written``) unless combat already blocks
-    arrivals — then the combat reason is recorded instead.
+    On a **macro** site change, destination occupants are injected on this
+    same commit so the live cast matches the place. ``<present>`` is who
+    traveled with the player, not a lock on who may already work there.
+    An interior / same-site room move with no ``<present>`` still skips
+    inject (``present_omitted``) and keeps the encounter stamp. Combat
+    still blocks arrivals.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
@@ -223,29 +222,20 @@ def after_scene_commit(
         for n in (out.get("departed") or []) + (out.get("cast_left_behind") or [])
         if str(n or "").strip()
     }
-    combat_blocks = bool(
-        context.get("combat_active")
-        or str(context.get("_dpr_mode") or "").strip().lower() == "combat"
-    )
-    # Explicit company already named who arrived — do not add the workplace
-    # local into that list. Same-site omitted <present> keeps the stamp and
-    # waits. A macro move with no company list must gain the people who work
-    # there on this commit, or the place is empty until the next turn.
-    hold_company = (
-        src == "narrator"
-        and narrator_keep is not None
-        and not combat_blocks
-    )
+    # Same-site omitted <present> keeps the stamp and waits. A macro move
+    # injects workplace locals this turn. An explicit company list only
+    # decides who traveled — never pass it as allow_names (that would filter
+    # destination locals out of the arrival pool).
     hold_omitted_same_site = (
         src == "narrator"
         and omitted_present
         and narrator_keep is None
         and not macro_move
     )
-    if hold_company or hold_omitted_same_site:
+    if hold_omitted_same_site:
         outcome = {
             "applied": False,
-            "reason": "company_written" if hold_company else "present_omitted",
+            "reason": "present_omitted",
             "location": new_label,
         }
         if prev:
@@ -255,10 +245,20 @@ def after_scene_commit(
             outcome = try_schedule_encounter(
                 context,
                 exclude_names=skip_inject,
-                allow_names=allow,
+                allow_names=None,
             )
         except Exception as exc:
             outcome = {"applied": False, "reason": "error", "detail": str(exc)}
+        # Narrator company move: if inject did not apply (combat, empty pool,
+        # stamp already gone), still clear the departed-site stamp so the next
+        # peaceful check can run.
+        if (
+            src == "narrator"
+            and narrator_keep is not None
+            and prev
+            and not (isinstance(outcome, dict) and outcome.get("applied"))
+        ):
+            _clear_stamp_after_commit_departure(context, prev, new_label)
     out["encounter"] = outcome
     # Slash / ensure / analyst attaches roster people the player already named.
     # An explicit narrator <present> list is the company instead. Omitting the

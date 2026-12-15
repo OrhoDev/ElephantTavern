@@ -58,7 +58,7 @@ def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
         }
     if reason in ("combat_active", "dpr_combat", "cooldown"):
         return {"id": "occupancy", "ran": False, "reason": "combat", "detail": reason}
-    if reason in ("present_omitted", "company_written"):
+    if reason == "present_omitted":
         return {"id": "occupancy", "ran": False, "reason": reason, "detail": str(enc.get("location") or "")}
     return {"id": "occupancy", "ran": False, "reason": "off", "detail": reason}
 

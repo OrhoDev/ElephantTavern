@@ -201,19 +201,17 @@ explicit `<present>` list names them and, on a narrator move, the player
 brought that local on this line or on an earlier beat that did not change the
 site (`with X`, `bring X`, `I and X`, or `X, come with`). A
 narrator `<scene_update>` that changes the macro site keeps that list after
-those unasked locals are removed, and the arrival beat does not add a
-destination local the list left off. When those tags are absent, the people
-already with the player come along, a local who works at the new site is not
-added on that beat, and a name that appeared only in the player line is not
-attached. A speech tag after the place tag keeps a session companion who was
+those unasked locals are removed as who traveled. Workplace locals at the new
+site still inject on that same commit. When those tags are absent, the people
+already with the player come along, destination locals still inject on a macro
+move, and a name that appeared only in the player line is not attached as a
+traveler. A speech tag after the place tag keeps a session companion who was
 already on the roster, and keeps a local of the site being left only when the
 player brought them on this line or on an earlier beat that did not change the
 site. That hold lasts until the next committed site change, and a line that
 leaves them behind clears it. It does not summon someone who was off the roster,
-and an explicit `<present>` list ignores it. The
-site is not stamped seen, so the next turn's occupancy check, which runs
-before the prompt, can add that local and `<active_entities>` includes them
-before the model writes. `<now>` names them only when they have a bag or a status. A missing
+and an explicit `<present>` list ignores it.
+`<now>` names people only when they have a bag or a status. A missing
 location row is not a departure.
 Interior `same_site` moves do not clear the cast by themselves.
 
@@ -231,17 +229,16 @@ player stays on that list unless this line leaves them (`leave X`, `without X`,
 `X stays`, `X, hold the room`). A local of the site being left is taken
 off that list unless the player brought them on this line or on an earlier
 beat that did not change the site (`with X`, `bring X`, `I and X`, or
-`X, come with`). The arrival beat does not add someone that
-list left off. Omitting the tags keeps the people already with the player. A
+`X, come with`). The list is who traveled; workplace locals at the new site
+still inject on that same commit. Omitting the tags keeps the people already
+with the player and still injects destination locals on a macro move. A
 speech tag after the place tag keeps a session companion who was already on
 the roster, and keeps a local of the site being left only when the player
 brought them on this line or on an earlier beat that did not change the site.
 That hold lasts until the next committed site change, and a line that leaves
 them behind clears it. An explicit list does not gain anyone from the hold.
 It does not summon someone who was off the roster, and an
-explicit list ignores it. A local who works at the new site
-is not added on that beat, and an explicit company list does not stamp the site seen. The next occupancy check, before the prompt, can
-add them. Speech tags are checked again after that roster is final, so
+explicit list ignores it. Speech tags are checked again after that roster is final, so
 a person who did not remain does not keep a line in the beat. An unclosed
 speech tag for that person drops through the end of its paragraph. Narration
 between two speech tags for that same person drops with them, except a
