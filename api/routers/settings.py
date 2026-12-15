@@ -586,3 +586,44 @@ def post_prompt_overrides(payload: dict, request: Request):
         return JSONResponse({"error": str(exc)}, status_code=400)
     return {"status": "ok", **public_payload()}
 
+
+def _open_data_folder(folder) -> bool:
+    """Open the data directory in the system file manager. The path is not caller-chosen."""
+    import os
+    import subprocess
+    import sys
+
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)  # noqa: S606
+            return True
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(folder)])
+            return True
+        subprocess.Popen(["xdg-open", str(folder)])
+        return True
+    except OSError:
+        return False
+
+
+@router.get("/settings/data-folder")
+def get_data_folder(request: Request):
+    """Where saves, worlds, and keys live. Localhost only."""
+    require_localhost(request)
+    from engine.paths import data_root
+
+    folder = data_root()
+    folder.mkdir(parents=True, exist_ok=True)
+    return {"path": str(folder)}
+
+
+@router.post("/settings/data-folder/open")
+def open_data_folder(request: Request):
+    """Open that folder. Localhost only, and only the app data root."""
+    require_localhost(request)
+    from engine.paths import data_root
+
+    folder = data_root()
+    folder.mkdir(parents=True, exist_ok=True)
+    return {"path": str(folder), "opened": _open_data_folder(folder)}
+

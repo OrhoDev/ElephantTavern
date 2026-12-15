@@ -40,6 +40,25 @@ def test_lan_peer_cannot_change_models():
     assert r.status_code == 403
 
 
+def test_data_folder_stays_on_this_computer(monkeypatch, tmp_path):
+    opened = {}
+
+    def _fake_open(folder):
+        opened["folder"] = folder
+        return True
+
+    monkeypatch.setattr("api.routers.settings._open_data_folder", _fake_open)
+    local = _client()
+    listed = local.get("/api/settings/data-folder")
+    assert listed.status_code == 200
+    assert listed.json()["path"] == str(tmp_path.resolve())
+    opened_resp = local.post("/api/settings/data-folder/open")
+    assert opened_resp.status_code == 200
+    assert opened_resp.json()["opened"] is True
+    assert opened["folder"] == tmp_path.resolve()
+    assert _client("10.0.0.8").post("/api/settings/data-folder/open").status_code == 403
+
+
 def test_lan_peer_cannot_apply_ready_or_scan_st():
     r = _client("10.0.0.8").post("/api/settings/models/apply-ready", json={"prefer": "openrouter"})
     assert r.status_code == 403

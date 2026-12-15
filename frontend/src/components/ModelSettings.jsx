@@ -472,6 +472,11 @@ function providerStatusFromKeys(keysData, testFailures = {}) {
             };
             return;
         }
+        const skip = String(row.skip_label || '').trim();
+        if (skip) {
+            status[p] = { state: 'fail', detail: skip };
+            return;
+        }
         status[p] = {
             state: 'untested',
             detail: 'Not tested.',
@@ -509,6 +514,8 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     const [testFlash, setTestFlash] = useState({});
     const [testingAll, setTestingAll] = useState(false);
     const [saveError, setSaveError] = useState('');
+    const [dataFolder, setDataFolder] = useState('');
+    const [openingFolder, setOpeningFolder] = useState(false);
 
     const load = useCallback(async () => {
         try {
@@ -524,6 +531,33 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     }, [apiBase, onKeysChanged]);
 
     useEffect(() => { load(); }, [load]);
+
+    useEffect(() => {
+        let cancelled = false;
+        fetch(`${apiBase}/api/settings/data-folder`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (!cancelled && data?.path) setDataFolder(String(data.path));
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [apiBase]);
+
+    const openDataFolder = async () => {
+        setOpeningFolder(true);
+        try {
+            const r = await fetch(`${apiBase}/api/settings/data-folder/open`, { method: 'POST' });
+            const data = await r.json().catch(() => ({}));
+            if (data?.path) setDataFolder(String(data.path));
+            if (!r.ok || data?.opened === false) {
+                notify('Could not open the data folder', 'error');
+            }
+        } catch {
+            notify('Could not open the data folder', 'error');
+        } finally {
+            setOpeningFolder(false);
+        }
+    };
 
     const flashTest = (provider, result) => {
         onTestResult?.(provider, result);
@@ -543,6 +577,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
             const r = await fetch(`${apiBase}/api/keys/test/${provider}`, { method: 'POST' });
             const d = await r.json();
             flashTest(provider, d);
+            if (!d?.ok) await load();
         } catch (e) {
             flashTest(provider, { ok: false, error: e.message });
         } finally {
@@ -556,6 +591,7 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
             const r = await fetch(`${apiBase}/api/keys/test/all`, { method: 'POST' });
             const d = await r.json();
             Object.entries(d).forEach(([p, res]) => flashTest(p, res));
+            if (Object.values(d).some((res) => res && res.ok === false)) await load();
         } finally {
             setTestingAll(false);
         }
@@ -618,6 +654,9 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                     const isEditing = editing === keyName;
                     const isConfirming = confirmClear === keyName;
                     const flash = testFlash[provider];
+                    const skipText = String(row.skip_label || '').trim();
+                    const statusKind = flash?.kind || (skipText ? 'err' : (row.set || isUrl ? 'idle' : 'muted'));
+                    const statusText = flash?.text || skipText || (row.set || isUrl ? '○ Ready' : '○ Not set');
 
                     return (
                         <div className="et-ms-keys-row" key={keyName}>
@@ -705,8 +744,8 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                                     </>
                                 )}
                             </span>
-                            <span className={`et-ms-keys-status et-ms-keys-status--${flash?.kind || (row.set || isUrl ? 'idle' : 'muted')}`}>
-                                {flash?.text || (row.set || isUrl ? '○ Ready' : '○ Not set')}
+                            <span className={`et-ms-keys-status et-ms-keys-status--${statusKind}`} title={skipText || undefined}>
+                                {statusText}
                             </span>
                         </div>
                     );
@@ -716,7 +755,15 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
                 <GhostButton onClick={runTestAll} disabled={testingAll}>
                     {testingAll ? 'Testing all…' : 'Test all providers'}
                 </GhostButton>
+                <GhostButton onClick={openDataFolder} disabled={openingFolder}>
+                    {openingFolder ? 'Opening…' : 'Open data folder'}
+                </GhostButton>
             </div>
+            {dataFolder ? (
+                <p className="et-ms-data-folder" title={dataFolder}>
+                    Saves, worlds, and keys: {dataFolder}
+                </p>
+            ) : null}
         </div>
     );
 }
