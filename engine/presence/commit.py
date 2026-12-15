@@ -160,13 +160,14 @@ def after_scene_commit(
     is not attached. Someone already on the roster who speaks after the place
     tag is kept, except an occupancy or spawn local of the site being left
     unless the player brought them on this line or that held bring. That speech does not summon a person
-    who was off the roster, and an explicit ``<present>`` list ignores it. The
-    destination local is
-    not injected on that beat. An explicit company list is the same: the
-    paragraph already named who came, so the workplace local is not added
-    into it, and the site is not stamped seen. The next turn's occupancy
-    check runs before the prompt, adds the people who work there, and the
-    arrival note is in that prompt before the model writes.
+    who was off the roster, and an explicit ``<present>`` list ignores it.
+
+    On a **macro** site change with no ``<present>`` list, destination
+    occupants are injected on this same commit so the live cast matches the
+    place. An interior / same-site room move still skips inject
+    (``present_omitted``) and keeps the encounter stamp. An explicit company
+    list still skips inject (``company_written``) unless combat already blocks
+    arrivals — then the combat reason is recorded instead.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
@@ -185,6 +186,15 @@ def after_scene_commit(
         raw_speech = context.get(NARRATOR_SPEECH_KEEPS)
         if isinstance(raw_speech, list):
             speech_keeps = [str(n).strip() for n in raw_speech if str(n).strip()]
+    new_label = str(context.get("scene") or "").strip()
+    from engine.location import location_index_from_context, same_site
+
+    index = location_index_from_context(context)
+    macro_move = bool(
+        prev
+        and new_label
+        and not same_site(prev, new_label, index)
+    )
     if prev:
         departed = drop_old_site_occupants(
             context,
@@ -199,7 +209,7 @@ def after_scene_commit(
             left = sync_cast_on_player_site_change(
                 context,
                 previous=prev,
-                new_label=str(context.get("scene") or "").strip(),
+                new_label=new_label,
                 applied_ops=None,
                 user_input=str(context.get("_turn_user_input") or ""),
                 narrator_keep=narrator_keep,
@@ -213,15 +223,29 @@ def after_scene_commit(
         for n in (out.get("departed") or []) + (out.get("cast_left_behind") or [])
         if str(n or "").strip()
     }
-    # The paragraph is already written from a cast that did not include the
-    # workplace local. Adding them now would put the roster ahead of that
-    # paragraph, and stamping the site would block the next check from
-    # introducing them before the model writes.
-    new_label = str(context.get("scene") or "").strip()
-    if src == "narrator" and (omitted_present or narrator_keep is not None):
+    combat_blocks = bool(
+        context.get("combat_active")
+        or str(context.get("_dpr_mode") or "").strip().lower() == "combat"
+    )
+    # Explicit company already named who arrived — do not add the workplace
+    # local into that list. Same-site omitted <present> keeps the stamp and
+    # waits. A macro move with no company list must gain the people who work
+    # there on this commit, or the place is empty until the next turn.
+    hold_company = (
+        src == "narrator"
+        and narrator_keep is not None
+        and not combat_blocks
+    )
+    hold_omitted_same_site = (
+        src == "narrator"
+        and omitted_present
+        and narrator_keep is None
+        and not macro_move
+    )
+    if hold_company or hold_omitted_same_site:
         outcome = {
             "applied": False,
-            "reason": "present_omitted" if omitted_present else "company_written",
+            "reason": "company_written" if hold_company else "present_omitted",
             "location": new_label,
         }
         if prev:
@@ -250,11 +274,8 @@ def after_scene_commit(
             or attached.get("already")
         ):
             out["named_cast"] = attached
-    new_label = str(context.get("scene") or "").strip()
-    if prev and new_label:
-        from engine.location import location_index_from_context, same_site
+    if prev and new_label and macro_move:
         from engine.presence.occupancy import clear_pending_brought
 
-        if not same_site(prev, new_label, location_index_from_context(context)):
-            clear_pending_brought(context)
+        clear_pending_brought(context)
     return out
