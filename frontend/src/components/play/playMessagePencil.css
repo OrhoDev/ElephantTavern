@@ -19,6 +19,14 @@
     margin-top: 0.15rem;
 }
 
+.rt-narrator-credit {
+    margin: 0.35rem 0 0;
+    font-size: 0.72rem;
+    line-height: 1.3;
+    color: var(--text-muted);
+    opacity: 0.8;
+}
+
 .et-msg-pencil__btn.et-draft-btn--icon {
     opacity: 0.72;
 }

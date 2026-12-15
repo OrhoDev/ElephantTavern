@@ -28,6 +28,7 @@ import {
 import { sanitizeSpeakerName } from '../utils/speakerNames';
 import { classifyUserPlayInput } from '../utils/userInputClassify';
 import { splitPlayerOoc, stripOocFromDisplayBlocks } from '../utils/ooc';
+import { narratorCreditFromTurn } from '../utils/narratorCredit';
 import { wrapPair } from '../utils/proseMarkers';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
@@ -752,6 +753,7 @@ export default function RegularTurn({
         const errorText = turn?.isError ? String(turn?.text || '').trim() : '';
         const providerError = !errorText ? String(turn?.providerError || '').trim() : '';
         const displayError = errorText || providerError;
+        const narratorCredit = inPlay && !displayError ? narratorCreditFromTurn(turn) : '';
         const showAi =
             Boolean(displayError)
             || blocks.length > 0
@@ -1191,6 +1193,9 @@ export default function RegularTurn({
                                     </>
                                 )}
                             </div>
+                            {narratorCredit ? (
+                                <p className="rt-narrator-credit">{narratorCredit}</p>
+                            ) : null}
                             {String(turn?.scene_plan || '').trim() && !displayError ? (
                                 <details className="et-scene-plan">
                                     <summary>Scene plan</summary>
