@@ -9,7 +9,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
 3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home.
-4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8000** and **8443**, **Private** profile only). Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
+4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8443**, **Private** profile only). Port 8000 stays on this computer and is not in that rule. Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
 
@@ -29,12 +29,12 @@ Override with env var `ELEPHANTTAVERN_DATA_DIR` if needed.
 Never disable Windows Firewall. The Windows **Setup.exe** adds (and uninstall removes) rule **ElephantTavern Phone Access**:
 
 - Program: `{app}\ElephantTavern.exe`
-- Inbound TCP local ports **8000** (HTTP) and **8443** (HTTPS)
+- Inbound TCP local port **8443** (HTTPS)
 - Profile: **Private** only
 
 Per-user installs request elevation once (`runas`) for that `netsh` call. If you cancel UAC, the phone may be blocked until you reinstall or allow ElephantTavern on Private networks in Windows Security.
 
-**Portable zip** does not run Inno Setup, so it does not create the rule. Prefer Setup.exe for phone use. The zip includes `README-PORTABLE.txt` and `add-firewall-rule.bat`, which adds the same **ElephantTavern Phone Access** rule (inbound TCP **8000** and **8443**, Private only) for `ElephantTavern.exe` next to the script. Closing the browser tab does not stop the engine; end `ElephantTavern.exe` when you are done. Data still lives in `%APPDATA%\ElephantTavern`, not next to the unzipped files.
+**Portable zip** does not run Inno Setup, so it does not create the rule. Prefer Setup.exe for phone use. The zip includes `README-PORTABLE.txt` and `add-firewall-rule.bat`, which adds the same **ElephantTavern Phone Access** rule (inbound TCP **8443**, Private only) for `ElephantTavern.exe` next to the script. Closing the last browser page quits the engine after a few seconds, so a refresh does not. A phone that still has the page open keeps it running. Data still lives in `%APPDATA%\ElephantTavern`, not next to the unzipped files.
 
 There is **no** shipped firewall allow for `node.exe`. That matters only for `npm start` (Vite on :5173).
 
@@ -174,7 +174,7 @@ Pushing a `v*` tag builds, signs when those secrets are present, and attaches ar
 
 ### Desktop shell (browser vs Tauri)
 
-v1 opens the system browser against `127.0.0.1:8000`. HTTP is loopback-only. HTTPS listens on `0.0.0.0:8443` so Settings → Phone can hand an encrypted **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. LAN HTTP claim/play is refused when the local CA exists. Closing the tab does **not** stop the engine — end `ElephantTavern.exe` in Task Manager when you’re done.
+v1 opens the system browser against `127.0.0.1:8000`. HTTP is loopback-only. HTTPS listens on `0.0.0.0:8443` so Settings → Phone can hand an encrypted **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. LAN HTTP claim/play is refused when the local CA exists. Closing the last browser page quits the engine after a short grace, so a refresh or a second tab does not. A paired phone that still has the page open keeps it running. `--no-browser` leaves the process up until Ctrl+C or Task Manager.
 
 **Tauri** (system WebView + Python sidecar) is a good next step if you want a real app window and “close window = quit.” It’s not overkill for a shipped product; it’s deferred until the first-run UX is solid. Not Electron — Tauri is much lighter.
 

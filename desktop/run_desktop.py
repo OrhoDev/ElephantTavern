@@ -224,9 +224,12 @@ def main(argv: list[str] | None = None) -> int:
             print("[desktop] Phone access off: HTTP is loopback-only.")
     except Exception:
         pass
-    if getattr(sys, "frozen", False):
-        print("[desktop] Windowed mode — engine keeps running after you close the browser tab.")
-        print("[desktop] Stop it from Task Manager (ElephantTavern.exe) when finished.")
+    watch_browser = not args.no_browser
+    if watch_browser:
+        print("[desktop] Closing the last browser page quits the engine.")
+        print("[desktop] A refresh, another tab, or a phone that still has the page open keeps it running.")
+    elif getattr(sys, "frozen", False):
+        print("[desktop] Started without a browser. Stop ElephantTavern.exe in Task Manager when finished.")
     else:
         print("[desktop] Press Ctrl+C to stop.")
     _run_uvicorn(
@@ -236,11 +239,21 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         tls_port=args.tls_port,
         tls_files=tls_files,
+        watch_browser=watch_browser,
     )
     return 0
 
 
-def _run_uvicorn(app, *, http_host: str, https_host: str, port: int, tls_port: int, tls_files) -> None:
+def _run_uvicorn(
+    app,
+    *,
+    http_host: str,
+    https_host: str,
+    port: int,
+    tls_port: int,
+    tls_files,
+    watch_browser: bool = False,
+) -> None:
     import asyncio
 
     import uvicorn
@@ -266,6 +279,14 @@ def _run_uvicorn(app, *, http_host: str, https_host: str, port: int, tls_port: i
         servers.append(https)
 
     async def _serve() -> None:
+        if watch_browser:
+            from api.desktop_presence import start_watch
+
+            def _stop_servers() -> None:
+                for server in servers:
+                    server.should_exit = True
+
+            start_watch(_stop_servers)
         await asyncio.gather(*(server.serve() for server in servers))
 
     asyncio.run(_serve())

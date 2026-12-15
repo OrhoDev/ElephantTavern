@@ -22,6 +22,27 @@ def test_data_root_override(monkeypatch, tmp_path):
     assert (tmp_path / "worlds").is_dir()
 
 
+def test_frozen_seed_fills_missing_techniques_without_overwrite(monkeypatch, tmp_path):
+    from engine import paths as paths_mod
+
+    bundle = tmp_path / "bundle"
+    dest = tmp_path / "data"
+    src_world = bundle / "worlds" / "ashfall_crossing"
+    src_world.mkdir(parents=True)
+    (src_world / "world.json").write_text('{"seed": true}', encoding="utf-8")
+    (src_world / "techniques.json").write_text('{"ash-veil": {}}', encoding="utf-8")
+    live = dest / "worlds" / "ashfall_crossing"
+    live.mkdir(parents=True)
+    (live / "world.json").write_text('{"keep": true}', encoding="utf-8")
+    monkeypatch.setattr(paths_mod, "is_frozen", lambda: True)
+    monkeypatch.setattr(paths_mod, "resource_root", lambda: bundle)
+    monkeypatch.setattr(paths_mod, "data_root", lambda: dest)
+    monkeypatch.setattr(paths_mod, "_SEED_WORLDS", ("ashfall_crossing",))
+    paths_mod.ensure_data_layout()
+    assert (live / "world.json").read_text(encoding="utf-8") == '{"keep": true}'
+    assert (live / "techniques.json").read_text(encoding="utf-8") == '{"ash-veil": {}}'
+
+
 def test_env_path_tracks_data_dir(monkeypatch, tmp_path):
     from engine import keys as keys_mod
 

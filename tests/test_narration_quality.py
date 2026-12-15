@@ -57,6 +57,21 @@ def test_empty_narration_parse_error():
     assert reason == "empty_narration"
 
 
+def test_long_provider_error_is_not_accepted_as_prose():
+    raw = (
+        "[All providers failed for task 'narrator']\n"
+        "Skipped: anthropic (not configured); openai (not configured); "
+        + ("the night bell hasn't rung yet. " * 20)
+    )
+    ok, reason = narration_turn_acceptance(
+        _ctx_normal(),
+        final_output=raw,
+        raw_response=raw,
+    )
+    assert ok is False
+    assert reason == "provider_error"
+
+
 def test_prose_incomplete_short_fragment():
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),

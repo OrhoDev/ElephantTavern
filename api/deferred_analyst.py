@@ -458,7 +458,11 @@ def launch_deferred_analyst(
                     try:
                         ese_ledger = analyst_out.get("ese_ledger") or {}
                         persisted_sid = ensure_memory_event_id(live_ctx)
-                        purge_session_memory_at_turn(int(persisted_sid), int(turn_no))
+                        purge_session_memory_at_turn(
+                            int(persisted_sid),
+                            int(turn_no),
+                            preserve_episodic=True,
+                        )
                         persist_applied_ese_ops(
                             ese_ledger,
                             context_snapshot,

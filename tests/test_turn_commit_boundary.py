@@ -147,8 +147,11 @@ class _PostSyncFailPipeline(_NarrationFailPipeline):
         return {"error": "Pipeline error: RuntimeError", "diagnostics": {}}
 
 
-def _run_turn(stream: bool):
+def _run_turn(stream: bool, monkeypatch=None):
     from api.routers.play import TurnRequest, play_turn
+
+    if monkeypatch is not None:
+        monkeypatch.setattr("api.routers.play.require_inference_backend", lambda: None)
 
     async def _go():
         resp = await play_turn(TurnRequest(user_input="I use Black Flash and leap", stream=stream))
@@ -168,7 +171,7 @@ def test_narration_failure_restores_energy_cooldown_and_scene(mem, monkeypatch, 
     _install_live(ctx)
     monkeypatch.setattr("engine.pipeline.TurnPipeline", _NarrationFailPipeline)
 
-    out = _run_turn(stream)
+    out = _run_turn(stream, monkeypatch)
     if not stream:
         assert "error" in out
 
@@ -191,7 +194,7 @@ def test_failed_turn_purges_rows_written_for_its_turn_number(mem, monkeypatch, s
     _push_vitals(ctx, TURN - 1)
     monkeypatch.setattr("engine.pipeline.TurnPipeline", _PostSyncFailPipeline)
 
-    _run_turn(stream)
+    _run_turn(stream, monkeypatch)
 
     assert _attr_rows(sid, TURN) == 0
     assert _attr_rows(sid, TURN - 1) > 0
@@ -240,7 +243,7 @@ def test_rule_blocked_turn_is_persisted_not_rolled_back(mem, monkeypatch):
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda _ctx: False)
     monkeypatch.setattr("engine.pipeline.TurnPipeline", _RuleBlockPipeline)
 
-    out = _run_turn(False)
+    out = _run_turn(False, monkeypatch)
 
     assert "error" not in out
     assert GAME_SESSION["context"]["scene"] == "Blocked hall"

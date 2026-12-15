@@ -128,8 +128,8 @@ def test_real_narrator_prompt_caches_then_play_loop(monkeypatch):
             "ignored",
             system,
             provider="openrouter",
-            model="google/gemma-4-31b-it:free",
-            max_tokens=32,
+            model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            max_tokens=256,
             temperature=0.3,
             prompt_stable=stable_a,
             prompt_volatile=volatile,
@@ -148,7 +148,7 @@ def test_real_narrator_prompt_caches_then_play_loop(monkeypatch):
     probes = [
         ("deepseek-flash", deepseek, 6),
         ("gemini-3.5-flash", gemini_call, 2),
-        ("openrouter/gemma-free", openrouter_call, 1),
+        ("openrouter/nemotron-free", openrouter_call, 1),
         ("groq/gpt-oss-20b", groq_call, 1),
     ]
     results: dict[str, list[dict]] = {}

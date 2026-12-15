@@ -254,9 +254,7 @@ def _load_game_unlocked(req: LoadRequest):
 
         mem_sid = str((ctx_data or {}).get("memory_session_id") or "").strip()
         if not mem_sid:
-            import uuid as _uuid
-
-            mem_sid = str(_uuid.uuid4())
+            mem_sid = str(req.session_id or "").strip()
         context["memory_session_id"] = mem_sid
         if (ctx_data or {}).get("memory_event_id") is not None:
             context["memory_event_id"] = ctx_data.get("memory_event_id")
@@ -333,6 +331,10 @@ def _load_game_unlocked(req: LoadRequest):
                 )
             except Exception as ex:
                 print(f"[memory] event-sourced replay on load: {ex}")
+                raise HTTPException(
+                    status_code=500,
+                    detail="Could not restore memory for this session.",
+                ) from ex
             load_profile_ms["memory_hydrate_ms"] = round((time.perf_counter() - t_mem) * 1000)
         elif is_dm:
             # Snapshot stays canonical for old RAM-only Talk saves; later turns persist ESE.

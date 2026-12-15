@@ -63,10 +63,9 @@ def tls_material_present() -> bool:
 def _write_secret(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    from engine.secret_files import restrict_secret_file
+
+    restrict_secret_file(path)
 
 
 def _write_public(path: Path, data: bytes) -> None:

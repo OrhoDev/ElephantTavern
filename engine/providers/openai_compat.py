@@ -175,7 +175,19 @@ def _apply_openrouter_route(
     if not route and model_id:
         route = [model_id]
     extra = openrouter_models_payload(route)
-    params.update(extra)
+    model = extra.get("model")
+    if model:
+        params["model"] = model
+    # The OpenAI SDK rejects `models` as a create() kwarg. extra_body is merged
+    # onto the JSON body, which is where OpenRouter reads the fallback list.
+    # Raw HTTP streaming lifts extra_body back to the top level.
+    models = extra.get("models")
+    if isinstance(models, list) and len(models) > 1:
+        body = params.get("extra_body")
+        if not isinstance(body, dict):
+            body = {}
+            params["extra_body"] = body
+        body["models"] = list(models)
 
 
 def _resolve_key(provider: str, api_key: str = "") -> tuple[Optional[object], str]:

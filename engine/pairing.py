@@ -64,6 +64,9 @@ def _save_unlocked(data: Dict[str, Any]) -> None:
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
     os.replace(tmp, path)
+    from engine.secret_files import restrict_secret_file
+
+    restrict_secret_file(path)
 
 
 def _mint_code() -> str:

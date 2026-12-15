@@ -67,6 +67,9 @@ def load_keys() -> None:
     """Load .env into environment. Call once at startup."""
     path = env_path()
     if path.exists():
+        from engine.secret_files import restrict_secret_file
+
+        restrict_secret_file(path)
         load_dotenv(path, override=True)
 
 
@@ -133,6 +136,7 @@ def set_key(key_name: str, value: str) -> None:
     existing[key_name] = value
     _write_env_file(existing)
     os.environ[key_name] = value
+    _release_provider_cooldown(key_name)
 
 
 def clear_key(key_name: str) -> None:
@@ -148,6 +152,20 @@ def clear_key(key_name: str) -> None:
     existing.pop(key_name, None)
     _write_env_file(existing)
     os.environ.pop(key_name, None)
+    _release_provider_cooldown(key_name)
+
+
+def _release_provider_cooldown(key_name: str) -> None:
+    """A new or removed key is not the key the provider already rejected."""
+    meta = MANAGED_KEYS.get(key_name) or {}
+    provider = str(meta.get("provider") or "").strip().lower()
+    if provider == "qwen_endpoint":
+        provider = "qwen"
+    if not provider or provider == "elevenlabs":
+        return
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown(provider)
 
 
 def _write_env_file(data: dict) -> None:
@@ -159,6 +177,9 @@ def _write_env_file(data: dict) -> None:
         safe_value = str(value).replace('"', '\\"')
         lines.append(f'{key}="{safe_value}"')
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    from engine.secret_files import restrict_secret_file
+
+    restrict_secret_file(path)
 
 
 def _mask_key(value: str) -> str:

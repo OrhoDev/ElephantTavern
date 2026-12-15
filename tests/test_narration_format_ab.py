@@ -21,6 +21,8 @@ def test_offline_scorecard_script_runs():
     import subprocess
     import sys
 
+    if not (ROOT / "scripts" / "narration_format_ab_offline.py").is_file():
+        pytest.skip("local narration scorecard is not in this checkout")
     r = subprocess.run(
         [sys.executable, "scripts/narration_format_ab_offline.py"],
         cwd=ROOT,
@@ -31,6 +33,8 @@ def test_offline_scorecard_script_runs():
 
 
 def test_ab_builds_system_and_user_prompt():
+    if not (ROOT / "scripts" / "narration_format_ab.py").is_file():
+        pytest.skip("local narration scorecard is not in this checkout")
     from scripts.narration_format_ab import (
         _build_user_prompt,
         _fixture_roster,

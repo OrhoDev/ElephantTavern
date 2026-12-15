@@ -454,7 +454,7 @@ export default function PlayInputZone({
                     <PrimaryButton
                         className={`play-input-send${generating ? ' play-input-send--stop' : ''}`}
                         type={generating ? 'button' : 'submit'}
-                        disabled={godPaused || !backendReady || (loading && !generating)}
+                        disabled={godPaused || (!generating && (!backendReady || loading))}
                         onMouseDown={(e) => {
                             if (!generating) e.preventDefault();
                         }}

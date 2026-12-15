@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = "gemini-3.5-flash"
 TEMPERATURE = 0.5
 _STREAM_SENTINEL = object()
+# Sync generate_content has no per-chunk idle timer, so that client gets a
+# deadline. Streaming keeps the first-token and idle timers below. A client
+# timeout is also sent to Google as X-Server-Timeout and would cut a long
+# narration, so the stream client must not carry this value.
+_SYNC_HTTP_TIMEOUT_MS = 60_000
 
 
 def _stream_first_token_timeout_s() -> float:
@@ -318,13 +323,38 @@ def _usage_counts(response) -> tuple[int, int]:
     return int(p_tok), int(c_tok)
 
 
-def _client(api_key: str = ""):
+_PREFIX_CACHE_KWARGS = ("prompt_stable", "prompt_volatile", "enable_prefix_cache")
+
+
+def _user_prompt_without_cache(prompt: str, kwargs: dict) -> str:
+    """Full prompt when prefix-cache setup does not finish."""
+    stable = kwargs.get("prompt_stable")
+    volatile = kwargs.get("prompt_volatile")
+    if stable is not None and volatile is not None:
+        from engine.prompt_prefix_cache import combine_prompt_parts
+
+        return combine_prompt_parts(str(stable), str(volatile))
+    return str(prompt or "")
+
+
+def _drop_prefix_cache_kwargs(kwargs: dict) -> None:
+    for key in _PREFIX_CACHE_KWARGS:
+        kwargs.pop(key, None)
+
+
+def _client(api_key: str = "", *, timeout_ms: int | None = None):
     from google import genai
 
     key = (api_key or "").strip() or get_key("GEMINI_API_KEY") or ""
     if not key:
         return None, "API Error: No GEMINI_API_KEY configured."
-    return genai.Client(api_key=key), ""
+    kwargs: dict = {"api_key": key}
+    if timeout_ms:
+        from google.genai import types
+
+        # Milliseconds. A stalled sync call fails into the next hop.
+        kwargs["http_options"] = types.HttpOptions(timeout=int(timeout_ms))
+    return genai.Client(**kwargs), ""
 
 
 def ask(
@@ -338,7 +368,7 @@ def ask(
     api_key: str = "",
     **kwargs,
 ) -> tuple[str, int, int, str]:
-    client, err = _client(api_key)
+    client, err = _client(api_key, timeout_ms=_SYNC_HTTP_TIMEOUT_MS)
     if client is None:
         return err, 0, 0, ""
 
@@ -424,14 +454,34 @@ async def ask_stream(
     if mt <= 0:
         mt = None
     kw_copy = dict(kwargs)
-    user_prompt, cache_name, _cache_debug = _prepare_gemini_prefix_request(
-        client,
-        prompt=prompt,
-        system=system,
-        model_id=model_id,
-        few_shot=few_shot,
-        kwargs=kw_copy,
-    )
+    # Cache creation is a separate HTTP call. It must not use the stream
+    # client: that client has no deadline, and a stalled caches.create would
+    # sit on the turn before the first-token timer starts. A failed cache
+    # falls through to the full prompt.
+    cache_client, _cache_err = _client(api_key, timeout_ms=_SYNC_HTTP_TIMEOUT_MS)
+    prep_client = cache_client if cache_client is not None else client
+    prep_kwargs = dict(kw_copy)
+
+    def _prepare():
+        return _prepare_gemini_prefix_request(
+            prep_client,
+            prompt=prompt,
+            system=system,
+            model_id=model_id,
+            few_shot=few_shot,
+            kwargs=prep_kwargs,
+        )
+
+    try:
+        user_prompt, cache_name, _cache_debug = await asyncio.wait_for(
+            asyncio.to_thread(_prepare),
+            timeout=(_SYNC_HTTP_TIMEOUT_MS / 1000) + 5,
+        )
+    except asyncio.TimeoutError:
+        logger.error("[GEMINI STREAM] prefix cache timed out; continuing without it")
+        user_prompt = _user_prompt_without_cache(prompt, kw_copy)
+        cache_name = None
+    _drop_prefix_cache_kwargs(kw_copy)
     config = _build_config(system, temp, mt, top_p=top_p, model_id=model_id, **kw_copy)
     if cache_name:
         config.cached_content = cache_name

@@ -37,6 +37,11 @@ def test_spawned_thread_keeps_the_path_from_schedule_time():
 
 
 def test_scene_boot_does_not_write_the_host_db(tmp_path, monkeypatch):
+    sim = Path(__file__).resolve().parents[1] / "scripts" / "llm_user_sim.py"
+    if not sim.is_file():
+        import pytest
+
+        pytest.skip("local user sim is not in this checkout")
     host = Path(tmp_path) / "engine.db"
     ms.DB_PATH = host
     ss.DB_PATH = host

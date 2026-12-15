@@ -20,6 +20,10 @@ def _load_sim():
 
 
 def test_state_pipeline_simulation_beats():
+    if not _SCRIPT.is_file():
+        import pytest
+
+        pytest.skip("local sim script is not in this checkout")
     sim = _load_sim()
     results = sim.run_all_beats()
     failed = [r for r in results if not r.ok]

@@ -138,7 +138,15 @@ async def get_model_catalog_route(
 @router.get("/settings/models")
 def get_model_settings():
     """Return stored routing config for all tasks, plus the live routing mode."""
-    from engine.model_config import get_routing_config, get_stored_routing_config, load_routing_mode
+    from engine.model_config import (
+        build_ready_routing,
+        configured_chat_providers,
+        get_routing_config,
+        get_stored_routing_config,
+        load_routing_mode,
+        ROUTING_MODE_LOCAL,
+    )
+    from engine.local_state import local_ready
 
     def _payload(config):
         return {
@@ -159,9 +167,17 @@ def get_model_settings():
 
     from engine.openai_compat_config import FAST_MODELS, STORY_MODELS
 
-    payload = _payload(get_stored_routing_config())
-    payload["routing_mode"] = load_routing_mode()
-    payload["live"] = _payload(get_routing_config())
+    stored = get_stored_routing_config()
+    payload = _payload(stored)
+    mode = load_routing_mode()
+    payload["routing_mode"] = mode
+    live = get_routing_config()
+    display_live = False
+    if mode != ROUTING_MODE_LOCAL and not configured_chat_providers(ollama_ok=bool(local_ready())):
+        live = build_ready_routing()
+        display_live = True
+    payload["live"] = _payload(live)
+    payload["display_live"] = display_live
     payload["provider_defaults"] = {"story": dict(STORY_MODELS), "fast": dict(FAST_MODELS)}
     return payload
 

@@ -327,8 +327,25 @@ def test_invalid_api_key_marks_provider_cooldown():
     )
     assert note_provider_failure("sambanova", blob) is not None
     assert provider_in_cooldown("sambanova")
-    assert cooldown_remaining_s("sambanova") > 60
+    assert cooldown_remaining_s("sambanova") > 300
+    from engine.llm_router.cooldowns import cooldown_skip_reason
+
+    assert cooldown_skip_reason("sambanova") == "invalid key"
     clear_provider_cooldown()
+
+
+def test_expired_cooldown_drops_skip_kind():
+    from engine.llm_router import cooldowns
+
+    cooldowns.clear_provider_cooldown()
+    cooldowns.note_provider_failure(
+        "sambanova",
+        "API Error: 401 invalid_api_key Incorrect API key",
+    )
+    cooldowns._COOLDOWN_UNTIL["sambanova"] = 0.0
+    assert cooldowns.provider_in_cooldown("sambanova") is False
+    assert "sambanova" not in cooldowns._COOLDOWN_KIND
+    cooldowns.clear_provider_cooldown()
 
 
 def test_payment_required_402_triggers_cooldown_and_fallback():
@@ -374,7 +391,7 @@ def test_payment_required_402_triggers_cooldown_and_fallback():
     assert content2 == "VALID"
     assert calls == ["cerebras", "groq", "groq"]
     assert provider_in_cooldown("cerebras")
-    assert cooldown_remaining_s("cerebras") > 60
+    assert cooldown_remaining_s("cerebras") > 300
     assert "cerebras" in active_cooldowns()
     clear_provider_cooldown()
 
@@ -470,3 +487,71 @@ def test_ask_stream_does_not_call_cursor_when_chain_fails():
     assert text.startswith("[All providers failed for task 'narrator']")
     assert "Cursor must not run" not in text
     clear_provider_cooldown()
+
+
+def test_subscription_402_is_a_billing_lockout():
+    from engine.llm_router.cooldowns import (
+        clear_provider_cooldown,
+        cooldown_skip_reason,
+        note_provider_failure,
+    )
+
+    clear_provider_cooldown()
+    blob = (
+        "API Error: You need a subscription to access this API. "
+        "billing_no_api_budget_configured"
+    )
+    secs = note_provider_failure("mistral", blob)
+    assert secs is not None and secs > 300
+    assert cooldown_skip_reason("mistral") == "billing"
+    clear_provider_cooldown()
+
+
+def test_account_lockout_survives_memory_reset_until_the_key_changes(monkeypatch, tmp_path):
+    from engine.llm_router import cooldowns
+
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+
+    def fake_key(name):
+        return "old-key" if name == "SAMBANOVA_API_KEY" else None
+
+    monkeypatch.setattr("engine.keys.get_key", fake_key)
+    cooldowns.clear_provider_cooldown()
+    cooldowns.note_provider_failure(
+        "sambanova",
+        "API Error: 401 invalid_api_key Incorrect API key",
+    )
+    cooldowns._COOLDOWN_UNTIL["sambanova"] = 0.0
+    assert cooldowns.provider_in_cooldown("sambanova") is False
+    assert cooldowns.cooldown_skip_reason("sambanova") == "invalid key"
+
+    monkeypatch.setattr(
+        "engine.keys.get_key",
+        lambda name: "new-key" if name == "SAMBANOVA_API_KEY" else None,
+    )
+    assert cooldowns.cooldown_skip_reason("sambanova") is None
+    cooldowns.clear_provider_cooldown()
+
+
+def test_set_key_clears_that_provider_cooldown(monkeypatch, tmp_path):
+    import os
+
+    monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
+    previous = os.environ.get("SAMBANOVA_API_KEY")
+    cleared = []
+    monkeypatch.setattr(
+        "engine.llm_router.cooldowns.clear_provider_cooldown",
+        lambda provider="": cleared.append(provider),
+    )
+    from engine.keys import clear_key, set_key
+
+    try:
+        set_key("SAMBANOVA_API_KEY", "replacement-key")
+        assert cleared == ["sambanova"]
+        clear_key("SAMBANOVA_API_KEY")
+        assert cleared[-1] == "sambanova"
+    finally:
+        if previous is None:
+            os.environ.pop("SAMBANOVA_API_KEY", None)
+        else:
+            os.environ["SAMBANOVA_API_KEY"] = previous

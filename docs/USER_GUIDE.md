@@ -35,7 +35,7 @@
 
 Full-engine play is one adaptive session: memory, analyst, and Lane R always run; lore and mechanics incur work when the turn needs them. World Deploy shows **Systems** (supplementals) on the last step; the same extras can be flipped mid-session under Look → Systems. Character Deploy keeps those extras under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
-**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. HTTP on this computer (`127.0.0.1:8000`) is the PC browser only. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8000 and 8443) — do not turn Windows Firewall off.
+**Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. HTTP on this computer (`127.0.0.1:8000`) is the PC browser only. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8443) — do not turn Windows Firewall off. Port 8000 is only the browser on this computer.
 
 ---
 
@@ -436,7 +436,7 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
 | Phone warns the connection is unsafe / not private | Desktop pairing is HTTPS with this computer's certificate | Continue, or install **iOS profile** / **Certificate** from Settings → Phone, then reopen the link |
 | Phone loads then APIs fail / 403 | Token missing, expired, or revoked | New code on the PC, scan again; revoke unused devices in Settings → Phone |
-| Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`, TCP 8000 and 8443). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
+| Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`, TCP 8443). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
 | Phone says pairing needs HTTPS | Opened an HTTP Wi-Fi page | Scan the QR again (`https://…:8443`). Install **Certificate** / **iOS profile** from Settings → Phone on the computer if the phone refuses the cert. |
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |

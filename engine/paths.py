@@ -71,6 +71,19 @@ def _copy_tree_if_missing(src: Path, dest: Path) -> None:
         shutil.copy2(src, dest)
 
 
+def _copy_missing_files(src: Path, dest: Path) -> None:
+    """Copy files that exist in ``src`` but not ``dest``. Never overwrite."""
+    if not src.exists() or not src.is_dir():
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        target = dest / item.name
+        if item.is_dir():
+            _copy_missing_files(item, target)
+        elif item.is_file() and not target.exists():
+            shutil.copy2(item, target)
+
+
 def ensure_data_layout() -> Path:
     """
     Create the writable data tree. When frozen, seed library + showcase worlds
@@ -85,7 +98,7 @@ def ensure_data_layout() -> Path:
         res = resource_root()
         _copy_tree_if_missing(res / "library", root / "library")
         for wid in _SEED_WORLDS:
-            _copy_tree_if_missing(res / "worlds" / wid, root / "worlds" / wid)
+            _copy_missing_files(res / "worlds" / wid, root / "worlds" / wid)
         example = env_example_path()
         dest_env = env_path()
         if example.is_file() and not dest_env.exists():

@@ -41,7 +41,8 @@ OPENAI_COMPAT_PROVIDERS: Dict[str, OpenAICompatProvider] = {
         base_url="https://openrouter.ai/api/v1",
         # Prefer a fixed free chat model. openrouter/free can land on safety/classifier
         # models that emit "User Safety: safe" instead of narration.
-        default_model="google/gemma-4-31b-it:free",
+        # Gemma's shared pool returns 429; this slug still returns text.
+        default_model="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
         label="OpenRouter",
         prefix="sk-or-",
         extra_headers={
@@ -112,7 +113,7 @@ FREE_TIER_DEFAULT_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
     "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
-    "openrouter": "google/gemma-4-31b-it:free",
+    "openrouter": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
@@ -124,7 +125,7 @@ FREE_TIER_FAST_MODELS: Dict[str, str] = {
     "cerebras": "gpt-oss-120b",
     "groq": "openai/gpt-oss-20b",
     "sambanova": "Meta-Llama-3.3-70B-Instruct",
-    "openrouter": "google/gemma-4-26b-a4b-it:free",
+    "openrouter": "liquid/lfm-3-1.7b:free",
     "mistral": "mistral-small-latest",
     "github_models": "openai/gpt-4o-mini",
     "cohere": "command-a-plus-05-2026",
@@ -132,21 +133,31 @@ FREE_TIER_FAST_MODELS: Dict[str, str] = {
     "ollama": "llama3.2:3b",
 }
 
+# Gemma's shared free pool returns 429 while these slugs still answer.
+# Tried in the same OpenRouter request, after the assignment's own model.
+OPENROUTER_FREE_FALLBACKS = (
+    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "liquid/lfm-3-1.7b:free",
+)
+
 # First-run / ready routing: configured providers jump to the front of this list.
-# Cerebras/SambaNova sit late — keys are often present but unpaid / invalid.
+# Gemini sits in front of Groq: it is a better creative narrator than Groq's
+# oss default. OpenRouter's working free slug is a slow reasoning model, so it
+# follows keys that answer on their own quota.
+# Mistral, Cerebras, and SambaNova sit late — a saved key is often unpaid or invalid.
 READY_PROVIDER_PRIORITY = (
-    "openrouter",
-    "gemini",  # better creative fallback than Groq oss utility models
+    "gemini",
     "openai",
     "anthropic",
     "groq",
-    "mistral",
-    "cohere",
-    "github_models",
-    "cerebras",
-    "sambanova",
     "deepseek",
     "qwen",
+    "cohere",
+    "github_models",
+    "openrouter",
+    "mistral",
+    "cerebras",
+    "sambanova",
     "ollama",
     "local_openai",
 )
@@ -158,14 +169,14 @@ STRUCTURED_PROVIDER_PRIORITY = (
     "gemini",
     "openai",
     "anthropic",
-    "mistral",
     "cohere",
     "openrouter",
     "github_models",
-    "cerebras",
-    "sambanova",
     "deepseek",
     "qwen",
+    "mistral",
+    "cerebras",
+    "sambanova",
     "ollama",
     "local_openai",
 )

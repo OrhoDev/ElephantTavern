@@ -232,6 +232,45 @@ def test_purge_session_memory_at_turn_replaces_same_turn_only(mem_db):
     conn.close()
 
 
+def test_analyst_purge_keeps_episodic_turn_searchable(mem_db):
+    """Ledger rewrite must not erase the narration the next turn has to recall."""
+    from engine.memory.retrieval import search_events_bm25
+
+    ctx = _ctx("epi-keep", turn=5)
+    sid = normalize_memory_event_id("epi-keep", ctx)
+    log_event(sid, 4, "turn", "Earlier beat stays.")
+    log_event(sid, 5, "turn", "Jordan whispered the watchword cinder-nine to Ren.")
+    log_event(sid, 5, "ese_ledger", "Applied 1 ESE operation(s).")
+    log_event(sid, 5, "milestone", "should drop")
+
+    purge_session_memory_at_turn(sid, 5, preserve_episodic=True)
+
+    conn = sqlite3.connect(str(mem_db))
+    conn.row_factory = sqlite3.Row
+    kept = conn.execute(
+        """
+        SELECT type, content FROM events
+        WHERE session_id = ? AND turn_number = 5
+        ORDER BY id
+        """,
+        (sid,),
+    ).fetchall()
+    prior = conn.execute(
+        "SELECT COUNT(*) AS n FROM events WHERE session_id = ? AND turn_number = 4",
+        (sid,),
+    ).fetchone()["n"]
+    conn.close()
+    assert prior == 1
+    assert [row["type"] for row in kept] == ["turn"]
+    assert "cinder-nine" in kept[0]["content"]
+    hits = search_events_bm25("watchword cinder-nine", sid, limit=5)
+    blob = " ".join(str(hit.get("content") or "").replace("**", "") for hit in hits)
+    assert "cinder-nine" in blob
+
+    purge_session_memory_at_turn(sid, 5)
+    assert search_events_bm25("cinder-nine", sid, limit=5) == []
+
+
 def test_maybe_write_checkpoint_interval(mem_db, monkeypatch):
     ctx = _ctx("interval-sess", turn=50)
     sid = normalize_memory_event_id("interval-sess", ctx)

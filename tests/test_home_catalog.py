@@ -21,6 +21,16 @@ def test_find_portrait_path_missing_returns_none():
     assert find_portrait_path("imported", "jordan_reed_2") is None
 
 
+def test_list_studio_characters_omits_missing_portrait_url():
+    from engine.studio.library_manager import list_studio_characters
+
+    rows = list_studio_characters()
+    kesh = next((r for r in rows if str(r.get("char_id") or "") == "guild_officer_kesh"), None)
+    if kesh is None:
+        return
+    assert not str(kesh.get("portrait_url") or "").strip()
+
+
 def test_find_portrait_path_rejects_world_escape(tmp_path, monkeypatch):
     worlds = tmp_path / "worlds"
     worlds.mkdir()

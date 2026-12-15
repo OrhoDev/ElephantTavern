@@ -814,11 +814,23 @@ def branch_session(body: TimelineTurnBody):
 
     persist_session(persist_pkg)
     replace_session_turn_index(new_sid, truncated)
+
+    def _abort_branch(reason: str, err: Exception) -> None:
+        print(f"[timeline] branch aborted: {reason}: {err}")
+        try:
+            delete_session(new_sid)
+        except Exception as cleanup_ex:
+            print(f"[timeline] branch cleanup: {cleanup_ex}")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not copy session memory; the branch was not created.",
+        ) from err
+
     if str(meta.get("memory_mode") or "") == "event_sourced":
         try:
             write_checkpoint(merged, turn_number=max_turn)
         except Exception as ex:
-            print(f"[timeline] branch checkpoint: {ex}")
+            _abort_branch("checkpoint", ex)
     elif parent_mem := str(live.get("memory_session_id") or parent_sid or "").strip():
         try:
             from engine.memory_store import clone_session_memory_upto
@@ -830,7 +842,7 @@ def branch_session(body: TimelineTurnBody):
                 src_context=live if live.get("memory_session_id") else None,
             )
         except Exception as ex:
-            print(f"[timeline] branch memory: {ex}")
+            _abort_branch("memory clone", ex)
     load_req = LoadRequest(session_id=new_sid)
     loaded_payload = _load_game_unlocked(load_req)
     return {

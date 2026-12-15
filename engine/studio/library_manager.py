@@ -6,7 +6,12 @@ from typing import Any, Dict, List, Optional
 from datetime import datetime
 from engine.authoring import WORLDS_DIR, list_world_ids
 from engine import character_storage as cs
-from engine.studio.media_manager import find_portrait_path, remove_existing_portrait_variants, library_portraits_dir
+from engine.studio.media_manager import (
+    find_portrait_path,
+    library_portraits_dir,
+    remove_existing_portrait_variants,
+    resolve_play_portrait_url,
+)
 from engine.studio.world_authoring import ensure_standalone_world, world_exists
 
 STANDALONE_SLUG = cs.STANDALONE_SLUG
@@ -103,7 +108,7 @@ def list_studio_characters() -> List[Dict[str, Any]]:
         if not isinstance(cdata, dict):
             continue
         name = (cdata.get("name") or char_key or "?").strip()
-        pu = f"/api/studio/portrait?char_id={char_key}"
+        pu = resolve_play_portrait_url(cdata.get("portrait"), "standalone", str(char_key)) or ""
         linked_worlds = worlds_linked_to_character(str(char_key))
         rows.append(
             {
@@ -138,7 +143,10 @@ def list_personas() -> List[Dict[str, Any]]:
                 "name": str(cdata.get("name") or char_key or "").strip() or str(char_key),
                 "type": "persona",
                 "world_id": "standalone",
-                "portrait_url": f"/api/studio/portrait?char_id={char_key}",
+                "portrait_url": resolve_play_portrait_url(
+                    cdata.get("portrait"), "standalone", str(char_key)
+                )
+                or "",
                 "background": str(cdata.get("background") or "").strip(),
                 "default_persona": cdata.get("default_persona") is True,
                 "is_default": cdata.get("default_persona") is True,

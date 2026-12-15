@@ -30,6 +30,7 @@ export default function PlayTurnRow({
     selectDraftAtTurn,
     continueScene,
     canContinueScene,
+    backendReady = true,
     patchLatestTurn,
     patchTurnAt,
     onRewindTurn,
@@ -62,7 +63,7 @@ export default function PlayTurnRow({
                 !displayAsError && !loading && aiBlocksFromTurn(turn).length > 0,
             busy: loading || isDraftBusy,
             userOverrideRef: latestUserPromptOverrideRef,
-            onRegenerateUser: regenerateLatestTurn,
+            onRegenerateUser: backendReady ? regenerateLatestTurn : null,
             draftControls: isLatestTurn ? {
                 current: activeIdx,
                 total: Math.max(1, draftCount),
@@ -70,13 +71,13 @@ export default function PlayTurnRow({
                 onPrev: hasDraftUi ? () => selectDraftAtTurn(idx, activeIdx - 1) : null,
                 onNext: nextAction === 'select'
                     ? () => selectDraftAtTurn(idx, activeIdx + 1)
-                    : nextAction === 'generate'
+                    : nextAction === 'generate' && backendReady
                         ? () => regenerateLatestTurn()
                         : null,
                 onLast: hasDraftUi ? () => selectDraftAtTurn(idx, Math.max(0, draftCount - 1)) : null,
-                nextGenerates: nextAction === 'generate',
-                onRegen: regenerateLatestTurn,
-                onContinue: (!displayAsError && canContinueScene) ? continueScene : null,
+                nextGenerates: nextAction === 'generate' && backendReady,
+                onRegen: backendReady ? regenerateLatestTurn : null,
+                onContinue: (!displayAsError && canContinueScene && backendReady) ? continueScene : null,
             } : null,
             onPatchAiPanels: (body) =>
                 (isLatestTurn ? patchLatestTurn(body) : patchTurnAt(idx, body)),

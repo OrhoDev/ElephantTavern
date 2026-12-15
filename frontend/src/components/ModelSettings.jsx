@@ -44,6 +44,8 @@ const PRICE_PER_1K = {
     'cerebras:gpt-oss-120b':                 [0,       0],
     'sambanova:Meta-Llama-3.3-70B-Instruct': [0,       0],
     'openrouter:google/gemma-4-31b-it:free': [0, 0],
+    'openrouter:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free': [0, 0],
+    'openrouter:liquid/lfm-3-1.7b:free': [0, 0],
     'mistral:mistral-small-latest':          [0,       0],
     'github_models:openai/gpt-4o-mini':      [0,       0],
     'cohere:command-a-plus-05-2026':         [0,       0],
@@ -266,7 +268,9 @@ function assignmentCostLabel(task, assignment, localMode, catalog) {
 }
 
 function routingTaskSource(config) {
-    if (config?.routing_mode === 'local' && config.live && typeof config.live === 'object') {
+    if (config?.live && typeof config.live === 'object' && (
+        config.routing_mode === 'local' || config.display_live
+    )) {
         return config.live;
     }
     return config || {};

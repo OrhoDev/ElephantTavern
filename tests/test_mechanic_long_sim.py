@@ -20,6 +20,10 @@ def _load():
 
 
 def test_mechanic_long_sim():
+    if not _SCRIPT.is_file():
+        import pytest
+
+        pytest.skip("local sim script is not in this checkout")
     sim = _load()
     results = sim.run_long_sim()
     failed = [r for r in results if not r.ok]

@@ -18,17 +18,18 @@ _PUBLIC_API = frozenset(
         ("GET", "/api/pair/status"),
         ("GET", "/api/pair/ca.crt"),
         ("GET", "/api/pair/ca.mobileconfig"),
+        ("POST", "/api/desktop/presence"),
     }
 )
 
-# HTTP is allowed only so a phone can fetch the local CA before it trusts HTTPS.
+# HTTP on the LAN is liveness and pairing status only. The CA is fetched
+# after the phone has opened the HTTPS QR, so a cleartext response cannot
+# substitute a different certificate.
 _CLEARTEXT_LAN_OK = frozenset(
     {
         ("GET", "/api/ping"),
         ("GET", "/api/health"),
         ("GET", "/api/pair/status"),
-        ("GET", "/api/pair/ca.crt"),
-        ("GET", "/api/pair/ca.mobileconfig"),
     }
 )
 

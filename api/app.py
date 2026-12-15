@@ -30,7 +30,7 @@ from api.routers import (
     universe,
 )
 from api.pairing_gate import PairingMiddleware
-from engine.keys import get_key, get_ollama_base_url, load_keys
+from engine.keys import get_key, load_keys
 from engine.paths import ensure_data_layout, frontend_dist_dir, resource_root
 
 
@@ -41,13 +41,15 @@ def _check_key_configuration() -> None:
         get_key("GROQ_API_KEY"),
     ]
     has_any_api = any(api_keys)
-    has_ollama = bool(get_ollama_base_url())
+    from engine.local_state import local_ready
 
-    if not has_any_api and not has_ollama:
-        print("\nWARNING: No API keys or Ollama URL configured.")
-        print("   Open Settings > Models & Cost > API Keys to configure.\n")
-    elif not has_any_api:
+    if has_any_api:
+        return
+    if local_ready():
         print("INFO: Running in local-only mode (Ollama). No cloud API keys configured.")
+        return
+    print("\nWARNING: No API keys or local model ready.")
+    print("   Open Settings > Models & Cost > API Keys to configure.\n")
 
 
 def _run_startup() -> None:

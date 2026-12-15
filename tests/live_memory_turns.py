@@ -39,6 +39,9 @@ def _isolate_db() -> Path:
     sessions.DB_PATH = db_file
     sessions._schema_ready = False
     ms.ensure_schema()
+    from tests.test_social_director_live import _import_host_routing
+
+    print(_import_host_routing())
     return db_file
 
 
@@ -218,14 +221,45 @@ async def main() -> int:
         blob = (n2 + " " + json.dumps(mem) + " " + json.dumps(nce)).lower()
         has_watch = WATCHWORD in blob or "cinder nine" in blob or "cinder-nine" in blob
         has_lung = "ash-lung" in blob or "ash lung" in blob
+
+        from engine.memory.retrieval import search_events_bm25
+        from engine.memory_store import resolve_memory_event_id
+
+        ctx = GAME_SESSION["context"]
+        sid = resolve_memory_event_id(ctx)
+        conn = get_db_connection()
+        try:
+            planted = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT turn_number, type, content FROM events
+                    WHERE session_id = ? AND type = 'turn'
+                    ORDER BY turn_number, id
+                    """,
+                    (sid,),
+                ).fetchall()
+                if WATCHWORD in str(row["content"] or "").lower()
+            ]
+        finally:
+            conn.close()
+        hits = search_events_bm25(f"watchword {WATCHWORD}", sid, limit=5, current_turn=99)
+        searchable = any(
+            WATCHWORD in str(hit.get("content") or "").lower().replace("**", "")
+            for hit in hits
+        )
         print("\n=== Live probe ===")
         print(f"  watchword in turn2 retrieval/narration: {has_watch}")
         print(f"  ash-lung in turn2 lore/narration:       {has_lung}")
-        print(f"  memory mode: {mem.get('mode')} hits={mem.get('hit_count')}")
+        print(f"  memory mode: {mem.get('mode')} hits={mem.get('hit_count')} bm25={mem.get('bm25_candidates')}")
+        print(f"  planted turn rows still stored: {len(planted)}")
+        print(f"  watchword still BM25-searchable: {searchable}")
 
-        if not has_watch:
-            print("NOTE: narrator/retrieval did not surface cinder-nine.")
+        if not planted or not searchable:
+            print("FAIL: analyst rewrite dropped the watchword row.")
             return 2
+        if not has_watch:
+            print("NOTE: row survived. This turn's history dedup or the narrator did not repeat it.")
         return 0
 
 

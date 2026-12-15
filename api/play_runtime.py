@@ -556,6 +556,15 @@ def persist_turn_from_data(
     payload = enrich_turn_payload(payload, sid)
     if not deferred_payload:
         write_turn_checkpoint(GAME_SESSION["context"])
+    for raw in list((turn_data.get("diagnostics") or {}).get("vitals_persist_errors") or []):
+        if not isinstance(raw, dict) or not raw.get("error"):
+            continue
+        record_persist_failure(
+            str(raw.get("stage") or "vitals_push"),
+            turn_no,
+            RuntimeError(str(raw.get("error"))),
+            ctx,
+        )
     return attach_persist_failures(payload, turn_no)
 
 
@@ -625,11 +634,13 @@ def replace_turn_analyst_ledger(
         session_event_id = int(persisted_sid)
         turn_number = int(turn_no)
         with memory_transaction() as conn:
-            # Same drop as purge_session_memory_at_turn, on this transaction.
-            # A failed ledger write rolls the delete back with it.
+            # Analyst rows only. Canonical type=turn narration stays searchable.
+            # A failed ledger write rolls this delete back with it.
             cur = conn.execute(
                 """
-                SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                SELECT id FROM events
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                  AND type != 'turn'
                 """,
                 (session_event_id, turn_number),
             )
@@ -654,7 +665,11 @@ def replace_turn_analyst_ledger(
             prev_cutoff = prev_hi["ts"] if prev_hi and prev_hi["ts"] is not None else None
             _delete_event_side_tables(conn, doomed_ids)
             conn.execute(
-                "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+                """
+                DELETE FROM events
+                WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+                  AND type != 'turn'
+                """,
                 (session_event_id, turn_number),
             )
             conn.execute(

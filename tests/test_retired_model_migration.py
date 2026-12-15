@@ -22,15 +22,19 @@ def test_normalize_retired_groq_and_gemini_models():
     assert normalize_chat_model_id("gemini", "gemini-3.5-flash") == "gemini-3.5-flash"
     assert (
         normalize_chat_model_id("openrouter", "meta-llama/llama-3.3-70b-instruct:free")
-        == "google/gemma-4-31b-it:free"
+        == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
     )
     assert (
         normalize_chat_model_id("openrouter", "meta-llama/llama-3.1-8b-instruct:free")
-        == "google/gemma-4-26b-a4b-it:free"
+        == "liquid/lfm-3-1.7b:free"
+    )
+    assert (
+        normalize_chat_model_id("openrouter", "google/gemma-4-31b-it:free")
+        == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
     )
     assert (
         normalize_chat_model_id("openrouter", "openrouter/free")
-        == "google/gemma-4-31b-it:free"
+        == "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
     )
 
 

@@ -11,11 +11,16 @@ export function useSavedSessionsApi({
     const refetchSessions = useCallback(async () => {
         try {
             const res = await fetch(`${API_BASE}/api/sessions`);
-            if (!res.ok) return;
+            if (!res.ok) {
+                onNotify?.('Could not fetch saved sessions.', 'error');
+                return;
+            }
             const data = await res.json();
             setSavedSessions(data.sessions || []);
-        } catch { /* ignore */ }
-    }, [setSavedSessions]);
+        } catch {
+            onNotify?.('Could not fetch saved sessions.', 'error');
+        }
+    }, [onNotify, setSavedSessions]);
 
     const fetchSessionsOnMount = useCallback(async () => {
         try {

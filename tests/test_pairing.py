@@ -43,6 +43,8 @@ def test_ping_pair_status_and_health_are_public_on_lan():
     assert "tls" in body
     health = _lan().get("/api/health")
     assert health.status_code == 200
+    assert health.json() == {"ok": True}
+    assert "backends" not in health.json()
     ca = _lan().get("/api/pair/ca.crt")
     assert ca.status_code == 404
 
@@ -163,17 +165,22 @@ def test_rotate_revokes_all_devices(tmp_path, monkeypatch):
     assert lan.get("/api/sessions", headers=headers).status_code == 403
 
 
-def test_lan_can_download_ca_when_tls_is_ready(tmp_path, monkeypatch):
+def test_lan_ca_download_requires_https(tmp_path, monkeypatch):
     pytest.importorskip("cryptography")
     monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
     from engine.lan_tls import ensure_tls_material
 
     ensure_tls_material(lan_ips=["192.168.1.20"])
-    lan = _lan()
-    crt = lan.get("/api/pair/ca.crt")
+    cleartext = _lan().get("/api/pair/ca.crt")
+    assert cleartext.status_code == 403
+    assert cleartext.json()["detail"] == "HTTPS required"
+    tls_lan = TestClient(
+        api_mod.app, base_url="https://testserver", client=("192.168.1.20", 54321)
+    )
+    crt = tls_lan.get("/api/pair/ca.crt")
     assert crt.status_code == 200
     assert "BEGIN CERTIFICATE" in crt.text
-    profile = lan.get("/api/pair/ca.mobileconfig")
+    profile = tls_lan.get("/api/pair/ca.mobileconfig")
     assert profile.status_code == 200
     assert b"com.apple.security.root" in profile.content
 
@@ -206,6 +213,9 @@ def test_lan_http_claim_and_play_blocked_when_tls_ready():
     token = claimed.json()["device_token"]
     ok = tls_lan.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
     assert ok.status_code == 200
+    health = tls_lan.get("/api/health", headers={"Authorization": f"Bearer {token}"})
+    assert health.status_code == 200
+    assert "has_any_backend" in health.json()
     still_http = lan.get("/api/sessions", headers={"Authorization": f"Bearer {token}"})
     assert still_http.status_code == 403
     assert still_http.json()["detail"] == "HTTPS required"

@@ -19,6 +19,7 @@ from engine.openai_compat_config import (
     FREE_TIER_FAST_MODELS,
     FREE_TIER_PROVIDER_PRIORITY,
     OPENAI_COMPAT_PROVIDERS,
+    OPENROUTER_FREE_FALLBACKS,
     READY_PROVIDER_PRIORITY,
     STORY_MODELS,
     STRUCTURED_PROVIDER_PRIORITY,
@@ -95,10 +96,19 @@ RETIRED_CHAT_MODELS: dict[tuple[str, str], str] = {
     # 3.6 needs a newer SDK + no thinking_budget; keep analyst on proven 3.5 Flash.
     ("gemini", "gemini-3.6-flash"): "gemini-3.5-flash",
     # OpenRouter retired these Meta :free slugs (404 "unavailable for free").
-    ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"): "google/gemma-4-31b-it:free",
-    ("openrouter", "meta-llama/llama-3.1-8b-instruct:free"): "google/gemma-4-26b-a4b-it:free",
+    # Gemma's shared pool is 429; land on slugs that still return text.
+    ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"): (
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    ),
+    ("openrouter", "meta-llama/llama-3.1-8b-instruct:free"): "liquid/lfm-3-1.7b:free",
+    ("openrouter", "google/gemma-4-31b-it:free"): (
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    ),
+    ("openrouter", "google/gemma-4-26b-a4b-it:free"): "liquid/lfm-3-1.7b:free",
     # Free router can pick safety/classifier models; pin story/analyst to a chat model.
-    ("openrouter", "openrouter/free"): "google/gemma-4-31b-it:free",
+    ("openrouter", "openrouter/free"): (
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+    ),
 }
 
 
@@ -150,6 +160,14 @@ def normalize_or_model_route(
     if len(out) > _OR_ROUTE_MAX:
         out = out[:_OR_ROUTE_MAX]
     return out
+
+
+def openrouter_free_fallbacks(model: str) -> list[str]:
+    """Other free slugs to try when this OpenRouter model is on the shared pool."""
+    primary = str(model or "").strip()
+    if not primary.endswith(":free"):
+        return []
+    return [slug for slug in OPENROUTER_FREE_FALLBACKS if slug and slug != primary]
 
 
 def openrouter_models_payload(route: list[str]) -> dict[str, object]:
@@ -329,12 +347,14 @@ def _chain_assignments(
         model = str(model_map.get(provider) or "").strip()
         if not model:
             continue
+        route = openrouter_free_fallbacks(model) if provider == "openrouter" else []
         out.append(
             ModelAssignment(
                 provider,  # type: ignore[arg-type]
                 model,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                or_model_route=route,
             )
         )
     return out
@@ -379,18 +399,49 @@ def _routing_from_priority(
     }
 
 
-def _structured_ready_priority(*, prefer: str | None = None) -> list[str]:
+def _structured_ready_priority(
+    *,
+    prefer: str | None = None,
+    ollama_ok: bool | None = None,
+) -> list[str]:
     """JSON-task order: boost prefer only when it is a strong structured provider."""
     p = str(prefer or "").strip().lower()
     strong = {"groq", "gemini", "openai", "anthropic", "mistral"}
     boost = p if p in strong else None
-    return ready_provider_priority(prefer=boost, base=STRUCTURED_PROVIDER_PRIORITY)
+    return ready_provider_priority(
+        prefer=boost,
+        base=STRUCTURED_PROVIDER_PRIORITY,
+        ollama_ok=ollama_ok,
+    )
+
+
+def _routing_ollama_status() -> tuple[bool, list[str]]:
+    """One Ollama probe for a routing build. Down or unreachable is not an error."""
+    from engine.local_backends import probe_ollama
+
+    try:
+        probe = probe_ollama(timeout_s=0.45)
+    except Exception:
+        return False, []
+    if not isinstance(probe, dict):
+        return False, []
+    models = [
+        str(tag).strip()
+        for tag in (probe.get("models") or [])
+        if str(tag).strip()
+    ]
+    return bool(probe.get("ok")), models
 
 
 def build_free_tier_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
     """Cheap-provider chains. Configured keys jump to the front of the free-tier list."""
-    priority = ready_provider_priority(prefer=prefer, base=FREE_TIER_PROVIDER_PRIORITY)
-    structured = _structured_ready_priority(prefer=prefer)
+    ollama_ok, _models = _routing_ollama_status()
+    priority = ready_provider_priority(
+        prefer=prefer,
+        base=FREE_TIER_PROVIDER_PRIORITY,
+        ollama_ok=ollama_ok,
+    )
+    structured = _structured_ready_priority(prefer=prefer, ollama_ok=ollama_ok)
     # Keep free-tier structured list inside the free-tier provider set order.
     free_set = list(FREE_TIER_PROVIDER_PRIORITY)
     structured = [p for p in structured if p in set(free_set)] + [
@@ -400,6 +451,7 @@ def build_free_tier_routing(*, prefer: str | None = None) -> dict[str, FallbackC
         structured = ready_provider_priority(
             prefer=prefer if prefer in {"groq", "gemini", "mistral"} else None,
             base=tuple(structured),
+            ollama_ok=ollama_ok,
         )
     return _routing_from_priority(
         priority,
@@ -409,15 +461,13 @@ def build_free_tier_routing(*, prefer: str | None = None) -> dict[str, FallbackC
     )
 
 
-def _with_installed_ollama_models(routing: dict[str, FallbackChain]) -> dict[str, FallbackChain]:
-    """If Ollama is up, use installed tags instead of guessed llama3.1:8b."""
-    from engine.local_backends import probe_ollama
-
-    tags = [
-        str(t).strip()
-        for t in (probe_ollama(timeout_s=0.55).get("models") or [])
-        if str(t).strip()
-    ]
+def _with_installed_ollama_models(
+    routing: dict[str, FallbackChain],
+    *,
+    models: list[str],
+) -> dict[str, FallbackChain]:
+    """Use installed Ollama tags instead of guessed llama3.1:8b."""
+    tags = [str(tag).strip() for tag in models if str(tag).strip()]
     if not tags:
         return routing
     story = STORY_MODELS.get("ollama") if STORY_MODELS.get("ollama") in tags else tags[0]
@@ -448,16 +498,23 @@ def _with_installed_ollama_models(routing: dict[str, FallbackChain]) -> dict[str
 
 def build_ready_routing(*, prefer: str | None = None) -> dict[str, FallbackChain]:
     """First-run chains: creative prefer first; JSON jobs prefer schema-strong providers."""
-    priority = ready_provider_priority(prefer=prefer, base=READY_PROVIDER_PRIORITY)
-    structured = _structured_ready_priority(prefer=prefer)
+    ollama_ok, models = _routing_ollama_status()
+    priority = ready_provider_priority(
+        prefer=prefer,
+        base=READY_PROVIDER_PRIORITY,
+        ollama_ok=ollama_ok,
+    )
+    structured = _structured_ready_priority(prefer=prefer, ollama_ok=ollama_ok)
     routing = _routing_from_priority(
         priority,
         story_map=STORY_MODELS,
         fast_map=FAST_MODELS,
         structured_priority=structured,
     )
-    if "ollama" in priority:
-        routing = _with_installed_ollama_models(routing)
+    # The fallback list always names Ollama. Rewrite tags only when the
+    # probe above reported it up, using that same result.
+    if ollama_ok:
+        routing = _with_installed_ollama_models(routing, models=models)
     return routing
 
 
@@ -839,7 +896,13 @@ def _load_stored_routing_config() -> dict[str, FallbackChain]:
             changed = False
             for a in assignments:
                 new_model = normalize_chat_model_id(a.provider, a.model)
-                if new_model != a.model:
+                route = list(a.or_model_route or [])
+                if (
+                    str(a.provider or "").strip().lower() == "openrouter"
+                    and not route
+                ):
+                    route = openrouter_free_fallbacks(new_model)
+                if new_model != a.model or route != list(a.or_model_route or []):
                     changed = True
                     migrated.append(
                         ModelAssignment(
@@ -847,7 +910,7 @@ def _load_stored_routing_config() -> dict[str, FallbackChain]:
                             new_model,
                             max_tokens=a.max_tokens,
                             temperature=a.temperature,
-                            or_model_route=list(a.or_model_route or []),
+                            or_model_route=route,
                         )
                     )
                 else:
@@ -879,15 +942,77 @@ def get_stored_routing_config() -> dict[str, FallbackChain]:
     return _load_stored_routing_config()
 
 
+_READY_CACHE: tuple[tuple[str, ...], dict[str, FallbackChain]] | None = None
+
+
+def _saved_model_tasks() -> set[str]:
+    """Task names that have a row in model_config. Empty when nothing was saved."""
+    try:
+        _ensure_model_config_table()
+        conn = _get_db()
+        try:
+            rows = conn.execute("SELECT task FROM model_config").fetchall()
+        finally:
+            conn.close()
+    except Exception as exc:
+        logger.warning("[model_config] Could not list saved tasks: %s", exc)
+        return set()
+    return {str(row["task"]) for row in rows}
+
+
+def _cached_ready_routing() -> dict[str, FallbackChain]:
+    """Configured-provider chains.
+
+    The cache key is providers that have a key. It must not probe Ollama:
+    ``get_routing_config`` runs on every turn, and probing inside the key
+    check pays the timeout even when the chains are already cached.
+    Ollama is probed once, inside ``build_ready_routing``, when the key
+    set changes. That one result is shared by the creative list, the JSON
+    list, and the installed-tag rewrite.
+    """
+    global _READY_CACHE
+    configured = tuple(configured_chat_providers(ollama_ok=False))
+    if _READY_CACHE and _READY_CACHE[0] == configured:
+        return _READY_CACHE[1]
+    routing = build_ready_routing()
+    _READY_CACHE = (configured, routing)
+    return routing
+
+
+def _fill_unsaved_tasks(stored: dict[str, FallbackChain], saved: set[str]) -> dict[str, FallbackChain]:
+    """Tasks with no saved row follow configured keys, not the anthropic-first default.
+
+    A fresh database otherwise narrates Gemini then SambaNova and never reaches
+    Groq, OpenRouter, or DeepSeek even when those keys are set.
+    """
+    if all(task in saved for task in stored):
+        return stored
+    try:
+        ready = _cached_ready_routing()
+    except Exception as exc:
+        logger.warning("[model_config] Ready routing unavailable: %s", exc)
+        return stored
+    filled = dict(stored)
+    for task, chain in stored.items():
+        if task in saved or task == "embedder":
+            continue
+        replacement = ready.get(task)
+        if replacement is not None and replacement.assignments:
+            filled[task] = replacement
+    return filled
+
+
 def get_routing_config() -> dict[str, FallbackChain]:
     """
     Live routing. DB overrides take precedence over defaults; local mode overlays
     Ollama-only chains without rewriting saved assignments.
+
+    Tasks with no saved row use configured-provider order (ready routing).
     """
     stored = _load_stored_routing_config()
     if load_routing_mode() == ROUTING_MODE_LOCAL:
         return _apply_local_overlay(stored)
-    return stored
+    return _fill_unsaved_tasks(stored, _saved_model_tasks())
 
 
 def save_task_config(task: str, chain: FallbackChain) -> None:

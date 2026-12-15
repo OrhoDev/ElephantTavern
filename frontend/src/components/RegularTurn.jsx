@@ -1235,6 +1235,7 @@ export default function RegularTurn({
                                                 onClick={messageEdit.draftControls.onNext}
                                                 disabled={
                                                     messageEdit.busy
+                                                    || !messageEdit.draftControls.onNext
                                                     || (
                                                         !messageEdit.draftControls.nextGenerates
                                                         && messageEdit.draftControls.current >= messageEdit.draftControls.total - 1
@@ -1264,7 +1265,7 @@ export default function RegularTurn({
                                                 className="et-draft-btn et-draft-btn--icon et-draft-regen"
                                                 onMouseDown={(e) => e.preventDefault()}
                                                 onClick={messageEdit.draftControls.onRegen}
-                                                disabled={messageEdit.busy}
+                                                disabled={messageEdit.busy || !messageEdit.draftControls.onRegen}
                                                 aria-label="Regenerate response"
                                             >
                                                 <Icons.RegenerateLoop

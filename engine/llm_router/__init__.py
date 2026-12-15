@@ -22,11 +22,8 @@ from typing import Any, Callable, Optional
 from engine.keys import get_key, ollama_url
 from engine.llm_router.cooldowns import (
     active_cooldowns,
-    clear_provider_cooldown,
-    cooldown_remaining_s,
     is_rate_limit_error,
     note_provider_failure,
-    provider_in_cooldown,
 )
 from engine.model_config import ModelAssignment, get_routing_config
 from engine.openai_compat_config import OPENAI_COMPAT_PROVIDERS
@@ -225,9 +222,11 @@ def _provider_configured(provider: str, kwargs: dict) -> bool:
 
 
 def _provider_skip_reason(provider: str, kwargs: dict) -> Optional[str]:
-    if provider_in_cooldown(provider):
-        remaining = cooldown_remaining_s(provider)
-        return f"rate limited ({remaining:.0f}s)"
+    from engine.llm_router.cooldowns import cooldown_skip_reason
+
+    cooled = cooldown_skip_reason(provider)
+    if cooled:
+        return cooled
     if not _provider_configured(provider, kwargs):
         return "not configured"
     return None

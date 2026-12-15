@@ -37,6 +37,7 @@ const PlayTurnList = forwardRef(function PlayTurnList(
         selectDraftAtTurn,
         continueScene,
         canContinueScene,
+        backendReady = true,
         patchLatestTurn,
         patchTurnAt,
         onRewindTurn,
@@ -282,6 +283,7 @@ const PlayTurnList = forwardRef(function PlayTurnList(
                         selectDraftAtTurn={selectDraftAtTurn}
                         continueScene={continueScene}
                         canContinueScene={canContinueScene}
+                        backendReady={backendReady}
                         patchLatestTurn={patchLatestTurn}
                         patchTurnAt={patchTurnAt}
                         onRewindTurn={onRewindTurn}

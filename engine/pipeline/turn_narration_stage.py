@@ -380,9 +380,15 @@ class NarrationStages:
     def _apply_narration_extract_from_response(self) -> dict:
         """Set ``tc.final_output`` from response / structured document; return parse diag."""
         tc = self.tc
+        raw = str(tc.response or "")
+        if _is_provider_error_text(raw):
+            tc.final_output, narration_parse = _extract_narration_from_response(raw)
+            if narration_parse:
+                tc.diagnostics["narration_parse"] = narration_parse
+            return narration_parse if isinstance(narration_parse, dict) else {}
         if not tc.narration_segments:
-            self._adopt_tagged_prose(str(tc.response or ""))
-        harvested = self._harvest_social_take(str(tc.response or ""))
+            self._adopt_tagged_prose(raw)
+        harvested = self._harvest_social_take(raw)
         tc.final_output, narration_parse = _extract_narration_from_response(harvested)
         structured = tc.diagnostics.get("narration_structured") or {}
         if structured.get("mode") == "tagged_prose" and not tc.narration_document:

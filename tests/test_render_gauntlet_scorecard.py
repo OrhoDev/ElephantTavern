@@ -6,9 +6,17 @@ import importlib.util
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_SCRIPT = ROOT / "scripts" / "render_gauntlet_scorecard.py"
+if not _SCRIPT.is_file():
+    import pytest
+
+    pytest.skip(
+        "local gauntlet renderer is not in this checkout",
+        allow_module_level=True,
+    )
 _spec = importlib.util.spec_from_file_location(
     "render_gauntlet_scorecard",
-    ROOT / "scripts" / "render_gauntlet_scorecard.py",
+    _SCRIPT,
 )
 assert _spec and _spec.loader
 _mod = importlib.util.module_from_spec(_spec)

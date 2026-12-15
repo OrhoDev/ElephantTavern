@@ -38,12 +38,13 @@ def test_portable_windows_extras_match_inno_firewall_rule():
     extras = {path.name: path.read_text(encoding="utf-8") for path in paths}
     bat = extras["add-firewall-rule.bat"]
     assert "ElephantTavern Phone Access" in bat
-    assert "localport=8000,8443" in bat
+    assert "localport=8443" in bat
+    assert "localport=8000" not in bat
     assert "profile=private" in bat
     readme = extras["README-PORTABLE.txt"]
     assert "add-firewall-rule.bat" in readme
     assert r"%APPDATA%\ElephantTavern" in readme
-    assert "does not stop the engine" in readme
+    assert "quits the engine" in readme
 
 
 def test_inno_script_has_versioninfo_info_before_and_launch_default():
@@ -55,7 +56,8 @@ def test_inno_script_has_versioninfo_info_before_and_launch_default():
     assert "InfoBeforeFile=" in iss
     assert "ReadyLabel1=" in iss
     assert "nowait postinstall skipifsilent" in iss
-    assert "localport=8000,8443" in iss
+    assert "localport=8443" in iss
+    assert "localport=8000" not in iss
     assert 'Name: "desktopicon"' in iss
     assert "Flags: unchecked" in iss
     info_before = (

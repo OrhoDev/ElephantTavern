@@ -185,3 +185,60 @@ def test_branch_without_sandbox_keeps_anchor_snapshot(monkeypatch):
         assert not ctx.get("sandbox_world_id")
     finally:
         _restore_session(saved, had)
+
+
+def test_branch_clone_failure_deletes_new_session(monkeypatch):
+    from fastapi import HTTPException
+
+    from api.routers.session import TimelineTurnBody, branch_session
+
+    persisted = []
+    deleted = []
+
+    def _persist(pkg, **kwargs):
+        persisted.append(pkg)
+        return pkg["metadata"]["session_id"]
+
+    monkeypatch.setattr("engine.session_store.persist_session", _persist)
+    monkeypatch.setattr("api.routers.session.replace_session_turn_index", lambda *a, **k: None)
+    monkeypatch.setattr("api.routers.session.delete_session", lambda sid: deleted.append(sid) or True)
+    monkeypatch.setattr(
+        "engine.memory_store.clone_session_memory_upto",
+        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("clone down")),
+    )
+
+    saved, had = _install_session(
+        session_id="parent-sid",
+        context={
+            "scene": "road-t5",
+            "turn_count": 5,
+            "memory_session_id": "parent-mem",
+            "characters": [{"name": "Hero", "state": {"stats": {"hp": 9}}}],
+        },
+        turn_log=[
+            {
+                "turn": 5,
+                "user_input": "walk",
+                "_runtime": {
+                    "draft_contexts": [
+                        {
+                            "scene": "road-t5",
+                            "turn_count": 5,
+                            "memory_session_id": "parent-mem",
+                            "characters": [{"name": "Hero", "state": {"stats": {"hp": 9}}}],
+                        }
+                    ]
+                },
+            }
+        ],
+    )
+    try:
+        with pytest.raises(HTTPException) as ei:
+            branch_session.__wrapped__(TimelineTurnBody(turn=5))
+        assert ei.value.status_code == 500
+        assert "memory" in str(ei.value.detail).lower()
+        assert persisted
+        assert deleted
+        assert deleted[0] == persisted[0]["metadata"]["session_id"]
+    finally:
+        _restore_session(saved, had)

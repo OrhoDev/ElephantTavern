@@ -24,9 +24,11 @@ import App from './App.jsx'
 import { NotificationProvider } from './context/NotificationContext.jsx'
 import { installApiFetchGuard } from './utils/pairToken.js'
 import { installPlayNarrowClass } from './utils/playNarrow.js'
+import { installDesktopPresence } from './utils/desktopPresence.js'
 
 installApiFetchGuard()
 installPlayNarrowClass()
+installDesktopPresence()
 
 createRoot(document.getElementById('root')).render(
   <NotificationProvider>

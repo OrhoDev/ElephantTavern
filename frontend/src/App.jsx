@@ -1650,6 +1650,7 @@ function AppContent() {
                                             selectDraftAtTurn={selectDraftAtTurn}
                                             continueScene={continueScene}
                                             canContinueScene={canContinueScene}
+                                            backendReady={hasAnyBackend}
                                             patchLatestTurn={patchLatestTurn}
                                             patchTurnAt={patchTurnAt}
                                             onRewindTurn={handleRewindTurn}

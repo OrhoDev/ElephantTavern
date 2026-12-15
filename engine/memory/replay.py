@@ -559,15 +559,30 @@ def _relation_ids_at_turn(
     return sorted(doomed)
 
 
-def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> None:
-    """Drop durable writes for exactly ``turn_number`` (regen same-turn replace)."""
+def purge_session_memory_at_turn(
+    session_event_id: int,
+    turn_number: int,
+    *,
+    preserve_episodic: bool = False,
+) -> None:
+    """Drop durable writes for exactly ``turn_number`` (regen same-turn replace).
+
+    ``preserve_episodic=True`` keeps canonical ``type='turn'`` narration. Deferred
+    analyst rewrites the ledger for a beat that is already committed; deleting
+    that row makes the next turn's BM25 miss the watchword once it leaves
+    ``<history>``. Regen and uncommitted rollback leave the flag false so a
+    discarded take is not searchable.
+    """
     from engine.memory_store import memory_transaction
 
     turn_number = int(turn_number)
+    episodic_sql = " AND type != 'turn' " if preserve_episodic else ""
     with memory_transaction() as conn:
         cur = conn.execute(
-            """
-            SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            f"""
+            SELECT id FROM events
+            WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            {episodic_sql}
             """,
             (session_event_id, turn_number),
         )
@@ -594,7 +609,11 @@ def purge_session_memory_at_turn(session_event_id: int, turn_number: int) -> Non
 
         _delete_event_side_tables(conn, doomed_ids)
         conn.execute(
-            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+            f"""
+            DELETE FROM events
+            WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
+            {episodic_sql}
+            """,
             (session_event_id, turn_number),
         )
         conn.execute(

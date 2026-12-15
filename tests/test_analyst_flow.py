@@ -117,7 +117,7 @@ class TestInventoryLoss:
 
 
 class TestLocation:
-    """Entity location must be tracked when they move."""
+    """Prose travel does not write location.current. Python scene commit does."""
 
     def test_character_enters_room(self):
         ctx = setup_ctx("Elara", locations=["The Vault"])
@@ -133,8 +133,14 @@ class TestLocation:
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
 
         loc_val = attrs.get("location.current") or attrs.get("location") or ""
-        assert "vault" in str(loc_val).lower(), \
-            f"FAIL: Elara's location not updated. location.current = {loc_val!r}. Full attrs: {attrs}"
+        assert "vault" not in str(loc_val).lower(), (
+            f"FAIL: prose travel wrote location.current={loc_val!r}"
+        )
+        for ext in res.get("extractions") or []:
+            if str(ext.get("attribute") or "") != "location.current":
+                continue
+            assert ext.get("committed") is False
+            assert ext.get("flag") == "location_not_in_turn", ext
 
     def test_location_state_secondary_effect(self):
         """The door sealing is a secondary effect on the Vault entity.
@@ -160,7 +166,7 @@ class TestLocation:
 
 
 class TestRelationships:
-    """Trust, hostility, and allegiance should land in the relations table."""
+    """A relation commits only when one sentence names both people and the tie."""
 
     def test_hostility_established(self):
         ctx = setup_ctx("Kaelen", "Elara")
@@ -175,10 +181,14 @@ class TestRelationships:
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
 
         kaelen_to_elara = [r for r in rels if r["subject"] == "Kaelen" and r["object"] == "Elara"]
-        assert kaelen_to_elara, "FAIL: No Kaelen→Elara relation committed."
-        rel = kaelen_to_elara[0]
-        assert rel["valence"] in ("negative", "hostile"), \
-            f"FAIL: Wrong valence {rel['valence']!r} for a hatred declaration."
+        assert not kaelen_to_elara, f"FAIL: unearned hostility committed: {kaelen_to_elara}"
+        for ext in res.get("extractions") or []:
+            if str(ext.get("type") or "") != "relation":
+                continue
+            if ext.get("subject") != "Kaelen" or ext.get("object") != "Elara":
+                continue
+            assert ext.get("committed") is False
+            assert ext.get("flag") == "relation_unearned", ext
 
     def test_trust_established(self):
         ctx = setup_ctx("Kaelen", "Elara")
@@ -190,12 +200,17 @@ class TestRelationships:
         )
         rels = get_active_relations("test_gauntlet")
         print("\nRelations:", json.dumps(rels, indent=2))
+        print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
 
         kaelen_to_elara = [r for r in rels if r["subject"] == "Kaelen" and r["object"] == "Elara"]
-        assert kaelen_to_elara, "FAIL: No Kaelen→Elara relation committed."
-        rel = kaelen_to_elara[0]
-        assert rel["valence"] in ("positive", "friendly"), \
-            f"FAIL: Wrong valence {rel['valence']!r} for a trust declaration."
+        assert not kaelen_to_elara, f"FAIL: unearned trust committed: {kaelen_to_elara}"
+        for ext in res.get("extractions") or []:
+            if str(ext.get("type") or "") != "relation":
+                continue
+            if ext.get("subject") != "Kaelen" or ext.get("object") != "Elara":
+                continue
+            assert ext.get("committed") is False
+            assert ext.get("flag") == "relation_unearned", ext
 
 
 class TestEmotionalState:

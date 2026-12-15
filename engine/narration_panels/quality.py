@@ -47,6 +47,10 @@ def narration_turn_acceptance(
         return False, "empty_narration"
 
     raw = str(raw_response or "").strip()
+    from engine.pipeline.narration import _is_provider_error_text
+
+    if _is_provider_error_text(prose) or _is_provider_error_text(raw):
+        return False, "provider_error"
     if _SAFETY_META_RE.search(prose) or (raw and _SAFETY_META_RE.search(raw)):
         return False, "safety_meta_leak"
 

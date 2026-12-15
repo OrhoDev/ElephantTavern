@@ -57,5 +57,32 @@ def test_extract_narration_all_providers_failed_is_provider_error():
     assert diag.get("error") == "provider_error"
 
 
+def test_apply_extract_does_not_adopt_provider_error_as_tagged_prose():
+    from types import SimpleNamespace
+
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    class _Host(NarrationStages):
+        pass
+
+    host = _Host()
+    raw = (
+        "[All providers failed for task 'narrator']\n"
+        "Skipped: anthropic (not configured); openai (not configured); "
+        + ("Kesh stamps the chit. " * 12)
+    )
+    host.tc = SimpleNamespace(
+        response=raw,
+        diagnostics={},
+        narration_segments=None,
+        narration_document=None,
+        final_output="",
+        context={},
+    )
+    parse = host._apply_narration_extract_from_response()
+    assert parse.get("error") == "provider_error"
+    assert host.tc.diagnostics.get("narration_structured") is None
+
+
 def test_wrap_narration_prose():
     assert wrap_narration_prose("Hello.") == "<narration>\nHello.\n</narration>"

@@ -240,3 +240,89 @@ def test_patch_character_pushes_vitals_only_after_save(monkeypatch):
         GAME_SESSION.clear()
         GAME_SESSION.update(saved)
         mark_analyst_idle()
+
+
+def test_patch_character_push_failure_is_not_success(monkeypatch):
+    """A failed vitals persist must not report patched or keep the live edit."""
+    from fastapi import HTTPException
+
+    from api.routers.play import CharacterPatchBody, patch_character_state
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    GAME_SESSION["analyst_generation"] = 2
+    GAME_SESSION["session_id"] = "save-patch-push-fail"
+    runtime = {
+        "turn": 1,
+        "user_input": "",
+        "pre_context": {},
+        "draft_contexts": [
+            {
+                "characters": [
+                    {
+                        "name": "Jordan",
+                        "state": {"stats": {"hp": 40, "max_hp": 100, "energy": 10}},
+                    }
+                ]
+            }
+        ],
+        "degraded": False,
+    }
+    GAME_SESSION["turn_log"] = [
+        {
+            "turn": 1,
+            "active_draft_index": 0,
+            "drafts": [
+                {
+                    "characters": [
+                        {
+                            "name": "Jordan",
+                            "state": {"stats": {"hp": 40, "max_hp": 100, "energy": 10}},
+                        }
+                    ]
+                }
+            ],
+            "_runtime": runtime,
+        }
+    ]
+    GAME_SESSION["latest_turn_runtime"] = runtime
+    GAME_SESSION["context"] = {
+        "characters": [
+            {
+                "name": "Jordan",
+                "state": {"stats": {"hp": 40, "max_hp": 100, "energy": 10}},
+            }
+        ],
+        "state_manager": object(),
+        "turn_count": 1,
+        "user_character": "Jordan",
+        "world_state": "",
+    }
+    before_characters = copy.deepcopy(GAME_SESSION["context"]["characters"])
+    saves = []
+
+    def _save(*_args, **_kwargs):
+        saves.append(copy.deepcopy(GAME_SESSION["context"]["characters"]))
+        return "save-patch-push-fail"
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("mirror down")
+
+    monkeypatch.setattr("api.routers.play.save_session", _save)
+    monkeypatch.setattr("engine.memory_store.push_state_to_db", _boom)
+    monkeypatch.setattr("engine.memory_store.world_id_from_context", lambda *_a, **_k: "test")
+    try:
+        with pytest.raises(HTTPException) as raised:
+            patch_character_state(CharacterPatchBody(name="Jordan", hp=12))
+        assert raised.value.status_code == 500
+        assert GAME_SESSION.get("analyst_generation") == 2
+        assert GAME_SESSION["context"]["characters"] == before_characters
+        assert int((GAME_SESSION["context"]["characters"][0]["state"]["stats"]).get("hp")) == 40
+        assert len(saves) >= 2
+        assert int((saves[-1][0]["state"]["stats"]).get("hp")) == 40
+    finally:
+        GAME_SESSION.clear()
+        GAME_SESSION.update(saved)
+        mark_analyst_idle()

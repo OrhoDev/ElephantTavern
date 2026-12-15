@@ -747,13 +747,25 @@ class PostSyncStages:
                     tc.turn_events.append({"type": "system", "text": text})
 
                 if push_state_to_db and ((not mem_isolated) or is_character_dm) and not self.defer_analyst:
-                    await asyncio.to_thread(
-                        push_state_to_db,
-                        char,
-                        session_id=_mem_sid,
-                        turn_number=tc.context.get("turn_count"),
-                        world_id=world_id_from_context(tc.context),
-                    )
+                    try:
+                        await asyncio.to_thread(
+                            push_state_to_db,
+                            char,
+                            session_id=_mem_sid,
+                            turn_number=tc.context.get("turn_count"),
+                            world_id=world_id_from_context(tc.context),
+                        )
+                    except Exception as ex:
+                        logger.exception("end-of-turn vitals persist failed")
+                        errs = tc.diagnostics.setdefault("vitals_persist_errors", [])
+                        if isinstance(errs, list):
+                            errs.append(
+                                {
+                                    "stage": "vitals_push",
+                                    "character": str((char or {}).get("name") or ""),
+                                    "error": f"{type(ex).__name__}: {ex}",
+                                }
+                            )
             except Exception:
                 logger.exception("end-of-turn character tick failed")
 

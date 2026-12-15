@@ -135,6 +135,67 @@ def test_gemini_safety_normalize_defaults_to_least_restrictive():
     assert normalize_gemini_safety_threshold("block_only_high") == "none"
 
 
+def test_sync_gemini_call_is_bounded_and_stream_is_not(monkeypatch):
+    from engine.providers import gemini as gemini_mod
+
+    seen: list[int | None] = []
+
+    def fake_client(api_key="", *, timeout_ms=None):
+        seen.append(timeout_ms)
+        return None, "API Error: stopped in test"
+
+    monkeypatch.setattr(gemini_mod, "_client", fake_client)
+    gemini_mod.ask("hello")
+
+    async def _drain():
+        async for _chunk in gemini_mod.ask_stream("hello"):
+            pass
+
+    import asyncio
+
+    asyncio.run(_drain())
+    assert seen == [gemini_mod._SYNC_HTTP_TIMEOUT_MS, None]
+
+
+def test_stream_prefix_cache_uses_bounded_client(monkeypatch):
+    from engine.providers import gemini as gemini_mod
+
+    seen: list[int | None] = []
+    made: list[object] = []
+
+    class _Dummy:
+        pass
+
+    def fake_client(api_key="", *, timeout_ms=None):
+        client = _Dummy()
+        seen.append(timeout_ms)
+        made.append(client)
+        return client, ""
+
+    captured: dict = {}
+
+    def fake_prepare(client, **_kwargs):
+        captured["client"] = client
+        return "prompt", None, {}
+
+    monkeypatch.setattr(gemini_mod, "_client", fake_client)
+    monkeypatch.setattr(gemini_mod, "_prepare_gemini_prefix_request", fake_prepare)
+
+    async def _drain():
+        async for _chunk in gemini_mod.ask_stream(
+            "hello",
+            prompt_stable="stable",
+            prompt_volatile="volatile",
+        ):
+            pass
+
+    import asyncio
+
+    asyncio.run(_drain())
+    assert seen == [None, gemini_mod._SYNC_HTTP_TIMEOUT_MS]
+    assert captured["client"] is made[1]
+
+
 def test_gemini_safety_settings_default_is_block_none():
     from engine.engine_gemini import _safety_settings
     from google.genai import types

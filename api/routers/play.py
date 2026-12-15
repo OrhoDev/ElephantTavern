@@ -59,6 +59,7 @@ from engine.context.runtime import get_active_character
 from engine.narration_panels import validate_patched_panels
 from engine.play_profile import defer_analyst_for_systems, enable_strict_analyst_runtime
 from engine.turn_numbering import sync_turn_count_from_turn_log
+from api.routers.health import require_inference_backend
 
 router = APIRouter(tags=["play"])
 
@@ -397,6 +398,22 @@ def patch_character_state(body: CharacterPatchBody):
                 )
             except Exception as ex:
                 print(f"[API] patch_character push_state_to_db: {ex}")
+                try:
+                    _restore_patch_character_live(ctx, live_before)
+                    save_session(
+                        ctx,
+                        session_id=GAME_SESSION.get("session_id"),
+                        label=GAME_SESSION.get("session_label"),
+                        turn_log=_sanitize_turn_log_for_persistence(
+                            GAME_SESSION.get("turn_log", [])
+                        ),
+                    )
+                except Exception as restore_ex:
+                    print(f"[API] patch_character vitals rollback failed: {restore_ex}")
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Could not save character changes: {ex}",
+                ) from ex
 
         bump_analyst_generation()
 
@@ -530,6 +547,9 @@ async def story_choices(req: StoryChoicesRequest):
 async def play_turn(req: TurnRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    ui = str(req.user_input or "").strip()
+    if req.continuation or not ui.startswith("/"):
+        require_inference_backend()
 
     cached = recall_completed_request(req.request_id)
     if cached is not None:
@@ -675,6 +695,7 @@ async def _play_turn_locked(req: TurnRequest):
 async def regenerate_turn(req: TurnRegenerateRequest):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
+    require_inference_backend()
     await _acquire_session_mutation_for_regenerate()
     release_here = True
     try:

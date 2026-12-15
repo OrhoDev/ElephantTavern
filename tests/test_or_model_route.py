@@ -47,7 +47,9 @@ def test_apply_openrouter_route_in_compat_payload():
         model_id="primary",
         or_model_route=["primary", "fallback/free"],
     )
-    assert params["models"] == ["primary", "fallback/free"]
+    assert params["model"] == "primary"
+    assert params["extra_body"]["models"] == ["primary", "fallback/free"]
+    assert "models" not in params
 
 
 def test_non_openrouter_ignores_route():

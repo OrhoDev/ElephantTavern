@@ -124,7 +124,7 @@ def test_draft_select_keeps_live_hp_color(monkeypatch):
         )
         monkeypatch.setattr(
             "api.routers.play._autosave_game_session_turn_log",
-            lambda: None,
+            lambda: "save-draft-select",
         )
 
         _select_turn_draft_locked(TurnDraftSelectRequest(draft_index=0))

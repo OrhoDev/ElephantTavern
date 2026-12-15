@@ -9,6 +9,7 @@ __pycache__/
 venv/
 .venv/
 session.json
+provider_lockouts.json
 
 # In-app embedder weights (desktop build downloads these; do not commit)
 models/
