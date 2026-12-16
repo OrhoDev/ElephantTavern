@@ -26,7 +26,7 @@ If you already live in SillyTavern, that is the useful part: bring cards and cha
 
 Python engine, React UI, SQLite on disk, packaged as a desktop app. Same path for Talk and world Play.
 
-On a turn the model writes the scene. A lighter follow-up (the analyst) reads that beat and proposes what changed. Python decides what actually sticks and writes it into SQLite. Next turn the prompt is built from that live state, so a sword you dropped three hours ago is already gone before the model starts writing again. Models propose and narrate; the code validates and commits.
+On a turn the model writes the scene. When something actually changed, a lighter follow-up (the analyst) reads that beat and proposes updates; quiet turns skip that hop. Python decides what sticks and writes it into SQLite. Next turn the prompt is built from that live state, so a sword you dropped three hours ago is already gone before the model starts writing again. Models propose and narrate; the code validates and commits.
 
 You bring the chat model. The installer only ships a small local embedder for memory search.
 
