@@ -24,11 +24,13 @@ If you already live in SillyTavern, that is the useful part: bring cards and cha
 
 ## How does ElephantTavern work?
 
-Python engine, React UI, SQLite on disk, packaged as a desktop app. Same path for Talk and world Play.
+Python engine, React UI, SQLite on disk, packaged as a desktop app. Same path for Talk and world Play. Models propose and narrate; the code validates and commits. You bring the chat model. The installer only ships a small local embedder for memory search.
 
-On a turn the model writes the scene. When something actually changed, a lighter follow-up (the analyst) reads that beat and proposes updates; quiet turns skip that hop. Python decides what sticks and writes it into SQLite. Next turn the prompt is built from that live state, so a sword you dropped three hours ago is already gone before the model starts writing again. Models propose and narrate; the code validates and commits.
+**Decided.** After the model writes a beat, a lighter follow-up (the analyst) may propose what changed. Quiet turns skip that. Python accepts, rewrites, or drops those proposals. Narration is never the authority.
 
-You bring the chat model. The installer only ships a small local embedder for memory search.
+**Stored.** What stuck lands in SQLite on your machine: inventory, place, relations, the durable stuff. Chat scrollback is still there for recent turns, but the scoreboard is the database.
+
+**Pulled.** Next turn the app puts current live state into the prompt first. Older play memory gets searched when it looks relevant (keyword + the local embedder) and only then injected. So a sword from three hours ago is already gone in the sheet, and an older beat only comes back if retrieval actually finds it.
 
 ## How to get started?
 
