@@ -21,7 +21,9 @@ if not src.is_file():
 im = Image.open(src).convert("RGBA")
 w, h = im.size
 side = max(w, h)
-canvas = Image.new("RGBA", (side, side), (18, 18, 20, 255))
+# Match the mark's own corner so letterboxing does not flash app chrome grey.
+pad = im.getpixel((min(2, w - 1), min(2, h - 1)))
+canvas = Image.new("RGBA", (side, side), pad)
 canvas.paste(im, ((side - w) // 2, (side - h) // 2), im)
 
 sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]

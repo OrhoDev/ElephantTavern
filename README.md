@@ -1,5 +1,7 @@
 # ElephantTavern
 
+![ElephantTavern](docs/media/elephanttavern-hero.png)
+
 AI roleplay that actually remembers what happened.
 
 If you have done this for a while you know how it goes. The chat is fine for a stretch, then the model starts forgetting the plot, mixing up names, losing track of who is even in the room, sometimes where you are. Putting it on your own machine with your own keys helps a lot, but a long campaign can still fall apart the same way, because most tools just shove as much old chat as they can into the prompt and hope the model keeps it straight. Eventually it does not, so it makes stuff up, and the story gets weird.
