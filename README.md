@@ -12,7 +12,7 @@ You know how this usually goes. Chat is fine for a while, then the model forgets
 
 Two things this is actually about:
 
-**Memory.** The model still writes the scene. After that, a smaller pass reads what happened and parks the real game state in a database on your machine. Next turn starts from that, not from vibes. Drop a sword three hours ago and it is already gone before the model writes again. Narration can still be fun. Keeping score is not left to the model's memory alone.
+**Memory.** Game state lives in a database, not only in the chat scrollback. Long campaigns stop depending on the model “still remembering.”
 
 **Authoring and depth.** Worlds, characters, places, lore are normal files. Edit them in the app or on disk. Stay in a simple one-on-one, or build something denser with cast, locations, and rules that stick. The point of the engine is that depth has somewhere to live.
 
@@ -24,7 +24,11 @@ If you already live in SillyTavern, that is the useful part: bring cards and cha
 
 ## How does ElephantTavern work?
 
-Python engine, React UI, SQLite for durable state, packaged as a desktop app. Models propose and narrate; the code validates and commits. Same stack for Talk and world Play. You bring the chat model. The installer only ships a small local embedder for memory search.
+Python engine, React UI, SQLite on disk, packaged as a desktop app. Same path for Talk and world Play.
+
+On a turn the model writes the scene. A lighter follow-up (the analyst) reads that beat and proposes what changed. Python decides what actually sticks and writes it into SQLite. Next turn the prompt is built from that live state, so a sword you dropped three hours ago is already gone before the model starts writing again. Models propose and narrate; the code validates and commits.
+
+You bring the chat model. The installer only ships a small local embedder for memory search.
 
 ## How to get started?
 
