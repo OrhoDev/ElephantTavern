@@ -4,54 +4,62 @@
 
 ## What is ElephantTavern?
 
-Local AI roleplay app. Your keys (or a model on your PC), your saves, on your machine. Talk with one character, or play in a world with places and a cast. There is a sample world if you just want to poke at it.
+ElephantTavern is a local AI roleplay application. You can use your own API keys or run a model locally, with your characters, worlds, and saves kept on your machine.
+
+You can use it for a simple conversation with one character, or build a more involved setting with multiple characters, locations, and persistent world state. There's also a sample world included if you just want to see how it works.
 
 ## Why ElephantTavern?
 
-You know how this usually goes. Chat is fine for a while, then the model forgets the plot, mixes up names, loses track of who is in the room, sometimes where you even are. A lot of tools just dump old messages into the prompt and hope. That stops working, so it invents stuff, and the campaign gets weird.
+The problem with most AI roleplay applications becomes apparent as conversations get longer. Characters get mixed up, details from earlier scenes disappear, and eventually you find yourself correcting things that should never have been forgotten in the first place.
 
-Two things this is actually about:
+Most applications try to solve this by keeping as much conversation history as possible in the prompt, occasionally summarizing older messages and hoping the model can piece everything together. That has its limits.
 
-**Memory.** Game state lives in a database, not only in the chat scrollback. Long campaigns stop depending on the model “still remembering.”
+ElephantTavern separates the actual state of a campaign from the conversation used to narrate it. Inventory, relationships, locations, and other persistent information are tracked in a database rather than left for the model to reconstruct from old messages.
 
-**Authoring and depth.** Worlds, characters, places, lore are normal files. Edit them in the app or on disk. Stay in a simple one-on-one, or build something denser with cast, locations, and rules that stick. The point of the engine is that depth has somewhere to live.
+Worlds, characters, locations, and lore are also stored as ordinary files, editable either through the application or directly on disk. You can keep things as simple as a one-on-one conversation, or build something considerably more involved.
 
 ## Coming from a simpler chat?
 
-You can play it simple. Setup, pick someone, Talk. No world, no Studio, just chat with memory under it.
+You don't need any of the world-building features to get started. Set up a model, pick a character, and start talking. Talk handles the conversation and its persistent memory without requiring you to create a world or use the Studio.
 
-If you already live in SillyTavern, that is the useful part: bring cards and chats over (PNG/JSON, folder import, the usual mess). Other imports later. Once it is in, keep it as Talk, or grow it into a world when you feel like it.
+Coming from SillyTavern? You can import existing PNG and JSON character cards, chats, and entire folders. Once imported, characters can be used in Talk or incorporated into a larger world whenever you want.
 
 ## How does ElephantTavern work?
 
-Python engine, React UI, SQLite on disk, packaged as a desktop app. Same path for Talk and world Play. Models propose and narrate; the code validates and commits. You bring the chat model. The installer only ships a small local embedder for memory search.
+The application uses a Python engine, React frontend, and SQLite database, packaged as a desktop application. Talk and world Play share the same underlying systems.
 
-**Decided.** After the model writes a beat, a lighter follow-up (the analyst) may propose what changed. Quiet turns skip that. Python accepts, rewrites, or drops those proposals. Narration is never the authority.
+The language model handles narration and proposes changes to the world, but it doesn't control the actual game state. After a response, a lighter follow-up model (the analyst) can examine what happened and propose updates. The Python engine validates those proposals before committing anything to the database, and skips the process entirely when a turn doesn't change anything meaningful.
 
-**Stored.** What stuck lands in SQLite on your machine: inventory, place, relations, the durable stuff. Chat scrollback is still there for recent turns, but the scoreboard is the database.
+Persistent information such as inventory, location, and relationships is stored in SQLite. For each new turn, the current state is included in the prompt, while older events are retrieved separately when relevant using keyword search and a small local embedding model.
 
-**Pulled.** Next turn the app puts current live state into the prompt first. Older play memory gets searched when it looks relevant (keyword + the local embedder) and only then injected. So a sword from three hours ago is already gone in the sheet, and an older beat only comes back if retrieval actually finds it.
+The conversation is still retained, but the model no longer has to rely on its ability to remember every detail from it.
 
 ## How to get started?
 
-Latest release: [Releases](https://github.com/OrhoDev/OrhoRPEngine/releases)
+Get the latest packaged version from [Releases](https://github.com/OrhoDev/OrhoRPEngine/releases).
 
-Or from source:
+Alternatively, you can run it from source:
 
 ```bash
 git clone https://github.com/OrhoDev/OrhoRPEngine.git
 cd OrhoRPEngine
+
 python -m venv .venv
 # Windows: .venv\Scripts\activate
 # macOS/Linux: source .venv/bin/activate
+
 pip install -r requirements.txt
 npm run setup
-copy .env.example .env   # put a key in here
+```
+
+Copy `.env.example` to `.env`, add your API key, and run:
+
+```bash
 npm start
 ```
 
-More: [Installer](docs/INSTALLER.md), [User guide](docs/USER_GUIDE.md)
+See the Installer and User Guide for more information.
 
 ## License
 
-[MIT](LICENSE)
+MIT
