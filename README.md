@@ -18,7 +18,9 @@ ElephantTavern is built around two things.
 
 ## Coming from a simpler chat?
 
-Fair. ElephantTavern is denser on purpose. There is Setup, Talk, worlds, Deploy, and a bunch of optional systems you do not have to touch on day one. If you just want a box and a character, start with Talk after Setup, use the sample world when you are curious, and ignore Studio until you actually want to change something. You do not need to build a campaign to get the memory benefits. The depth is there when you want it; it is not a homework assignment before you can send a line.
+You can still play it simply. Setup, pick a person, Talk. That is a normal one-on-one chat with the memory engine underneath; you do not have to open a world or touch Studio first.
+
+More useful if you already have a library: you can bring SillyTavern cards and chats over (PNG/JSON, folder import, the usual pile). Other import paths are on the list for later. Once something is in, you can keep using it as a simple Talk, or grow it into a fuller world when you feel like it.
 
 ## How to get started?
 
