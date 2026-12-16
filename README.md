@@ -1,14 +1,18 @@
 # ElephantTavern
 
-AI roleplay that remembers what happened.
+AI roleplay that actually remembers what happened.
 
-Most AI chats forget the plot after a while — who is in the room, what you own, where you are. ElephantTavern is a local app for long roleplay. You bring your own model keys (or run Ollama). The model writes the scene; the app saves the facts in a database and feeds them back on the next turn.
+If you have done this for a while you know how it goes. The chat is fine for a stretch, then the model starts forgetting the plot, mixing up names, losing track of who is even in the room, sometimes where you are. Putting it on your own machine with your own keys helps a lot, but a long campaign can still fall apart the same way, because most tools just shove as much old chat as they can into the prompt and hope the model keeps it straight. Eventually it does not, so it makes stuff up, and the story gets weird.
 
-You can Talk with one character, or Play in a world with places and a cast. SillyTavern cards import if you already have them. Keys and saves stay on your computer.
+ElephantTavern is a local app for that problem. You use your own keys or a model running on your PC, you can bring over character cards you already have, and you either talk with one person or play in a world with places and a cast. What's different is the memory. The model still writes the scene. After that, a smaller pass reads what happened and writes the real game state into a database on your machine. Next turn the app reads that database first and puts the current state into the prompt, so if you dropped a sword three hours ago it is already gone before the model starts writing again. The writing can still be creative. The scorekeeping is just not left up to the model's memory alone.
+
+Keys and saves stay on your computer. There is a sample world in the app if you want to try it without making anything yourself.
 
 ## Get started
 
-Download the latest release from [Releases](https://github.com/OrhoDev/OrhoRPEngine/releases), or run from source:
+Latest release: [Releases](https://github.com/OrhoDev/OrhoRPEngine/releases)
+
+Or from source:
 
 ```bash
 git clone https://github.com/OrhoDev/OrhoRPEngine.git
@@ -18,12 +22,12 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 npm run setup
-copy .env.example .env   # add a key
+copy .env.example .env   # put a key in here
 npm start
 ```
 
-More detail: [docs/INSTALLER.md](docs/INSTALLER.md), [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
+More detail: [Installer](docs/INSTALLER.md), [User guide](docs/USER_GUIDE.md)
 
 ## License
 
-[MIT](LICENSE).
+[MIT](LICENSE)
