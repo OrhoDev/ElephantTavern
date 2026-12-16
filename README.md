@@ -1,6 +1,6 @@
 # ElephantTavern
 
-<img src="docs/media/elephanttavern-hero.png" alt="ElephantTavern" width="720" />
+<img src="docs/media/elephanttavern-hero.png" alt="ElephantTavern" width="720" height="271" />
 
 ## What is ElephantTavern?
 
