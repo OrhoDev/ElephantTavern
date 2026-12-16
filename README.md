@@ -1,6 +1,6 @@
 # ElephantTavern
 
-![ElephantTavern](docs/media/elephanttavern-hero.png)
+<img src="docs/media/elephanttavern-hero.png" alt="ElephantTavern" width="720" />
 
 ## What is ElephantTavern?
 
