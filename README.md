@@ -36,13 +36,13 @@ The conversation is still retained, but the model no longer has to rely on its a
 
 ## How to get started?
 
-Get the latest packaged version from [Releases](https://github.com/OrhoDev/OrhoRPEngine/releases).
+Get the latest packaged version from [Releases](https://github.com/OrhoDev/ElephantTavern/releases).
 
 Alternatively, you can run it from source:
 
 ```bash
-git clone https://github.com/OrhoDev/OrhoRPEngine.git
-cd OrhoRPEngine
+git clone https://github.com/OrhoDev/ElephantTavern.git
+cd ElephantTavern
 
 python -m venv .venv
 # Windows: .venv\Scripts\activate

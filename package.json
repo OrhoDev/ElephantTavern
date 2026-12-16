@@ -15,16 +15,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/OrhoDev/OrhoRPEngine.git"
+    "url": "git+https://github.com/OrhoDev/ElephantTavern.git"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/OrhoDev/OrhoRPEngine/issues"
+    "url": "https://github.com/OrhoDev/ElephantTavern/issues"
   },
-  "homepage": "https://github.com/OrhoDev/OrhoRPEngine#readme",
+  "homepage": "https://github.com/OrhoDev/ElephantTavern#readme",
   "devDependencies": {
     "concurrently": "^9.2.1"
   },
