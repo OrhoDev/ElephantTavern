@@ -4,23 +4,23 @@
 
 ## What is ElephantTavern?
 
-ElephantTavern is a local AI roleplay app. You use your own keys or a model running on your PC, you can bring over character cards you already have, and you either talk with one person or play in a world with places and a cast. Keys and saves stay on your computer, and there is a sample world in the app if you want to try it without making anything yourself.
+Local AI roleplay app. Your keys (or a model on your PC), your saves, on your machine. Talk with one character, or play in a world with places and a cast. There is a sample world if you just want to poke at it.
 
 ## Why ElephantTavern?
 
-If you have done AI roleplay for a while you know how it goes. The chat is fine for a stretch, then the model starts forgetting the plot, mixing up names, losing track of who is even in the room, and sometimes where you are. Most tools just shove as much old chat as they can into the prompt and hope the model keeps it straight. Eventually it does not, so it makes stuff up, and the story gets weird.
+You know how this usually goes. Chat is fine for a while, then the model forgets the plot, mixes up names, loses track of who is in the room, sometimes where you even are. A lot of tools just dump old messages into the prompt and hope. That stops working, so it invents stuff, and the campaign gets weird.
 
-ElephantTavern is built around two things.
+Two things this is actually about:
 
-**Memory.** The model still writes the scene like usual. After that, a smaller pass reads what happened and writes the real game state into a database on your machine. On the next turn the app reads that database first and puts the current state into the prompt, so if you dropped a sword three hours ago it is already gone before the model starts writing again. The writing can still be creative; the scorekeeping is just not left up to the model's memory alone.
+**Memory.** The model still writes the scene. After that, a smaller pass reads what happened and parks the real game state in a database on your machine. Next turn starts from that, not from vibes. Drop a sword three hours ago and it is already gone before the model writes again. Narration can still be fun. Keeping score is not left to the model's memory alone.
 
-**Authoring and depth.** Worlds, characters, places, lore, and the rest are ordinary files you can edit in the app or on disk. You can keep a simple one-on-one chat, or build a denser campaign with cast, locations, and rules that actually stick. The engine is there so that depth has somewhere to live, not so the story gets boxed into a thin preset.
+**Authoring and depth.** Worlds, characters, places, lore are normal files. Edit them in the app or on disk. Stay in a simple one-on-one, or build something denser with cast, locations, and rules that stick. The point of the engine is that depth has somewhere to live.
 
 ## Coming from a simpler chat?
 
-You can still play it simply. Setup, pick a person, Talk. That is a normal one-on-one chat with the memory engine underneath; you do not have to open a world or touch Studio first.
+You can play it simple. Setup, pick someone, Talk. No world, no Studio, just chat with memory under it.
 
-More useful if you already have a library: you can bring SillyTavern cards and chats over (PNG/JSON, folder import, the usual pile). Other import paths are on the list for later. Once something is in, you can keep using it as a simple Talk, or grow it into a fuller world when you feel like it.
+If you already live in SillyTavern, that is the useful part: bring cards and chats over (PNG/JSON, folder import, the usual mess). Other imports later. Once it is in, keep it as Talk, or grow it into a world when you feel like it.
 
 ## How to get started?
 
@@ -40,7 +40,7 @@ copy .env.example .env   # put a key in here
 npm start
 ```
 
-More detail: [Installer](docs/INSTALLER.md), [User guide](docs/USER_GUIDE.md)
+More: [Installer](docs/INSTALLER.md), [User guide](docs/USER_GUIDE.md)
 
 ## License
 
