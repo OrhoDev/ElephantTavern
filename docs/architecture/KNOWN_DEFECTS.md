@@ -70,15 +70,15 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   `session_mutation` (HTTP 409 when a turn is in flight) and bump
   `analyst_generation`.
 
-**Still residual.**
+**Accepted (not open defects).**
 
-- **D4.** A compiled trigger miss (no vocabulary hit → empty block → social skip)
-  remains. Uncatalogued named abilities still need the LLM referee when it runs.
-- **D5.** Unknown parses are now unverified. Policy when unverified *and* no
-  hard-rules block is still continue-and-record (`referee_unverified`), not a
-  hard block.
-- **D8.** The product is still one process-global `GAME_SESSION`. The lock is
-  not a multi-user or general SQLite write lock.
+- **D4 / D5.** `_should_skip_referee` in `engine/pipeline/dpr.py` always returns
+  `narrator_enforced`. The pre-narration referee LLM does not run. Hard rules
+  are narrator text plus the analyst and the deterministic code referee
+  (incapacitation and similar). The old vocabulary-miss skip and
+  unverified-and-continue referee stories are not the live turn.
+- **D8.** One process-global `GAME_SESSION` is the product. The mutation lock
+  is not multi-user and not a general SQLite write lock.
 - **A3.** The user-message hard cap is block-aware. The system prompt is still
   uncounted. `turn_frame_split` and a final `[:cap]` can still cut mid-tag.
 - **A16.** `pull_state_from_db` stays deleted. The remaining deferred-identity
@@ -94,11 +94,12 @@ after the 2026-08-15/16 work and needed a second pass; some remain residual.
   Residual: if SQLite commits and deferred identity then fails, live is not
   merged; rewind/purge cleans the orphaned rows (no auto-delete). Dense
   checkpoints still cover a crash after ESE and before autosave.
-- **Routing (P2, not this pass).** Groq Llama-class hops stay `json_object`.
-  HTTP 400 retries can still drop `json_schema`; the hop now records
+- **Routing (accepted).** Groq Llama-class hops stay `json_object`.
+  HTTP 400 retries can still drop `json_schema`; the hop records
   `schema_dropped` and `structured_output` (`json_schema` / `json_object` /
   `prompt_only`) on `diagnostics.llm_routes`, and the router tries the next hop
-  when schema was dropped and a fallback remains. OpenAI-compat provider ids
+  when schema was dropped and a fallback remains. Forcing `json_schema` on a
+  hop that rejects it is not the fix. OpenAI-compat provider ids
   resolve as `json_object`, not silent `prompt_only`. Context packing uses the
   smallest window in the task fallback chain. OpenAI `ask_stream` is a real
   incremental stream that forwards `json_schema`.

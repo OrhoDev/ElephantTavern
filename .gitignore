@@ -65,6 +65,8 @@ scripts/dump_narrator_verbatim.py
 docs/qa/*.json
 
 # Development artifacts
+data/
+.build_desktop_out.txt
 logs/
 scratch/
 *.bak
