@@ -32,13 +32,20 @@ Markers are defined in root `pytest.ini`:
 |------|------|
 | `tests/test_*.py` | Unit and mocked integration tests |
 | `tests/gauntlets/` | Offline hard gauntlets (memory, combat, firewall, …) |
+| `tests/helpers/` | Shared builders/stubs (import these; do not import sibling `test_*.py`) |
 | `tests/conftest.py` | Shared fixtures (in-memory DB, mocks) |
-| `scripts/audit_legacy_surface.py` | Hygiene: legacy aliases / test-only modules |
-| `scripts/audit_integration.py` | Integration audit harness (see historical `AUDIT_REPORT.md`) |
+| `scripts/` | Audits, `dev_api`, release drafts — see [`scripts/README.md`](../scripts/README.md) |
 
-There is no longer a four-file suite (`test_units` / `test_integration` /
-`test_consistency` / `bench_memory` as the whole world). Prefer filename
-prefixes and markers over inventing a parallel suite map.
+## File format
+
+- One-line module docstring stating the domain/purpose
+- `def test_*` + pytest fixtures (no `unittest.TestCase`)
+- No `if __name__ == "__main__"`
+- Correct markers only; gauntlets live under `tests/gauntlets/` with the `gauntlet` mark
+- Domain filename prefix — no sprint/remediation/leftover bag names
+- Shared stubs from `tests.helpers.*`, never from sibling test modules
+
+Local soak/live probes under `scripts/` stay gitignored; pytest is what contributors run.
 
 ## Notes for agents
 

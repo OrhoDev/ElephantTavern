@@ -4,14 +4,15 @@ import base64
 import binascii
 import json
 import struct
-import unittest
 import zlib
+
+import pytest
 
 from engine.card_parser import CardParseError, extract_png_text_chunks, parse_card_source, read_character_card_png
 from engine import character_storage as cs
 from engine.card_ingestor import _ensure_world_scaffold
 from engine.studio.studio_character_import import import_sillytavern_card_bytes
-from tests.test_character_import import _patch_worlds_dir
+from tests.helpers.worlds_dir import patch_worlds_dir as _patch_worlds_dir
 
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
@@ -47,35 +48,37 @@ def _minimal_png_with_ztxt_chara() -> bytes:
     )
 
 
-class TestCardParserPng(unittest.TestCase):
-    def test_extract_ztxt_chara(self):
-        png = _minimal_png_with_ztxt_chara()
-        chunks = extract_png_text_chunks(png)
-        self.assertIn("chara", chunks)
-        self.assertTrue(chunks["chara"].startswith("eyJ"))  # base64 json
+def test_extract_ztxt_chara():
+    png = _minimal_png_with_ztxt_chara()
+    chunks = extract_png_text_chunks(png)
+    assert "chara" in chunks
+    assert chunks["chara"].startswith("eyJ")
 
-    def test_read_character_card_ztxt(self):
-        png = _minimal_png_with_ztxt_chara()
-        obj = read_character_card_png(png)
-        self.assertEqual(obj.get("spec"), "chara_card_v2")
-        self.assertEqual(obj["data"]["name"], "ZtxtBot")
 
-    def test_parse_card_source_v1_dict(self):
-        raw = {
-            "name": "V1",
-            "description": "d",
-            "personality": "p",
-            "scenario": "s",
-            "first_mes": "",
-            "mes_example": "",
-        }
-        norm = parse_card_source(raw)
-        self.assertEqual(norm["name"], "V1")
-        self.assertEqual(norm["_raw_card"], raw)
+def test_read_character_card_ztxt():
+    png = _minimal_png_with_ztxt_chara()
+    obj = read_character_card_png(png)
+    assert obj.get("spec") == "chara_card_v2"
+    assert obj["data"]["name"] == "ZtxtBot"
 
-    def test_empty_bytes_rejected(self):
-        with self.assertRaises(CardParseError):
-            parse_card_source(b"")
+
+def test_parse_card_source_v1_dict():
+    raw = {
+        "name": "V1",
+        "description": "d",
+        "personality": "p",
+        "scenario": "s",
+        "first_mes": "",
+        "mes_example": "",
+    }
+    norm = parse_card_source(raw)
+    assert norm["name"] == "V1"
+    assert norm["_raw_card"] == raw
+
+
+def test_empty_bytes_rejected():
+    with pytest.raises(CardParseError):
+        parse_card_source(b"")
 
 
 def test_studio_persist_v1_json_writes_library_and_world_link(tmp_path, monkeypatch):
@@ -146,7 +149,3 @@ def test_studio_persist_v2_card_book_preserves_st_fields(tmp_path, monkeypatch):
     assert e["insertion_order"] == 250
     assert e["group"] == "weapons"
     assert e["comment"] == "Crimson Blade"
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -1,8 +1,10 @@
 """Narrator must not apply mechanics; Python combat vitals own HP on combat turns."""
 
 import json
-import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from engine.chat import process_turn
 from engine.context import create_context
@@ -45,119 +47,127 @@ def _player():
     }
 
 
-class TestNarratorGhostRetired(unittest.TestCase):
-    def setUp(self):
-        self.sm = StateManager(world_name="standalone")
-        self.maki = _opponent()
-        self.player = _player()
-        self.context = create_context(
-            state_manager=self.sm,
-            characters=[self.player, self.maki],
-            user_character="jack",
-            scene="Testing grounds",
-            mode="api",
-        )
-        self.context["systems"] = {
-            "rules_validation": False,
-            "analyst": False,
-            "memory": False,
-            "npc_intent": False,
-            "techniques": True,
-        }
+@pytest.fixture()
+def ghost_scene():
+    sm = StateManager(world_name="standalone")
+    maki = _opponent()
+    player = _player()
+    context = create_context(
+        state_manager=sm,
+        characters=[player, maki],
+        user_character="jack",
+        scene="Testing grounds",
+        mode="api",
+    )
+    context["systems"] = {
+        "rules_validation": False,
+        "analyst": False,
+        "memory": False,
+        "npc_intent": False,
+        "techniques": True,
+    }
+    return SimpleNamespace(sm=sm, maki=maki, player=player, context=context)
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_sys_command_in_narration_does_not_change_hp(self, mock_llm_ask):
+
+def test_sys_command_in_narration_does_not_change_hp(ghost_scene):
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = _narrator_llm(
             "Hit! [SYS_COMMAND: /damage 20 maki]",
         )
-        initial_hp = self.maki["state"]["stats"]["hp"]
-        process_turn("I look at Kesh.", self.context)
-        self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
+        initial_hp = ghost_scene.maki["state"]["stats"]["hp"]
+        process_turn("I look at Kesh.", ghost_scene.context)
+        assert ghost_scene.maki["state"]["stats"]["hp"] == initial_hp
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_unnamed_punch_does_not_apply_python_vitals(self, mock_llm_ask):
+
+def test_unnamed_punch_does_not_apply_python_vitals(ghost_scene):
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = _narrator_llm("The punch connects.")
-        initial_hp = self.maki["state"]["stats"]["hp"]
-        result = process_turn("I punch Kesh in the jaw.", self.context)
-        self.assertEqual(self.maki["state"]["stats"]["hp"], initial_hp)
+        initial_hp = ghost_scene.maki["state"]["stats"]["hp"]
+        result = process_turn("I punch Kesh in the jaw.", ghost_scene.context)
+        assert ghost_scene.maki["state"]["stats"]["hp"] == initial_hp
         diag = result.get("diagnostics") or {}
         py = diag.get("python_vitals") or {}
-        self.assertNotIn("ghost_fallback_applied", diag)
-        self.assertFalse(py.get("applied"))
+        assert "ghost_fallback_applied" not in diag
+        assert not py.get("applied")
 
 
-class TestNarratorCannotSummonViaGhost(unittest.TestCase):
-    def setUp(self):
-        self.sm = StateManager(world_name="ashfall_crossing")
-        player = self.sm.get_character("mira_ashford")
-        assert player
-        self.mira = dict(player)
-        self.mira.setdefault("character_id", "mira_ashford")
-        self.context = create_context(
-            state_manager=self.sm,
-            characters=[self.mira],
-            user_character="mira_ashford",
-            scene="Crossing Gate",
-            mode="api",
-        )
-        self.context["systems"] = {
-            "rules_validation": False,
-            "analyst": False,
-            "memory": False,
-            "npc_intent": False,
-            "encounters": False,
-        }
+@pytest.fixture()
+def summon_scene():
+    sm = StateManager(world_name="ashfall_crossing")
+    player = sm.get_character("mira_ashford")
+    assert player
+    mira = dict(player)
+    mira.setdefault("character_id", "mira_ashford")
+    context = create_context(
+        state_manager=sm,
+        characters=[mira],
+        user_character="mira_ashford",
+        scene="Crossing Gate",
+        mode="api",
+    )
+    context["systems"] = {
+        "rules_validation": False,
+        "analyst": False,
+        "memory": False,
+        "npc_intent": False,
+        "encounters": False,
+    }
+    return SimpleNamespace(sm=sm, mira=mira, context=context)
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_narrator_spawn_sys_command_does_not_change_roster(self, mock_llm_ask):
+
+def test_narrator_spawn_sys_command_does_not_change_roster(summon_scene):
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = _narrator_llm(
             'Jordan arrives. [SYS_COMMAND: /spawn "Jordan Reed"]',
         )
-        result = process_turn("look around", self.context)
-        self.assertEqual(len(self.context["characters"]), 1)
-        self.assertEqual(self.context["characters"][0]["name"], self.mira.get("name"))
+        result = process_turn("look around", summon_scene.context)
+        assert len(summon_scene.context["characters"]) == 1
+        assert summon_scene.context["characters"][0]["name"] == summon_scene.mira.get("name")
         diag = result.get("diagnostics") or {}
-        self.assertNotIn("ghost_fallback_applied", diag)
+        assert "ghost_fallback_applied" not in diag
 
 
-class TestSceneUpdateCanonicalization(unittest.TestCase):
-    def setUp(self):
-        self.sm = StateManager(world_name="standalone")
-        self.context = create_context(
-            state_manager=self.sm,
-            characters=[_player()],
-            user_character="jack",
-            scene="Testing grounds",
-            mode="api",
-        )
-        self.context["systems"] = {
-            "rules_validation": False,
-            "analyst": False,
-            "memory": False,
-            "npc_intent": False,
-        }
+@pytest.fixture()
+def scene_update():
+    sm = StateManager(world_name="standalone")
+    context = create_context(
+        state_manager=sm,
+        characters=[_player()],
+        user_character="jack",
+        scene="Testing grounds",
+        mode="api",
+    )
+    context["systems"] = {
+        "rules_validation": False,
+        "analyst": False,
+        "memory": False,
+        "npc_intent": False,
+    }
+    return SimpleNamespace(sm=sm, context=context)
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_named_scene_update_commits_when_locations_exist(self, mock_llm_ask):
-        from tests.narrator_stub import stub_narrator_body
 
-        self.sm.locations = [
-            {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
-        ]
-        body = stub_narrator_body("They walk on.", scene_update="The Moon Palace")
+def test_named_scene_update_commits_when_locations_exist(scene_update):
+    from tests.narrator_stub import stub_narrator_body
+
+    scene_update.sm.locations = [
+        {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
+    ]
+    body = stub_narrator_body("They walk on.", scene_update="The Moon Palace")
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = (body, 100, 20, "ok")
-        process_turn("walk north", self.context)
-        self.assertEqual(self.context["scene"], "The Moon Palace")
+        process_turn("walk north", scene_update.context)
+    assert scene_update.context["scene"] == "The Moon Palace"
 
-    @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
-    def test_authored_scene_update_is_canonicalized(self, mock_llm_ask):
-        from tests.narrator_stub import stub_narrator_body
 
-        self.sm.locations = [
-            {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
-            {"id": "gatehouse", "name": "The Gatehouse", "parent": None},
-        ]
-        body = stub_narrator_body("They reach the gate.", scene_update="gatehouse")
+def test_authored_scene_update_is_canonicalized(scene_update):
+    from tests.narrator_stub import stub_narrator_body
+
+    scene_update.sm.locations = [
+        {"id": "testing-grounds", "name": "Testing grounds", "parent": None},
+        {"id": "gatehouse", "name": "The Gatehouse", "parent": None},
+    ]
+    body = stub_narrator_body("They reach the gate.", scene_update="gatehouse")
+    with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = (body, 100, 20, "ok")
-        process_turn("enter the gatehouse", self.context)
-        self.assertEqual(self.context["scene"], "The Gatehouse")
+        process_turn("enter the gatehouse", scene_update.context)
+    assert scene_update.context["scene"] == "The Gatehouse"

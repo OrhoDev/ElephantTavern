@@ -378,3 +378,21 @@ def test_player_mood_is_dropped_npc_mood_commits():
     assert out.get("status") == "skipped"
     assert (out.get("extractions") or []) == []
     assert calls[0] == "extract"
+
+
+def test_extractor_only_skips_when_no_changes():
+    calls = []
+
+    def ask_fn(prompt, system="", **kw):
+        calls.append("analyst")
+        return '{"changes": []}', 0, 0, ""
+
+    out = execute_analyst_pipeline(
+        "The sky is blue.",
+        {"scene": "field", "characters": [], "turn_count": 1, "memory_session_id": "1"},
+        ask_fn,
+        persist_changes=False,
+    )
+    assert out.get("status") == "skipped"
+    assert out.get("classification", {}).get("state_relevant") is False
+    assert len(calls) == 1

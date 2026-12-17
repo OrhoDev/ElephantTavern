@@ -1,4 +1,4 @@
-"""Band-native chrono commit plans and time_pressure."""
+"""Band-native chrono commit plans, time_pressure, and the per-turn advance_chrono tick."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from engine.chrono_commit import (
     get_time_pressure,
     resolve_chrono_advance_plan,
 )
+from engine.context import advance_chrono
 
 
 def _ctx(**chrono_overrides):
@@ -87,3 +88,76 @@ def test_montage_heuristic_does_not_commit():
     )
     assert out2 and not out2.get("committed")
     assert ctx["chrono"]["day"] == 1
+
+
+def test_advance_chrono():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 5,
+            "tick_opt_in": True,
+            "minutes": 100,
+            "day": 1,
+        }
+    }
+
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 105
+    assert res["day"] == 1
+
+    # Time skip that rolls over a day (24 * 60 = 1440)
+    ctx["chrono"]["minutes"] = 1438
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 3  # 1438 + 5 = 1443 -> 1443 - 1440 = 3
+    assert res["day"] == 2
+
+    # Large skip (e.g. sleep 8 hours = 480 minutes)
+    ctx["chrono"]["minutes_per_turn"] = 480
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 483
+    assert res["day"] == 2
+
+
+def test_advance_chrono_stays_put_when_rate_is_zero():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 0,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60
+    assert res["day"] == 5
+
+
+def test_advance_chrono_retires_legacy_five_minute_default():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 5,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60
+    assert res["day"] == 5
+    assert res["minutes_per_turn"] == 0
+    assert res["tick_opt_in"] is False
+
+
+def test_advance_chrono_honors_opt_in_five_minute_rate():
+    ctx = {
+        "chrono": {
+            "enabled": True,
+            "minutes_per_turn": 5,
+            "tick_opt_in": True,
+            "minutes": 9 * 60,
+            "day": 5,
+        }
+    }
+    res = advance_chrono(ctx, turns=1)
+    assert res["minutes"] == 9 * 60 + 5
+    assert res["day"] == 5

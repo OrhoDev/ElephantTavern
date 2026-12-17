@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
+from engine.agenda_manager import (
+    get_session_agendas,
+    hydrate_session_agendas,
+    seed_entity_agendas,
+)
 from engine.context import create_context
 from engine.ese_apply import persist_applied_ese_ops
 from engine.memory.schema import _connect
@@ -25,7 +32,7 @@ def _isolate_db(tmp_path, monkeypatch):
 
 def _patch_deferred_analyst_pipeline(monkeypatch, fn_or_outcome):
     """Patch deferred worker analyst extract (pipeline + inline executor)."""
-    from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+    from tests.helpers.deferred_llm import patch_deferred_llm_stubs as _patch_deferred_llm_stubs
 
     if callable(fn_or_outcome):
 
@@ -845,3 +852,162 @@ def _capturing_thread_class(sink):
             return None
 
     return _CapturingThread
+
+
+@pytest.fixture()
+def mem(tmp_path, monkeypatch):
+    _isolate_db(tmp_path, monkeypatch)
+
+
+def _session_events(session_id):
+    conn = _connect()
+    try:
+        return [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT id, turn_number, type, content
+                FROM events WHERE session_id = ? ORDER BY id
+                """,
+                (int(session_id),),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_milestone_embed_starts_only_after_commit(mem, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "engine.memory.retrieval._embed_and_store_event",
+        lambda *args, **_kwargs: calls.append(args),
+    )
+    sid_ctx = {"memory_session_id": "embed-ok", "world": "w"}
+
+    sid = int(ensure_memory_event_id(sid_ctx))
+    persist_applied_ese_ops(
+        {"applied_ops": [{"type": "milestone", "content": "Hero swore an oath.", "committed": True}]},
+        {"state_manager": SimpleNamespace(config={}), "world": "w"},
+        session_id=sid,
+        turn_number=2,
+    )
+    assert len(calls) == 1
+    assert calls[0][1] == "Hero swore an oath."
+
+
+def test_milestone_embed_skipped_when_transaction_rolls_back(mem, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "engine.memory.retrieval._embed_and_store_event",
+        lambda *args, **_kwargs: calls.append(args),
+    )
+    real = log_event
+
+    def _log(*args, **kwargs):
+        if kwargs.get("event_type") == "ese_ledger":
+            raise RuntimeError("fail after milestone")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("engine.ese_apply.log_event", _log)
+    sid_ctx = {"memory_session_id": "embed-rollback", "world": "w"}
+
+    sid = int(ensure_memory_event_id(sid_ctx))
+    with pytest.raises(RuntimeError):
+        persist_applied_ese_ops(
+            {"applied_ops": [{"type": "milestone", "content": "This must not embed.", "committed": True}]},
+            {"state_manager": SimpleNamespace(config={}), "world": "w"},
+            session_id=sid,
+            turn_number=2,
+        )
+    assert calls == []
+    conn = _connect()
+    try:
+        left = conn.execute(
+            "SELECT id FROM events WHERE session_id = ? AND content = ?",
+            (sid, "This must not embed."),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert left is None
+
+
+def test_replay_mode_does_not_duplicate_milestone_events(mem, monkeypatch):
+    """Replaying the same milestone op does not insert a second event or search row.
+
+    A normal persist still logs the event once. A later persist of that same op
+    does not log it again. Replay still completes an agenda without writing that
+    completion's milestone again.
+    """
+    monkeypatch.setattr("engine.memory.retrieval._embed_and_store_event", lambda *_a, **_k: None)
+
+    sid = int(ensure_memory_event_id({"memory_session_id": "replay-milestone", "world": "rewind_world"}))
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "replay-milestone",
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+        "characters": [],
+    }
+    ledger = {
+        "applied_ops": [
+            {"type": "milestone", "content": "The bell rang."},
+            {"type": "spawn_entity", "spawned_name": "Scout", "entity_id": "scout"},
+            {"type": "despawn_entity", "despawned_name": "Scout", "entity_id": "scout"},
+        ]
+    }
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3)
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3, replay_mode=True)
+
+    def _typed(event_type, content=None):
+        return [
+            row
+            for row in _session_events(sid)
+            if row["type"] == event_type and (content is None or row["content"] == content)
+        ]
+
+    bell = _typed("milestone", "The bell rang.")
+    assert len(bell) == 1
+    assert len(_typed("spawn_entity")) == 1
+    assert len(_typed("despawn_entity")) == 1
+    conn = _connect()
+    try:
+        search_rows = conn.execute(
+            "SELECT COUNT(*) AS n FROM events_fts WHERE rowid = ?",
+            (int(bell[0]["id"]),),
+        ).fetchone()["n"]
+    finally:
+        conn.close()
+    assert search_rows == 1
+
+    persist_applied_ese_ops(ledger, ctx, session_id=sid, turn_number=3)
+    assert len(_typed("milestone", "The bell rang.")) == 1
+    assert len(_typed("spawn_entity")) == 1
+    assert len(_typed("despawn_entity")) == 1
+
+    eid = create_entity("Hero", "character", world_id="rewind_world")
+    seed_entity_agendas(eid, [{"goal": "Ring the bell", "agenda_key": "ring_bell"}])
+    hydrate_session_agendas(sid, "rewind_world")
+    persist_applied_ese_ops(
+        {
+            "applied_ops": [
+                {
+                    "type": "complete_agenda",
+                    "entity": "Hero",
+                    "agenda_key": "ring_bell",
+                    "_entity_id": eid,
+                    "_milestone_content": "Hero rang the bell.",
+                }
+            ]
+        },
+        ctx,
+        session_id=sid,
+        turn_number=4,
+        replay_mode=True,
+    )
+    statuses = {
+        str(row.get("agenda_key")): row.get("status")
+        for row in get_session_agendas(
+            sid, "rewind_world", include_done=True, prompt_visible_only=False
+        )
+    }
+    assert statuses.get("ring_bell") == "done"
+    assert _typed("milestone", "Hero rang the bell.") == []

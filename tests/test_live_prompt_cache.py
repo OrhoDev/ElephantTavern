@@ -18,7 +18,9 @@ from engine.keys import load_keys
 from engine.model_config import FallbackChain, ModelAssignment, save_task_config
 from engine.prompt_budget import estimate_tokens
 from engine.prompt_prefix_cache import combine_prompt_parts, parse_cache_status
-from tests.test_social_director_live import _host_has_narrator, _report, _talk_ctx
+from tests.helpers.live_host import host_has_narrator as _host_has_narrator
+from tests.helpers.live_host import report as _report
+from tests.helpers.live_host import talk_ctx as _talk_ctx
 
 pytestmark = [
     pytest.mark.live,

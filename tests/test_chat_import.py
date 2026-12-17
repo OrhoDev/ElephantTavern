@@ -18,63 +18,8 @@ from engine.chat_import import (
     parse_sillytavern_jsonl,
     sniff_import_bytes,
 )
-
-
-def _st_jsonl() -> bytes:
-    header = {
-        "user_name": "Jordan",
-        "character_name": "Nyx",
-        "create_date": 1,
-        "chat_metadata": {},
-    }
-    lines = [
-        json.dumps(header),
-        json.dumps(
-            {
-                "name": "Nyx",
-                "is_user": False,
-                "mes": "The alley is quiet.",
-                "send_date": "January 1, 2024 12:00am",
-                "swipes": ["ignored swipe"],
-                "gen_started": True,
-            }
-        ),
-        json.dumps(
-            {
-                "name": "Jordan",
-                "is_user": True,
-                "mes": '*nods* "Just passing through."',
-            }
-        ),
-        json.dumps(
-            {
-                "name": "Nyx",
-                "is_user": False,
-                "mes": 'Nyx: "Papers, then."',
-            }
-        ),
-    ]
-    return ("\n".join(lines) + "\n").encode("utf-8")
-
-
-def _cai_tools_json() -> bytes:
-    return json.dumps(
-        {
-            "histories": {
-                "histories": [
-                    {
-                        "msgs": [
-                            {"src": {"is_human": True, "name": "You"}, "text": "Hey."},
-                            {
-                                "src": {"is_human": False, "name": "Nyx"},
-                                "text": "Keep your voice down.",
-                            },
-                        ]
-                    }
-                ]
-            }
-        }
-    ).encode("utf-8")
+from tests.helpers.chat_import_fixtures import cai_tools_json as _cai_tools_json
+from tests.helpers.chat_import_fixtures import st_jsonl as _st_jsonl
 
 
 def test_sniff_st_jsonl_and_cai_tools_and_et_session():

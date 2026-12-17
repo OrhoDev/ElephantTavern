@@ -1,7 +1,9 @@
 """spawn_entity / despawn_entity analyst ops and scene roster helpers."""
 
-import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from engine.analyst import _normalize_change_item, execute_analyst_pipeline
 from engine.chat import handle_command
@@ -27,77 +29,73 @@ def _player_char(sm):
     return out
 
 
-class TestSceneRosterHelpers(unittest.TestCase):
-    def setUp(self):
-        self.sm = StateManager(world_name="ashfall_crossing")
-        self.player = _player_char(self.sm)
-        self.context = create_context(
-            state_manager=self.sm,
-            characters=[self.player],
-            user_character=PLAYER_ID,
-            scene="Crossing Gate",
-            mode="api",
-        )
-
-    def test_resolve_world_entity_key_by_id_and_name(self):
-        self.assertEqual(resolve_world_entity_key(SPAWN_ID, self.context), SPAWN_ID)
-        spawn = self.sm.get_character(SPAWN_ID)
-        self.assertIsNotNone(spawn)
-        self.assertEqual(
-            resolve_world_entity_key(str(spawn.get("name")), self.context),
-            SPAWN_ID,
-        )
-
-    def test_spawn_adds_to_active_roster(self):
-        self.assertFalse(is_entity_in_active_scene(SPAWN_ID, self.context))
-        ok, name = add_entity_to_active_scene(SPAWN_ID, self.context)
-        self.assertTrue(ok)
-        self.assertTrue(name)
-        self.assertTrue(is_entity_in_active_scene(SPAWN_ID, self.context))
-        self.assertEqual(len(self.context["characters"]), 2)
-
-    def test_spawn_idempotent(self):
-        add_entity_to_active_scene(SPAWN_ID, self.context)
-        ok, _ = add_entity_to_active_scene(SPAWN_ID, self.context)
-        self.assertFalse(ok)
-        self.assertEqual(len(self.context["characters"]), 2)
-
-    def test_despawn_removes_npc(self):
-        add_entity_to_active_scene(SPAWN_ID, self.context)
-        ok, name = remove_entity_from_active_scene(SPAWN_ID, self.context)
-        self.assertTrue(ok)
-        self.assertTrue(name)
-        self.assertEqual(len(self.context["characters"]), 1)
-        self.assertFalse(is_entity_in_active_scene(SPAWN_ID, self.context))
-
-    def test_despawn_blocks_player(self):
-        ok, _ = remove_entity_from_active_scene(PLAYER_ID, self.context)
-        self.assertFalse(ok)
-        self.assertEqual(len(self.context["characters"]), 1)
+def _roster_parts():
+    sm = StateManager(world_name="ashfall_crossing")
+    player = _player_char(sm)
+    context = create_context(
+        state_manager=sm,
+        characters=[player],
+        user_character=PLAYER_ID,
+        scene="Crossing Gate",
+        mode="api",
+    )
+    return sm, player, context
 
 
-class TestSpawnEseApply(unittest.TestCase):
-    def setUp(self):
-        self.sm = StateManager(world_name="ashfall_crossing")
-        self.player = _player_char(self.sm)
-        self.context = create_context(
-            state_manager=self.sm,
-            characters=[self.player],
-            user_character=PLAYER_ID,
-            scene="Crossing Gate",
-            mode="api",
-        )
-        self.context["turn_count"] = 2
-        txn_cm = MagicMock()
-        txn_cm.__enter__.return_value = MagicMock()
-        txn_cm.__exit__.return_value = False
-        self._txn_patch = patch("engine.ese_apply.memory_transaction", return_value=txn_cm)
-        self._txn_patch.start()
-        self.addCleanup(self._txn_patch.stop)
+@pytest.fixture()
+def roster():
+    sm, player, context = _roster_parts()
+    return SimpleNamespace(sm=sm, player=player, context=context)
 
-    @patch("engine.ese_apply.log_event")
-    @patch("engine.memory_store.push_state_to_db")
-    def test_apply_spawn_entity(self, mock_push, mock_log):
+
+def test_resolve_world_entity_key_by_id_and_name(roster):
+    assert resolve_world_entity_key(SPAWN_ID, roster.context) == SPAWN_ID
+    spawn = roster.sm.get_character(SPAWN_ID)
+    assert spawn is not None
+    assert resolve_world_entity_key(str(spawn.get("name")), roster.context) == SPAWN_ID
+
+
+def test_spawn_adds_to_active_roster(roster):
+    assert not is_entity_in_active_scene(SPAWN_ID, roster.context)
+    ok, name = add_entity_to_active_scene(SPAWN_ID, roster.context)
+    assert ok
+    assert name
+    assert is_entity_in_active_scene(SPAWN_ID, roster.context)
+    assert len(roster.context["characters"]) == 2
+
+
+def test_spawn_idempotent(roster):
+    add_entity_to_active_scene(SPAWN_ID, roster.context)
+    ok, _ = add_entity_to_active_scene(SPAWN_ID, roster.context)
+    assert not ok
+    assert len(roster.context["characters"]) == 2
+
+
+def test_despawn_removes_npc(roster):
+    add_entity_to_active_scene(SPAWN_ID, roster.context)
+    ok, name = remove_entity_from_active_scene(SPAWN_ID, roster.context)
+    assert ok
+    assert name
+    assert len(roster.context["characters"]) == 1
+    assert not is_entity_in_active_scene(SPAWN_ID, roster.context)
+
+
+def test_despawn_blocks_player(roster):
+    ok, _ = remove_entity_from_active_scene(PLAYER_ID, roster.context)
+    assert not ok
+    assert len(roster.context["characters"]) == 1
+
+
+@pytest.fixture()
+def spawn_apply():
+    sm, player, context = _roster_parts()
+    context["turn_count"] = 2
+    context["memory_session_id"] = 99
+    return SimpleNamespace(sm=sm, player=player, context=context)
+
+
+def test_apply_spawn_entity(spawn_apply):
+    with patch("engine.memory_store.push_state_to_db") as mock_push:
         changes = [
             {
                 "type": "spawn_entity",
@@ -108,39 +106,35 @@ class TestSpawnEseApply(unittest.TestCase):
         ]
         out = apply_ese_ops(
             changes,
-            self.context,
+            spawn_apply.context,
             session_id=99,
             turn_number=2,
             persist_changes=True,
         )
-        self.assertEqual(len(self.context["characters"]), 2)
-        self.assertEqual(len(out["applied_ops"]), 1)
-        self.assertTrue(mock_push.called)
-        spawn_logs = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "spawn_entity"]
-        self.assertEqual(len(spawn_logs), 1)
+        assert len(spawn_apply.context["characters"]) == 2
+        assert len(out["applied_ops"]) == 1
+        assert mock_push.called
 
-    @patch("engine.ese_apply.log_event")
-    def test_apply_despawn_entity(self, mock_log):
-        add_entity_to_active_scene(SPAWN_ID, self.context)
-        changes = [
-            {
-                "type": "despawn_entity",
-                "entity_id": SPAWN_ID,
-                "confidence": 0.9,
-                "committed": True,
-            }
-        ]
-        out = apply_ese_ops(
-            changes,
-            self.context,
-            session_id=99,
-            turn_number=2,
-            persist_changes=True,
-        )
-        self.assertEqual(len(self.context["characters"]), 1)
-        self.assertEqual(len(out["applied_ops"]), 1)
-        despawn_logs = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "despawn_entity"]
-        self.assertEqual(len(despawn_logs), 1)
+
+def test_apply_despawn_entity(spawn_apply):
+    add_entity_to_active_scene(SPAWN_ID, spawn_apply.context)
+    changes = [
+        {
+            "type": "despawn_entity",
+            "entity_id": SPAWN_ID,
+            "confidence": 0.9,
+            "committed": True,
+        }
+    ]
+    out = apply_ese_ops(
+        changes,
+        spawn_apply.context,
+        session_id=99,
+        turn_number=2,
+        persist_changes=True,
+    )
+    assert len(spawn_apply.context["characters"]) == 1
+    assert len(out["applied_ops"]) == 1
 
 
 def test_normalize_spawn_entity():

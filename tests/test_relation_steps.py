@@ -172,9 +172,9 @@ def _relation(subject, predicate, obj, strength=0.5, confidence=0.9):
     }
 
 
-def _flags(ctx, change):
+def _flags(ctx, change, message="They meet."):
     out = execute_analyst_pipeline(
-        "They meet.",
+        message,
         ctx,
         _ask(json.dumps({"changes": [change]})),
         persist_changes=True,
@@ -189,7 +189,11 @@ def test_a_raised_player_line_lets_a_warmer_rivalry_become_neutral(isolated_memo
     knives = create_entity("Young Courier", "character", world_id="mira_ashford")
     ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.5, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.4))
+    rels, active = _flags(
+        ctx,
+        _relation("Young Courier", "neutral", "Sera Voss", 0.4),
+        "Young Courier and Sera Voss are neutral now.",
+    )
     assert rels[0]["committed"] is True
     predicates = [row["predicate"] for row in active if row["subject"] == "Young Courier"]
     assert predicates == ["neutral"]
@@ -200,7 +204,11 @@ def test_a_hot_rivalry_keeps_its_label(isolated_memory):
     knives = create_entity("Young Courier", "character", world_id="mira_ashford")
     ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.8, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.2))
+    rels, active = _flags(
+        ctx,
+        _relation("Young Courier", "neutral", "Sera Voss", 0.2),
+        "Young Courier and Sera Voss are neutral now.",
+    )
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "relation_heat"
     assert any(row["predicate"] == "rivals" for row in active)
@@ -211,7 +219,11 @@ def test_a_cooled_rivalry_becomes_neutral_and_the_old_word_retires(isolated_memo
     knives = create_entity("Young Courier", "character", world_id="mira_ashford")
     ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
     set_relation(knives, "rivals", ramona, strength=0.3, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.4))
+    rels, active = _flags(
+        ctx,
+        _relation("Young Courier", "neutral", "Sera Voss", 0.4),
+        "Young Courier and Sera Voss are neutral now.",
+    )
     assert rels[0]["committed"] is True
     predicates = [row["predicate"] for row in active if row["subject"] == "Young Courier"]
     assert predicates == ["neutral"]
@@ -222,7 +234,11 @@ def test_a_crush_can_become_lover_when_the_analyst_says_so(isolated_memory):
     knives = create_entity("Young Courier", "character", world_id="mira_ashford")
     scott = create_entity("Mira Ashford", "character", world_id="mira_ashford")
     set_relation(knives, "crush", scott, strength=0.8, session_id=ctx["memory_session_id"])
-    rels, active = _flags(ctx, _relation("Young Courier", "lover", "Mira Ashford", 0.7))
+    rels, active = _flags(
+        ctx,
+        _relation("Young Courier", "lover", "Mira Ashford", 0.7),
+        "Young Courier is Mira Ashford's lover now.",
+    )
     assert rels[0]["committed"] is True
     predicates = [row["predicate"] for row in active if row["object"] == "Mira Ashford"]
     assert predicates == ["lover"]
@@ -230,7 +246,11 @@ def test_a_crush_can_become_lover_when_the_analyst_says_so(isolated_memory):
 
 def test_a_new_lover_with_no_tie_is_still_refused(isolated_memory):
     ctx = _play_context()
-    rels, _active = _flags(ctx, _relation("Young Courier", "lover", "Sera Voss", 0.7))
+    rels, _active = _flags(
+        ctx,
+        _relation("Young Courier", "lover", "Sera Voss", 0.7),
+        "Young Courier is Sera Voss's lover now.",
+    )
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "social_stage_veto"
 
@@ -252,7 +272,11 @@ def test_an_unnumbered_card_rivalry_cannot_skip_to_neutral(isolated_memory):
             "ramona": {"name": "Sera Voss", "relationship_triples": []},
         },
     })()
-    rels, active = _flags(ctx, _relation("Young Courier", "neutral", "Sera Voss", 0.2))
+    rels, active = _flags(
+        ctx,
+        _relation("Young Courier", "neutral", "Sera Voss", 0.2),
+        "Young Courier and Sera Voss are neutral now.",
+    )
     assert rels[0]["committed"] is False
     assert rels[0]["flag"] == "relation_heat"
     assert active == []

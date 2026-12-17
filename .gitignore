@@ -34,10 +34,9 @@ pairings.json
 # Local LAN HTTPS CA (generated on desktop start)
 tls/
 
-# Local QA, sims, and gauntlets (kept on disk, not in the release)
-scripts/_voice_qa_social.py
-scripts/_scott_social_playtest.py
-scripts/_author_scott_pilgrim_world.py
+# Local QA, sims, and gauntlets (kept on disk, not committed)
+scripts/_*.py
+scripts/_routes.txt
 scripts/scott_story_qa.py
 scripts/open_play_sim.py
 scripts/llm_user_sim.py
@@ -63,6 +62,7 @@ scripts/compare_prompt_memory.py
 scripts/simulate_chat_prompt_hygiene.py
 scripts/simulate_state_pipeline.py
 scripts/dump_narrator_verbatim.py
+docs/qa/*.json
 
 # Development artifacts
 logs/
@@ -73,6 +73,12 @@ test_out*.txt
 hard_results*.txt
 tests/gauntlet*.txt
 .pytest_last.txt
+.pytest_*.txt
+kobold_child.json
+worlds/camp/
+worlds/patchworld/
+worlds/test/
+worlds/verifyworld/
 prompt_dump/
 
 # OS / IDE

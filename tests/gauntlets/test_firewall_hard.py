@@ -19,7 +19,7 @@ from engine.memory.retrieval import retrieve_memory_context
 from engine.memory_store import log_event
 from engine.secrets import narrator_secret_lines
 
-from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+from tests.helpers.deferred_llm import patch_deferred_llm_stubs as _patch_deferred_llm_stubs
 from tests.gauntlets.conftest import (
     ashfall_mini_context,
     char_by,

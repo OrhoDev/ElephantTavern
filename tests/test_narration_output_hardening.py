@@ -261,6 +261,64 @@ def test_stream_failure_before_output_still_falls_back():
     assert "stream_interrupted" not in diag
 
 
+def test_stream_interrupted_is_a_failed_turn_not_saved_prose():
+    from types import SimpleNamespace
+
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    stage = NarrationStages()
+    stage.stream_events = None
+    stage.tc = SimpleNamespace(
+        context={
+            "token_economy": {"skip_narration_few_shot": True},
+            "inference": {},
+            "characters": [],
+            "user_character": "Hero",
+            "history": [],
+            "scene": "Dojo",
+            "system": "",
+            "turn_count": 1,
+            "important": [],
+            "max_his_size": 5,
+            "systems": {},
+            "state_manager": SimpleNamespace(
+                world_name="rewind_world",
+                config={},
+                world_rules={},
+                techniques={},
+                characters={},
+            ),
+        },
+        sampling=None,
+        routing_config={},
+        verdict="",
+        tier="social",
+        user_input="I wait.",
+        npc_decisions="",
+        state=SimpleNamespace(),
+        diagnostics={},
+        narration_document=None,
+        response="",
+        final_output="",
+        result=None,
+        early_exit=False,
+        turn_p_tokens=0,
+        turn_c_tokens=0,
+        status="",
+    )
+
+    async def _cut(_prompt, _system, _kw):
+        stage.tc.diagnostics["stream_interrupted"] = {"error": "socket reset"}
+        stage.tc.response = '{"narration": "The gate begins to'
+        return stage.tc.response, ""
+
+    stage._narrator_llm_call = _cut
+    asyncio.run(stage._stage_llm_narration())
+    assert stage.tc.early_exit is True
+    assert stage.tc.result["error"] == "Narration was cut off; the turn was not saved."
+    assert "gate begins" not in stage.tc.result["error"]
+
+
 def _tag_balanced(text: str, *names: str) -> bool:
     return all(text.count(f"<{n}>") == text.count(f"</{n}>") for n in names)
 

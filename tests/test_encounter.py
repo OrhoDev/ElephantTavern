@@ -11,49 +11,13 @@ from engine.presence import (
     pending_encounter_directive,
     try_schedule_encounter,
 )
-
-_ROSTER = {
-    "tollkeep_vane": {
-        "character_id": "tollkeep_vane",
-        "name": "Tollkeep Vane",
-        "location": "The Gatehouse",
-        "state": {"stats": {"hp": 40, "max_hp": 40}},
-    },
-    # Off-Gatehouse by default (barge-in opt-in). Explicit chance used in wander tests.
-    "wanderer_sel": {
-        "character_id": "wanderer_sel",
-        "name": "Wanderer Sel",
-        "location": "Ash Flats",
-        "state": {"stats": {"hp": 30, "max_hp": 30}},
-    },
-}
-
-
-class _SM:
-    locations = [{"id": "gatehouse", "name": "The Gatehouse", "parent": None}]
-
-    def __init__(self):
-        self.characters = copy.deepcopy(_ROSTER)
-
-    def get_character(self, ref):
-        key = str(ref or "").strip().lower()
-        for cid, data in self.characters.items():
-            if key in (cid.lower(), str(data.get("name") or "").lower()):
-                return data
-        return None
-
-
-def _context(scene="gatehouse", **overrides):
-    ctx = {
-        "characters": [{"name": "Jordan Reed", "type": "persona", "state": {}}],
-        "user_character": "Jordan Reed",
-        "scene": scene,
-        "turn_count": 12,
-        "systems": {"encounters": True},
-        "state_manager": _SM(),
-    }
-    ctx.update(overrides)
-    return ctx
+from tests.helpers.encounter_ctx import (
+    CAFE as _CAFE,
+    ROSTER as _ROSTER,
+    SM as _SM,
+    cafe_context as _cafe_context,
+    context as _context,
+)
 
 
 def test_occupancy_brings_in_the_authored_local_on_arrival():
@@ -416,51 +380,6 @@ def test_bathroom_inside_session_diner_is_same_site():
     outcome = try_schedule_encounter(ctx)
     assert ctx["scene"] == "Burger joint"
     assert outcome["reason"] == "same_site"
-
-
-_CAFE = {
-    "clerk": {
-        "character_id": "clerk",
-        "name": "Cafe Clerk",
-        "location": "Second Cup",
-        "state": {"stats": {"hp": 30, "max_hp": 30}},
-    },
-    "ren_carver": {
-        "character_id": "ren_carver",
-        "name": "Ren Carver",
-        "location": "Apartment",
-        # Companion in cafe fixtures — do not barge into Gatehouse rolls.
-        "encounter_chance": 0.0,
-        "state": {"stats": {"hp": 50, "max_hp": 50}},
-    },
-    # Stay off Second Cup barge-in so Gatehouse arrival is not same-turn excluded.
-    "tollkeep_vane": {
-        **copy.deepcopy(_ROSTER["tollkeep_vane"]),
-        "encounter_chance": 0.0,
-    },
-}
-
-
-class _CafeSM(_SM):
-    locations = [
-        {"id": "second-cup", "name": "Second Cup", "parent": ""},
-        {"id": "apartment", "name": "Apartment", "parent": ""},
-        {"id": "living-room", "name": "Living Room", "parent": "Apartment"},
-        {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
-        {"id": "gatehouse", "name": "The Gatehouse", "parent": ""},
-    ]
-
-    def __init__(self):
-        self.characters = copy.deepcopy(_CAFE)
-
-
-def _cafe_context(scene="Second Cup", **overrides):
-    jack = {"name": "Jordan Reed", "type": "persona", "state": {}}
-    kim = copy.deepcopy(_CAFE["ren_carver"])
-    ctx = _context(scene=scene, **overrides)
-    ctx["state_manager"] = _CafeSM()
-    ctx["characters"] = [jack, kim]
-    return ctx
 
 
 def test_site_change_drops_authored_locals_of_old_site():

@@ -5,7 +5,11 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-_SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "audit_integration.py"
+import pytest
+
+_ROOT = Path(__file__).resolve().parents[1]
+_SCRIPT = _ROOT / "scripts" / "audit_integration.py"
+_SIM = _ROOT / "scripts" / "simulate_state_pipeline.py"
 
 
 def _load_audit():
@@ -19,6 +23,10 @@ def _load_audit():
     return mod
 
 
+@pytest.mark.skipif(
+    not _SIM.is_file(),
+    reason="scripts/simulate_state_pipeline.py is local-lab only (gitignored)",
+)
 def test_backend_integration_audit_beats():
     audit = _load_audit()
     results = audit.run_all_beats()

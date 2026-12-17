@@ -9,7 +9,7 @@ import pytest
 from engine.memory_store import ensure_schema
 from engine.memory.schema import _connect
 
-from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+from tests.helpers.deferred_llm import patch_deferred_llm_stubs as _patch_deferred_llm_stubs
 
 
 class _CapturingThread:

@@ -6,12 +6,12 @@
 ; Signing:        iscc /DENABLE_SIGNING /Ssigntool=signtool.exe sign ... $f ...
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "0.9.0"
 #endif
 
 #define MyAppName "ElephantTavern"
 #define MyAppPublisher "Orho"
-#define MyAppURL "https://github.com/OrhoDev/OrhoRPEngine"
+#define MyAppURL "https://github.com/OrhoDev/ElephantTavern"
 #define MyAppExeName "ElephantTavern.exe"
 
 ; Repo root is two levels up from this .iss file

@@ -589,3 +589,54 @@ def test_key_status_names_a_refused_provider(monkeypatch, tmp_path):
     assert row["skip_label"] == "No subscription"
     assert "sk-test-value" not in str(row["preview"])
     clear_provider_cooldown()
+
+
+def test_openai_stream_yields_deltas_and_forwards_schema():
+    from types import SimpleNamespace
+
+    from engine.llm_router import _call_provider_stream, get_last_stream_usage
+
+    assignment = ModelAssignment(
+        provider="openai",
+        model="gpt-4o-mini",
+        temperature=0.2,
+        max_tokens=64,
+    )
+
+    def _delta(text):
+        return SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=text))], usage=None)
+
+    chunks_in = [
+        _delta("Hello "),
+        _delta("from OpenAI"),
+        SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=7, completion_tokens=3)),
+    ]
+    captured: dict = {}
+
+    async def _fake_stream():
+        for c in chunks_in:
+            yield c
+
+    async def _fake_create(**params):
+        captured.update(params)
+        return _fake_stream()
+
+    fake_client = MagicMock()
+    fake_client.chat.completions.create = _fake_create
+    schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
+
+    async def _run():
+        with patch("engine.engine_openai.get_key", return_value="sk-test"), \
+                patch("openai.AsyncOpenAI", return_value=fake_client):
+            stream = await _call_provider_stream(
+                assignment, "hi", "sys", json_schema=schema, json_schema_name="t"
+            )
+            out = [c async for c in stream]
+            return out, get_last_stream_usage()
+
+    chunks, usage = asyncio.run(_run())
+    assert chunks == ["Hello ", "from OpenAI"]
+    assert usage == (7, 3)
+    assert captured["stream"] is True
+    assert captured["stream_options"] == {"include_usage": True}
+    assert captured["response_format"]["type"] == "json_schema"

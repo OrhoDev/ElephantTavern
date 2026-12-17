@@ -9,7 +9,7 @@ from engine.context import build_decision_prompt, build_prompt, create_context
 from engine.player_suggest import build_suggest_prompt, snapshot_suggest_context
 from engine.prompt_markup import prompt_xml_block
 from engine.state_manager import StateManager
-from tests.test_prompt_hygiene_sizes import _ashfallish_ctx
+from tests.helpers.prompt_ctx import ashfallish_ctx as _ashfallish_ctx
 
 _EMPTY_XML_PAIR_RE = re.compile(
     r"<\s*([a-zA-Z_][\w-]*)\s*>\s*</\s*\1\s*>",

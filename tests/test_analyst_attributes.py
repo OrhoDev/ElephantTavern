@@ -1,6 +1,13 @@
 """Analyst attribute allowlist, caps, and prompt filtering."""
 
-from engine.analyst import _physical_validator_bypass, _skip_validator_llm, parse_analyst_extraction
+from engine.analyst import (
+    _physical_validator_bypass,
+    _skip_validator_llm,
+    calculate_relation_valence,
+    get_confidence_tier,
+    is_valid_attribute_key,
+    parse_analyst_extraction,
+)
 from engine.analyst.attributes import (
     cap_extractions,
     filter_attributes_for_prompt,
@@ -123,3 +130,32 @@ def test_filter_attributes_for_prompt_drops_micro_status():
 def test_is_location_value_sane():
     assert is_location_value_sane("Training hall") is True
     assert is_location_value_sane("same location as Cyrus") is False
+
+
+def test_is_valid_attribute_key():
+    assert is_valid_attribute_key("vitals.health") is True
+    assert is_valid_attribute_key("inventory.has_sword") is True
+    assert is_valid_attribute_key("status.is_poisoned") is True
+
+    assert is_valid_attribute_key("health") is False  # Missing category
+    assert is_valid_attribute_key("vitals.health.max") is False  # Too many parts (per our regex)
+    assert is_valid_attribute_key("vitals-health") is False
+    assert is_valid_attribute_key("") is False
+
+
+def test_get_confidence_tier():
+    assert get_confidence_tier(0.95) == "auto_commit"
+    assert get_confidence_tier(0.85) == "auto_commit"
+    assert get_confidence_tier(0.84) == "flag"
+    assert get_confidence_tier(0.60) == "flag"
+    assert get_confidence_tier(0.59) == "reject"
+    assert get_confidence_tier(0.10) == "reject"
+
+
+def test_calculate_relation_valence():
+    assert calculate_relation_valence(0.8) == "friendly"
+    assert calculate_relation_valence(0.6) == "friendly"
+    assert calculate_relation_valence(0.1) == "neutral"
+    assert calculate_relation_valence(-0.1) == "neutral"
+    assert calculate_relation_valence(-0.6) == "hostile"
+    assert calculate_relation_valence(-0.9) == "hostile"

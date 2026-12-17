@@ -15,7 +15,8 @@ from engine.chat_import import (
     sniff_import_bytes,
 )
 from engine.ingest import IngestError, dispatch_import_bytes
-from tests.test_chat_import import _cai_tools_json, _st_jsonl
+from tests.helpers.chat_import_fixtures import cai_tools_json as _cai_tools_json
+from tests.helpers.chat_import_fixtures import st_jsonl as _st_jsonl
 
 
 def test_ingest_sniff_png_jsonl_et_zip():

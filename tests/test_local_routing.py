@@ -1,4 +1,6 @@
-"""Local Ollama routing-mode overlay."""
+"""Local Ollama routing-mode overlay and the routed model reaching the Ollama request."""
+
+from unittest.mock import MagicMock, patch
 
 from engine.model_config import (
     DEFAULT_ROUTING,
@@ -45,3 +47,20 @@ def test_save_and_load_routing_mode():
         assert load_routing_mode() == ROUTING_MODE_CLOUD
     finally:
         save_routing_mode(previous)
+
+
+def test_ollama_uses_routed_model():
+    from engine import engine_local
+
+    with patch.object(engine_local, "_do_ollama_request") as mock_req:
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_resp.json.return_value = {
+            "response": "ok",
+            "prompt_eval_count": 1,
+            "eval_count": 1,
+        }
+        mock_req.return_value = mock_resp
+        engine_local.ask("hi", model="llama3.2:3b")
+        payload = mock_req.call_args[0][0]
+        assert payload.get("model") == "llama3.2:3b"

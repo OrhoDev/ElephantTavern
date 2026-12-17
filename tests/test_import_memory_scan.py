@@ -13,7 +13,7 @@ from engine.import_memory_scan import (
     run_import_memory_scan_now,
     start_import_memory_scan,
 )
-from tests.test_chat_import import _st_jsonl
+from tests.helpers.chat_import_fixtures import st_jsonl as _st_jsonl
 
 
 def test_chunk_turn_log_skips_empty_and_respects_cap():

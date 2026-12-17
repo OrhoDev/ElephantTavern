@@ -1,28 +1,20 @@
-import unittest
+"""Library technique create/list/delete lifecycle against the real library directory."""
+
 import os
-import json
-import shutil
-from pathlib import Path
-from engine.library_ops import create_technique, list_techniques, delete_technique, ensure_library
 
-class TestLibraryOps(unittest.TestCase):
-    def setUp(self):
-        self.test_dir = Path("tests/temp_library")
-        self.test_dir.mkdir(parents=True, exist_ok=True)
+from engine.library_ops import create_technique, delete_technique, list_techniques
 
-    def test_technique_lifecycle(self):
-        # Unique name: this hits the real library/ directory.
-        unique_name = "Test Technique " + os.urandom(4).hex()
-        entry = create_technique({"name": unique_name, "description": "A test technique"})
-        self.assertEqual(entry["name"], unique_name)
 
-        all_t = list_techniques()
-        self.assertTrue(any(t["name"] == unique_name for t in all_t))
+def test_technique_lifecycle():
+    # Unique name: this hits the real library/ directory.
+    unique_name = "Test Technique " + os.urandom(4).hex()
+    entry = create_technique({"name": unique_name, "description": "A test technique"})
+    assert entry["name"] == unique_name
 
-        delete_technique(entry["id"], force=True)
+    all_t = list_techniques()
+    assert any(t["name"] == unique_name for t in all_t)
 
-        all_t = list_techniques()
-        self.assertFalse(any(t["name"] == unique_name for t in all_t))
+    delete_technique(entry["id"], force=True)
 
-if __name__ == "__main__":
-    unittest.main()
+    all_t = list_techniques()
+    assert not any(t["name"] == unique_name for t in all_t)

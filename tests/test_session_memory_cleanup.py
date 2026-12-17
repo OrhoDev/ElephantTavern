@@ -376,3 +376,65 @@ def test_delete_session_keeps_sandbox_shared_with_another_save(file_db, tmp_path
 
     assert delete_session("save_parent") is True
     assert not root.exists()
+
+
+def _session_events(session_id):
+    conn = _connect()
+    try:
+        return [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT id, turn_number, type, content
+                FROM events WHERE session_id = ? ORDER BY id
+                """,
+                (int(session_id),),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_failed_anchor_replace_keeps_previous_rows(file_db, monkeypatch):
+    """The replacement write and the anchor delete commit together.
+
+    When the write fails after the delete has run, the transaction rolls back
+    and the previous anchor rows are still there.
+    """
+    from types import SimpleNamespace
+
+    from api.play_runtime import replace_turn_analyst_ledger
+
+    ctx = {
+        "world": "rewind_world",
+        "memory_session_id": "anchor-replace",
+        "turn_count": 4,
+        "characters": [],
+        "state_manager": SimpleNamespace(world_name="rewind_world", config={}),
+    }
+    sid = int(ensure_memory_event_id(ctx))
+    monkeypatch.setattr("engine.memory.retrieval._embed_and_store_event", lambda *_a, **_k: None)
+    assert replace_turn_analyst_ledger(
+        live_ctx=ctx,
+        ese_ledger={"applied_ops": [{"type": "milestone", "content": "kept oath"}]},
+        turn_no=4,
+    ) is True
+    before = [(row["id"], row["type"], row["content"]) for row in _session_events(sid)]
+    assert any(content == "kept oath" for _event_id, _event_type, content in before)
+
+    real = log_event
+
+    def _log(*args, **kwargs):
+        if kwargs.get("event_type") == "ese_ledger":
+            raise RuntimeError("ledger write failed")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr("engine.ese_apply.log_event", _log)
+    assert replace_turn_analyst_ledger(
+        live_ctx=ctx,
+        ese_ledger={"applied_ops": [{"type": "milestone", "content": "lost oath"}]},
+        turn_no=4,
+    ) is False
+    after = [(row["id"], row["type"], row["content"]) for row in _session_events(sid)]
+    assert after == before
+    assert not any(content == "lost oath" for _event_id, _event_type, content in after)

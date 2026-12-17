@@ -392,3 +392,38 @@ def test_other_playthrough_relation_memo_is_not_world_backstory(tmp_path, monkey
         == "Authored: they met at the crossing."
     )
     assert get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="other-world") is None
+
+
+def test_memory_event_id_stable_for_uuid():
+    ctx = {"memory_session_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"}
+    a = ensure_memory_event_id(ctx)
+    b = ensure_memory_event_id(ctx)
+    assert a == b
+    assert a > 0
+    assert ctx["memory_event_id"] == a
+
+
+def test_resolve_memory_event_id_from_digit_string():
+    from engine.memory_store import resolve_memory_event_id
+
+    ctx = {"memory_session_id": "42"}
+    assert resolve_memory_event_id(ctx) == 42
+
+
+def test_set_attribute_no_duplicate_active_rows():
+    from engine.memory_store import _connect, get_active_attributes
+
+    eid = create_entity("Dup Attr Test", "character", world_id="test")
+    set_attribute(eid, "status.mood", "calm", "str")
+    set_attribute(eid, "status.mood", "hostile", "str")
+    attrs = get_active_attributes(eid)
+    assert attrs["status.mood"] == "hostile"
+    conn = _connect()
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM attributes WHERE entity_id = ? AND key = ? AND superseded_by IS NULL",
+            (eid, "status.mood"),
+        ).fetchone()
+        assert int(row["n"]) == 1
+    finally:
+        conn.close()

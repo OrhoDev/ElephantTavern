@@ -27,7 +27,7 @@ from engine.memory_store import (
     set_attribute,
 )
 from engine.referenced_entities import build_referenced_entities_block
-from tests.test_referenced_entities import _mock_state
+from tests.helpers.mock_state import mock_state as _mock_state
 
 
 def test_session_snapshot_simple_when_no_character_locations():

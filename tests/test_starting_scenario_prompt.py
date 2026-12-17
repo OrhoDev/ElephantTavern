@@ -1,7 +1,7 @@
 from engine.context.runtime import _starting_scenario_prompt_block
 from engine.context import build_prompt
 from engine.turn_history import compact_live_history, ingest_narrator_turn, ingest_player_turn
-from tests.test_prompt_hygiene_sizes import _ashfallish_ctx
+from tests.helpers.prompt_ctx import ashfallish_ctx as _ashfallish_ctx
 
 
 def test_starting_scenario_stays_while_active():

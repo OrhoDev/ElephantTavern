@@ -15,6 +15,9 @@ from api.state import (
 )
 
 
+from tests.helpers.deferred_llm import patch_deferred_llm_stubs as _patch_deferred_llm_stubs
+
+
 class _CapturingThread:
     def __init__(self, sink):
         self._sink = sink
@@ -22,39 +25,6 @@ class _CapturingThread:
     def __call__(self, target=None, daemon=None, **_kwargs):
         self._sink.append(target)
         return type("_Handle", (), {"start": lambda _self: None})()
-
-
-def _patch_deferred_llm_stubs(monkeypatch):
-    monkeypatch.setattr(
-        "engine.llm_router.make_analyst_ask_fns",
-        lambda *a, **k: (lambda *_a, **_k: ""),
-    )
-    monkeypatch.setattr(
-        "engine.llm_router.make_classifier_ask_fns",
-        lambda *a, **k: None,
-    )
-
-    class _InlineExecutor:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *_args):
-            return False
-
-        def submit(self, fn, *args, **kwargs):
-            class _Fut:
-                def result(self, timeout=None):
-                    return fn(*args, **kwargs)
-
-            return _Fut()
-
-        def shutdown(self, wait=True, cancel_futures=False):
-            return None
-
-    monkeypatch.setattr(
-        "concurrent.futures.ThreadPoolExecutor",
-        lambda *a, **k: _InlineExecutor(),
-    )
 
 
 def test_wait_analyst_idle_is_true_when_no_worker():

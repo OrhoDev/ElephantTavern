@@ -128,3 +128,25 @@ def test_run_bulk_validator_noop_on_empty():
         raise AssertionError("validator should not run")
 
     assert run_bulk_validator([], {}, ask_fn) == {}
+
+
+def test_bulk_validator_single_call_for_multiple_items():
+    calls = []
+
+    def ask_fn(prompt, system="", **kw):
+        calls.append(prompt)
+        return (
+            '{"validations": [{"id": 0, "status": "clean"}, {"id": 1, "status": "contradiction"}]}',
+            0,
+            0,
+            "",
+        )
+
+    items = [
+        (0, {"type": "attribute", "entity": "A", "attribute": "status.mood", "new_value": "calm"}),
+        (1, {"type": "attribute", "entity": "B", "attribute": "inventory.key", "new_value": True}),
+    ]
+    out = run_bulk_validator(items, {"A": {}}, ask_fn)
+    assert out[0] == "clean"
+    assert out[1] == "contradiction"
+    assert len(calls) == 1

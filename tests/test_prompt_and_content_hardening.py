@@ -37,6 +37,16 @@ def test_clamp_returns_short_text_untouched():
     assert _clamp_plain_text("a short line", 500) == "a short line"
 
 
+def test_clamp_without_a_cap_is_unbounded_and_a_cut_is_marked():
+    text = "A" * 100
+    assert _clamp_plain_text(text, None) == text
+    assert _clamp_plain_text(text, 200) == text
+
+    clamped = _clamp_plain_text(text, 50)
+    assert len(clamped) <= 50
+    assert "[… truncated …]" in clamped
+
+
 @pytest.mark.parametrize("cap", [500, 320, 200, 120, 80])
 def test_clamp_never_leaves_a_block_unclosed(cap):
     out = _clamp_plain_text(MEMORY_BLOCK, cap)

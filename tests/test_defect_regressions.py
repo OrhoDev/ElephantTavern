@@ -6,7 +6,7 @@ Each test fails on the pre-fix code and describes the invariant, not the impleme
 
 import pytest
 
-from tests.test_deferred_analyst_wait import _patch_deferred_llm_stubs
+from tests.helpers.deferred_llm import patch_deferred_llm_stubs as _patch_deferred_llm_stubs
 
 from engine.hard_rules import UNVERIFIED_VERDICT, parse_referee_verdict
 from engine.llm_router.capabilities import (

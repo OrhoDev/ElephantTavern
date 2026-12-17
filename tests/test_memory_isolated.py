@@ -110,3 +110,12 @@ def test_run_init_injects_persona_bootstrap_once(monkeypatch):
         )
     )
     assert calls == ["Jordan Reed"]
+
+
+def test_create_context_sets_memory_isolated():
+    from engine.context import create_context
+
+    sm = MagicMock()
+    sm.config = {"system_runtime": {}}
+    ctx = create_context(sm, memory_isolated=True)
+    assert ctx.get("memory_isolated") is True

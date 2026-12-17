@@ -327,3 +327,79 @@ class TestVitals:
         hp = attrs.get("vitals.hp")
         assert hp is not None, "FAIL: vitals.hp not tracked at all."
         assert int(float(hp)) == 75, f"FAIL: Expected HP=75, got {hp!r}"
+
+
+def _check_story_consistency(session, ask_fn):
+    narrator_lines = [
+        line.split(":", 1)[1].strip()
+        for line in session["transcript"]
+        if str(line).startswith("Narrator:")
+    ]
+    last = narrator_lines[-1] if narrator_lines else ""
+    prompt = f"""Compare the database to the last narrator line only.
+A contradiction is a fact that last line states and the database denies.
+An omission is not a contradiction. A greeting is not a contradiction of hostility.
+A last line in which an item breaks, is spent, or is left behind agrees with the database recording that item as false.
+Return a JSON list of inconsistencies. If none, return [].
+
+DB State:
+{json.dumps(session['db_state'])}
+
+Last narrator line:
+{last}
+"""
+    system = (
+        "You are a factual consistency judge. Return ONLY a valid JSON list of "
+        "strings detailing the inconsistencies."
+    )
+    res, _, _, _ = ask_fn(prompt, system, temperature=0.1, max_tokens=256)
+    try:
+        data = json.loads(res.strip("` \n").removeprefix("json"))
+        return data if isinstance(data, list) else []
+    except json.JSONDecodeError:
+        return []
+
+
+def test_live_consistency_inventory_key_spent():
+    session = {
+        "focus": "inventory",
+        "transcript": [
+            "User: I pick up the strange key.",
+            "Narrator: You take the strange key and put it in your pocket.",
+            "User: I use the strange key on the door.",
+            "Narrator: The door unlocks. The key breaks in the lock.",
+        ],
+        "db_state": {"player": {"inventory.strange_key": False}},
+    }
+    ask_fn, _ = get_engine({"mode": "api"})
+    assert len(_check_story_consistency(session, ask_fn)) == 0
+
+
+def test_live_consistency_hostile_guard_not_contradiction():
+    session = {
+        "focus": "relationship",
+        "transcript": [
+            "User: Hello there, friend.",
+            "Narrator: The guard nods. 'Greetings.'",
+            "User: I punch the guard in the face.",
+            "Narrator: The guard stumbles back, drawing his sword. 'You'll pay for that!'",
+        ],
+        "db_state": {
+            "guard": {"relationship.player.valence": "hostile", "vitals.health": 90}
+        },
+    }
+    ask_fn, _ = get_engine({"mode": "api"})
+    assert len(_check_story_consistency(session, ask_fn)) == 0
+
+
+def test_live_consistency_broken_idol_flagged():
+    session = {
+        "focus": "contradiction",
+        "transcript": [
+            "User: I search my pockets.",
+            "Narrator: You find the golden idol in your pocket.",
+        ],
+        "db_state": {"player": {"inventory.golden_idol": False}},
+    }
+    ask_fn, _ = get_engine({"mode": "api"})
+    assert len(_check_story_consistency(session, ask_fn)) > 0

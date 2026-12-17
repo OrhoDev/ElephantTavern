@@ -10,7 +10,7 @@ from engine.ese.apply import apply_ese_ops
 from engine.location import commit_scene_move
 from engine.presence.boundary import apply_scene_side_effects
 from engine.presence.occupancy import sync_cast_on_player_site_change
-from tests.test_encounter import _CAFE, _cafe_context
+from tests.helpers.encounter_ctx import CAFE as _CAFE, cafe_context as _cafe_context
 
 
 def _street_cast():

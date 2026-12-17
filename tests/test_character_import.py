@@ -87,19 +87,7 @@ def test_extract_png_reads_minimal_placeholder(monkeypatch):
     assert d.get("name") == "Patched"
 
 
-def _patch_worlds_dir(monkeypatch, worlds_root):
-    for mod in (
-        "engine.authoring",
-        "engine.card_ingestor",
-        "engine.character_storage",
-        "engine.studio.world_authoring",
-        "engine.studio.studio_character_import",
-        "engine.studio.library_manager",
-        "engine.studio.media_manager",
-        "engine.dm_sandbox",
-        "engine.catalog_resolve",
-    ):
-        monkeypatch.setattr(f"{mod}.WORLDS_DIR", worlds_root)
+from tests.helpers.worlds_dir import patch_worlds_dir as _patch_worlds_dir
 
 
 def test_import_world_scaffold_creates_imported(tmp_path, monkeypatch):
