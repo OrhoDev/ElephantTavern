@@ -60,8 +60,6 @@ _GLOBAL_USER_CHAR_DEFAULT = 24000
 # Leave room for BOS/template and a completion that is not cut off.
 _OVERHEAD_TOKENS = 256
 _COMPLETION_RESERVE = 768
-# Floor so <turn_frame> + live state still fit after packing.
-_USER_CHAR_FLOOR = 3600
 # Below this window, compact the YAML system prompt (style extras, not mechanics).
 _COMPACT_SYSTEM_BELOW = 8192
 # Per-task completion reserve and a default user-message ceiling (large windows).
@@ -170,17 +168,18 @@ def user_prompt_char_budget(
 ) -> int:
     """Character ceiling for the narrator *user* message so system+user+output fit."""
     try:
-        window = max(1024, int(window_tokens or 0))
+        window = int(window_tokens or 0)
     except (TypeError, ValueError):
-        window = 8192
+        window = 0
+    # A missing window is unknown. A measured window, even under 1024, is real.
+    if window <= 0:
+        window = 1024
     sys_tok = estimate_tokens(system_text) if system_text else 0
     try:
         out_tok = max(64, int(completion_tokens or _COMPLETION_RESERVE))
     except (TypeError, ValueError):
         out_tok = _COMPLETION_RESERVE
     remaining = window - sys_tok - out_tok - _OVERHEAD_TOKENS
-    if remaining < 256:
-        remaining = 256
     try:
         global_cap = int(global_char_cap or _GLOBAL_USER_CHAR_DEFAULT)
     except (TypeError, ValueError):
@@ -188,14 +187,12 @@ def user_prompt_char_budget(
     if global_cap <= 0:
         global_cap = _GLOBAL_USER_CHAR_DEFAULT
     # char≈token*4 is conservative vs tiktoken; never raise the global API cap.
-    chars = remaining * 4
-    if window <= 2048:
-        floor = 1200
-    elif window <= 4096:
-        floor = 2400
-    else:
-        floor = _USER_CHAR_FLOOR
-    chars = max(floor, chars)
+    # Do not invent leftover room. A ceiling above the window makes the provider
+    # cut from the front and drop the turn frame.
+    chars = max(0, remaining) * 4
+    if chars < 1:
+        # hard_cap_prompt treats 0 as unlimited and would send the whole prompt.
+        chars = 1
     return min(global_cap, chars)
 
 
@@ -208,7 +205,7 @@ def ollama_num_ctx(
 ) -> int:
     """Request enough ctx for this call, clamped to the model's usable window."""
     window = context_window_tokens("ollama", model)
-    window = max(_OLLAMA_NUM_CTX_MIN, min(_OLLAMA_NUM_CTX_MAX, window))
+    window = max(1, min(_OLLAMA_NUM_CTX_MAX, window))
     try:
         completion = int(max_tokens) if max_tokens else _COMPLETION_RESERVE
     except (TypeError, ValueError):
@@ -219,14 +216,17 @@ def ollama_num_ctx(
         + max(128, completion)
         + _OVERHEAD_TOKENS
     )
-    needed = max(needed, _OLLAMA_NUM_CTX_MIN)
-    # Buckets avoid reloading the runner on every slightly different prompt size.
+    # Snap up to a bucket so the runner is not reloaded for a slightly longer
+    # prompt, but never past the window the recall check survived.
+    needed = max(needed, min(_OLLAMA_NUM_CTX_MIN, window))
     chosen = window
     for bucket in _OLLAMA_CTX_BUCKETS:
+        if bucket > window:
+            break
         if needed <= bucket:
             chosen = bucket
             break
-    return max(_OLLAMA_NUM_CTX_MIN, min(window, chosen))
+    return max(1, min(window, chosen))
 
 
 def plan_context_pack(

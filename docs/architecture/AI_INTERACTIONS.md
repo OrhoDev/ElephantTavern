@@ -1274,11 +1274,10 @@ buckets, and clamped to the model’s usable window (not a hardcoded 4096).
 `engine.prompt_budget.hard_cap_prompt` enforces that fitted `prompt_total_max_chars` as a
 ceiling
 on the assembled narrator **user** message. The system prompt is a separate request
-field and is **not** counted (A3 residual). When truncation is required, the cap
-prefers block/tag boundaries so tags stay balanced. `<turn_frame>` is kept intact;
+field and is not counted. When truncation is required, the cap cuts on block
+boundaries so tags stay balanced. `<turn_frame>` is kept intact;
 `<now>`, `<offscene_relations>`, `<active_entities>`, and `<logic_constraints>`
-outrank `<history>`. Residual: `turn_frame_split` and a final `[:cap]` can still cut
-mid-tag. Diagnostics under `prompt_budget` report original/final lengths,
+outrank `<history>`. Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at

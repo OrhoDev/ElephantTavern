@@ -297,11 +297,14 @@ def ask(
         if "choices" not in response_json:
             return "API Error: Malformed response from Groq", 0, 0, ""
 
-        message = response_json["choices"][0].get("message") or {}
+        choice = response_json["choices"][0]
+        message = choice.get("message") or {}
         content = _message_text_from_choice(message)
         usage = response_json.get("usage", {})
-        
-        return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), ""
+        from engine.prompt_prefix_cache import status_with_length_finish
+
+        status = status_with_length_finish("", choice.get("finish_reason"))
+        return content, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), status
 
     except requests.exceptions.RequestException as e:
         logger.error("[GROQ] Network/API Error: %s", e)

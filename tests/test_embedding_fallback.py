@@ -178,3 +178,43 @@ def test_embed_and_store_writes_vec_when_dim_matches(fresh_db):
     assert row is not None
     assert row["model"] == "gemini:gemini-embedding-001"
     assert int(vec_n) == 1
+
+
+def test_replaced_event_embed_does_not_warn(caplog):
+    import logging
+    import sqlite3
+
+    from engine.memory import retrieval_semantic as sem
+
+    class _Cursor:
+        def fetchone(self):
+            return None
+
+    class _Conn:
+        def execute(self, sql, params=None):
+            if "INSERT" in str(sql):
+                raise sqlite3.IntegrityError("FOREIGN KEY constraint failed")
+            return _Cursor()
+
+        def commit(self):
+            return None
+
+        def rollback(self):
+            return None
+
+        def close(self):
+            return None
+
+    with (
+        patch.object(sem, "_SQLITE_VEC_AVAILABLE", True),
+        patch.object(sem, "_event_type_for_id", return_value="turn"),
+        patch.object(sem, "get_db_connection", return_value=_Conn()),
+        patch(
+            "engine.memory.retrieval.embed_text_with_meta",
+            return_value=([0.1, 0.2], "test-model"),
+        ),
+        caplog.at_level(logging.WARNING, logger="engine.memory.retrieval"),
+    ):
+        sem._embed_and_store_event(1, "Jordan asked about the toll.")
+
+    assert "Failed to store embedding" not in caplog.text

@@ -171,6 +171,29 @@ def openai_usage_cache_fields(usage) -> dict:
     return out
 
 
+def status_with_length_finish(status: str, finish_reason: str | None) -> str:
+    """Keep cache telemetry and record when the provider stopped on the token cap."""
+    import json
+
+    reason = str(finish_reason or "").strip().lower()
+    if "." in reason:
+        reason = reason.rsplit(".", 1)[-1]
+    if reason in {"max_tokens", "length"}:
+        reason = "length"
+    else:
+        return str(status or "")
+    raw = str(status or "").strip()
+    if raw.startswith("{"):
+        try:
+            data = json.loads(raw)
+        except Exception:
+            data = None
+        if isinstance(data, dict):
+            data["finish_reason"] = "length"
+            return json.dumps(data)
+    return "length"
+
+
 def openai_cache_status_json(usage) -> str:
     import json
 

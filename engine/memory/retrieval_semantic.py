@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 from typing import Any, Dict, List, Optional, Sequence
 
 from engine.embedding import SQLITE_VEC_DIM, embed_text, embed_text_with_meta
@@ -138,6 +139,28 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
             (event_id, blob, model_key),
         )
         conn.commit()
+    except sqlite3.IntegrityError as exc:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        gone = "foreign key" in str(exc).lower()
+        if gone:
+            try:
+                gone = conn.execute(
+                    "SELECT 1 FROM events WHERE id = ?",
+                    (int(event_id),),
+                ).fetchone() is None
+            except Exception:
+                gone = True
+        if gone:
+            logger.debug(
+                "Skip embedding event %s: episodic row already replaced",
+                event_id,
+            )
+            return
+        logger.warning("Failed to store embedding for event %s: %s", event_id, exc)
+        return
     except Exception as e:
         logger.warning(f"Failed to store embedding for event {event_id}: {e}")
         return

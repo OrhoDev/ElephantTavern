@@ -367,6 +367,11 @@ _PROVIDER_MODULES = {
 }
 
 
+# Assignments store 0 for "no product cap". Groq and OpenAI-compatible hops
+# otherwise substitute 1024, which cuts an analyst object in half.
+ANALYST_COMPLETION_WHEN_UNCAPPED = 4096
+
+
 def _positive_max_tokens(value) -> int | None:
     """``0`` on an assignment means "no explicit cap", not a request for zero tokens."""
     if value is None or value == "":
@@ -401,6 +406,17 @@ def _provider_call_kwargs(assignment: ModelAssignment, kwargs: dict) -> dict:
         if base:
             call_kwargs["base_url"] = base
     return call_kwargs
+
+
+def _analyst_call_kwargs(task: str, assignment: ModelAssignment, call_kw: dict) -> dict:
+    """An uncapped analyst hop needs room for one whole extraction object."""
+    if str(task or "") != "analyst":
+        return call_kw
+    if _positive_max_tokens(call_kw.get("max_tokens")) is not None:
+        return call_kw
+    if _positive_max_tokens(getattr(assignment, "max_tokens", None)) is not None:
+        return call_kw
+    return {**call_kw, "max_tokens": ANALYST_COMPLETION_WHEN_UNCAPPED}
 
 
 def _provider_ask(provider: str, *, stream: bool):
@@ -539,7 +555,7 @@ def ask_sync(
             # Merge into one dict: ``f(**a, **b)`` raises if both share a key
             # (e.g. caller already set enable_prefix_cache from token_economy).
             prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
-            call_kw = {**kwargs, **prefix_kw}
+            call_kw = _analyst_call_kwargs(task, assignment, {**kwargs, **prefix_kw})
             content, p, c, status = _call_provider_sync(
                 assignment, hop_prompt, system, **call_kw
             )
@@ -697,7 +713,7 @@ async def ask_stream(
             )
             # Same merge as ask_sync — overlapping keys in ``f(**a, **b)`` raise.
             prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
-            call_kw = {**kwargs, **prefix_kw}
+            call_kw = _analyst_call_kwargs(task, assignment, {**kwargs, **prefix_kw})
             stream = await _call_provider_stream(
                 assignment, hop_prompt, system, **call_kw
             )

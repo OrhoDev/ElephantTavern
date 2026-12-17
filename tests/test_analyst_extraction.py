@@ -10,6 +10,15 @@ from engine.analyst import (
 import json
 
 
+def test_cut_extraction_is_detected_from_finish_or_token_cap():
+    from engine.analyst.extract import _extraction_was_cut
+
+    assert _extraction_was_cut("length", 100, 4096) is True
+    assert _extraction_was_cut('{"finish_reason": "length"}', 10, 4096) is True
+    assert _extraction_was_cut("", 4096, 4096) is True
+    assert _extraction_was_cut("", 200, 4096) is False
+
+
 def test_normalizes_state_change_alias_to_attribute():
     raw = """{
       "changes": [

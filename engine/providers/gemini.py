@@ -418,7 +418,13 @@ def ask(
             return "API Error: Empty response from Gemini", 0, 0, ""
         p_tok, c_tok = _usage_counts(response)
         usage = getattr(response, "usage_metadata", None)
-        status = _gemini_status_json(usage, cache_debug)
+        from engine.prompt_prefix_cache import status_with_length_finish
+
+        finish = ""
+        candidates = getattr(response, "candidates", None) or []
+        if candidates:
+            finish = getattr(candidates[0], "finish_reason", None)
+        status = status_with_length_finish(_gemini_status_json(usage, cache_debug), str(finish or ""))
         logger.debug(f"[GEMINI] {model_id} → {p_tok}P / {c_tok}C")
         return content, p_tok, c_tok, status
     except Exception as e:

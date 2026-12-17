@@ -370,7 +370,10 @@ def ask(
         c_tok = getattr(usage, "completion_tokens", 0) or 0
         from engine.prompt_prefix_cache import openai_cache_status_json
 
-        status = openai_cache_status_json(usage)
+        from engine.prompt_prefix_cache import status_with_length_finish
+
+        finish = getattr(response.choices[0], "finish_reason", None)
+        status = status_with_length_finish(openai_cache_status_json(usage), finish)
         latency_ms = int((time.monotonic() - t0) * 1000)
         logger.debug(
             "[%s] %s → %sP / %sC %sms",

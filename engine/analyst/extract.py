@@ -645,6 +645,19 @@ Message: {message}
     return system, prompt, _fit if isinstance(_fit, dict) else {}
 
 
+def _extraction_was_cut(status: str, completion_tokens: Any, cap: int) -> bool:
+    """True when the provider stopped because the completion budget ran out."""
+    text = str(status or "")
+    if text == "length" or '"finish_reason": "length"' in text or '"finish_reason":"length"' in text:
+        return True
+    try:
+        used = int(completion_tokens or 0)
+        ceiling = int(cap)
+    except (TypeError, ValueError):
+        return False
+    return ceiling > 0 and used >= ceiling
+
+
 def run_extractor(
     message: str,
     relevant_db_state: str,
@@ -692,12 +705,8 @@ def run_extractor(
         db_data = json.loads(relevant_db_state)
     except (json.JSONDecodeError, TypeError, ValueError):
         db_data = {}
-    response, _, _, status = ask_fn(
-        prompt,
-        system,
-        temperature=0.2,
-        **analyst_structured_kwargs(extraction_mode=mode, schema=extract_schema),
-    )
+    from engine.llm_router import ANALYST_COMPLETION_WHEN_UNCAPPED
+
     known_entities = [
         *(roster or []),
         *(world_roster or []),
@@ -710,16 +719,38 @@ def run_extractor(
         pass
     overflow: List[Dict[str, Any]] = []
     drop_reasons: List[Dict[str, Any]] = []
-    parsed = parse_analyst_extraction(
-        response,
-        known_entities=known_entities,
-        db_state=db_data if isinstance(db_data, dict) else None,
-        social_mode=(mode == "social"),
-        context=extract_context if isinstance(extract_context, dict) else None,
-        overflow_out=overflow,
-        drop_reasons_out=drop_reasons,
-    )
-    claimed = _analyst_raw_claimed_changes(response)
+    response = ""
+    status = ""
+    parsed = None
+    claimed = None
+    for attempt in (1, 2):
+        ask_kw = analyst_structured_kwargs(extraction_mode=mode, schema=extract_schema)
+        if attempt == 2:
+            ask_kw["max_tokens"] = ANALYST_COMPLETION_WHEN_UNCAPPED * 2
+        response, _p_tok, c_tok, status = ask_fn(
+            prompt,
+            system,
+            temperature=0.2,
+            **ask_kw,
+        )
+        overflow = []
+        drop_reasons = []
+        parsed = parse_analyst_extraction(
+            response,
+            known_entities=known_entities,
+            db_state=db_data if isinstance(db_data, dict) else None,
+            social_mode=(mode == "social"),
+            context=extract_context if isinstance(extract_context, dict) else None,
+            overflow_out=overflow,
+            drop_reasons_out=drop_reasons,
+        )
+        claimed = _analyst_raw_claimed_changes(response)
+        cut = _extraction_was_cut(status, c_tok, ANALYST_COMPLETION_WHEN_UNCAPPED)
+        if parsed is not None or not cut or attempt == 2:
+            break
+        logging.getLogger(__name__).info(
+            "Analyst extraction hit the completion cap; retrying once with a larger cap"
+        )
     if parsed:
         parse_kind = "ok"
     elif claimed is None and _response_is_no_delta_prose(response):

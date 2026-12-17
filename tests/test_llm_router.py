@@ -557,6 +557,42 @@ def test_set_key_clears_that_provider_cooldown(monkeypatch, tmp_path):
             os.environ["SAMBANOVA_API_KEY"] = previous
 
 
+def test_uncapped_analyst_requests_a_full_extraction():
+    from engine.llm_router import ANALYST_COMPLETION_WHEN_UNCAPPED, ask_sync
+
+    chain = {
+        "analyst": FallbackChain(
+            [ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=0, temperature=0.1)]
+        )
+    }
+
+    with patch(
+        "engine.llm_router._call_provider_sync",
+        return_value=('{"changes": []}', 10, 20, ""),
+    ) as call:
+        ask_sync("analyst", "extract", routing_config=chain, api_key="gsk_test")
+
+    assert call.call_args.kwargs["max_tokens"] == ANALYST_COMPLETION_WHEN_UNCAPPED
+
+
+def test_explicit_analyst_cap_is_kept():
+    from engine.llm_router import ask_sync
+
+    chain = {
+        "analyst": FallbackChain(
+            [ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=512, temperature=0.1)]
+        )
+    }
+
+    with patch(
+        "engine.llm_router._call_provider_sync",
+        return_value=('{"changes": []}', 10, 20, ""),
+    ) as call:
+        ask_sync("analyst", "extract", routing_config=chain, api_key="gsk_test")
+
+    assert call.call_args.kwargs.get("max_tokens") is None
+
+
 def test_zero_max_tokens_is_not_sent_to_the_provider():
     from engine.llm_router import _provider_call_kwargs
     from engine.providers.groq import _completion_cap

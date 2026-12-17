@@ -35,11 +35,19 @@ def resolve_tier(provider: str, model: str) -> StructuredOutputTier:
         row = acceptance()
         if (
             row.get("ready")
-            and str(row.get("provider") or "") == prov
-            and str(row.get("model") or "") == model_id
-            and str(row.get("schema_mode") or "") == "json_schema"
+            and str(row.get("provider") or "").strip().lower() == prov
+            and str(row.get("model") or "").strip().lower() == model_id.lower()
         ):
-            return StructuredOutputTier.JSON_SCHEMA_STRICT
+            mode = str(row.get("schema_mode") or "").strip().lower()
+            if not mode and row.get("schema_ok"):
+                mode = "json_schema"
+            if mode == "json_schema":
+                return StructuredOutputTier.JSON_SCHEMA_STRICT
+            if mode == "json_object":
+                return StructuredOutputTier.JSON_OBJECT
+            # A recorded prose-only server must not look like a schema hop.
+            # Otherwise the router discards a usable answer to call it.
+            return StructuredOutputTier.PROMPT_ONLY
     except Exception:
         pass
     if prov == "groq" and groq_supports_json_schema(model_id):

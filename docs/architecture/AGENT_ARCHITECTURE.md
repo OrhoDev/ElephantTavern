@@ -14,8 +14,7 @@ Persistence and AI detail live beside this file:
 - `AI_INTERACTIONS.md`
 - `TECHNOLOGY_BENCHMARK_2026.md`
 - `ASHFALL_GAUNTLET.md` — live memory / lore / Character DM release probe
-- `KNOWN_DEFECTS.md` — residual defects (D1–D12 narratives are historical; use the
-  remediation table).
+- `KNOWN_DEFECTS.md` — remediation table. D4, D5, and D8 are accepted design.
 
 Do not treat deleted root docs (`SYSTEM_ARCHITECTURE.md`, `BACKEND_ARCHITECTURE.md`,
 `TECHNICAL_GUIDE.md`), root `AUDIT_REPORT.md`, or `docs/whitepaper/` as live

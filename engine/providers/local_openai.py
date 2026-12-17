@@ -33,9 +33,23 @@ def _messages(prompt: str, system: str) -> list[dict[str, str]]:
     return rows
 
 
-def _schema_payload(schema: dict[str, Any] | None) -> dict[str, Any]:
+def _schema_payload(schema: dict[str, Any] | None, model: str = "") -> dict[str, Any]:
     if not schema:
         return {}
+    try:
+        from engine.local_state import acceptance
+
+        row = acceptance()
+        recorded = str(row.get("model") or "").strip()
+        if (
+            row.get("ready")
+            and str(row.get("provider") or "").strip().lower() == "local_openai"
+            and recorded.lower() == str(model or "").strip().lower()
+            and str(row.get("schema_mode") or "").strip().lower() == "prompt_only"
+        ):
+            return {}
+    except Exception:
+        pass
     return {
         "response_format": {
             "type": "json_schema",
@@ -65,7 +79,7 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
     if cap > 0:
         payload["max_tokens"] = cap
     schema = kwargs.get("json_schema") if isinstance(kwargs.get("json_schema"), dict) else None
-    payload.update(_schema_payload(schema))
+    payload.update(_schema_payload(schema, model))
     try:
         response = requests.post(base + "/chat/completions", json=payload, timeout=_TIMEOUT)
         data = response.json() if response.content else {}

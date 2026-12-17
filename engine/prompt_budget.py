@@ -432,7 +432,7 @@ def hard_cap_prompt(
 
     marker = _HARD_CAP_MARKER
     if cap <= len(marker):
-        capped = text[-cap:] if cap else ""
+        capped = _without_unclosed_tag(text[-cap:] if cap else "")
         debug.update(
             final_chars=len(capped),
             truncated=True,
@@ -456,7 +456,8 @@ def hard_cap_prompt(
         prefix_budget = available - len(critical_tail)
         prefix_kept = _pack_prefix_blocks(_split_prefix_blocks(prefix), prefix_budget)
         capped = prefix_kept + marker + critical_tail
-        capped = capped[:cap]
+        if len(capped) > cap:
+            capped = _split_critical_tail(critical_tail, cap, marker)
         strategy = "prefix_and_turn_frame"
         _ = prefix_share  # retained for call-site compatibility
 

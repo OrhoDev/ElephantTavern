@@ -35,6 +35,41 @@ def test_window_hints_prefer_model_over_provider_default():
     assert context_window_tokens("gemini", "gemini-2.5-flash") == 128000
 
 
+def test_recorded_small_window_is_not_raised(monkeypatch):
+    monkeypatch.setattr(
+        "engine.local_state.recorded_context_tokens",
+        lambda provider, model: 512,
+    )
+    assert context_window_tokens("ollama", "llama3.2:3b") == 512
+    assert ollama_num_ctx("llama3.2:3b", prompt="hi", system="") == 512
+    cap = user_prompt_char_budget(
+        512,
+        system_text="",
+        completion_tokens=64,
+        global_char_cap=24000,
+    )
+    assert cap == (512 - 64 - 256) * 4
+
+
+def test_user_budget_stays_inside_the_leftover_window():
+    """A large system prompt must not inflate the user ceiling past the window."""
+    from engine.prompt_budget import estimate_tokens
+
+    system = " ".join(f"tok{i}" for i in range(2800))
+    window = 4096
+    completion = 384
+    cap = user_prompt_char_budget(
+        window,
+        system_text=system,
+        completion_tokens=completion,
+        global_char_cap=24000,
+    )
+    room = window - estimate_tokens(system) - completion - 256
+    assert cap >= 1
+    assert cap <= max(1, max(0, room) * 4)
+    assert cap < 2400
+
+
 def test_user_budget_never_exceeds_global_and_shrinks_on_4k():
     global_cap = 24000
     wide = user_prompt_char_budget(128000, global_char_cap=global_cap)

@@ -49,6 +49,38 @@ def test_save_and_load_routing_mode():
         save_routing_mode(previous)
 
 
+def test_recorded_prompt_only_local_is_not_a_schema_hop(monkeypatch):
+    from engine.llm_router.capabilities import StructuredOutputTier, resolve_tier
+    from engine.providers.local_openai import _schema_payload
+
+    def _row(mode: str):
+        return {
+            "ready": True,
+            "provider": "local_openai",
+            "model": "local-model",
+            "schema_mode": mode,
+        }
+
+    monkeypatch.setattr("engine.local_state.acceptance", lambda: _row("prompt_only"))
+    assert resolve_tier("local_openai", "local-model") is StructuredOutputTier.PROMPT_ONLY
+    assert _schema_payload({"type": "object"}, "local-model") == {}
+
+    monkeypatch.setattr(
+        "engine.local_state.acceptance",
+        lambda: {
+            "ready": True,
+            "provider": "local_openai",
+            "model": "local-model",
+            "schema_ok": True,
+        },
+    )
+    assert resolve_tier("local_openai", "local-model") is StructuredOutputTier.JSON_SCHEMA_STRICT
+
+    monkeypatch.setattr("engine.local_state.acceptance", lambda: _row("json_schema"))
+    assert resolve_tier("local_openai", "local-model") is StructuredOutputTier.JSON_SCHEMA_STRICT
+    assert "response_format" in _schema_payload({"type": "object"}, "local-model")
+
+
 def test_ollama_uses_routed_model():
     from engine import engine_local
 
