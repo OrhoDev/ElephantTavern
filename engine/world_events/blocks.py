@@ -303,6 +303,53 @@ def _fold(value: Any) -> str:
     return str(value or "").strip().casefold()
 
 
+def _places_match(
+    left: str,
+    right: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> bool:
+    """True when two labels are the same room, or the same authored site."""
+    if not left or not right:
+        return False
+    if _fold(left) == _fold(right):
+        return True
+    if not index:
+        return False
+    from engine.location.tree import same_site
+
+    return same_site(left, right, index)
+
+
+def _site_group_key(
+    place: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
+    if index:
+        from engine.location.tree import site_key
+
+        keyed = site_key(place, index)
+        if keyed:
+            return keyed
+    return _fold(place)
+
+
+def _site_display(
+    place: str,
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> str:
+    if not index:
+        return place
+    from engine.location.tree import site_key
+
+    keyed = site_key(place, index)
+    node = index.get(keyed) if keyed else None
+    if isinstance(node, dict):
+        label = str(node.get("name") or node.get("id") or "").strip()
+        if label:
+            return label
+    return place
+
+
 def _place(places: Dict[str, str], name: str) -> str:
     if not places:
         return ""
@@ -510,6 +557,7 @@ def find_event_seeds(
     scene_names: Sequence[str],
     player_names: Sequence[str],
     player_place: str = "",
+    index: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """A relation or a stat, plus the same place, can authorize a beat.
 
@@ -542,7 +590,7 @@ def find_event_seeds(
             continue
         left_place = _place(places, left_name)
         right_place = _place(places, right_name)
-        if not left_place or _fold(left_place) != _fold(right_place):
+        if not left_place or not _places_match(left_place, right_place, index):
             continue
         if _in_scene(left_name, scene_names) or _in_scene(right_name, scene_names):
             continue
@@ -551,7 +599,7 @@ def find_event_seeds(
         if slot is None:
             slot = {
                 "people": [left_name, right_name],
-                "place": left_place,
+                "place": _site_display(left_place, index),
                 "blocks": set(),
                 "atoms": [],
                 "strength": 0.0,
@@ -582,7 +630,7 @@ def find_event_seeds(
         spot = _place(places, name)
         if not spot:
             continue
-        by_place.setdefault(_fold(spot), []).append(person)
+        by_place.setdefault(_site_group_key(spot, index), []).append(person)
     for group in by_place.values():
         ordered = []
         seen_names: set[str] = set()
@@ -605,7 +653,7 @@ def find_event_seeds(
                     continue
                 slots[key] = {
                     "people": [left_name, right_name],
-                    "place": _place(places, left_name),
+                    "place": _site_display(_place(places, left_name), index),
                     "blocks": set(),
                     "atoms": [],
                     "strength": 0.2 + (0.05 * (len(extras) + len(conds))),
@@ -623,7 +671,7 @@ def find_event_seeds(
         atoms.extend(_stat_atoms(left, right))
         if not atoms:
             continue
-        if player_here and player_here == _fold(slot["place"]):
+        if player_here and _places_match(player_place, str(slot["place"] or ""), index):
             continue
         projected = _project_seed({
             "people": slot["people"],
@@ -642,7 +690,7 @@ def find_event_seeds(
                 continue
             if person_is_dead(person.get("stats")):
                 continue
-            if _fold(_place(places, name)) == _fold(slot["place"]):
+            if _places_match(_place(places, name), str(slot["place"] or ""), index):
                 witnesses.append(name)
         seeds.append({
             **projected,

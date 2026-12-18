@@ -86,6 +86,61 @@ def tag_session_roster(
     return out
 
 
+def tag_init_scene_locals(
+    characters: List[Dict[str, Any]],
+    *,
+    scene: str,
+    state_manager: Any = None,
+) -> List[Dict[str, Any]]:
+    """Deploy cast who belong at the start scene are locals, not traveling party.
+
+    ``tag_session_roster`` marks every non-player as ``session``. Session origin
+    travels on a macro site change. A workplace NPC listed only because they
+    open the scene (toll officer at the gate) must stay when the player leaves
+    unless the line brings them.
+    """
+    from engine.location.tree import build_location_index
+    from engine.presence.occupancy import _authored_belongs_at_site
+
+    label = str(scene or "").strip()
+    if not label or not characters:
+        return list(characters or [])
+    authored = getattr(state_manager, "locations", None) if state_manager is not None else None
+    index = build_location_index(authored if isinstance(authored, list) else [])
+    world = getattr(state_manager, "characters", None) if state_manager is not None else None
+    if not isinstance(world, dict):
+        world = {}
+    out: List[Dict[str, Any]] = []
+    for raw in characters or []:
+        if not isinstance(raw, dict):
+            continue
+        row = dict(raw)
+        if row.get("is_player"):
+            out.append(row)
+            continue
+        origin = str(row.get("_presence_origin") or "").strip().lower()
+        if origin and origin != "session":
+            out.append(row)
+            continue
+        key = str(row.get("character_id") or row.get("char_key") or "").strip()
+        record = world.get(key) if key else None
+        if not isinstance(record, dict):
+            name = str(row.get("name") or "").strip().lower()
+            record = next(
+                (
+                    data
+                    for data in world.values()
+                    if isinstance(data, dict)
+                    and str(data.get("name") or "").strip().lower() == name
+                ),
+                None,
+            )
+        if isinstance(record, dict) and _authored_belongs_at_site(record, label, index):
+            row["_presence_origin"] = "occupancy"
+        out.append(row)
+    return out
+
+
 def _roster_row_id(row: Dict[str, Any]) -> str:
     return str(row.get("character_id") or row.get("char_key") or "").strip().lower()
 

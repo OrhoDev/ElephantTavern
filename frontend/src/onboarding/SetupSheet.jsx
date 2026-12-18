@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import CustomSelect from '../components/ui/CustomSelect';
@@ -71,6 +71,8 @@ export default function SetupSheet({
         onClose?.();
         if (action) onAction?.(action);
     }, [onAction, onClose, onReady, persistDone]);
+    const finishRef = useRef(finish);
+    finishRef.current = finish;
 
     const loadLocal = useCallback(async () => {
         try {
@@ -86,6 +88,9 @@ export default function SetupSheet({
 
     useEffect(() => {
         if (!open) return undefined;
+        // Reset only when the sheet opens. Parent callbacks change after a
+        // successful Save + Test (health refresh), and tying this to them
+        // throws the user back to the first step.
         setStep('pick');
         setKeyValue('');
         setErr('');
@@ -93,12 +98,17 @@ export default function SetupSheet({
         setSmoke(null);
         setSmokeSlow(false);
         setPlayerName('');
+        return undefined;
+    }, [open]);
+
+    useEffect(() => {
+        if (!open) return undefined;
         const onKey = (e) => {
-            if (e.key === 'Escape') finish(false);
+            if (e.key === 'Escape') finishRef.current(false);
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [open, finish]);
+    }, [open]);
 
     if (!open) return null;
 

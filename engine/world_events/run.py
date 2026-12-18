@@ -307,6 +307,7 @@ def run_offscreen_events(
         scene_names=scene_names,
         player_names=player_names,
         player_place=_player_place(player_names, rolled, context),
+        index=index,
     )
     if not seeds:
         return {"fired": False, "reason": "no_seed", "every_turns": interval}

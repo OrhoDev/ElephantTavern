@@ -1476,14 +1476,14 @@ export default function ModelSettings({
                 ))}
             </section>
 
-            <MsCollapsiblePanel title="Embeddings" defaultOpen={false}>
+            <MsCollapsiblePanel title="Embeddings" defaultOpen={false} tourKey="settings-assign">
                 <EmbeddingSection
                     apiBase={base}
                     providerKeyStatus={providerKeyStatus}
                     hideTitle
                 />
             </MsCollapsiblePanel>
-            <MsCollapsiblePanel title="Context" defaultOpen={false}>
+            <MsCollapsiblePanel title="Context" defaultOpen={false} tourKey="settings-assign">
                 <BudgetSection apiBase={base} embedded />
                 {typeof onResetSetup === 'function' ? (
                     <div className="et-ms-section-actions">

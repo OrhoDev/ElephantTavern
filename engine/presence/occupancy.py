@@ -485,9 +485,15 @@ _TRAVEL_WITH_PREFIX = (
     r"march|marches|marching|"
     r"take|takes|taking)\b"
     r"(?:\s+(?:out|off|along|back|away|over|down|up))?"
-    r"(?:\s+(?:to|toward|towards|into|onto|from|through|past|across|over|for)"
+    r"(?:"
+    r"\s+(?:to|toward|towards|into|onto|from|through|past|across|over|for)"
     rf"\s+(?:(?:the|a|an)\s+)?{_TRAVEL_PLACE_WORD}"
-    rf"(?:\s+{_TRAVEL_PLACE_WORD}){{0,5}})?"
+    rf"(?:\s+{_TRAVEL_PLACE_WORD}){{0,5}}"
+    r"|"
+    # "leave the Crossing Gate with Mira" — bare place, no destination preposition.
+    rf"\s+(?:(?:the|a|an)\s+)?{_TRAVEL_PLACE_WORD}"
+    rf"(?:\s+{_TRAVEL_PLACE_WORD}){{0,5}}"
+    r")?"
     r"\s*,?\s+with\s+"
 )
 _TRAVEL_WITH_AT_END_RE = re.compile(_TRAVEL_WITH_PREFIX + r"\Z", re.IGNORECASE)

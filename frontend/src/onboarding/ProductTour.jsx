@@ -10,19 +10,7 @@ const PAD_FULL = 6;
 const MEASURE_ATTEMPTS = 20;
 const MEASURE_GAP_MS = 50;
 
-function measureTarget(selectorKey, { full = false } = {}) {
-    if (!selectorKey) return null;
-    const el = document.querySelector(`[data-et-tour="${selectorKey}"]`);
-    if (!el) return null;
-    try {
-        // Tall panels (API keys): pin to the top so the hole can use the viewport.
-        // Smaller chrome targets stay centered.
-        el.scrollIntoView({ block: full ? 'start' : 'center', inline: 'nearest' });
-    } catch {
-        /* ignore */
-    }
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 && r.height < 2) return null;
+function padBox(r, full) {
     const pad = full ? PAD_FULL : PAD_TIGHT;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
@@ -45,6 +33,43 @@ function measureTarget(selectorKey, { full = false } = {}) {
         bottom: r.bottom,
         right: r.right,
     };
+}
+
+function measureTarget(selectorKey, { full = false } = {}) {
+    if (!selectorKey) return null;
+    const nodes = [...document.querySelectorAll(`[data-et-tour="${selectorKey}"]`)];
+    if (!nodes.length) return null;
+    const visible = () => nodes
+        .map((el) => el.getBoundingClientRect())
+        .filter((rect) => rect.width >= 2 && rect.height >= 2);
+    if (!visible().length) return null;
+    try {
+        // Tall panels (API keys): pin to the top so the hole can use the viewport.
+        // Smaller chrome targets stay centered.
+        nodes[0].scrollIntoView({ block: full ? 'start' : 'center', inline: 'nearest' });
+    } catch {
+        /* ignore */
+    }
+    const parts = visible();
+    if (!parts.length) return null;
+    const union = {
+        top: Math.min(...parts.map((rect) => rect.top)),
+        left: Math.min(...parts.map((rect) => rect.left)),
+        right: Math.max(...parts.map((rect) => rect.right)),
+        bottom: Math.max(...parts.map((rect) => rect.bottom)),
+    };
+    union.width = union.right - union.left;
+    union.height = union.bottom - union.top;
+    const sumArea = parts.reduce((sum, rect) => sum + rect.width * rect.height, 0);
+    const unionArea = union.width * union.height;
+    // Tiny controls (the Studio + chips) and targets on opposite sides of the
+    // screen (the chat rails) each get their own hole. A union would fill the
+    // empty space between them. Adjacent panels still merge into one frame.
+    const chips = parts.length > 1 && parts.every((rect) => rect.width <= 64 && rect.height <= 64);
+    const scattered = parts.length > 1 && unionArea > sumArea * 1.8;
+    const boxes = chips || scattered ? parts : [union];
+    const padded = boxes.map((rect) => padBox(rect, full)).filter((rect) => rect.width >= 2 && rect.height >= 2);
+    return padded.length ? padded : null;
 }
 
 /** Stable corner tip so Next/Back stay under the pointer across steps. */
@@ -150,8 +175,8 @@ export default function ProductTour({
                     later(() => {
                         if (cancelled) return;
                         setRect(measureTarget(step.target, opts));
-                    }, drawerFocus || tabFocus ? 320 : 120);
-                    if (drawerFocus || tabFocus) {
+                    }, drawerFocus ? 320 : 120);
+                    if (drawerFocus) {
                         later(() => {
                             if (cancelled) return;
                             setRect(measureTarget(step.target, opts));
@@ -188,14 +213,14 @@ export default function ProductTour({
         let timer = 0;
         const attach = (attempt = 0) => {
             if (cancelled) return;
-            const el = document.querySelector(`[data-et-tour="${step.target}"]`);
-            if (!el) {
+            const nodes = [...document.querySelectorAll(`[data-et-tour="${step.target}"]`)];
+            if (!nodes.length) {
                 if (attempt < MEASURE_ATTEMPTS) {
                     timer = window.setTimeout(() => attach(attempt + 1), MEASURE_GAP_MS);
                 }
                 return;
             }
-            el.classList.add('et-tour-target');
+            nodes.forEach((el) => el.classList.add('et-tour-target'));
             requestAnimationFrame(() => {
                 if (!cancelled) refresh();
             });
@@ -265,7 +290,7 @@ export default function ProductTour({
 
     if (!active || !step) return null;
 
-    const hole = rect;
+    const holes = Array.isArray(rect) ? rect : [];
     const tip = tooltipStyle(narrow);
     const tapAdvance = narrow && !choiceWelcome;
 
@@ -290,8 +315,9 @@ export default function ProductTour({
                 <defs>
                     <mask id="et-tour-hole-mask">
                         <rect x="0" y="0" width="100%" height="100%" fill="white" />
-                        {hole ? (
+                        {holes.map((hole, i) => (
                             <rect
+                                key={i}
                                 x={hole.left}
                                 y={hole.top}
                                 width={hole.width}
@@ -299,7 +325,7 @@ export default function ProductTour({
                                 rx="8"
                                 fill="black"
                             />
-                        ) : null}
+                        ))}
                     </mask>
                 </defs>
                 <rect
@@ -312,9 +338,10 @@ export default function ProductTour({
                 />
             </svg>
 
-            {hole ? (
+            {holes.map((hole, i) => (
                 <div
-                    className={`et-tour__ring${step.fullTarget ? ' et-tour__ring--focus' : ''}`}
+                    key={i}
+                    className={`et-tour__ring${step.fullTarget && holes.length === 1 ? ' et-tour__ring--focus' : ''}`}
                     style={{
                         top: hole.top,
                         left: hole.left,
@@ -322,7 +349,7 @@ export default function ProductTour({
                         height: hole.height,
                     }}
                 />
-            ) : null}
+            ))}
 
             <div
                 className={`et-tour__tooltip${tapAdvance ? ' et-tour__tooltip--tap' : ''}${choiceWelcome ? ' et-tour__tooltip--welcome' : ''}`}

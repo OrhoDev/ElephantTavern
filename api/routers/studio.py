@@ -693,6 +693,30 @@ async def studio_post_portrait(
     return {"status": "uploaded", "portrait_url": f"{base_url}&t={ts}"}
 
 
+@router.delete("/portrait")
+def studio_delete_portrait(char_id: str, world_id: str = None):
+    from engine.character_storage import (
+        load_library_character,
+        load_world_entry,
+        save_library_character,
+        save_world_override,
+    )
+    from engine.studio.media_manager import remove_existing_portrait_variants
+
+    cid = validate_char_id(char_id)
+    wid = (world_id or "").strip().lower()
+    remove_existing_portrait_variants("standalone", cid)
+    if isinstance(load_library_character(cid), dict):
+        save_library_character(cid, {"portrait": ""})
+    if wid and wid != "standalone":
+        wid = validate_world_slug(wid)
+        remove_existing_portrait_variants(wid, cid)
+        entry = load_world_entry(wid, cid)
+        if isinstance(entry, dict) and entry.get("is_override"):
+            save_world_override(wid, cid, {"portrait": ""})
+    return {"status": "cleared", "char_id": cid}
+
+
 @router.get("/portrait")
 def studio_get_portrait(char_id: str, world_id: str = None, size: str = None):
     from engine.studio.media_manager import find_portrait_path, resolve_image_for_response

@@ -65,6 +65,14 @@ def test_item_matches_roster_name_and_one_catalog_token():
     assert ledger_analyst_gate(ledger, "") == "suppress"
 
 
+def test_digit_only_item_id_is_rejected():
+    raw = "<ledger>\nitem Ren Carver 12345 take\n</ledger>"
+    _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert ledger["closed"] is False
+    assert ledger["rows"] == []
+    assert ledger["rejected_form"] == 1
+
+
 def test_item_phrase_is_not_a_catalog_id():
     raw = "<ledger>\nitem Ren Carver apartment key take\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=_ROSTER)

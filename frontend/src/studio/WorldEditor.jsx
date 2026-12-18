@@ -2091,10 +2091,10 @@ export default function WorldEditor({
                         </GhostButton>
                     </StudioBanner>
                 ) : null}
-                <div className="et-studio-editor__head" data-et-tour="studio-world-toolbar">
+                <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">World</h2>
                     {!isNewWorld ? (
-                        <div className="et-studio-editor__head-actions">
+                        <div className="et-studio-editor__head-actions" data-et-tour="studio-world-toolbar">
                             <div className="et-studio-editor__head-primary-actions">
                                 {worldId ? (
                                     <>

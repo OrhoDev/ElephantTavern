@@ -120,7 +120,8 @@
   }
 
   .et-studio-nav-section__row:hover .et-studio-nav-section__add,
-  .et-studio-nav-section__add:focus-visible {
+  .et-studio-nav-section__add:focus-visible,
+  .et-studio-nav-section__add.et-tour-target {
       opacity: 1;
   }
 

@@ -77,6 +77,36 @@ from engine.authoring import WORLDS_DIR, contained_world_dir, list_world_ids
 STANDALONE_SLUG = "standalone"
 LINK_STUB = {"_link": True}  # legacy; new links use {"_link": "<library_char_id>"}
 PATCH_SKIP_KEYS = frozenset({"_link", "_patch", "is_override"})
+# The shared card. A world save must still write these onto the library file.
+SHEET_KEYS = frozenset({
+    "name",
+    "personality",
+    "appearance",
+    "background",
+    "speech_style",
+    "first_message",
+    "mes_example",
+    "example_dialogue",
+    "starting_scenarios",
+    "scenario",
+    "secrets",
+    "relationship_triples",
+    "tags",
+    "portrait",
+    "system_prompt",
+    "post_history_instructions",
+    "creator",
+    "character_version",
+    "description",
+})
+# Per-world presence. These belong on the world patch, not the shared card.
+PRESENCE_KEYS = (
+    "home_location",
+    "work_location",
+    "location",
+    "encounter_chance",
+    "encounter_priority",
+)
 _LEGACY_MEGA = "characters.json"
 _MIGRATION_FLAG = ".migrated_to_per_file"
 
@@ -278,8 +308,11 @@ def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Di
     des_tech = [str(x) for x in (desired.get("base_techniques") or []) if str(x).strip()]
     base_tech_set = {t.lower() for t in base_tech}
     tech_add = [t for t in des_tech if t.lower() not in base_tech_set]
-    if tech_add:
-        patch["base_techniques_append"] = tech_add
+    if des_tech != base_tech:
+        if tech_add and base_tech + tech_add == des_tech:
+            patch["base_techniques_append"] = tech_add
+        else:
+            patch["base_techniques"] = des_tech
 
     base_inv = base.get("inventory") if isinstance(base.get("inventory"), list) else []
     des_inv = desired.get("inventory") if isinstance(desired.get("inventory"), list) else []
@@ -290,8 +323,11 @@ def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Di
         if key and key not in base_inv_keys:
             inv_add.append(item)
             base_inv_keys.add(key)
-    if inv_add:
-        patch["inventory_append"] = inv_add
+    if des_inv != base_inv:
+        if inv_add and list(base_inv) + inv_add == list(des_inv):
+            patch["inventory_append"] = inv_add
+        else:
+            patch["inventory"] = des_inv
 
     base_st = base.get("state") if isinstance(base.get("state"), dict) else {}
     des_st = desired.get("state") if isinstance(desired.get("state"), dict) else {}
@@ -329,7 +365,44 @@ def compute_character_patch(base: Dict[str, Any], desired: Dict[str, Any]) -> Di
     if des_cb != base_cb:
         patch["combat_behavior"] = des_cb
 
+    for key in PRESENCE_KEYS:
+        if key not in desired:
+            continue
+        if desired.get(key) != base.get(key):
+            patch[key] = desired.get(key)
+
     return patch
+
+
+def apply_explicit_relationship_clear(incoming: Dict[str, Any], merged: Dict[str, Any]) -> Dict[str, Any]:
+    """An explicit empty triples list is a clear, not 'leave the old map'.
+
+    ``sync_character_relationship_fields`` refills triples from a leftover
+    ``state.relationships`` when the list is empty. That is right for a load
+    of an older card. A studio save that sent ``[]`` means the editor removed
+    every relationship.
+    """
+    if not isinstance(incoming, dict) or not isinstance(merged, dict):
+        return merged
+    if "relationship_triples" not in incoming:
+        return merged
+    triples = incoming.get("relationship_triples")
+    if isinstance(triples, list) and triples:
+        return merged
+    merged["relationship_triples"] = []
+    state = merged.get("state")
+    if isinstance(state, dict):
+        state["relationships"] = {}
+    return merged
+
+
+def sheet_updates(character: Dict[str, Any]) -> Dict[str, Any]:
+    """Fields from a studio save that belong on the shared library card."""
+    out: Dict[str, Any] = {}
+    for key, val in (character or {}).items():
+        if key in SHEET_KEYS or str(key).startswith("import_") or str(key).startswith("meta_import"):
+            out[key] = val
+    return out
 
 
 def list_library_character_ids() -> List[str]:
@@ -383,6 +456,7 @@ def save_library_character(char_id: str, character: Dict[str, Any]) -> None:
     if ps or ns:
         merged["state"] = {**ps, **ns}
     merged = fold_personality(sync_character_relationship_fields(merged))
+    merged = apply_explicit_relationship_clear(character, merged)
     _write_json(library_characters_dir() / _safe_char_filename(cid), merged)
 
 
@@ -411,6 +485,7 @@ def save_world_override(world_id: str, char_id: str, character: Dict[str, Any]) 
     if ps or ns:
         merged["state"] = {**ps, **ns}
     merged = fold_personality(sync_character_relationship_fields(merged))
+    merged = apply_explicit_relationship_clear(character, merged)
     _write_json(world_characters_dir(wid) / _safe_char_filename(cid), merged)
 
 

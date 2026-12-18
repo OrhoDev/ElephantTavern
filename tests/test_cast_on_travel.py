@@ -143,6 +143,18 @@ def test_regex_co_travel_keeps_a_spawn():
     assert "Mira Ashford" in (fin.get("cast_left_behind") or [])
 
 
+def test_leave_place_with_name_counts_as_co_travel():
+    ctx = _street_cast()
+    _mark(ctx, "Mira Ashford", "spawn")
+    _mark(ctx, "Toll Clerk", "spawn")
+    ctx["_turn_user_input"] = "I leave the Crossing Gate with Mira Ashford and walk to the Ember Market."
+    info = commit_scene_move(ctx, "The Gatehouse")
+    apply_scene_side_effects(ctx, source="regex_tier_a", move_info=info)
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Mira Ashford" in names
+    assert "Toll Clerk" not in names
+
+
 def test_bring_and_i_and_name_count_as_co_travel():
     ctx = _street_cast()
     _mark(ctx, "Ren Carver", "spawn")

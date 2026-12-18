@@ -248,13 +248,20 @@ def apply_narrator_remain(
 
     cast = apply_narrator_present(context, names, evidence=evidence)
     remain_keys: set[str] = set()
+    listed = 0
     for raw in names or []:
         name = " ".join(str(raw or "").split())
         if not name or name.lower() == "none":
             continue
+        listed += 1
         key = resolve_world_entity_key(name, context)
         if key:
             remain_keys.add(key.lower())
+    # A list that resolves to nobody is not a party split. Placeholder tags
+    # and unknown roles must not empty the people already with the player.
+    if listed and not remain_keys:
+        cast["left"] = []
+        return cast
     left: List[str] = []
     for row in list(context.get("characters") or []):
         if not isinstance(row, dict) or is_session_player(row, context):

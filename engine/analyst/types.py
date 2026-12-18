@@ -4,14 +4,27 @@ from pydantic import BaseModel, Field, ValidationError
 
 
 def _clean_json(text: str) -> str:
-    text = text.strip()
+    text = str(text or "").strip()
     if text.startswith("```json"):
         text = text[7:]
     elif text.startswith("```"):
         text = text[3:]
     if text.endswith("```"):
         text = text[:-3]
-    return text.strip()
+    text = text.strip()
+    if text.startswith("{") or text.startswith("["):
+        return text
+    start_obj = text.find("{")
+    start_arr = text.find("[")
+    starts = [i for i in (start_obj, start_arr) if i >= 0]
+    if not starts:
+        return text
+    start = min(starts)
+    closer = "}" if text[start] == "{" else "]"
+    end = text.rfind(closer)
+    if end > start:
+        return text[start : end + 1].strip()
+    return text
 
 
 _PLACEHOLDER_ENTITY_NAMES = frozenset({

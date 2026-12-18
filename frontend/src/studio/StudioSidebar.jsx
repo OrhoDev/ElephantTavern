@@ -105,6 +105,7 @@ function NavSection({
                     <button
                         type="button"
                         className="et-studio-nav-section__add"
+                        data-et-tour="studio-actions"
                         title={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
                         aria-label={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
                         onClick={(e) => {
@@ -154,6 +155,7 @@ function LibraryNavLink({
                     <button
                         type="button"
                         className="et-studio-nav-section__add"
+                        data-et-tour="studio-actions"
                         title={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
                         aria-label={createTitle || `New ${title.slice(0, -1).toLowerCase()}`}
                         onClick={(e) => {
@@ -237,7 +239,7 @@ export default function StudioSidebar({
 
     return (
         <aside className="et-studio-sidebar" data-et-tour="studio-sidebar">
-            <nav className="et-studio-nav" data-et-tour="studio-actions">
+            <nav className="et-studio-nav">
                 <NavSection
                     id="characters"
                     title="Characters"

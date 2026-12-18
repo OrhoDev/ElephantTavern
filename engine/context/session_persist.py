@@ -655,13 +655,32 @@ def clear_narration_feedback_for_turn(
     )
 
 
+def _authored_place(record: Any) -> str:
+    """Card home/work/location for an off-cast roster member."""
+    if not isinstance(record, dict):
+        return ""
+    loc = record.get("location")
+    if isinstance(loc, dict):
+        current = str(loc.get("current") or "").strip()
+        if current:
+            return current
+    elif isinstance(loc, str) and loc.strip():
+        return loc.strip()
+    for key in ("work_location", "home_location"):
+        val = str(record.get(key) or "").strip()
+        if val:
+            return val
+    return ""
+
+
 def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     """
     Write turn-0 ``location.current`` for every roster character into this session only.
     Prevents stale locations from prior saves leaking into a new play session.
 
-    Creates missing character entities so starting cast members (not only characters
-    that already exist in memory) all receive the session scene as their place.
+    Starting cast receive the session scene (unless they already have a place).
+    Off-cast world-roster members receive their authored home/work/location so
+    off-screen systems can see where they are before they join the scene.
     """
     scene = str(context.get("scene") or "").strip()
     if not scene:
@@ -678,13 +697,13 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     session_event_id = ensure_memory_event_id(context)
     turn = int(context.get("turn_count") or 0)
     names: List[str] = []
+    place_by_name: Dict[str, str] = {}
     for row in context.get("characters") or []:
         if isinstance(row, dict):
             nm = str(row.get("name") or "").strip()
             if nm:
                 names.append(nm)
-    if not names:
-        return 0
+                place_by_name[nm] = scene
 
     for row in context.get("characters") or []:
         if not isinstance(row, dict):
@@ -698,6 +717,26 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
         if isinstance(loc, str) and loc.strip():
             continue
         row["location"] = {"current": scene}
+
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) if sm is not None else None
+    if isinstance(roster, dict):
+        active = {nm.casefold() for nm in names}
+        for cid, data in roster.items():
+            if not isinstance(data, dict):
+                continue
+            nm = str(data.get("name") or cid or "").strip()
+            if not nm or nm.casefold() in active:
+                continue
+            authored = _authored_place(data)
+            if not authored:
+                continue
+            names.append(nm)
+            place_by_name[nm] = authored
+            active.add(nm.casefold())
+
+    if not names:
+        return 0
 
     try:
         world_id = world_id_from_context(context)
@@ -714,15 +753,16 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
 
     changes = [
         {
-            "entity_id": eid,
+            "entity_id": name_to_eid[nm],
             "key": "location.current",
-            "value": scene,
+            "value": place_by_name.get(nm) or scene,
             "value_type": "text",
             "source": "system",
             "session_id": session_event_id,
             "turn_number": turn,
         }
-        for eid in name_to_eid.values()
+        for nm in names
+        if nm in name_to_eid
     ]
     bulk_set_attributes(changes)
     return len(changes)

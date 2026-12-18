@@ -13,10 +13,98 @@ import json
 def test_cut_extraction_is_detected_from_finish_or_token_cap():
     from engine.analyst.extract import _extraction_was_cut
 
-    assert _extraction_was_cut("length", 100, 4096) is True
-    assert _extraction_was_cut('{"finish_reason": "length"}', 10, 4096) is True
-    assert _extraction_was_cut("", 4096, 4096) is True
-    assert _extraction_was_cut("", 200, 4096) is False
+    assert _extraction_was_cut("length", 100, 8192) is True
+    assert _extraction_was_cut('{"finish_reason": "length"}', 10, 8192) is True
+    assert _extraction_was_cut("", 8192, 8192) is True
+    assert _extraction_was_cut("", 200, 8192) is False
+
+
+def test_run_extractor_retries_when_near_cap_json_is_invalid(monkeypatch):
+    from engine.analyst import extract as extract_mod
+    from engine.analyst.extract import run_extractor
+    from engine.llm_router import ANALYST_COMPLETION_WHEN_UNCAPPED
+
+    calls = []
+    prompts = []
+
+    def ask_fn(prompt, system, temperature=0.2, **kwargs):
+        calls.append(int(kwargs.get("max_tokens") or 0))
+        prompts.append(str(prompt or ""))
+        if len(calls) == 1:
+            # Truncated mid-object at the default cap.
+            return (
+                '{"changes": [{"type": "attribute", "entity": "Jordan',
+                12,
+                ANALYST_COMPLETION_WHEN_UNCAPPED,
+                "ok",
+            )
+        return '{"changes": []}', 12, 40, "ok"
+
+    monkeypatch.setattr(
+        extract_mod,
+        "analyst_structured_kwargs",
+        lambda **_kwargs: {},
+    )
+    debug = {}
+    parsed = run_extractor(
+        "msg",
+        "{}",
+        ask_fn,
+        roster=["Jordan Reed"],
+        extract_debug=debug,
+    )
+    assert parsed == []
+    assert debug.get("parse") == "empty"
+    assert len(calls) == 2
+    assert calls[1] == 0
+    assert "JSON object only" in prompts[1]
+
+
+def test_run_extractor_retries_invalid_json_below_cap(monkeypatch):
+    from engine.analyst import extract as extract_mod
+    from engine.analyst.extract import run_extractor
+
+    calls = []
+    prompts = []
+
+    def ask_fn(prompt, system, temperature=0.2, **kwargs):
+        calls.append(dict(kwargs))
+        prompts.append(str(prompt or ""))
+        if len(calls) == 1:
+            return ("Ren took the parka and left.", 12, 40, "ok")
+        return '{"changes": []}', 12, 40, "ok"
+
+    monkeypatch.setattr(
+        extract_mod,
+        "analyst_structured_kwargs",
+        lambda **_kwargs: {"json_schema": {"type": "object"}},
+    )
+    debug = {}
+    parsed = run_extractor(
+        "msg",
+        "{}",
+        ask_fn,
+        roster=["Jordan Reed"],
+        extract_debug=debug,
+    )
+    assert parsed == []
+    assert debug.get("parse") == "empty"
+    assert len(calls) == 2
+    assert "json_schema" in calls[0]
+    assert "json_schema" not in calls[1]
+    assert "JSON object only" in prompts[1]
+
+
+def test_parse_salvages_json_object_after_prose():
+    parsed = parse_analyst_extraction(
+        'Here is the extract:\n{"changes": []}\nThanks.'
+    )
+    assert parsed == []
+    from engine.analyst.extract import _analyst_raw_claimed_changes
+
+    assert _analyst_raw_claimed_changes(
+        'Here is the extract:\n{"changes": []}\nThanks.'
+    ) == 0
 
 
 def test_normalizes_state_change_alias_to_attribute():

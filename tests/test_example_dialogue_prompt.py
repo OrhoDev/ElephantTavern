@@ -7,6 +7,8 @@ from engine.authoring import (
     expand_dialogue_placeholders,
     npc_qualifies_for_voice_example,
     select_npcs_for_voice_examples,
+    spoken_example_bodies,
+    voice_sample_without_player_lines,
 )
 from engine.context import _char_to_narrator_block, build_decision_prompt
 from engine.context.prompts.blocks import global_inventory_prompt_block
@@ -221,6 +223,45 @@ def test_world_fields_omitted_when_empty():
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "Special Grade" not in block
     assert "Curse Grade" not in block
+
+
+def test_voice_sample_drops_scripted_interview_reply():
+    raw = (
+        'Jordan: "Describe your traits?"\n'
+        'Seraphina: "Traits, you say? I am a guardian of this forest."\n'
+        'Seraphina: "The tea is still warm."'
+    )
+    out = voice_sample_without_player_lines(raw, "Jordan")
+    assert "Describe your traits" not in out
+    assert "Traits, you say" not in out
+    assert "The tea is still warm." in out
+
+    cadence = (
+        "[Jordan] Describe your traits?\n"
+        "[Seraphina] Traits, you say? I am a guardian of this forest.\n"
+        "[Seraphina] The tea is still warm."
+    )
+    cad_out = voice_sample_without_player_lines(cadence, "Jordan")
+    assert "Traits, you say" not in cad_out
+    assert "The tea is still warm." in cad_out
+
+
+def test_voice_reference_drops_seraphina_interview():
+    char = {
+        "name": "Seraphina",
+        "example_dialogue": (
+            '{{user}}: "Describe your traits?"\n'
+            '{{char}}: "Traits, you say? Well, I suppose there are a few."\n'
+            '{{char}}: "The tea is still warm."'
+        ),
+    }
+    block = build_npc_voice_reference_block([char], user="Jordan", world="standalone")
+    assert "Traits, you say" not in block
+    assert "The tea is still warm." in block
+    assert "Do not speak these sample lines." in block
+    bodies = spoken_example_bodies(char, user="Jordan", world="standalone")
+    assert "the tea is still warm." in bodies
+    assert not any("traits, you say" in body for body in bodies)
 
 
 def test_example_dialogue_in_player_narrator_block():

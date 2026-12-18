@@ -28,6 +28,16 @@ _RESET_SECONDS_RE = re.compile(
     r"(?:reset(?:s)?\s+in|retry\s+after)\s+([\d.]+)\s*s",
     re.IGNORECASE,
 )
+_TRY_AGAIN_RE = re.compile(r"try again in ([0-9hms.\s]+)", re.IGNORECASE)
+_DURATION_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|m|h)", re.IGNORECASE)
+_DURATION_UNITS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+_DAILY_MARKERS = (
+    "requests per day",
+    "tokens per day",
+    "(rpd)",
+    "(tpd)",
+)
+_DAILY_COOLDOWN_S = 24 * 60 * 60
 
 
 _QUOTA_MARKERS = (
@@ -139,15 +149,36 @@ def is_auth_failure(text: str) -> bool:
     )
 
 
+def _parse_retry_duration(text: str) -> Optional[float]:
+    matches = _DURATION_RE.findall(str(text or ""))
+    if not matches:
+        return None
+    return sum(float(amount) * _DURATION_UNITS[unit.lower()] for amount, unit in matches)
+
+
+def _is_daily_quota(error: str) -> bool:
+    low = str(error or "").strip().lower()
+    return any(marker in low for marker in _DAILY_MARKERS)
+
+
 def cooldown_seconds_from_error(error: str) -> float:
     if _is_billing_lockout(error):
         return _MAX_COOLDOWN_S
-    m = _RESET_SECONDS_RE.search(str(error or ""))
-    if m:
-        try:
-            return min(_MAX_COOLDOWN_S, max(_MIN_COOLDOWN_S, float(m.group(1)) + 2.0))
-        except ValueError:
-            pass
+    text = str(error or "")
+    stated = _TRY_AGAIN_RE.search(text)
+    parsed = _parse_retry_duration(stated.group(1)) if stated else None
+    if parsed is None:
+        m = _RESET_SECONDS_RE.search(text)
+        if m:
+            try:
+                parsed = float(m.group(1))
+            except ValueError:
+                parsed = None
+    if parsed is not None:
+        ceiling = _DAILY_COOLDOWN_S if _is_daily_quota(text) else _MAX_COOLDOWN_S
+        return min(ceiling, max(_MIN_COOLDOWN_S, parsed + 2.0))
+    if _is_daily_quota(text):
+        return _MAX_COOLDOWN_S
     return _DEFAULT_COOLDOWN_S
 
 
@@ -270,7 +301,8 @@ def mark_provider_rate_limited(
     if kind_name in _ACCOUNT_KINDS:
         duration = min(_ACCOUNT_LOCKOUT_S, max(_MIN_COOLDOWN_S, duration))
     else:
-        duration = min(_MAX_COOLDOWN_S, max(_MIN_COOLDOWN_S, duration))
+        ceiling = _DAILY_COOLDOWN_S if _is_daily_quota(error) else _MAX_COOLDOWN_S
+        duration = min(ceiling, max(_MIN_COOLDOWN_S, duration))
     _COOLDOWN_UNTIL[prov] = time.monotonic() + duration
     _COOLDOWN_KIND[prov] = kind_name
     if kind_name in _ACCOUNT_KINDS:

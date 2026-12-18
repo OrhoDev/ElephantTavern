@@ -326,6 +326,9 @@ def save_studio_character(world_id: str, char_key: str, character: Dict[str, Any
         _auto_link_character_grants(wid, ck, character)
         return
 
+    sheet = cs.sheet_updates(character)
+    if sheet:
+        cs.save_library_character(link_target, sheet)
     base = cs.load_library_character(link_target)
     if not isinstance(base, dict):
         cs.save_world_override(wid, ck, character)

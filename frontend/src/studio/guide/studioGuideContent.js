@@ -7,7 +7,7 @@ export const STUDIO_GUIDE_SECTIONS = [
         paragraphs: [
             'Studio is where you create the content Play uses: characters, worlds, techniques, items, status effects, bars, and music tracks. What you save here is what a session loads when someone deploys from Home.',
             'Shared definitions live in the library (characters you can reuse, techniques, items, and so on). A world is a specific setting that links those definitions together, adds lore, and sets how the narrator should behave.',
-            'When you edit a character, the Editing context control chooses whether you are changing the shared Global Template or a patch that only applies inside one world. Use Global Template for the shared card; use a world context when that cast member should differ only in that setting (gear, vitals, world-specific fields).',
+            'Global Template is the shared card. Choosing a world keeps gear, vitals, presence, and world fields local to that setting. Personality, appearance, voice, and openings still save on the shared card either way.',
             'For a full written guide (including wiki-to-content conversion rules), see docs/AUTHORING_GUIDE.md in the repo.',
         ],
     },

@@ -72,7 +72,7 @@ ElephantTavern is a **simulation engine**, not a chat frontend.
 When editing a character:
 
 - **Global Template** → `library/characters/<id>.json` (shared card).
-- **World context** → patch / override under `worlds/<slug>/characters/<id>.json` (gear, vitals, world-only fields for that setting).
+- **World context** → gear, vitals, presence, and world-only fields go to `worlds/<slug>/characters/<id>.json`. Personality, appearance, voice, and openings still write the shared library card.
 
 Converters should emit a clean **library** card first, then a thin world stub `{ "_link": true }` (or `{ "_link": "<id>" }` / `_patch` as needed). Prefer patches over duplicating full cards per world.
 

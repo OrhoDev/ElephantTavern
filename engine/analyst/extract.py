@@ -723,10 +723,36 @@ def run_extractor(
     status = ""
     parsed = None
     claimed = None
+    json_only_retry = (
+        "Return one JSON object only. No prose, no commentary, no markdown fences."
+    )
     for attempt in (1, 2):
+        attempt_feedback = retry_feedback
+        if attempt == 2:
+            prior = str(retry_feedback or "").strip()
+            attempt_feedback = f"{prior}\n{json_only_retry}".strip() if prior else json_only_retry
+            system, prompt, _fit = build_extractor_prompt(
+                message,
+                relevant_db_state,
+                roster=roster,
+                witnesses=witnesses,
+                intent_plan=intent_plan,
+                extraction_mode=extraction_mode,
+                world_roster=world_roster,
+                scene_objects=scene_objects,
+                retry_feedback=attempt_feedback,
+                active_agendas=active_agendas,
+                user_input=user_input,
+                narration=narration,
+                extract_context=extract_context,
+            )
         ask_kw = analyst_structured_kwargs(extraction_mode=mode, schema=extract_schema)
         if attempt == 2:
-            ask_kw["max_tokens"] = ANALYST_COMPLETION_WHEN_UNCAPPED * 2
+            ask_kw = {
+                key: value
+                for key, value in ask_kw.items()
+                if key not in ("json_schema", "json_schema_name", "json_schema_strict")
+            }
         response, _p_tok, c_tok, status = ask_fn(
             prompt,
             system,
@@ -746,10 +772,29 @@ def run_extractor(
         )
         claimed = _analyst_raw_claimed_changes(response)
         cut = _extraction_was_cut(status, c_tok, ANALYST_COMPLETION_WHEN_UNCAPPED)
-        if parsed is not None or not cut or attempt == 2:
+        # parse_analyst_extraction returns [] for both empty success and bad
+        # JSON, so usable success is: items kept, claimed 0, or intentional
+        # no-delta prose. Truncated mid-object has claimed=None.
+        usable = bool(parsed) or claimed == 0 or (
+            claimed is None and _response_is_no_delta_prose(response)
+        )
+        # Some providers omit finish_reason=length but still stop at the cap;
+        # near-cap + unusable JSON is the same class of failure.
+        near_cap = False
+        try:
+            near_cap = int(c_tok or 0) >= int(ANALYST_COMPLETION_WHEN_UNCAPPED * 0.95)
+        except (TypeError, ValueError):
+            near_cap = False
+        truncated = cut or ((not usable) and near_cap)
+        unparseable = claimed is None and not _response_is_no_delta_prose(response)
+        if usable or attempt == 2:
+            break
+        # Valid JSON whose changes were all rejected is not a parse failure.
+        if not truncated and not unparseable:
             break
         logging.getLogger(__name__).info(
-            "Analyst extraction hit the completion cap; retrying once with a larger cap"
+            "Analyst extraction was unusable%s; retrying once as JSON only",
+            " at the completion cap" if truncated else "",
         )
     if parsed:
         parse_kind = "ok"

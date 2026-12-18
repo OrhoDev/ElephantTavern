@@ -30,16 +30,19 @@ export default function TrackModal({ apiBase, existing, onClose, onCreated }) {
     const [isPlaying, setIsPlaying] = useState(false);
     const { ref: overlayRef, onMouseDown: onOverlayMouseDown, onClick: onOverlayClick } =
         useBackdropClose(onClose);
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
 
     useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+        const onKey = (e) => { if (e.key === 'Escape') onCloseRef.current?.(); };
         document.addEventListener('keydown', onKey);
-        return () => {
-            document.removeEventListener('keydown', onKey);
-            audioRef.current?.pause();
-            if (previewUrl) URL.revokeObjectURL(previewUrl);
-        };
-    }, [onClose, previewUrl]);
+        return () => document.removeEventListener('keydown', onKey);
+    }, []);
+
+    useEffect(() => () => {
+        audioRef.current?.pause();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+    }, [previewUrl]);
 
     const onPickFile = (f) => {
         if (!f) return;

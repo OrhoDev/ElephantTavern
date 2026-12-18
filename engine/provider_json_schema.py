@@ -237,6 +237,24 @@ def apply_groq_schema(
         params["response_format"] = {"type": "json_object"}
 
 
+_GROQ_SCHEMA_RETRY_MARKERS = (
+    "json_schema",
+    "does not match the expected schema",
+    "json_validate",
+    "failed_generation",
+    "generated json",
+    "schema validation",
+)
+
+
+def groq_error_is_schema_failure(text: str) -> bool:
+    """True when Groq rejected json_schema mode or the generated JSON."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    return any(marker in low for marker in _GROQ_SCHEMA_RETRY_MARKERS)
+
+
 def groq_json_schema_retry_payload(payload: dict) -> bool:
     """Switch a failed json_schema request to json_object mode. Returns True if mutated.
 

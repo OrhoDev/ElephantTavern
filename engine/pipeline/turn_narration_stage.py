@@ -25,6 +25,13 @@ _NARRATION_TAGGED_FORMAT_REPAIR_SUFFIX = (
     "\n\n[REPAIR: Put each NPC spoken line inside <Exact Roster Name>...</Exact Roster Name> "
     "and close the tag. Write prose, with the spoken words inside those tags.]"
 )
+_NARRATION_COPIED_EXAMPLE_REPAIR_SUFFIX = (
+    "\n\n[REPAIR: Do not reuse card sample lines. Write a fresh spoken reply for this beat.]"
+)
+_NARRATION_INSTRUCTION_LEAK_REPAIR_SUFFIX = (
+    "\n\n[REPAIR: Write the scene itself. Do not plan, quote instructions, "
+    "or use placeholder tags.]"
+)
 
 
 class NarrationStages:
@@ -94,7 +101,9 @@ class NarrationStages:
                         failed=list(route.get("failed") or []),
                         fallback_used=bool(route.get("fallback_used")),
                     )
-                    tc.context["_narration_fallback_used"] = bool(route.get("fallback_used"))
+                    # A skipped provider still produced this beat. Only an error
+                    # take stays out of episodic search.
+                    tc.context["_narration_fallback_used"] = _is_provider_error_text(full)
                 except Exception:
                     pass
                 return full, stream_status
@@ -122,14 +131,14 @@ class NarrationStages:
         return tc.response, tc.status
 
     def _note_narration_fallback(self) -> None:
-        tc = self.tc
-        try:
-            from engine.llm_router import get_last_llm_route
+        """Mark only an unusable narrator reply.
 
-            route = get_last_llm_route() or {}
-            tc.context["_narration_fallback_used"] = bool(route.get("fallback_used"))
-        except Exception:
-            tc.context["_narration_fallback_used"] = False
+        ``fallback_used`` means an earlier provider was skipped or failed. The
+        reply that actually landed is still the kept beat and has to stay
+        searchable after it leaves ``<history>``.
+        """
+        tc = self.tc
+        tc.context["_narration_fallback_used"] = _is_provider_error_text(str(tc.response or ""))
 
     def _harvest_social_take(self, raw: str) -> str:
         from engine.director.take import pop_social_take
@@ -516,6 +525,10 @@ class NarrationStages:
                 prompt_attempt = prompt
                 if prev_fail_reason == "tagged_format_unparsed":
                     prompt_attempt = f"{prompt}{_NARRATION_TAGGED_FORMAT_REPAIR_SUFFIX}"
+                elif prev_fail_reason == "copied_example_dialogue":
+                    prompt_attempt = f"{prompt}{_NARRATION_COPIED_EXAMPLE_REPAIR_SUFFIX}"
+                elif prev_fail_reason == "instruction_leak":
+                    prompt_attempt = f"{prompt}{_NARRATION_INSTRUCTION_LEAK_REPAIR_SUFFIX}"
                 old_max = int(nar_kw_attempt.get("max_tokens") or nar_max_i)
                 new_max = min(_NARRATION_MAX_TOKENS_CAP, old_max + _NARRATION_TOKEN_BUMP)
                 if new_max > old_max:
@@ -580,6 +593,13 @@ class NarrationStages:
             if fail_reason == "tagged_format_unparsed" and self._adopt_prose_display_fallback():
                 tc.diagnostics["narration_quality_retries"] = quality_retries
                 tc.diagnostics["narration_display_fallback"] = "prose"
+                return True, ""
+            if (
+                fail_reason == "copied_example_dialogue"
+                and quality_attempt + 1 >= _NARRATION_QUALITY_MAX_ATTEMPTS
+            ):
+                tc.diagnostics["narration_quality_retries"] = quality_retries
+                tc.diagnostics["copied_example_dialogue_kept"] = True
                 return True, ""
 
         tc.diagnostics["narration_quality_retries"] = quality_retries
@@ -857,6 +877,9 @@ class NarrationStages:
         ).strip()
         tc.final_output = sanitize_kinetic_narration(tc.final_output)
         self._apply_narration_safety_filters()
+        if not str(tc.final_output or "").strip():
+            self._narration_stage_fail("empty_narration")
+            return
 
         # Hand panels to the client as soon as narration is accepted — do not
         # wait for post_sync bookkeeping (prose lint / social take / sync math).

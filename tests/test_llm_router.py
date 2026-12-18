@@ -1,7 +1,7 @@
 """LLM router - skip unconfigured providers and treat local/API failures as fallback."""
 
 import asyncio
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -143,6 +143,37 @@ def test_ask_sync_falls_through_local_error_to_groq():
         content, _, _, _ = ask_sync("referee", "x", routing_config=chain, api_key="gsk_test")
 
     assert content == "VALID"
+
+
+def test_async_ask_publishes_last_route_to_caller():
+    from engine.llm_router import _set_last_llm_route, ask, get_last_llm_route
+
+    _set_last_llm_route("cohere", "command-a", task="world_event", skipped=["gemini"])
+
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=50, temperature=0.0),
+            ]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        return "The gate is quiet.", 1, 1, ""
+
+    async def _run():
+        with patch("engine.llm_router._call_provider_sync", side_effect=fake_call):
+            content, _, _, _ = await ask(
+                "narrator", "x", routing_config=chain, api_key="gsk_test"
+            )
+        return content, get_last_llm_route()
+
+    content, route = asyncio.run(_run())
+    assert content == "The gate is quiet."
+    assert route is not None
+    assert route["provider"] == "groq"
+    assert route["task"] == "narrator"
+    assert route["fallback_used"] is False
 
 
 def test_ask_sync_records_fallback_on_last_route():
@@ -393,6 +424,77 @@ def test_payment_required_402_triggers_cooldown_and_fallback():
     assert provider_in_cooldown("cerebras")
     assert cooldown_remaining_s("cerebras") > 300
     assert "cerebras" in active_cooldowns()
+    clear_provider_cooldown()
+
+
+def test_ask_sync_retries_transient_connection_error_once():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("deepseek", "deepseek-flash", max_tokens=100, temperature=0.7),
+                ModelAssignment("cohere", "command-a", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+    calls = []
+
+    def fake_call(assignment, prompt, system, **kw):
+        calls.append(assignment.provider)
+        if assignment.provider == "deepseek" and calls.count("deepseek") == 1:
+            return "API Error: Connection error.", 0, 0, ""
+        return "The market is quiet.", 4, 3, ""
+
+    with patch("engine.llm_router._provider_available", return_value=True), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ), patch("engine.llm_router.time.sleep"):
+        content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
+
+    assert content == "The market is quiet."
+    assert calls == ["deepseek", "deepseek"]
+    clear_provider_cooldown()
+
+
+def test_ask_stream_retries_transient_connection_error_once():
+    from engine.llm_router.cooldowns import clear_provider_cooldown
+
+    clear_provider_cooldown()
+    chain = {
+        "narrator": FallbackChain(
+            [
+                ModelAssignment("deepseek", "deepseek-flash", max_tokens=100, temperature=0.7),
+                ModelAssignment("cohere", "command-a", max_tokens=100, temperature=0.7),
+            ]
+        )
+    }
+    calls = []
+
+    async def deepseek_fail():
+        yield "API Error: Connection error."
+
+    async def deepseek_ok():
+        yield "The market is quiet."
+
+    async def fake_call(assignment, prompt, system, **kw):
+        calls.append(assignment.provider)
+        if assignment.provider == "deepseek" and calls.count("deepseek") == 1:
+            return deepseek_fail()
+        return deepseek_ok()
+
+    async def _run():
+        with patch("engine.llm_router._provider_available", return_value=True), patch(
+            "engine.llm_router._call_provider_stream", side_effect=fake_call
+        ), patch("engine.llm_router.asyncio.sleep", new_callable=AsyncMock):
+            chunks = []
+            async for piece in ask_stream("narrator", "prompt", routing_config=chain):
+                chunks.append(piece)
+            return chunks
+
+    chunks = asyncio.run(_run())
+    assert chunks == ["The market is quiet."]
+    assert calls == ["deepseek", "deepseek"]
     clear_provider_cooldown()
 
 

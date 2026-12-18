@@ -22,6 +22,7 @@ _TOKEN_RE = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
 _KEYWORDS = frozenset({"rel", "relation", "item", "secret", "agenda", "none"})
 _PREDICATE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
+_DIGIT_ID_RE = re.compile(r"^[0-9]+$")
 
 
 def _repair_line(line: str) -> str:
@@ -119,10 +120,15 @@ def _id_and_op(rest: str, ops: Optional[frozenset] = None) -> Optional[Tuple[str
     """One id token, plus take|drop when ``ops`` is set. Extra words stay illegal."""
     parts = _tokens(str(rest or "").strip())
     if ops is None:
-        if len(parts) != 1 or not _ID_RE.match(parts[0]):
+        if len(parts) != 1 or not _ID_RE.match(parts[0]) or _DIGIT_ID_RE.match(parts[0]):
             return None
         return parts[0], ""
-    if len(parts) != 2 or not _ID_RE.match(parts[0]) or parts[1].lower() not in ops:
+    if (
+        len(parts) != 2
+        or not _ID_RE.match(parts[0])
+        or _DIGIT_ID_RE.match(parts[0])
+        or parts[1].lower() not in ops
+    ):
         return None
     return parts[0], parts[1].lower()
 
@@ -190,7 +196,7 @@ def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[st
             }
         if len(parts) != 4 or parts[3].lower() not in {"take", "drop"}:
             return None
-        if not _ID_RE.match(parts[2]):
+        if not _ID_RE.match(parts[2]) or _DIGIT_ID_RE.match(parts[2]):
             return None
         return {
             "kind": "item",

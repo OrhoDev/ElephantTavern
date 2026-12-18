@@ -42,21 +42,6 @@ function broughtLines(counts) {
     return lines;
 }
 
-function StayBehind({ heading, lines }) {
-    const rows = Array.isArray(lines) ? lines.filter(Boolean) : [];
-    if (!rows.length) return null;
-    return (
-        <div className="et-studio-import-receipt">
-            <h3 className="et-studio-import-receipt__h">{heading}</h3>
-            <ul className="et-studio-import-receipt__list">
-                {rows.map((line, i) => (
-                    <li key={`${i}-${line}`}>{line}</li>
-                ))}
-            </ul>
-        </div>
-    );
-}
-
 function worldIdOf(entry) {
     if (!entry) return '';
     if (typeof entry === 'string') return entry.trim();
@@ -183,24 +168,18 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
     };
 
     const counts = preview?.counts || {};
-    const behind = Array.isArray(preview?.left_behind) ? preview.left_behind : [];
     if (result) {
         const came = broughtLines(result.counts);
-        const stayed = Array.isArray(result.left_behind) && result.left_behind.length
-            ? result.left_behind
-            : (result.loss ? [result.loss] : behind);
         return (
             <div className="et-studio-import-body">
                 {err ? <p className="et-studio-import-err">{err}</p> : null}
                 <div className="et-studio-import-receipt">
-                    <h3 className="et-studio-import-receipt__h">Came in</h3>
                     <ul className="et-studio-import-receipt__list">
                         {(came.length ? came : ['Nothing new was copied.']).map((line) => (
                             <li key={line}>{line}</li>
                         ))}
                     </ul>
                 </div>
-                <StayBehind heading="Stayed behind" lines={stayed} />
                 <PrimaryButton type="button" onClick={() => onClose?.()}>Done</PrimaryButton>
             </div>
         );
@@ -253,7 +232,6 @@ function StFolderImportTab({ base, worldId, busy, setBusy, onImportedFolder, onC
                     />
                 </div>
             ) : null}
-            {behind.length ? <StayBehind heading="Stays behind" lines={behind} /> : null}
             {ST_EXTENSION_HOST_ENABLED ? (
                 <StExtensionTry
                     variant="scan"
@@ -511,7 +489,9 @@ export default function CharacterImportModal({
         setChatSelected([]);
         setBusy(false);
         setReplaceExisting(false);
-    }, [open, initialFile, initialTab, pcHostImports]);
+        // A resize that shows or hides the host-only tabs must not wipe a paste
+        // that is already on screen. Those tabs read pcHostImports directly.
+    }, [open, initialFile, initialTab]);
 
     const worldOptions = useMemo(() => {
         const extras = [];
@@ -850,22 +830,12 @@ export default function CharacterImportModal({
                                     <span className="et-studio-import-meta">Name</span>
                                     <span>{pv.name || '-'}</span>
                                 </div>
-                                <div className="et-studio-import-preview__row">
-                                    <span className="et-studio-import-meta">Format</span>
-                                    <span>{[pv.spec, pv.spec_version].filter(Boolean).join(' ') || '-'}</span>
-                                </div>
-                                <div className="et-studio-import-preview__row">
-                                    <span className="et-studio-import-meta">Id</span>
-                                    <span>{pv.planned_char_id || '-'}</span>
-                                </div>
-                                <div className="et-studio-import-preview__row">
-                                    <span className="et-studio-import-meta">Lorebook</span>
-                                    <span>{pv.lore_count ? `${pv.lore_count} entries` : 'none'}</span>
-                                </div>
-                                <div className="et-studio-import-preview__row">
-                                    <span className="et-studio-import-meta">Portrait</span>
-                                    <span>{pv.has_portrait ? 'PNG card art' : 'none'}</span>
-                                </div>
+                                {pv.lore_count ? (
+                                    <div className="et-studio-import-preview__row">
+                                        <span className="et-studio-import-meta">Lorebook</span>
+                                        <span>{pv.lore_count} entries</span>
+                                    </div>
+                                ) : null}
                                 {pv.collision ? (
                                     <label>
                                         <input
@@ -893,19 +863,6 @@ export default function CharacterImportModal({
                                 </li>
                             </ul>
                         </div>
-                        <StayBehind
-                            heading="Stayed behind"
-                            lines={
-                                chatReceipt.format === 'st_jsonl'
-                                    ? [
-                                        'Swipes, regex, and scripts in this file stayed behind. They do not run.',
-                                        'Inventory, health, and location stay as they are. The log does not set them.',
-                                    ]
-                                    : [
-                                        'Inventory, health, and location stay as they are. The log does not set them.',
-                                    ]
-                            }
-                        />
                         <PrimaryButton type="button" onClick={() => onClose?.()}>Done</PrimaryButton>
                     </div>
                 ) : tab === 'chat' ? (
@@ -941,19 +898,6 @@ export default function CharacterImportModal({
                                     <span className="et-studio-import-meta">Format</span>
                                     <span>{chatFormatLabel(chatPreview.format)}</span>
                                 </div>
-                                <StayBehind
-                                    heading="Stays behind"
-                                    lines={
-                                        chatPreview.format === 'st_jsonl'
-                                            ? [
-                                                'Swipes, regex, and scripts in this file stay behind. They do not run.',
-                                                'Inventory, health, and location stay as they are. The log does not set them.',
-                                            ]
-                                            : [
-                                                'Inventory, health, and location stay as they are. The log does not set them.',
-                                            ]
-                                    }
-                                />
                                 {chatPreview.needs_selection ? (
                                     <p className="et-studio-import-lbl">
                                         {chatPreview.archive_chat_count || chatRows.length} chats. Select up to {MAX_CHAT_IMPORT}.

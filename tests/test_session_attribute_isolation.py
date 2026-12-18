@@ -89,6 +89,58 @@ def test_scene_commit_does_not_drag_someone_who_already_has_a_place(tmp_path, mo
     assert jack["location"]["current"] == "Apartment"
 
 
+def test_seed_places_offcast_from_authored_location(tmp_path, monkeypatch):
+    """Off-cast roster members keep authored places so off-screen systems can see them."""
+    monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+
+    ctx = {
+        "memory_session_id": "session_offcast",
+        "turn_count": 0,
+        "scene": "Crossing Gate",
+        "memory_isolated": False,
+        "world": "test",
+        "characters": [{"name": "Jordan Reed"}, {"name": "Guild Officer Kesh"}],
+        "state_manager": type(
+            "SM",
+            (),
+            {
+                "world_name": "test",
+                "characters": {
+                    "jordan_reed": {"name": "Jordan Reed"},
+                    "guild_officer_kesh": {
+                        "name": "Guild Officer Kesh",
+                        "location": "Crossing Gate",
+                    },
+                    "mira_ashford": {
+                        "name": "Mira Ashford",
+                        "location": "Ember Market",
+                    },
+                    "ren_carver": {
+                        "name": "Ren Carver",
+                        "work_location": "Ember Market",
+                    },
+                },
+            },
+        )(),
+    }
+    sid = ensure_memory_event_id(ctx)
+    seed_session_roster_locations(ctx)
+
+    from engine.memory_store import get_entity_ids_by_names, resolve_entity_attributes_bulk
+
+    ids = get_entity_ids_by_names(
+        ["Jordan Reed", "Guild Officer Kesh", "Mira Ashford", "Ren Carver"],
+        world_id="test",
+    )
+    attrs = resolve_entity_attributes_bulk(list(ids.values()), session_event_id=sid, max_turn=0)
+    assert attrs[ids["Jordan Reed"]].get("location.current") == "Crossing Gate"
+    assert attrs[ids["Guild Officer Kesh"]].get("location.current") == "Crossing Gate"
+    assert attrs[ids["Mira Ashford"]].get("location.current") == "Ember Market"
+    assert attrs[ids["Ren Carver"]].get("location.current") == "Ember Market"
+
+
 def test_seed_creates_entities_for_new_roster_members(tmp_path, monkeypatch):
     """Starting cast without prior memory rows still get the session scene."""
     monkeypatch.setattr("engine.memory_store.DB_PATH", tmp_path / "engine.db")

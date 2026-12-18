@@ -99,6 +99,37 @@ def test_plain_prose_passes_quality_gate_without_structured_diag():
     assert reason == ""
 
 
+def test_planning_dump_is_rejected():
+    dump = (
+        "We need to produce the next scene beat. Jordan did not speak aloud this "
+        "turn; keep their voice silent. The scene is at Ember Market. Or the user "
+        "action is a question, but Jordan didn't speak aloud."
+    )
+    ok, reason = narration_turn_acceptance(
+        _ctx_normal(),
+        final_output=dump,
+        raw_response=dump + "\n<present>Roster Name</present>",
+    )
+    assert ok is False
+    assert reason == "instruction_leak"
+
+
+def test_placeholder_present_tag_is_rejected():
+    prose = (
+        "Ren finishes the riff and grins at the band. The room settles into a "
+        "warm hum of applause while Mira adjusts his bass strap and checks the "
+        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
+        "wide open outside the venue doors."
+    )
+    ok, reason = narration_turn_acceptance(
+        _ctx_normal(),
+        final_output=prose,
+        raw_response=prose + "\n<present>Roster Name</present>",
+    )
+    assert ok is False
+    assert reason == "instruction_leak"
+
+
 def test_safety_meta_leak_rejected():
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
@@ -107,6 +138,39 @@ def test_safety_meta_leak_rejected():
     )
     assert ok is False
     assert reason == "safety_meta_leak"
+
+
+def test_verbatim_card_sample_is_rejected():
+    prose = (
+        "Mira keeps one hand on the crate and watches the stall lane. "
+        "The noon crowd thins around the ember-salt trays while she waits. "
+        "Ash drifts over the awning and the Guild bell stays quiet."
+    )
+    ok, reason = narration_turn_acceptance(
+        {
+            "session_prefs": {"narration_verbosity": "normal"},
+            "user_character": "Jordan Reed",
+            "characters": [
+                {
+                    "name": "Mira Ashford",
+                    "example_dialogue": '{{char}}: "Guild rate\'s four. Take it or try the rim."',
+                }
+            ],
+        },
+        final_output=prose + " Guild rate's four. Take it or try the rim.",
+        raw_response=prose,
+        narration_segments=[
+            {"type": "narration", "text": prose},
+            {
+                "type": "dialogue",
+                "speaker": "Mira Ashford",
+                "text": "Guild rate's four. Take it or try the rim.",
+            },
+        ],
+        structured_diag={"mode": "structured"},
+    )
+    assert ok is False
+    assert reason == "copied_example_dialogue"
 
 
 def test_above_max_chars_clamped_not_rejected():

@@ -356,6 +356,16 @@ def test_structured_output_mode_by_provider():
     assert structured_output_mode("gemini", "gemini-3.5-flash", schema_requested=False) == "prompt_only"
 
 
+def test_groq_schema_failure_detects_generated_json_mismatch():
+    from engine.provider_json_schema import groq_error_is_schema_failure
+
+    assert groq_error_is_schema_failure(
+        "Generated JSON does not match the expected schema. Please adjust your prompt."
+    )
+    assert groq_error_is_schema_failure("invalid json_schema for response_format")
+    assert not groq_error_is_schema_failure("rate limit exceeded")
+
+
 def test_groq_schema_retry_sets_dropped_flag():
     from engine.provider_json_schema import (
         consume_schema_dropped,

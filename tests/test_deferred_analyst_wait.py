@@ -89,6 +89,86 @@ def test_deferred_worker_merges_before_idle(monkeypatch):
     mark_analyst_idle()
 
 
+def test_deferred_worker_preserves_turn_diagnostics(monkeypatch):
+    """Analyst overlay must not wipe turn-time keys like memory_retrieval."""
+    import api.play_runtime as pr
+
+    _patch_deferred_llm_stubs(monkeypatch)
+    saved = dict(GAME_SESSION)
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    live_ctx = {
+        "turn_count": 5,
+        "memory_session_id": "diag-keep",
+        "characters": [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}],
+        "scene": "Hall",
+        "combat_active": False,
+    }
+    prior_diag = {
+        "memory_retrieval": {"hit_count": 2, "bm25_hits": 2, "mode": "hybrid"},
+        "nce": {"activated": ["ash_veil"]},
+        "llm_stages": {"narrator": True, "intent": True},
+    }
+    GAME_SESSION["context"] = live_ctx
+    GAME_SESSION["session_id"] = "save-diag"
+    GAME_SESSION["turn_log"] = [{
+        "turn": 5,
+        "active_draft_index": 0,
+        "diagnostics": dict(prior_diag),
+        "drafts": [{
+            "panels": [],
+            "scene": "Hall",
+            "diagnostics": dict(prior_diag),
+        }],
+        "durable_save": True,
+    }]
+    GAME_SESSION["analyst_generation"] = 0
+    GAME_SESSION["latest_turn_runtime"] = {
+        "draft_contexts": [dict(live_ctx)],
+    }
+
+    monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
+    monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-diag")
+
+    def _pipeline(message, context, ask_fn, **kwargs):
+        return {
+            "extractions": [],
+            "ese_ledger": {"applied_ops": []},
+            "vitals_applied": {},
+        }
+
+    monkeypatch.setattr("engine.analyst.execute_analyst_pipeline", _pipeline)
+    monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
+    monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
+
+    threads = []
+    monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
+    snap = dict(live_ctx)
+    snap["characters"] = [{"name": "A", "character_id": "a", "state": {"stats": {"hp": 100}}}]
+    pr.launch_deferred_analyst(
+        deferred_payload={"message": "x", "memory_session_id": "diag-keep"},
+        context_snapshot=snap,
+        turn_no=5,
+    )
+    threads[0]()
+    assert wait_analyst_idle(timeout=0.05) is True
+
+    entry = GAME_SESSION["turn_log"][-1]
+    diag = entry.get("diagnostics") or {}
+    assert diag.get("memory_retrieval", {}).get("hit_count") == 2
+    assert diag.get("nce", {}).get("activated") == ["ash_veil"]
+    assert diag.get("llm_stages", {}).get("narrator") is True
+    assert isinstance(diag.get("analyst_pipeline"), dict)
+    assert diag.get("deferred_state_merged") is True
+    draft_diag = ((entry.get("drafts") or [{}])[0]).get("diagnostics") or {}
+    assert draft_diag.get("memory_retrieval", {}).get("hit_count") == 2
+    assert isinstance(draft_diag.get("analyst_pipeline"), dict)
+
+    GAME_SESSION.clear()
+    GAME_SESSION.update(saved)
+    mark_analyst_idle()
+
+
 def test_unsaved_turn_does_not_let_the_analyst_commit(monkeypatch):
     import api.play_runtime as pr
 

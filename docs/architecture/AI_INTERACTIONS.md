@@ -21,7 +21,9 @@ Each task has an independent fallback chain in `engine/model_config.py`. Routing
 overrides are stored in SQLite and exposed through settings. `engine/llm_router`
 skips unconfigured or rate-limited providers, then records the winning
 provider/model plus skipped/failed hops on `diagnostics.llm_routes` (also in
-Diagnostics → Routes). Embeddings use a separate runtime chain in
+Diagnostics → Routes). A connection or timeout failure retries that same hop
+once before the chain moves on. Rate-limit, billing, and auth failures hop
+immediately. Embeddings use a separate runtime chain in
 `engine/embedding.py` (`auto`: bundled Nomic ONNX when `models/nomic-embed-text-v1.5/` is present → Ollama if up → OpenAI → Gemini → Ollama last). The bundled model is 768-d `nomic-embed-text-v1.5-Q`. A missing file does not raise; the chain continues. Stored turns use the document prefix and lookups use the query prefix.
 
 Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
@@ -192,7 +194,9 @@ the narrator tag without a player-line cue and updates the HUD (displayed as
 under the parent. Signposts, **lane**, **path**, and "on the way" / "way back"
 fragments are waypoints, not sites. Everyday *sites* the catalog never listed
 (a named shop, a hospital) are registered on `context["session_locations"]` —
-session-scoped nodes, not `worlds/*/locations.json`. A curb, sidewalk, alley, or
+session-scoped nodes, not `worlds/*/locations.json`. Character DM is stricter:
+narrator `<scene_update>` may stay, nest a habitable room, or move to a place
+already on the sandbox catalog. It cannot mint a new site; `/location` still can. A curb, sidewalk, alley, or
 street is not one of those sites: the label keeps the authored place it names,
 or the current place when it names none. "The venue" is that current place, so
 "alley behind the venue" does not open a site. On a macro site change occupancy
@@ -221,8 +225,10 @@ not write the place from a leftover label.
 A bare kind (`cafe`, `road`) reuses the session's existing site of that kind on
 narrator `scene_update` (meal-site hints include cup/coffee so Second Cup counts as
 a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
-attaches world-roster characters only; unknown roles are dropped. No `<present>`
-tags leaves the company unchanged. Tags while the place stays are who remains:
+attaches world-roster characters only; unknown roles are dropped. Prompt
+placeholder names such as `Roster Name` are ignored. No `<present>`
+tags leaves the company unchanged. A present list that resolves to nobody
+also leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
 explicit `<present>` list is who came. A session companion already with the
 player stays on that list unless this line leaves them (`leave X`, `without X`,
@@ -474,7 +480,12 @@ The prompt includes:
   world Play (addressed, intent plan, recent speakers parsed from live tagged
   prose as well as JSON/screenplay history, or unheard first appearance; idle
   NPCs already in narrator history drop out). Dialogue-bank ensemble examples
-  are not injected.
+  are not injected. The block tells the narrator to write fresh lines. A spoken
+  line that copies a card sample verbatim fails the narration quality gate and
+  retries; the last attempt is kept if the model still copies. A planning dump
+  or a reply that repeats prompt instructions or placeholder tags
+  (`<present>Roster Name</present>`) also fails the gate and retries. After the
+  company commit, an emptied beat is not saved.
 - Compact turn brief: single-source cast, player-character boundary, pacing,
   and length hints without duplicating system laws or XML block preambles.
   Voice, presence, and format laws live on kernel / world orders /
@@ -846,13 +857,17 @@ as the narrator. Narrator calls send a completion cap from the Look prose tier
 (minimal 1536, brief 2048, normal 2560, rich 3072, vivid 4096, plus 256 tokens
 of ledger headroom). Combat and dramatic beats use at least the rich total.
 An explicit `token_economy.narration_max_tokens` still wins, including 0 for
-unlimited, and a positive routing assignment cap wins over the tier. The
-Analyst sends no completion cap unless its routing assignment is a positive
-number. Anthropic's API requires the field, so an unset Analyst cap is sent
-as 32000 there; other providers omit it. Ollama uses its unlimited completion
-setting. The grammar lives in the session-cached system `<output_contract>`
+unlimited, and a positive routing assignment cap wins over the tier. An
+uncapped Analyst hop is sent `ANALYST_COMPLETION_WHEN_UNCAPPED` (8192). If
+that extract is truncated or the reply is not parseable JSON, the extractor
+retries once with a JSON-only instruction and without the schema request. It
+does not double the budget. Valid JSON whose changes were all rejected is not
+retried as a parse failure. A JSON object wrapped in surrounding prose is still
+parsed.
+The grammar lives in the session-cached system `<output_contract>`
 and is not repeated in the turn frame. The peeled block is never written into
-history.
+history. Groq `json_schema` hops that return HTTP 400 for a schema or
+generated-JSON mismatch retry once in `json_object` mode on the same provider.
 Its remit is durable state (place, clock, relations, possession,
 knowledge, rare climactic milestones) plus residual vitals. Character mood
 is not stored. Turns stay verbatim in `events` (`type=turn`) and can be
@@ -1080,9 +1095,10 @@ Live `/api/turn` calls `commit_pending_turn_to_history` before the next
 `<history>` window. The episodic search row is written earlier, when the
 narration is accepted (`commit_episodic_for_pending_turn` after
 `set_pending_turn`). A regenerate replaces that row by turn number. The vector
-embed is queued at the same moment. A fallback narrator route still enters
-`<history>` and does not get an episodic row or an embedding; a later primary
-take of that turn is what gets indexed. Episodic search is what was said. The
+embed is queued at the same moment. A narrator reply that arrived through a
+fallback provider is still the kept beat: it enters `<history>` and gets an
+episodic row. Only an unusable narrator reply (provider error text) stays out
+of episodic search. Episodic search is what was said. The
 now-read is what is true: place, the time-of-day band, bags, and relationships win over a
 retrieved sentence that states a dating, friend, or enemy bond the ledger
 does not hold, or arrives at another place. Quote scrub can still drop a
@@ -1137,8 +1153,9 @@ temperature under Settings → Models → Off-screen beats. The call does not
 override that temperature.
 On that turn, each person who is not in the room steps along the place
 tree: they may stay, enter a room of their site, or go to the parent site.
-They do not jump to another root site. A pair who land on the same place,
-and not the player's place, may store one beat when a relation kind is
+They do not jump to another root site. A pair who land on the same site,
+including a parent room and a child room of that site, and not the
+player's site, may store one beat when a relation kind is
 present, when one of them is hurt or worn out, or when one of them has a
 live status (`status_effects` or `conditions`). Relation kinds are separate:
 hate, enemy, rival, fear, ex, spouse, lover, family, mentor, friend, ally,

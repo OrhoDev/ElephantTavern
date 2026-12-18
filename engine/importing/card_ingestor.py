@@ -6,6 +6,7 @@ Persistence goes through ``engine.studio.studio_character_import`` (Studio libra
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, List, Optional, Union
 
 from engine.authoring import (
@@ -69,15 +70,245 @@ def _provenance_from_envelope(envelope: Dict[str, Any], raw_card: Dict[str, Any]
     return "character_card_unknown"
 
 
+_BRACKET_RE = re.compile(r"\[([^\[\]]+)\]", re.S)
+_START_RE = re.compile(r"<\s*START\s*>", re.I)
+_WPP_RE = re.compile(r"(?im)^\s*([A-Za-z][A-Za-z0-9 _'\-]{0,40})\(\s*([^)\n]{1,800})\)\s*$")
+_QUOTE_RE = re.compile(r'"([^"]+)"|\'([^\']+)\'')
+
+_PERSONALITY = ("personality", "persona", "traits", "temperament", "mind")
+_BODY = ("body", "appearance", "looks", "features", "face", "hair", "eyes")
+_CLOTHES = ("clothes", "clothing", "outfit", "wear", "dress")
+_SPEECH = ("speech", "voice", "speaking", "dialogue")
+_SCENARIO = ("scenario", "setting", "situation", "premise")
+
+
 def empty_et_fields(char: Dict[str, Any]) -> List[str]:
-    """ElephantTavern-only fields left blank after a standards import."""
+    """Card fields that should have landed and are still blank.
+
+    Speech, combat, and goals are not on a character card. A blank there
+    is not a failed import.
+    """
     missing: List[str] = []
-    for key in ("speech_style", "combat_behavior", "appearance", "personality"):
+    for key in ("appearance", "personality"):
         if not str(char.get(key) or "").strip():
             missing.append(key)
-    if not char.get("goals"):
-        missing.append("goals")
     return missing
+
+
+def _label_key(label: str) -> str:
+    key = re.sub(r"^[^a-z]+", "", str(label or "").strip().lower())
+    key = re.sub(r"^.*'s\s+", "", key)
+    return key.strip(" .:-")
+
+
+def _bucket(label: str) -> str:
+    key = _label_key(label)
+    if not key:
+        return ""
+    if key == "genre" or key.startswith("genre"):
+        return "genre"
+    if key == "tags" or key == "tag" or key.startswith("tag"):
+        return "tags"
+    if "personality" in key or key in _PERSONALITY:
+        return "personality"
+    if any(word in key for word in _CLOTHES):
+        return "clothes"
+    if any(word in key for word in _BODY):
+        return "appearance"
+    if any(word in key for word in _SPEECH):
+        return "speech"
+    if key in _SCENARIO or any(word in key for word in _SCENARIO):
+        return "scenario"
+    return ""
+
+
+def _items(raw: str) -> List[str]:
+    text = str(raw or "").strip()
+    quoted = [a or b for a, b in _QUOTE_RE.findall(text)]
+    parts = quoted if quoted else re.split(r"\s*[+,;|]\s*", text)
+    out: List[str] = []
+    for part in parts:
+        piece = re.sub(r"\s+", " ", part.strip().strip("\"'")).strip()
+        if piece and piece.lower() not in {"and", "or", "+"}:
+            out.append(piece)
+    return out
+
+
+def _sentence(items: List[str]) -> str:
+    cleaned: List[str] = []
+    seen = set()
+    for item in items:
+        piece = item.strip().rstrip(".")
+        if not piece:
+            continue
+        key = piece.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(piece)
+    if not cleaned:
+        return ""
+    first = cleaned[0]
+    if first[0].islower():
+        cleaned[0] = first[0].upper() + first[1:]
+    return ", ".join(cleaned) + "."
+
+
+def _unique_tags(tags: List[str]) -> List[str]:
+    out: List[str] = []
+    seen = set()
+    for tag in tags:
+        piece = str(tag or "").strip()
+        if not piece:
+            continue
+        key = piece.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(piece)
+    return out[:50]
+
+
+def _parse_trailer(inner: str) -> Dict[str, Any]:
+    genre: List[str] = []
+    tags: List[str] = []
+    scenario = ""
+    for bit in (part.strip() for part in inner.split(";")):
+        match = re.match(r"(?i)^(genre|tags?|scenario)\s*:\s*(.+)$", bit)
+        if not match:
+            continue
+        kind = match.group(1).lower()
+        value = match.group(2).strip()
+        if kind == "genre":
+            genre.extend(_items(value))
+        elif kind.startswith("tag"):
+            tags.extend(_items(value))
+        else:
+            scenario = value
+    return {"genre": genre, "tags": tags, "scenario": scenario}
+
+
+def unpack_card_description(description: str) -> Dict[str, Any]:
+    """Pull personality, looks, sample talk, and the opening situation out of a description.
+
+    SillyTavern cards often leave the dedicated fields empty and pack a
+    Pygmalion / W++ sheet, a ``<START>`` sample, and a Genre/Tags/Scenario
+    trailer into ``description``.
+    """
+    text = str(description or "").replace("\r\n", "\n").strip()
+    empty: Dict[str, Any] = {
+        "structured": False,
+        "personality": "",
+        "appearance": "",
+        "speech": "",
+        "scenario": "",
+        "background": "",
+        "example": "",
+        "tags": [],
+    }
+    if not text:
+        return empty
+
+    chunks = _START_RE.split(text)
+    head = chunks[0]
+    examples = [chunk.strip() for chunk in chunks[1:] if chunk.strip()]
+    buckets: Dict[str, List[str]] = {
+        "personality": [],
+        "appearance": [],
+        "clothes": [],
+        "speech": [],
+    }
+    tags: List[str] = []
+    scenario_bits: List[str] = []
+    consumed = False
+
+    def take_bracket(inner: str) -> bool:
+        nonlocal consumed
+        body = inner.strip()
+        if re.search(r"(?i)\bscenario\s*:", body) and (
+            ";" in body or re.search(r"(?i)\b(genre|tags?)\s*:", body)
+        ):
+            trailer = _parse_trailer(body)
+            tags.extend(trailer["genre"])
+            tags.extend(trailer["tags"])
+            if trailer["scenario"]:
+                scenario_bits.append(trailer["scenario"])
+            consumed = True
+            return True
+        match = re.match(r"([^:=]{1,80}?)\s*[=:]\s*(.+)", body, re.S)
+        if not match:
+            return False
+        kind = _bucket(match.group(1))
+        if not kind:
+            return False
+        value = match.group(2).strip()
+        items = _items(value)
+        if kind == "genre":
+            tags.extend(items)
+        elif kind == "tags":
+            tags.extend(items)
+        elif kind == "scenario":
+            scenario_bits.append(value.strip("\"'"))
+        else:
+            buckets[kind].extend(items)
+        consumed = True
+        return True
+
+    def strip_brackets(src: str) -> str:
+        return _BRACKET_RE.sub(
+            lambda match: " " if take_bracket(match.group(1)) else match.group(0),
+            src,
+        )
+
+    head = strip_brackets(head)
+    if examples:
+        examples[-1] = strip_brackets(examples[-1]).strip()
+        examples = [piece for piece in examples if piece]
+
+    kept: List[str] = []
+    for line in head.split("\n"):
+        match = _WPP_RE.match(line.strip())
+        kind = _bucket(match.group(1)) if match else ""
+        wrapper = _label_key(match.group(1)) in {"character", "char"} if match else False
+        if match and (kind or wrapper):
+            consumed = True
+            value = match.group(2).strip()
+            items = _items(value.replace("+", ","))
+            if kind == "genre":
+                tags.extend(items)
+            elif kind == "tags":
+                tags.extend(items)
+            elif kind == "scenario":
+                scenario_bits.append(value.strip("\"'"))
+            elif kind:
+                buckets[kind].extend(items)
+            continue
+        kept.append(line)
+
+    if examples:
+        consumed = True
+    if not consumed:
+        return empty
+
+    leftover = re.sub(r"[{}\[\]()]", " ", "\n".join(kept))
+    leftover = re.sub(r"\s+", " ", leftover).strip(" .,")
+    if len(leftover) < 12:
+        leftover = ""
+
+    scenario = " ".join(bit.strip() for bit in scenario_bits if bit.strip())
+    if scenario and scenario[-1] not in ".!?":
+        scenario += "."
+    appearance = _sentence(buckets["appearance"] + buckets["clothes"])
+    return {
+        "structured": True,
+        "personality": _sentence(buckets["personality"]),
+        "appearance": appearance,
+        "speech": _sentence(buckets["speech"]),
+        "scenario": scenario,
+        "background": leftover or scenario,
+        "example": "\n\n".join(examples).strip(),
+        "tags": _unique_tags(tags),
+    }
 
 
 def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> Dict[str, Any]:
@@ -87,32 +318,50 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
 
     name = (norm.get("name") or "").strip()
     description = norm.get("description") or ""
-    appearance, background_extra = merge_description_to_appearance_background(description)
     personality = (norm.get("personality") or "").strip()
     scenario = (norm.get("scenario") or "").strip()
     first_mes = norm.get("first_mes") or norm.get("first_message") or ""
-    mes_example = norm.get("mes_example") or ""
+    mes_example = str(norm.get("mes_example") or "").strip()
     system_prompt = (norm.get("system_prompt") or "").strip()
     phi = (norm.get("post_history_instructions") or "").strip()
     tags = norm.get("tags") if isinstance(norm.get("tags"), list) else []
     creator = (norm.get("creator") or "").strip()
     char_ver = (norm.get("character_version") or "").strip()
+    mined = unpack_card_description(description)
+    speech_style = ""
+    extra_tags: List[str] = []
+    if mined["structured"]:
+        appearance = mined["appearance"]
+        background = (mined["background"] or "").strip()
+        if not personality:
+            personality = mined["personality"]
+        # Leave scenario alone. A Genre/Tags/Scenario trailer is the
+        # situation (kept on background). The scenario string is shown
+        # as an opening line, and this card already has first_mes.
+        if not mes_example:
+            mes_example = mined["example"]
+        speech_style = mined["speech"]
+        extra_tags = list(mined["tags"])
+    else:
+        appearance, background_extra = merge_description_to_appearance_background(description)
+        background = (background_extra or description or "").strip()
 
     imported_from = _provenance_from_envelope(envelope, raw_card)
 
     char: Dict[str, Any] = {
         "name": name,
         "appearance": appearance,
-        "background": (background_extra or description or "").strip(),
+        "background": background,
         "personality": personality,
-        "speech_style": "",
+        "speech_style": speech_style,
         "combat_behavior": "",
         "scenario": scenario,
         "first_message": normalize_opening_message(str(first_mes).strip()),
-        "example_dialogue": str(mes_example).strip(),
+        "example_dialogue": mes_example,
+        "mes_example": mes_example,
         "system_prompt": system_prompt,
         "post_history_instructions": phi,
-        "tags": [str(t) for t in tags][:50],
+        "tags": _unique_tags([str(t) for t in tags] + extra_tags),
         "creator": creator,
         "character_version": char_ver,
         "goals": [],
@@ -140,15 +389,6 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
             starting_scenarios.append({"title": f"Greeting {i + 1}", "scenario": text})
     if starting_scenarios:
         char["starting_scenarios"] = starting_scenarios
-        warnings.append(
-            f"Mapped {len(starting_scenarios)} alternate greeting(s) to starting scenarios"
-        )
-
-    missing = empty_et_fields(char)
-    if missing:
-        warnings.append(
-            "Left ElephantTavern-only fields empty: " + ", ".join(missing)
-        )
 
     if char_ver:
         char["card_version"] = char_ver

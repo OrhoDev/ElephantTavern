@@ -189,6 +189,17 @@ def test_ask_error_json_with_nb_hyphen_is_not_system_error(monkeypatch):
     assert not content.startswith("System Error:")
 
 
+def test_daily_quota_cooldown_honors_try_again_window():
+    from engine.llm_router.cooldowns import cooldown_seconds_from_error
+
+    seconds = cooldown_seconds_from_error(
+        "Rate limit reached for model `openai/gpt-oss-20b` on requests per day (RPD): "
+        "Limit 100, Used 100, Requested 1. Please try again in 14m24s."
+    )
+    assert seconds >= 14 * 60
+    assert seconds < 15 * 60
+
+
 def test_ask_unexpected_exception_is_api_error_not_system_error(monkeypatch):
     from engine import engine_groq
 

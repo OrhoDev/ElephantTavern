@@ -1442,7 +1442,7 @@ function PlayChatChrome({
     return (
         <div className="play-workspace">
             <div className={`play-rail-dock${narrowPlay ? ' play-rail-dock--phone-hidden' : ''}`}>
-            <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing">
+            <aside className="play-rail play-rail--left glass specular-edge" aria-label="Story wing" data-et-tour="play-around-trigger">
                 <div className="play-rail-icons" data-et-tour="play-rail-left">
                 <RailIcon label="Cast in scene" shortLabel="Cast" active={leftWingOpen && leftWingTab === 'social'} highlight={!!playRailHints?.cast} onClick={() => selectLeft('social')}>
                     <UsersThree size={RAIL_ICON} aria-hidden />
@@ -1472,7 +1472,7 @@ function PlayChatChrome({
                 </div>
             </aside>
 
-            <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing">
+            <aside className="play-rail play-rail--right right-rail glass specular-edge" aria-label="Engine wing" data-et-tour="play-around-trigger">
                 <div className="play-rail-icons" data-et-tour="play-rail-right">
                 <RailIcon label="Character, time & inventory" shortLabel="You" active={rightWingOpen && rightWingTab === 'vitals'} onClick={() => selectRight('vitals')}>
                     <Info size={RAIL_ICON} aria-hidden />

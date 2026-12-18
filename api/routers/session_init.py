@@ -36,6 +36,7 @@ from engine.runtime_roster import (
     finalize_character_dm_roster,
     inject_runtime_npc_character,
     resolve_runtime_character_token,
+    tag_init_scene_locals,
     tag_session_roster,
     upsert_active_char,
 )
@@ -287,6 +288,11 @@ def run_init_game(req: InitRequest):
                 target_char_id=target_char_id,
             )
         init_scene = sanitize_session_scene(req.scene, state)
+        active_chars = tag_init_scene_locals(
+            active_chars,
+            scene=init_scene,
+            state_manager=state,
+        )
         scenario_oil = str(req.starting_scenario or "").strip()
         if req.starting_opening is None:
             # Legacy Deploy: one field was both player opening and narrator oil.

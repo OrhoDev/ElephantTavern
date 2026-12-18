@@ -243,7 +243,7 @@ export const STUDIO_GUIDE_STEPS = [
     {
         id: 'studio-editing-context',
         title: 'Shared card or world-only',
-        body: 'Global Template changes the shared version of a character. Choosing a world name saves a version that only applies in that world. If you opened someone from a world, this choice may already be locked.',
+        body: 'Global Template is the shared card: name, personality, looks, voice, and openings. A world name keeps gear, vitals, where they are, and world fields in that world only. The sheet still updates the shared card. If you opened someone from a world, this choice may already be locked.',
         target: 'studio-editing-context',
         view: 'STUDIO',
         studioFocus: 'character',

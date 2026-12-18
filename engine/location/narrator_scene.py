@@ -92,6 +92,20 @@ def scene_label_from_raw_response(raw: str) -> str:
     return ""
 
 
+_PLACEHOLDER_PRESENT_NAMES = frozenset({
+    "roster name",
+    "exact roster name",
+    "exact site name",
+})
+
+
+def _usable_present_name(name: str) -> bool:
+    text = " ".join(str(name or "").split())
+    if not text or text.lower() == "none":
+        return False
+    return text.lower() not in _PLACEHOLDER_PRESENT_NAMES
+
+
 def present_names_from_narration_document(doc: Optional[dict]) -> List[str]:
     if not isinstance(doc, dict):
         return []
@@ -101,14 +115,14 @@ def present_names_from_narration_document(doc: Optional[dict]) -> List[str]:
         parts = [piece.strip() for piece in raw.split(",")]
     elif isinstance(raw, list):
         parts = [str(piece or "").strip() for piece in raw]
-    return [name for name in parts if name and name.lower() != "none"]
+    return [name for name in parts if _usable_present_name(name)]
 
 
 def present_names_from_raw_response(raw: str) -> List[str]:
     names: List[str] = []
     for match in _PRESENT_TAG_RE.finditer(str(raw or "")):
         name = " ".join(match.group(1).split())
-        if name and name.lower() != "none":
+        if _usable_present_name(name):
             names.append(name)
     return names
 
@@ -137,6 +151,32 @@ def _refuse_narrator_place(label: str, context: dict) -> str:
             return "interior"
     if not _label_is_acceptable_destination(label, context):
         return "unacceptable_place"
+
+    from engine.dm_sandbox import is_character_dm_session
+
+    if is_character_dm_session(context):
+        # Talk may stay, nest a room, or move to a place already on the sandbox
+        # catalog. Narrator tags cannot mint a new site — that is slash /location.
+        from engine.location.session import _is_habitable_room, _is_interior_room
+        from engine.location.tree import (
+            location_index_from_context,
+            loose_location_key,
+            resolve_location_node,
+            same_site,
+        )
+
+        current = str(context.get("scene") or "").strip()
+        index = location_index_from_context(context)
+        if current and (
+            loose_location_key(label) == loose_location_key(current)
+            or same_site(current, label, index)
+        ):
+            return ""
+        if index and resolve_location_node(label, index):
+            return ""
+        if _is_interior_room(label) and _is_habitable_room(label):
+            return ""
+        return "character_dm_uncatalogued"
 
     # The narrator tag is the place. Waypoints, fixtures, and unacceptable
     # labels are refused above. A habitable room does not need a player-line cue.
@@ -174,16 +214,6 @@ def apply_narrator_scene_update(
         if isinstance(diagnostics, dict):
             diagnostics["narrator_scene_update"] = info
         return info
-
-    from engine.dm_sandbox import is_character_dm_session
-
-    if is_character_dm_session(context):
-        try:
-            from engine.dm_sandbox import maybe_mint_sandbox_location
-
-            maybe_mint_sandbox_location(context, new_scene)
-        except Exception:
-            pass
 
     from engine.location import build_location_index, resolve_location_node
     from engine.location.travel import (

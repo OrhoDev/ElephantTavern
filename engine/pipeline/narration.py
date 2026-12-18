@@ -20,6 +20,8 @@ _AUX_NARRATOR_TAG_NAMES = (
     "social_take",
     "social_stage",
     "ledger",
+    "output",
+    "output_contract",
 )
 
 
@@ -38,6 +40,14 @@ def _strip_auxiliary_narrator_tags(text: str) -> str:
         "",
         out,
         flags=re.DOTALL | re.IGNORECASE,
+    )
+    # A model sometimes closes a prompt wrapper it never opened.
+    orphan_closes = "|".join(re.escape(tag) for tag in _AUX_NARRATOR_TAG_NAMES)
+    out = re.sub(
+        rf"</\s*(?:{orphan_closes})\s*>",
+        "",
+        out,
+        flags=re.IGNORECASE,
     )
     return out.strip()
 

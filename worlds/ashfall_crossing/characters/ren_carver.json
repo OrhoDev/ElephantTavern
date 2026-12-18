@@ -1,3 +1,7 @@
 {
-  "_link": "ren_carver"
+  "_link": "ren_carver",
+  "_patch": {
+    "location": "Ember Market",
+    "work_location": "Ember Market"
+  }
 }

@@ -169,21 +169,51 @@ def narration_cadence_block(text: str) -> str:
     )
 
 
+def _voice_line_speaker(line: str) -> str:
+    """Speaker token from ``[Name] …`` or ``Name: …`` cadence/screenplay lines."""
+    stripped = str(line or "").strip()
+    if not stripped:
+        return ""
+    if stripped.startswith("[") and "]" in stripped:
+        return stripped[1 : stripped.index("]")].strip()
+    match = _SCREENPLAY_LINE_RE.match(stripped)
+    if match:
+        return match.group("who").strip()
+    return ""
+
+
+def _speaker_is_player(who: str, user_key: str) -> bool:
+    token = str(who or "").strip().lower()
+    if not token or not user_key:
+        return False
+    return token == user_key or user_key in token or token in user_key
+
+
 def voice_sample_without_player_lines(text: str, user: str) -> str:
-    """Drop [PlayerName] lines from NPC voice samples so the narrator is not scripted as the PC."""
+    """Drop player lines and the scripted reply that follows them.
+
+    Card examples are untrusted few-shot. Leaving the answer to
+    ``{{user}}: Describe your traits?`` makes the narrator replay that
+    interview instead of the live beat.
+    """
     user_key = str(user or "").strip().lower()
     if not user_key:
         return str(text or "")
     kept: list[str] = []
+    skip_reply = False
     for line in str(text or "").splitlines():
         stripped = line.strip()
         if not stripped:
-            kept.append("")
+            if not skip_reply:
+                kept.append("")
             continue
-        if stripped.startswith("[") and "]" in stripped:
-            who = stripped[1 : stripped.index("]")].strip().lower()
-            if who == user_key or user_key in who or who in user_key:
-                continue
+        who = _voice_line_speaker(stripped)
+        if _speaker_is_player(who, user_key):
+            skip_reply = True
+            continue
+        if skip_reply:
+            skip_reply = False
+            continue
         kept.append(line)
     return "\n".join(kept).strip()
 
@@ -540,9 +570,68 @@ def build_npc_voice_reference_block(
         return ""
     header = (
         "<voice_reference>\n"
-        "Voice reference for rhythm and vocabulary; write fresh lines for this beat.\n\n"
+        "Voice reference for rhythm and vocabulary; write fresh lines for this beat. "
+        "Do not speak these sample lines.\n\n"
     )
     return header + "\n\n".join(sections) + "\n</voice_reference>\n\n"
+
+
+_EXAMPLE_DASHES = str.maketrans({
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+})
+
+
+def normalize_spoken_example(text: str) -> str:
+    """Casefold a spoken line so card samples and live dialogue can be compared."""
+    body = str(text or "").translate(_EXAMPLE_DASHES).strip()
+    if len(body) >= 2 and body[0] in "\"“«'" and body[-1] in "\"”»'":
+        body = body[1:-1].strip()
+    return " ".join(body.casefold().split())
+
+
+def spoken_example_bodies(
+    character: Dict[str, Any],
+    *,
+    user: str = "",
+    world: str = "",
+    min_chars: int = 18,
+) -> List[str]:
+    """Spoken card-sample bodies long enough to treat a verbatim reuse as a copy."""
+    if not isinstance(character, dict):
+        return []
+    raw = character_example_dialogue_for_prompt(
+        character,
+        user=user,
+        world=world,
+        cadence=True,
+    )
+    raw = voice_sample_without_player_lines(raw, user)
+    bodies: List[str] = []
+    seen = set()
+    for line in str(raw or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        body = stripped
+        if stripped.startswith("[") and "]" in stripped:
+            body = stripped[stripped.index("]") + 1 :].strip()
+        else:
+            match = _SCREENPLAY_LINE_RE.match(stripped)
+            if match:
+                body = match.group("body").strip()
+        norm = normalize_spoken_example(body)
+        if len(norm) < max(1, int(min_chars or 18)):
+            continue
+        if norm in seen:
+            continue
+        seen.add(norm)
+        bodies.append(norm)
+    return bodies
 
 
 def parse_lines(text: str) -> List[str]:

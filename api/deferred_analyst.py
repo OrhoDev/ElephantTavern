@@ -365,7 +365,7 @@ def launch_deferred_analyst(
                 _classifier_ask_fn = make_classifier_ask_fns(routing_cfg, usage=analyst_usage)
 
                 _ANALYST_WORKER_TIMEOUT_S = float(
-                    os.environ.get("ANALYST_WORKER_TIMEOUT_S", "120")
+                    os.environ.get("ANALYST_WORKER_TIMEOUT_S", "180")
                 )
 
                 def _run_extract():
@@ -604,7 +604,19 @@ def launch_deferred_analyst(
                         if turn_log:
                             latest = turn_log[-1]
                             if int(latest.get("turn") or 0) == int(turn_no):
-                                latest["diagnostics"] = latest_diag
+                                # Overlay only. Replacing the whole dict drops
+                                # turn-time keys (memory_retrieval, nce, …).
+                                prior = (
+                                    latest.get("diagnostics")
+                                    if isinstance(latest.get("diagnostics"), dict)
+                                    else {}
+                                )
+                                merged = dict(prior)
+                                merged.update(latest_diag)
+                                latest["diagnostics"] = merged
+                                # Keep console / slot readers on the same merged view.
+                                console_diag = merged
+                                latest_diag = merged
             finally:
                 release_session_mutation()
 

@@ -68,7 +68,10 @@ def test_map_card_leaves_et_fields_empty_and_maps_alternates():
     assert char["goals"] == []
     assert "Natural speech" not in json.dumps(char)
     assert char["starting_scenarios"][0]["scenario"] == "Later that night…"
-    assert "alternate greeting" in " ".join(warnings).lower()
+    assert "alternate greeting" not in " ".join(warnings).lower()
+    assert "silver hair" in char["appearance"].lower()
+    assert "docks" in char["background"].lower()
+    assert char["personality"] == "Dry"
     assert "Alternate greetings:" not in char.get("background", "")
 
 
@@ -183,7 +186,8 @@ def test_import_v1_json_leaves_et_gaps(isolated_import):
     char = out["character"]
     assert char["speech_style"] == ""
     assert char["goals"] == []
-    assert out["review_required"] is True
+    assert out["review_required"] is False
+    assert "Left ElephantTavern" not in " ".join(out["warnings"])
     lib = isolated_import.parent / "library" / "characters" / "v1bot.json"
     assert lib.is_file()
 
@@ -350,6 +354,86 @@ def test_non_destructive_empty_merge_helper():
     from engine.card_ingestor import empty_et_fields
 
     missing = empty_et_fields({"speech_style": "", "appearance": "coat", "personality": "", "goals": []})
-    assert "speech_style" in missing
+    assert "speech_style" not in missing
     assert "appearance" not in missing
-    assert "goals" in missing
+    assert "goals" not in missing
+    assert "personality" in missing
+
+
+def test_bracket_description_fills_sheet_fields():
+    description = """
+[Seraphina's Personality= "caring", "protective", "compassionate"]
+[Seraphina's body= "pink hair", "amber eyes", "black sundress"]
+[Seraphina's speech= "soft", "unhurried"]
+<START>
+{{user}}: Describe your body.
+{{char}}: Long pink hair, amber eyes, a black sundress.
+[Genre: fantasy; Tags: adventure, Magic; Scenario: You were attacked by beasts in the forest and I found you]
+""".strip()
+    warnings = []
+    char = map_card_to_engine_character(
+        parse_card_source({
+            "name": "Seraphina",
+            "description": description,
+            "personality": "",
+            "scenario": "",
+            "first_mes": "You wake in a glade.",
+            "mes_example": "",
+            "tags": ["elf"],
+        }),
+        warnings,
+    )
+    assert "caring" in char["personality"].lower()
+    assert "protective" in char["personality"].lower()
+    assert "pink hair" in char["appearance"].lower()
+    assert "amber eyes" in char["appearance"].lower()
+    assert "black sundress" in char["appearance"].lower()
+    assert "[seraphina's personality" not in char["appearance"].lower()
+    assert "[seraphina's personality" not in char["background"].lower()
+    assert char["scenario"] == ""
+    assert "beasts" in char["background"].lower()
+    assert "{{char}}" in char["example_dialogue"]
+    assert "Long pink hair" in char["example_dialogue"]
+    assert "Genre:" not in char["example_dialogue"]
+    assert char["speech_style"].lower().startswith("soft")
+    assert "fantasy" in [t.casefold() for t in char["tags"]]
+    assert "adventure" in [t.casefold() for t in char["tags"]]
+    assert "magic" in [t.casefold() for t in char["tags"]]
+    assert "elf" in [t.casefold() for t in char["tags"]]
+    assert char["first_message"]
+    assert not warnings
+
+
+def test_dedicated_card_fields_win_over_description_sheet():
+    warnings = []
+    char = map_card_to_engine_character(
+        parse_card_source({
+            "name": "Seraphina",
+            "description": '[Seraphina\'s Personality= "caring"]\n<START>\n{{char}}: From the sheet.',
+            "personality": "Already written.",
+            "scenario": "Already a scene.",
+            "mes_example": "{{char}}: Keep this.",
+        }),
+        warnings,
+    )
+    assert char["personality"] == "Already written."
+    assert char["scenario"] == "Already a scene."
+    assert char["example_dialogue"] == "{{char}}: Keep this."
+
+
+def test_wpp_description_fills_sheet_fields():
+    warnings = []
+    char = map_card_to_engine_character(
+        parse_card_source({
+            "name": "Nyx",
+            "description": 'character("Nyx")\npersonality("dry" + "sharp")\nbody("silver hair" + "black coat")',
+            "personality": "",
+            "scenario": "",
+            "mes_example": "",
+        }),
+        warnings,
+    )
+    assert "dry" in char["personality"].lower()
+    assert "sharp" in char["personality"].lower()
+    assert "silver hair" in char["appearance"].lower()
+    assert "character(" not in char["background"].lower()

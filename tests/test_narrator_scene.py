@@ -555,6 +555,28 @@ def test_uncued_macro_jump_commits_when_acceptable():
     assert ctx["scene"] == "Ember Market"
 
 
+def test_character_dm_narrator_cannot_mint_a_new_site():
+    class _LocSM(_SM):
+        def __init__(self):
+            super().__init__()
+            self.locations = []
+
+    ctx = {
+        "scene": "A quiet corner of a tea house",
+        "chat_mode": "character_dm",
+        "sandbox_world_id": "dm_testdm01",
+        "state_manager": _LocSM(),
+        "characters": [{"name": "Jordan", "state": {}}],
+        "user_character": "Jordan",
+        "session_locations": {},
+    }
+    diag = {}
+    out = apply_narrator_scene_update(ctx, label="Cafe Ember", diagnostics=diag)
+    assert out and out.get("skipped") is True
+    assert out.get("reason") == "character_dm_uncatalogued"
+    assert ctx["scene"] == "A quiet corner of a tea house"
+
+
 def test_compound_catalog_label_canonicalizes_when_cued():
     class _LocSM(_SM):
         def __init__(self):
@@ -717,6 +739,51 @@ def test_player_leave_language_without_present_keeps_the_company():
     assert "Jordan Reed" in names
     assert "Guild Officer Kesh" in names
     assert "Guild Officer Kesh" not in (diag.get("narrator_present", {}).get("left") or [])
+
+
+def test_placeholder_present_tags_do_not_empty_the_cast():
+    """Prompt placeholder names are not a party-split list."""
+    from engine.location.narrator_scene import resolve_and_apply_narrator_scene
+
+    class _CastSM:
+        characters = {
+            "mira_ashford": {"character_id": "mira_ashford", "name": "Mira Ashford"},
+            "ren_carver": {"character_id": "ren_carver", "name": "Ren Carver"},
+        }
+
+        def get_character(self, ref):
+            key = str(ref or "").strip().lower()
+            for cid, data in self.characters.items():
+                if key in (cid.lower(), str(data.get("name") or "").lower()):
+                    return data
+            return None
+
+    ctx = {
+        "scene": "Ember Market",
+        "_turn_user_input": "I ask Mira if Kesh ever comes down from the gate.",
+        "state_manager": _CastSM(),
+        "characters": [
+            {"name": "Jordan Reed", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}},
+            {"name": "Ren Carver", "character_id": "ren_carver", "state": {}},
+        ],
+        "user_character": "Jordan Reed",
+    }
+    diag = {}
+    resolve_and_apply_narrator_scene(
+        ctx,
+        raw_response=(
+            "We need to produce the next scene beat.\n"
+            "<present>Roster Name</present>\n"
+            "<present>Roster Name</present>\n"
+        ),
+        diagnostics=diag,
+    )
+    names = [c["name"] for c in ctx["characters"]]
+    assert "Mira Ashford" in names
+    assert "Ren Carver" in names
+    assert "Jordan Reed" in names
+    assert not (diag.get("narrator_present", {}).get("left") or [])
 
 
 def test_same_site_present_of_one_person_drops_the_others():

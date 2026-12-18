@@ -880,6 +880,29 @@ def test_a_roll_can_meet_in_a_child_room_and_not_across_sites():
     assert not any(set(seed["people"]) == {"Mira", "Kesh"} for seed in apart_seeds)
 
 
+def test_parent_and_child_rooms_still_seed_the_same_site():
+    from engine.location.tree import build_location_index
+
+    index = build_location_index(_TREE)
+    seeds = find_event_seeds(
+        people=_people(),
+        relations=_hostile(),
+        places={
+            "Mira": "North Corner (Ember Market)",
+            "Kesh": "Ember Market",
+            "Sera": "Ember Market",
+            "Rowan": "Salt Pier",
+        },
+        scene_names=["Rowan"],
+        player_names=["Rowan"],
+        player_place="Salt Pier",
+        index=index,
+    )
+    assert seeds
+    assert set(seeds[0]["people"]) == {"Mira", "Kesh"}
+    assert seeds[0]["place"] == "Ember Market"
+
+
 def test_witnessed_section_is_the_narrator_block(monkeypatch):
     def _lines(_context, _scene):
         return ["Mira and Kesh fought at Ember Market."]

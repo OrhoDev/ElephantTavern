@@ -332,7 +332,9 @@ def import_sillytavern_card_bytes(
         _restore_lorebook(lore_path, lore_existed, lore_backup)
         wrote_lore = False
 
-    review_required = bool(notes) or bool(warnings) or bool(empty_fields)
+    review_required = bool(empty_fields) or any(
+        "skipped" in w.lower() or "failed" in w.lower() for w in warnings
+    )
     char["import_review_recommended"] = review_required
     char["import_warnings"] = list(warnings)
     char["import_empty_fields"] = empty_fields

@@ -73,9 +73,7 @@ export function mergeParsedIntoCharForm(parsed, prev = {}) {
         personality: p.personality != null ? String(p.personality) : (prev.personality || ''),
         speech_style: p.speech_style != null ? String(p.speech_style) : (prev.speech_style || ''),
         appearance: p.appearance != null ? String(p.appearance) : (prev.appearance || ''),
-        background: p.background != null
-            ? String(p.background)
-            : (p.appearance != null ? String(p.appearance) : (prev.background || '')),
+        background: p.background != null ? String(p.background) : (prev.background || ''),
         combat_behavior: p.combat_behavior != null
             ? String(p.combat_behavior)
             : (prev.combat_behavior || ''),
@@ -158,13 +156,13 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
         ...base,
         type: isPersona ? 'persona' : (c.type || base.type || 'character'),
         name: String(c.name || '').trim(),
-        appearance: appearance || undefined,
-        personality: personality || undefined,
-        speech_style: String(c.speech_style || '').trim() || undefined,
-        combat_behavior: String(c.combat_behavior || base.combat_behavior || '').trim() || undefined,
-        portrait: c.portrait || base.portrait,
+        appearance,
+        personality,
+        speech_style: String(c.speech_style || '').trim(),
+        combat_behavior: String(c.combat_behavior || '').trim(),
+        portrait: c.portrait != null ? String(c.portrait) : (base.portrait || ''),
         base_techniques: Array.isArray(c.base_techniques) ? c.base_techniques : [],
-        agendas: serializedAgendas.length ? serializedAgendas : undefined,
+        agendas: serializedAgendas,
         goals: derivedGoals,
         enemies: Array.isArray(c.enemies) ? c.enemies : [],
         inventory: Array.isArray(c.inventory) ? c.inventory : [],
@@ -172,8 +170,8 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
             const rows = Array.isArray(c.secrets) ? c.secrets : [];
             return rows
                 .map((row) => {
-                    const id = String(row?.id || '').trim();
                     const body = String(row?.body || '').trim();
+                    const id = String(row?.id || '').trim() || String(row?._clientId || '').trim();
                     if (!id || !body) return null;
                     const audiences = Array.isArray(row?.audiences)
                         ? row.audiences.map((part) => String(part || '').trim()).filter(Boolean)
@@ -191,43 +189,38 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
                 })
                 .filter(Boolean);
         })(),
-        first_message: String(c.first_message || '').trim() || undefined,
-        scenario: undefined,
-        starting_scenarios: (() => {
-            const rows = sanitizeStartingScenariosForSave(
-                normalizeStartingScenarios({
-                    starting_scenarios: c.starting_scenarios,
-                    scenario: c.scenario,
-                }),
-            );
-            return rows.length ? rows : undefined;
-        })(),
-        mes_example: c.mes_example || undefined,
-        example_dialogue: c.mes_example || undefined,
-        background: String(c.background || '').trim() || undefined,
+        first_message: String(c.first_message || '').trim(),
+        scenario: '',
+        starting_scenarios: sanitizeStartingScenariosForSave(
+            normalizeStartingScenarios({
+                starting_scenarios: c.starting_scenarios,
+                scenario: c.scenario,
+            }),
+        ),
+        mes_example: String(c.mes_example || '').trim(),
+        example_dialogue: String(c.mes_example || '').trim(),
+        background: String(c.background || '').trim(),
         world_fields:
-            c.world_fields && Object.keys(c.world_fields).length
+            c.world_fields && typeof c.world_fields === 'object'
                 ? c.world_fields
-                : base.world_fields,
+                : (base.world_fields || {}),
         relationship_triples: serializeRelationshipTriples(c.relationship_triples),
-        home_location: String(c.home_location || '').trim() || undefined,
-        work_location: String(c.work_location || '').trim() || undefined,
-        location: String(c.location || '').trim() || undefined,
+        home_location: String(c.home_location || '').trim(),
+        work_location: String(c.work_location || '').trim(),
+        location: String(c.location || '').trim(),
         encounter_chance:
             c.encounter_chance != null && c.encounter_chance !== '' && !Number.isNaN(Number(c.encounter_chance))
                 ? Math.min(1, Math.max(0, Number(c.encounter_chance)))
-                : undefined,
+                : '',
         encounter_priority:
             c.encounter_priority != null && c.encounter_priority !== '' && !Number.isNaN(Number(c.encounter_priority))
                 ? Number(c.encounter_priority)
-                : undefined,
+                : '',
         state: {
             ...baseState,
             ...charState,
             form: charState.form || baseState.form || 'base',
-            relationships: Object.keys(relMap).length
-                ? relMap
-                : (charState.relationships || baseState.relationships || {}),
+            relationships: relMap,
         },
         import_source: String(c.import_source || base.import_source || '').trim() || undefined,
         import_notes: String(c.import_notes || base.import_notes || '').trim() || undefined,
@@ -242,6 +235,7 @@ export function buildCharacterSaveBody(char, { isPersona = false } = {}) {
 
     if (!body.base_techniques) body.base_techniques = [];
     delete body._base;
+    delete body.psychology_and_rp;
 
     if (isPersona) {
         delete body.world_fields;

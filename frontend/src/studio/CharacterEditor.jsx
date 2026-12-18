@@ -821,6 +821,7 @@ export default function CharacterEditor({
         <div className={`et-studio-editor et-studio-editor--char${narrow ? ' et-studio-editor--mobile-pager' : ''}`}>
             <div
                 className="et-studio-editor__col et-studio-editor__col--seed"
+                data-et-tour="studio-char-panels"
                 hidden={narrow && mobileSection !== 'generate' && mobileSection !== 'story' && mobileSection !== 'vitals' && mobileSection !== 'combat'}
             >
                 {!isNew && charId ? (
@@ -1189,9 +1190,9 @@ export default function CharacterEditor({
                         Sections
                     </GhostButton>
                 ) : null}
-                <div className="et-studio-editor__head" data-et-tour="studio-char-toolbar">
+                <div className="et-studio-editor__head">
                     <h2 className="et-studio-h2">Character</h2>
-                    <div className="et-studio-editor__head-actions">
+                    <div className="et-studio-editor__head-actions" data-et-tour="studio-char-toolbar">
                         {/* JSON mode and .json file transfer are desktop work (see
                             components/JsonPasteImport.jsx). */}
                         {!narrow ? (
@@ -1257,30 +1258,32 @@ export default function CharacterEditor({
                     </div>
                 </div>
                 {isPersona ? <div className="et-studio-persona-tag">Persona</div> : null}
-                {(char.import_review_recommended || (char.import_warnings || []).length) ? (
+                {((char.import_warnings || []).length || (!isPersona && !String(char.appearance || '').trim() && !String(char.personality || '').trim())) ? (
                     <div className="et-studio-import-hint-banner" role="status">
-                        Imported from <span className="et-studio-import-hint-strong">{char.import_source || 'character card'}</span>.
-                        Review mapped fields before play.
-                        {(char.import_empty_fields || []).length ? (
-                            <span> Empty: {(char.import_empty_fields || []).join(', ')}.</span>
+                        {(char.import_warnings || []).length ? (
+                            <span>{(char.import_warnings || []).join(' ')}</span>
                         ) : null}
-                        <GhostButton
-                            type="button"
-                            className="et-studio-btn"
-                            disabled={architectBusy}
-                            onClick={() => void fillMissingWithAI()}
-                        >
-                            {architectBusy ? 'Filling…' : 'Fill missing fields with AI'}
-                        </GhostButton>
-                        <GhostButton
-                            type="button"
-                            className="et-studio-import-hint-dismiss et-btn--icon"
-                            onClick={() => setChar((c) => ({ ...c, import_review_recommended: false, import_warnings: [] }))}
-                            title="Dismiss"
-                            aria-label="Dismiss import notice"
-                        >
-                            <Icons.X className="et-studio-chip__icon" aria-hidden />
-                        </GhostButton>
+                        {!isPersona && !String(char.appearance || '').trim() && !String(char.personality || '').trim() ? (
+                            <GhostButton
+                                type="button"
+                                className="et-studio-btn"
+                                disabled={architectBusy}
+                                onClick={() => void fillMissingWithAI()}
+                            >
+                                {architectBusy ? 'Filling…' : 'Fill from this card'}
+                            </GhostButton>
+                        ) : null}
+                        {(char.import_warnings || []).length ? (
+                            <GhostButton
+                                type="button"
+                                className="et-studio-import-hint-dismiss et-btn--icon"
+                                onClick={() => setChar((c) => ({ ...c, import_review_recommended: false, import_warnings: [] }))}
+                                title="Dismiss"
+                                aria-label="Dismiss import notice"
+                            >
+                                <Icons.X className="et-studio-chip__icon" aria-hidden />
+                            </GhostButton>
+                        ) : null}
                     </div>
                 ) : null}
                 {charLintError ? <StudioBanner variant="err">{charLintError}</StudioBanner> : null}

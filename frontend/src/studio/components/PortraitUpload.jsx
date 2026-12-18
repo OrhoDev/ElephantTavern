@@ -46,7 +46,26 @@ export default function PortraitUpload({
                         <button
                             type="button"
                             className="et-studio-portrait__clear"
-                            onClick={() => onPortraitSaved?.('')}
+                            onClick={async (e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (!charId) return;
+                                const params = new URLSearchParams({ char_id: charId });
+                                if (worldId && worldId !== 'standalone') params.set('world_id', worldId);
+                                try {
+                                    const res = await fetch(
+                                        `${apiBase.replace(/\/$/, '')}/api/studio/portrait?${params}`,
+                                        { method: 'DELETE' },
+                                    );
+                                    if (!res.ok) {
+                                        notify(await res.text() || `Could not remove portrait (${res.status})`, 'error');
+                                        return;
+                                    }
+                                    onPortraitSaved?.('');
+                                } catch (err) {
+                                    notify(String(err?.message || err), 'error');
+                                }
+                            }}
                             title="Clear portrait"
                             aria-label="Clear portrait image"
                         >

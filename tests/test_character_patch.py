@@ -34,9 +34,13 @@ def isolated_patch_world(tmp_path, monkeypatch):
         {
             "name": "Jordan",
             "personality": "Cool.",
+            "appearance": "Old coat",
+            "scenario": "Old opening",
             "base_techniques": ["base-tech"],
             "inventory": [{"id": "boots", "qty": 1}],
             "world_fields": {},
+            "relationship_triples": [{"object": "Mira", "predicate": "wary"}],
+            "state": {"relationships": {"Mira": "wary"}},
         },
     )
     yield tmp_path
@@ -84,6 +88,87 @@ def test_save_studio_character_writes_patch_not_override(isolated_patch_world):
     loaded = library_manager.load_character("camp", "jack")
     assert loaded["world_fields"]["band_affiliation"] == "Free Company"
     assert "clinical-triage" in loaded["base_techniques"]
+
+
+def test_linked_save_can_remove_library_gear_for_this_world(isolated_patch_world):
+    library_manager.link_character_to_world("camp", "jack")
+    library_manager.save_studio_character(
+        "camp",
+        "jack",
+        {
+            "name": "Jordan",
+            "personality": "Cool.",
+            "base_techniques": [],
+            "inventory": [{"id": "boots", "qty": 2}],
+        },
+        is_override=False,
+    )
+
+    on_disk = json.loads((isolated_patch_world / "worlds" / "camp" / "characters" / "jack.json").read_text(encoding="utf-8"))
+    assert on_disk["_patch"]["base_techniques"] == []
+    assert on_disk["_patch"]["inventory"] == [{"id": "boots", "qty": 2}]
+    assert "base_techniques_append" not in on_disk["_patch"]
+
+    lib = cs.load_library_character("jack")
+    assert lib["base_techniques"] == ["base-tech"]
+    assert lib["inventory"] == [{"id": "boots", "qty": 1}]
+
+    loaded = library_manager.load_character("camp", "jack")
+    assert loaded["base_techniques"] == []
+    assert loaded["inventory"] == [{"id": "boots", "qty": 2}]
+
+
+def test_linked_save_writes_sheet_to_library_and_presence_to_patch(isolated_patch_world):
+    library_manager.link_character_to_world("camp", "jack")
+    library_manager.save_studio_character(
+        "camp",
+        "jack",
+        {
+            "name": "Jordan",
+            "personality": "Warmer.",
+            "appearance": "Silver coat.",
+            "background": "",
+            "home_location": "Glade",
+            "base_techniques": ["base-tech"],
+            "inventory": [{"id": "boots", "qty": 1}],
+        },
+        is_override=False,
+    )
+
+    lib = cs.load_library_character("jack")
+    assert lib["personality"] == "Warmer."
+    assert lib["appearance"] == "Silver coat."
+    assert "home_location" not in lib
+
+    on_disk = json.loads((isolated_patch_world / "worlds" / "camp" / "characters" / "jack.json").read_text(encoding="utf-8"))
+    assert on_disk["_link"] == "jack"
+    assert "personality" not in on_disk.get("_patch", {})
+    assert on_disk["_patch"]["home_location"] == "Glade"
+
+    loaded = library_manager.load_character("camp", "jack")
+    assert loaded["personality"] == "Warmer."
+    assert loaded["home_location"] == "Glade"
+
+
+def test_library_save_clears_blank_sheet_fields(isolated_patch_world):
+    library_manager.save_studio_character(
+        "standalone",
+        "jack",
+        {
+            "name": "Jordan",
+            "personality": "",
+            "appearance": "",
+            "scenario": "",
+            "relationship_triples": [],
+        },
+        is_override=False,
+    )
+    lib = cs.load_library_character("jack")
+    assert lib["personality"] == ""
+    assert lib.get("appearance", "") == ""
+    assert lib.get("scenario", "") == ""
+    assert lib.get("relationship_triples") == []
+    assert (lib.get("state") or {}).get("relationships") == {}
 
 
 def test_library_delete_needs_resolve_then_purge(isolated_patch_world):

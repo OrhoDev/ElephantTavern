@@ -285,7 +285,9 @@ def ask(
                 err_msg = str(err_json).lower()
             except Exception:
                 err_msg = ""
-            if "json_schema" in err_msg and groq_json_schema_retry_payload(payload):
+            from engine.provider_json_schema import groq_error_is_schema_failure
+
+            if groq_error_is_schema_failure(err_msg) and groq_json_schema_retry_payload(payload):
                 response = _do_ask_request(url, headers, payload)
 
         if response.status_code != 200:
@@ -407,14 +409,17 @@ async def ask_stream(
             return
 
         if response.status_code == 400 and schema:
-            from engine.provider_json_schema import groq_json_schema_retry_payload
+            from engine.provider_json_schema import (
+                groq_error_is_schema_failure,
+                groq_json_schema_retry_payload,
+            )
 
             try:
                 err_json = response.json()
                 err_msg = str(err_json).lower()
             except Exception:
                 err_msg = ""
-            if "json_schema" in err_msg and groq_json_schema_retry_payload(payload):
+            if groq_error_is_schema_failure(err_msg) and groq_json_schema_retry_payload(payload):
                 response = await asyncio.to_thread(_get_stream)
 
         if response.status_code != 200:

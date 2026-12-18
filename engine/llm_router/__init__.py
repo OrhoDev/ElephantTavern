@@ -259,6 +259,31 @@ def _is_failed_response(content: str | None) -> bool:
     return any(text.startswith(p) for p in _FAILURE_PREFIXES)
 
 
+_TRANSIENT_TRANSPORT_MARKERS = (
+    "connection error",
+    "connection reset",
+    "connection aborted",
+    "connection refused",
+    "connecterror",
+    "connect error",
+    "timed out",
+    "timeout",
+    "network failure",
+    "network is unreachable",
+    "remoteprotocolerror",
+    "server disconnected",
+)
+_TRANSIENT_TRANSPORT_RETRY_S = 0.4
+
+
+def _is_transient_transport_failure(text: Any) -> bool:
+    """True for a connection or timeout blip that is worth one same-hop retry."""
+    low = str(text or "").strip().lower()
+    if not low or is_rate_limit_error(low):
+        return False
+    return any(marker in low for marker in _TRANSIENT_TRANSPORT_MARKERS)
+
+
 def _clip_error_text(text: Any, limit: int = 400) -> str:
     out = " ".join(str(text or "").split())
     if len(out) > limit:
@@ -369,7 +394,9 @@ _PROVIDER_MODULES = {
 
 # Assignments store 0 for "no product cap". Groq and OpenAI-compatible hops
 # otherwise substitute 1024, which cuts an analyst object in half.
-ANALYST_COMPLETION_WHEN_UNCAPPED = 4096
+# One extraction object with several changes needs more than 4k; 4k was
+# truncating JSON mid-object under live models (finish_reason=length).
+ANALYST_COMPLETION_WHEN_UNCAPPED = 8192
 
 
 def _positive_max_tokens(value) -> int | None:
@@ -556,9 +583,26 @@ def ask_sync(
             # (e.g. caller already set enable_prefix_cache from token_economy).
             prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
             call_kw = _analyst_call_kwargs(task, assignment, {**kwargs, **prefix_kw})
-            content, p, c, status = _call_provider_sync(
-                assignment, hop_prompt, system, **call_kw
-            )
+            transport_attempt = 0
+            while True:
+                transport_attempt += 1
+                content, p, c, status = _call_provider_sync(
+                    assignment, hop_prompt, system, **call_kw
+                )
+                if (
+                    transport_attempt < 2
+                    and _is_failed_response(content)
+                    and _is_transient_transport_failure(content)
+                ):
+                    logger.info(
+                        "[llm_router] task=%r %s/%s transient transport failure; retrying once",
+                        task,
+                        assignment.provider,
+                        assignment.model,
+                    )
+                    time.sleep(_TRANSIENT_TRANSPORT_RETRY_S)
+                    continue
+                break
             if _is_failed_response(content):
                 err_text = (content or "(empty response)")[:240]
                 _record_provider_failure(assignment.provider, err_text)
@@ -636,18 +680,23 @@ async def ask(
     Async version - wraps ask_sync in asyncio.to_thread so it doesn't block
     the event loop.  Returns (content, prompt_tokens, completion_tokens, status).
 
-    The worker thread's scratchpad is copied back into this context so the
-    caller can read ``get_last_reasoning`` after the await.
+    The worker thread's scratchpad and route are copied back into this context
+    so the caller can read ``get_last_reasoning`` and ``get_last_llm_route``
+    after the await. ``asyncio.to_thread`` does not publish ContextVar writes
+    back to the caller.
     """
-    box: dict[str, str] = {}
+    box: dict[str, Any] = {}
 
     def _run():
         out = ask_sync(task, prompt, system, routing_config, **kwargs)
         box["reasoning"] = get_last_reasoning()
+        box["route"] = get_last_llm_route()
         return out
 
     result = await asyncio.to_thread(_run)
     _last_reasoning.set(box.get("reasoning") or "")
+    route = box.get("route")
+    _last_llm_route.set(dict(route) if isinstance(route, dict) else None)
     return result
 
 async def _call_provider_stream(assignment, prompt, system, **kwargs):
@@ -698,181 +747,204 @@ async def ask_stream(
             skipped.append(f"{assignment.provider} ({skip_reason})")
             continue
 
-        yielded = False
-        hop_buf: list[str] = []
-        try:
-            from engine.model_context import fit_prompt_for_hop
-
-            hop_prompt, _fit_dbg = fit_prompt_for_hop(
-                prompt,
-                task,
-                provider=assignment.provider,
-                model=_resolved_model(assignment, kwargs),
-                system_text=system,
-                max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
-            )
-            # Same merge as ask_sync — overlapping keys in ``f(**a, **b)`` raise.
-            prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
-            call_kw = _analyst_call_kwargs(task, assignment, {**kwargs, **prefix_kw})
-            stream = await _call_provider_stream(
-                assignment, hop_prompt, system, **call_kw
-            )
-            async for chunk in stream:
-                safe, failure = _split_stream_chunk(chunk)
-                if safe and not yielded and _is_failed_response(safe):
-                    _record_provider_failure(assignment.provider, safe)
-                    raise RuntimeError(safe[:240])
-                if failure and not safe and not yielded:
-                    _record_provider_failure(assignment.provider, failure)
-                    raise RuntimeError(failure)
-                if safe:
-                    hop_buf.append(safe)
-                    yielded = True
-                if failure:
-                    raise RuntimeError(failure)
-
-            if not yielded:
-                raise RuntimeError("empty stream response")
-            for piece in hop_buf:
-                yield piece
-
-            resolved_model = _resolved_model(assignment, kwargs)
-            schema_dropped = False
+        transport_attempt = 0
+        hop_finished = False
+        next_hop = False
+        while not hop_finished:
+            transport_attempt += 1
+            yielded = False
+            hop_buf: list[str] = []
             try:
-                from engine.provider_json_schema import consume_schema_dropped
+                from engine.model_context import fit_prompt_for_hop
 
-                schema_dropped = consume_schema_dropped()
-            except Exception:
-                schema_dropped = False
-            from engine.llm_router.capabilities import structured_output_mode
-
-            so_mode = structured_output_mode(
-                assignment.provider,
-                resolved_model,
-                schema_requested=schema_requested,
-                schema_dropped=schema_dropped,
-            )
-            _set_last_llm_route(
-                assignment.provider,
-                resolved_model,
-                task=task,
-                skipped=skipped,
-                failed=[
-                    f"{e.get('failed_provider')}: {e.get('error', '')[:80]}"
-                    for e in stream_fallback_log
-                ],
-                structured_output=so_mode,
-                schema_dropped=schema_dropped,
-            )
-            if stream_fallback_log:
-                logger.info(
-                    "[llm_router] task=%r using %s/%s (stream, after %d fallback(s))",
+                hop_prompt, _fit_dbg = fit_prompt_for_hop(
+                    prompt,
                     task,
+                    provider=assignment.provider,
+                    model=_resolved_model(assignment, kwargs),
+                    system_text=system,
+                    max_tokens=kwargs.get("max_tokens") or assignment.max_tokens,
+                )
+                # Same merge as ask_sync — overlapping keys in ``f(**a, **b)`` raise.
+                prefix_kw = _prefix_kwargs_for_call(task, hop_prompt, kwargs)
+                call_kw = _analyst_call_kwargs(task, assignment, {**kwargs, **prefix_kw})
+                stream = await _call_provider_stream(
+                    assignment, hop_prompt, system, **call_kw
+                )
+                async for chunk in stream:
+                    safe, failure = _split_stream_chunk(chunk)
+                    if safe and not yielded and _is_failed_response(safe):
+                        _record_provider_failure(assignment.provider, safe)
+                        raise RuntimeError(safe[:240])
+                    if failure and not safe and not yielded:
+                        _record_provider_failure(assignment.provider, failure)
+                        raise RuntimeError(failure)
+                    if safe:
+                        hop_buf.append(safe)
+                        yielded = True
+                    if failure:
+                        raise RuntimeError(failure)
+
+                if not yielded:
+                    raise RuntimeError("empty stream response")
+                for piece in hop_buf:
+                    yield piece
+
+                resolved_model = _resolved_model(assignment, kwargs)
+                schema_dropped = False
+                try:
+                    from engine.provider_json_schema import consume_schema_dropped
+
+                    schema_dropped = consume_schema_dropped()
+                except Exception:
+                    schema_dropped = False
+                from engine.llm_router.capabilities import structured_output_mode
+
+                so_mode = structured_output_mode(
                     assignment.provider,
                     resolved_model,
-                    len(stream_fallback_log),
+                    schema_requested=schema_requested,
+                    schema_dropped=schema_dropped,
                 )
-                if isinstance(diagnostics, dict):
-                    diagnostics.setdefault("stream_fallback_applied", []).extend(stream_fallback_log)
-            else:
-                logger.info(
-                    f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} (stream)"
+                _set_last_llm_route(
+                    assignment.provider,
+                    resolved_model,
+                    task=task,
+                    skipped=skipped,
+                    failed=[
+                        f"{e.get('failed_provider')}: {e.get('error', '')[:80]}"
+                        for e in stream_fallback_log
+                    ],
+                    structured_output=so_mode,
+                    schema_dropped=schema_dropped,
                 )
-            if isinstance(diagnostics, dict) and skipped:
-                diagnostics.setdefault("provider_skipped", []).extend(skipped)
-            return
-        except Exception as e:
-            last_error = e
-            _record_provider_failure(assignment.provider, str(e))
-            resolved_model = _resolved_model(assignment, kwargs)
-            entry = {
-                "task": task,
-                "failed_provider": assignment.provider,
-                "failed_model": resolved_model,
-                "error": str(e)[:240],
-            }
-            stream_fallback_log.append(entry)
-            try:
-                from engine.llm_debug import record_llm_response
+                if stream_fallback_log:
+                    logger.info(
+                        "[llm_router] task=%r using %s/%s (stream, after %d fallback(s))",
+                        task,
+                        assignment.provider,
+                        resolved_model,
+                        len(stream_fallback_log),
+                    )
+                    if isinstance(diagnostics, dict):
+                        diagnostics.setdefault("stream_fallback_applied", []).extend(stream_fallback_log)
+                else:
+                    logger.info(
+                        f"[llm_router] task='{task}' using {assignment.provider}/{resolved_model} (stream)"
+                    )
+                if isinstance(diagnostics, dict) and skipped:
+                    diagnostics.setdefault("provider_skipped", []).extend(skipped)
+                return
+            except Exception as e:
+                if (
+                    transport_attempt < 2
+                    and not yielded
+                    and _is_transient_transport_failure(str(e))
+                ):
+                    logger.info(
+                        "[llm_router] task=%r %s/%s transient transport failure; retrying once",
+                        task,
+                        assignment.provider,
+                        assignment.model,
+                    )
+                    await asyncio.sleep(_TRANSIENT_TRANSPORT_RETRY_S)
+                    continue
+                last_error = e
+                _record_provider_failure(assignment.provider, str(e))
+                resolved_model = _resolved_model(assignment, kwargs)
+                entry = {
+                    "task": task,
+                    "failed_provider": assignment.provider,
+                    "failed_model": resolved_model,
+                    "error": str(e)[:240],
+                }
+                stream_fallback_log.append(entry)
+                try:
+                    from engine.llm_debug import record_llm_response
 
-                record_llm_response(
-                    task,
-                    entry["error"],
-                    0,
-                    0,
-                    "failed",
-                    provider=assignment.provider,
-                    model=resolved_model,
-                )
-            except Exception:
-                pass
-            if yielded:
-                partial = "".join(hop_buf)
+                    record_llm_response(
+                        task,
+                        entry["error"],
+                        0,
+                        0,
+                        "failed",
+                        provider=assignment.provider,
+                        model=resolved_model,
+                    )
+                except Exception:
+                    pass
+                if yielded:
+                    partial = "".join(hop_buf)
+                    has_more = any(
+                        _provider_available(a.provider, kwargs)
+                        for a in chain.assignments[i + 1 :]
+                    )
+                    keep_partial = task != "narrator" or _narration_partial_acceptable(partial)
+                    if keep_partial or not has_more:
+                        # A usable partial is the turn. A bad partial with no hop left
+                        # still stops here so two answers are not spliced together.
+                        if task == "narrator" and keep_partial and has_more:
+                            logger.info(
+                                "[llm_router] task=%r %s/%s partial narration kept",
+                                task,
+                                assignment.provider,
+                                resolved_model,
+                            )
+                        else:
+                            logger.warning(
+                                "[llm_router] task=%r %s/%s stream failed after partial output; not falling back",
+                                task,
+                                assignment.provider,
+                                resolved_model,
+                            )
+                        for piece in hop_buf:
+                            yield piece
+                        _set_last_llm_route(
+                            assignment.provider,
+                            resolved_model,
+                            task=task,
+                            skipped=skipped,
+                            failed=[
+                                f"{f.get('failed_provider')}: {f.get('error', '')[:80]}"
+                                for f in stream_fallback_log[:-1]
+                            ],
+                        )
+                        if isinstance(diagnostics, dict):
+                            if task == "narrator" and keep_partial:
+                                diagnostics["stream_partial_kept"] = dict(entry)
+                            else:
+                                diagnostics["stream_interrupted"] = dict(entry)
+                            if stream_fallback_log[:-1]:
+                                diagnostics.setdefault("stream_fallback_applied", []).extend(
+                                    stream_fallback_log[:-1]
+                                )
+                            if skipped:
+                                diagnostics.setdefault("provider_skipped", []).extend(skipped)
+                        return
+                    logger.warning(
+                        "[llm_router] task=%r %s/%s partial narration discarded; trying next hop",
+                        task,
+                        assignment.provider,
+                        resolved_model,
+                    )
+                    if isinstance(diagnostics, dict):
+                        diagnostics.setdefault("stream_partial_discarded", []).append(dict(entry))
+                    hop_buf.clear()
+                    next_hop = True
+                    hop_finished = True
+                    break
                 has_more = any(
                     _provider_available(a.provider, kwargs)
                     for a in chain.assignments[i + 1 :]
                 )
-                keep_partial = task != "narrator" or _narration_partial_acceptable(partial)
-                if keep_partial or not has_more:
-                    # A usable partial is the turn. A bad partial with no hop left
-                    # still stops here so two answers are not spliced together.
-                    if task == "narrator" and keep_partial and has_more:
-                        logger.info(
-                            "[llm_router] task=%r %s/%s partial narration kept",
-                            task,
-                            assignment.provider,
-                            resolved_model,
-                        )
-                    else:
-                        logger.warning(
-                            "[llm_router] task=%r %s/%s stream failed after partial output; not falling back",
-                            task,
-                            assignment.provider,
-                            resolved_model,
-                        )
-                    for piece in hop_buf:
-                        yield piece
-                    _set_last_llm_route(
-                        assignment.provider,
-                        resolved_model,
-                        task=task,
-                        skipped=skipped,
-                        failed=[
-                            f"{f.get('failed_provider')}: {f.get('error', '')[:80]}"
-                            for f in stream_fallback_log[:-1]
-                        ],
-                    )
-                    if isinstance(diagnostics, dict):
-                        if task == "narrator" and keep_partial:
-                            diagnostics["stream_partial_kept"] = dict(entry)
-                        else:
-                            diagnostics["stream_interrupted"] = dict(entry)
-                        if stream_fallback_log[:-1]:
-                            diagnostics.setdefault("stream_fallback_applied", []).extend(
-                                stream_fallback_log[:-1]
-                            )
-                        if skipped:
-                            diagnostics.setdefault("provider_skipped", []).extend(skipped)
-                    return
-                logger.warning(
-                    "[llm_router] task=%r %s/%s partial narration discarded; trying next hop",
-                    task,
-                    assignment.provider,
-                    resolved_model,
-                )
-                if isinstance(diagnostics, dict):
-                    diagnostics.setdefault("stream_partial_discarded", []).append(dict(entry))
-                hop_buf.clear()
-                continue
-            has_more = any(
-                _provider_available(a.provider, kwargs)
-                for a in chain.assignments[i + 1 :]
-            )
-            short = f"{assignment.provider}/{resolved_model} (stream): {type(e).__name__}"
-            if has_more:
-                logger.debug("[llm_router] task=%r %s (trying next)", task, short)
-            else:
-                logger.warning("[llm_router] task=%r %s", task, short)
+                short = f"{assignment.provider}/{resolved_model} (stream): {type(e).__name__}"
+                if has_more:
+                    logger.debug("[llm_router] task=%r %s (trying next)", task, short)
+                else:
+                    logger.warning("[llm_router] task=%r %s", task, short)
+                hop_finished = True
+        if next_hop:
+            continue
 
     if isinstance(diagnostics, dict) and stream_fallback_log:
         diagnostics.setdefault("stream_fallback_applied", []).extend(stream_fallback_log)

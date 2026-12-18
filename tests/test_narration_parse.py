@@ -31,6 +31,18 @@ def test_extract_narration_plain_prose_strips_auxiliary_tags():
     assert diag.get("source") == "plain_prose"
 
 
+def test_extract_narration_strips_orphan_output_close():
+    raw = (
+        "Mira answers from the stall.\n"
+        "<Mira Ashford>He'll be at that bench before the bell.</Mira Ashford>\n"
+        "</output>"
+    )
+    text, diag = _extract_narration_from_response(raw)
+    assert "</output>" not in text
+    assert "Mira answers from the stall." in text
+    assert diag.get("source") == "plain_prose"
+
+
 def test_extract_narration_strips_echoed_resolved_npc_actions():
     raw = (
         "<narration>\n"

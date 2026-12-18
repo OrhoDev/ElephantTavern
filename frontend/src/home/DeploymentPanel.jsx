@@ -1,5 +1,5 @@
 import './home.css';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
@@ -255,16 +255,20 @@ export default function DeploymentPanel({
         return allCharsInWorld.filter((c) => charLabel(c).toLowerCase().includes(q));
     }, [allCharsInWorld, pcQuery]);
 
-    useEffect(() => {
-        if (mode !== 'world' || !world?.id) return;
-        const prefs = loadDeployPrefs(world.id);
-        const source = prefs.pcSource || 'persona';
+    const worldRef = useRef(world);
+    worldRef.current = world;
+    const charsRef = useRef(allCharsInWorld);
+    charsRef.current = allCharsInWorld;
+    const personasRef = useRef(libraryPersonas);
+    personasRef.current = libraryPersonas;
 
+    const applySavedPlayer = useCallback((prefs) => {
+        const source = prefs.pcSource || 'persona';
         // Persona (who you play) is sticky. Starting NPCs are not — restoring them
         // made every Deploy feel like a leftover cast instead of a fresh setup.
         if (source === 'world_character' && prefs.shellKey) {
             const shell = String(prefs.shellKey).trim().toLowerCase();
-            const match = allCharsInWorld.find(
+            const match = (charsRef.current || []).find(
                 (c) => String(c.char_key || '').trim().toLowerCase() === shell,
             );
             if (match) {
@@ -272,34 +276,48 @@ export default function DeploymentPanel({
                 setSelectedPc(match);
                 setSelectedPersonaId(null);
             }
-        } else if (prefs.personaId) {
+            return;
+        }
+        if (prefs.personaId) {
             setPcSource('persona');
             setSelectedPersonaId(String(prefs.personaId));
             setSelectedPc(null);
-        } else {
-            const defaultPersona = (libraryPersonas || []).find((p) => p.is_default || p.default_persona);
-            if (defaultPersona) {
-                setPcSource('persona');
-                setSelectedPersonaId(String(defaultPersona.char_id || defaultPersona.char_key || ''));
-                setSelectedPc(null);
-            }
+            return;
         }
+        const defaultPersona = (personasRef.current || []).find((p) => p.is_default || p.default_persona);
+        if (defaultPersona) {
+            setPcSource('persona');
+            setSelectedPersonaId(String(defaultPersona.char_id || defaultPersona.char_key || ''));
+            setSelectedPc(null);
+        }
+    }, []);
 
+    useEffect(() => {
+        if (mode !== 'world' || !world?.id) return;
+        const current = worldRef.current;
+        const prefs = loadDeployPrefs(world.id);
+        applySavedPlayer(prefs);
         setSelectedNpcs([]);
-        const nextScene = defaultSceneForWorld(world, prefs);
+        const nextScene = defaultSceneForWorld(current, prefs);
         setScene(nextScene);
         // Restore a saved scene that names a real location as a list selection, so it
         // does not reappear as free text in the "somewhere else" box.
-        const knownLocations = Array.isArray(world?.locations) ? world.locations : [];
+        const knownLocations = Array.isArray(current?.locations) ? current.locations : [];
         const match = knownLocations.find(
             (row) => String(row?.name || '').trim().toLowerCase() === nextScene.trim().toLowerCase(),
         );
         setSelectedStructuredLocation(match ? String(match.name).trim() : '');
-
         setSelectedScenarioKey('custom');
         setStartingScenario('');
         applyAtmosphereFromDeployPrefs(prefs);
-    }, [mode, world?.id, allCharsInWorld, libraryPersonas]);
+        // Lists arriving later must not wipe a scene or scenario the player already typed.
+    }, [mode, world?.id, applySavedPlayer]);
+
+    useEffect(() => {
+        if (mode !== 'world' || !world?.id) return;
+        if (selectedPc || selectedPersonaId) return;
+        applySavedPlayer(loadDeployPrefs(world.id));
+    }, [mode, world?.id, allCharsInWorld, libraryPersonas, selectedPc, selectedPersonaId, applySavedPlayer]);
 
     useEffect(() => {
         if (mode !== 'world' || step !== 1 || pcSource !== 'persona') return;

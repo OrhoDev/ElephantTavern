@@ -168,6 +168,38 @@ def test_fallback_take_is_not_indexed(monkeypatch):
     assert deleted == {"session_id": 42, "turn_number": 1}
 
 
+def test_provider_fallback_take_stays_searchable():
+    from unittest.mock import MagicMock
+
+    from engine.llm_router import _set_last_llm_route
+    from engine.pipeline.turn import TurnContextState
+    from engine.pipeline.turn_narration_stage import NarrationStages
+
+    _set_last_llm_route(
+        "cohere",
+        "command-a",
+        task="world_event",
+        skipped=["gemini"],
+        failed=["groq"],
+    )
+    tc = TurnContextState(
+        user_input="Hey, Ren.",
+        context={"characters": []},
+        diagnostics={},
+    )
+    tc.response = "Ren nods at the gate."
+    stage_host = MagicMock()
+    stage_host.tc = tc
+    stages = NarrationStages.__new__(NarrationStages)
+    stages.__dict__.update(stage_host.__dict__)
+    stages._note_narration_fallback()
+    assert tc.context["_narration_fallback_used"] is False
+
+    tc.response = "[All providers failed for narrator]"
+    stages._note_narration_fallback()
+    assert tc.context["_narration_fallback_used"] is True
+
+
 def test_primary_take_after_fallback_is_indexed(monkeypatch):
     called = {}
 

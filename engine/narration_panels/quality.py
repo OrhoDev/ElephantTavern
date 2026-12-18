@@ -10,6 +10,22 @@ _SENTENCE_END_RE = re.compile(r"[.!?\"'\u201d\u00bb]\s*$")
 _SAFETY_META_RE = re.compile(
     r"(?is)\buser\s*safety\s*:\s*\w+|\bresponse\s*safety\s*:\s*\w+",
 )
+# Prompt placeholders and instruction echoes are not a scene beat.
+_PLACEHOLDER_TAG_RE = re.compile(
+    r"(?is)<\s*(?:present|scene_update)\b[^>]*>\s*"
+    r"(?:exact\s+)?(?:roster\s+name|site\s+name)\s*"
+    r"(?:</\s*(?:present|scene_update)\s*>|&?</\s*>)",
+)
+_INSTRUCTION_LEAK_MARKERS = (
+    "did not speak aloud this turn",
+    "keep their voice silent",
+    "next scene beat",
+    "output contract",
+    "output_contract",
+)
+_PLANNING_OPEN_RE = re.compile(
+    r"(?is)^\s*(?:we need to|i need to|let me|okay,? so)\b"
+)
 
 
 def _user_expects_spoken_reply(user_input: str) -> bool:
@@ -53,12 +69,18 @@ def narration_turn_acceptance(
         return False, "provider_error"
     if _SAFETY_META_RE.search(prose) or (raw and _SAFETY_META_RE.search(raw)):
         return False, "safety_meta_leak"
+    if _narration_leaks_instructions(prose, raw):
+        return False, "instruction_leak"
 
     if raw:
         from engine.narration_panels.repair import narrator_json_looks_truncated
 
         if narrator_json_looks_truncated(raw):
             return False, "truncated_json"
+
+    segs = list(narration_segments or [])
+    if _dialogue_copies_card_examples(context, segs, prose):
+        return False, "copied_example_dialogue"
 
     min_len = narration_min_chars(context)
     plen = len(prose)
@@ -72,7 +94,6 @@ def narration_turn_acceptance(
     if plen < max(20, int(min_len * 0.4)) and not _SENTENCE_END_RE.search(prose):
         return False, "prose_incomplete"
 
-    segs = list(narration_segments or [])
     if segs:
         from engine.context.prompts.blocks import _narrator_social_scene
         from engine.narration_panels.tagged_prose_repair import (
@@ -102,6 +123,54 @@ def narration_turn_acceptance(
                 return False, "tagged_format_unparsed"
 
     return True, ""
+
+
+def _narration_leaks_instructions(prose: str, raw: str) -> bool:
+    """True when the reply is planning notes or a copy of the prompt contract."""
+    blob = f"{prose}\n{raw}".strip()
+    if not blob:
+        return False
+    if _PLACEHOLDER_TAG_RE.search(blob):
+        return True
+    low = blob.lower()
+    if any(marker in low for marker in _INSTRUCTION_LEAK_MARKERS):
+        return True
+    head = (prose or raw).strip()
+    if _PLANNING_OPEN_RE.search(head) and (
+        "user action" in low or "scene beat" in low or "output contract" in low
+    ):
+        return True
+    return False
+
+
+def _dialogue_copies_card_examples(
+    context: Optional[dict],
+    segs: list,
+    prose: str,
+) -> bool:
+    """True when a spoken line is a verbatim card sample, not a live reply."""
+    from engine.authoring import normalize_spoken_example, spoken_example_bodies
+
+    ctx = context if isinstance(context, dict) else {}
+    user = str(ctx.get("user_character") or "")
+    samples = set()
+    for row in ctx.get("characters") or []:
+        if not isinstance(row, dict) or row.get("is_player"):
+            continue
+        samples.update(spoken_example_bodies(row, user=user))
+    if not samples:
+        return False
+    spoken_lines: list[str] = []
+    for seg in segs or []:
+        if str(seg.get("type") or "") != "dialogue":
+            continue
+        spoken_lines.append(normalize_spoken_example(str(seg.get("text") or "")))
+    if not spoken_lines:
+        spoken_lines = [
+            normalize_spoken_example(part)
+            for part in str(prose or "").replace("\n", ".").split(".")
+        ]
+    return any(line in samples for line in spoken_lines if line)
 
 
 def narration_ok_for_analyst(

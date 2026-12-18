@@ -17,7 +17,12 @@ def _overlay_draft_payload_from_live(
 ) -> None:
     """Copy draft-scoped simulation fields from live RAM onto one ``drafts[i]`` row."""
     if diagnostics is not None:
-        draft["diagnostics"] = copy.deepcopy(diagnostics)
+        # Deferred analyst overlays analyst keys onto the turn's existing
+        # diagnostics. A replace would drop memory_retrieval / nce / llm_stages.
+        prior = draft.get("diagnostics") if isinstance(draft.get("diagnostics"), dict) else {}
+        merged = dict(prior)
+        merged.update(diagnostics)
+        draft["diagnostics"] = copy.deepcopy(merged)
     try:
         draft["characters"] = sanitize_characters_for_client(
             live_ctx.get("characters") or [],
