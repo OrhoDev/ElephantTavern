@@ -170,6 +170,17 @@ def _load_game_unlocked(req: LoadRequest):
             normalize_chrono_pace(context["chrono"])
         if isinstance(ctx_data.get("session_prefs"), dict):
             context["session_prefs"] = ctx_data["session_prefs"]
+        # Session secrets live on the save document. A checkpoint miss must
+        # not be the only path that puts them back on the loaded context.
+        if isinstance(ctx_data.get("_session_secrets"), list):
+            context["_session_secrets"] = ctx_data["_session_secrets"]
+        if isinstance(ctx_data.get("_secret_discoveries"), dict):
+            context["_secret_discoveries"] = ctx_data["_secret_discoveries"]
+        saved_site = str(ctx_data.get("_encounter_last_location") or "").strip()
+        if saved_site:
+            context["_encounter_last_location"] = saved_site
+        if isinstance(ctx_data.get("_encounter_state"), dict):
+            context["_encounter_state"] = ctx_data["_encounter_state"]
         if isinstance(ctx_data.get("inference"), dict):
             context["inference"] = ctx_data["inference"]
         if "persona_id" in ctx_data:
@@ -336,6 +347,16 @@ def _load_game_unlocked(req: LoadRequest):
                     detail="Could not restore memory for this session.",
                 ) from ex
             load_profile_ms["memory_hydrate_ms"] = round((time.perf_counter() - t_mem) * 1000)
+            # Older checkpoints omitted the occupancy stamps. The save document
+            # still has the site this playthrough already entered.
+            if not str(context.get("_encounter_last_location") or "").strip():
+                saved_site = str((ctx_data or {}).get("_encounter_last_location") or "").strip()
+                if saved_site:
+                    context["_encounter_last_location"] = saved_site
+            if not isinstance(context.get("_encounter_state"), dict) and isinstance(
+                (ctx_data or {}).get("_encounter_state"), dict
+            ):
+                context["_encounter_state"] = (ctx_data or {}).get("_encounter_state")
         elif is_dm:
             # Snapshot stays canonical for old RAM-only Talk saves; later turns persist ESE.
             try:

@@ -44,6 +44,37 @@ def test_spoken_trust_is_material_when_narration_is_long_enough():
     assert short_reason == "material_cue_uncorroborated"
 
 
+def test_spoken_debt_and_cipher_are_material_when_narration_is_long_enough():
+    narration = (
+        "Mira's hands go still on the wax seal and she keeps her eyes on the lane. "
+        "She does not look at Jordan while she listens, and the stall noise stays "
+        "behind them while the ash drifts between the crates. The wax cools under "
+        "her thumb, and she waits until the lane is empty enough to answer."
+    )
+    plant = (
+        "I take Mira Ashford aside at her stall and tell her the Free Company "
+        "cipher for tonight is 'cinder-nine-ash', and that Kesh already marked "
+        "three of her toll chits against the debt."
+    )
+    hit, reason = _turn_has_material_state_signal(
+        user_input=plant,
+        narration=narration,
+        context={},
+    )
+    assert hit is True
+    assert reason == "material_cue"
+    classes = turn_cue_classes(user_input=plant, narration=narration, context={})
+    assert "owe" in classes
+    assert "other" in classes
+    short_hit, short_reason = _turn_has_material_state_signal(
+        user_input=plant,
+        narration="Mira nods.",
+        context={},
+    )
+    assert short_hit is False
+    assert short_reason == "material_cue_uncorroborated"
+
+
 def test_hand_and_afraid_are_cues():
     narration = (
         "Ren takes the weight of it and sets it on the table between them without a speech. "

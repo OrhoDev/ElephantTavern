@@ -353,6 +353,34 @@ class NarrationStages:
             }
             prose = truncate_prose_to_max_chars(prose, max_len)
         tc.final_output = prose
+        structured = tc.diagnostics.get("narration_structured")
+        if (
+            isinstance(structured, dict)
+            and str(structured.get("mode") or "") == "tagged_prose"
+            and not tc.narration_document
+            and tc.diagnostics.get("narration_clamped")
+        ):
+            from engine.narration_panels.tagged_prose import (
+                format_segments_as_tagged_text,
+                tagged_prose_to_segments,
+            )
+
+            roster = list((tc.context or {}).get("characters") or [])
+            segments, _parse = tagged_prose_to_segments(prose, active_roster=roster)
+            if segments:
+                tc.narration_segments = segments
+                canon = format_segments_as_tagged_text(segments) or prose
+                if len(canon) > max_len:
+                    canon = truncate_prose_to_max_chars(canon, max_len)
+                    segments, _parse = tagged_prose_to_segments(canon, active_roster=roster)
+                    if segments:
+                        tc.narration_segments = segments
+                        canon = format_segments_as_tagged_text(segments) or canon
+                tc.final_output = canon
+                tc.diagnostics["tagged_narration_canonical"] = canon
+                structured["dialogue_count"] = sum(
+                    1 for row in tc.narration_segments if str(row.get("type") or "") == "dialogue"
+                )
         if tc.narration_document and isinstance(tc.narration_document, dict):
             from engine.narration_panels.splice import (
                 format_narration_document_as_legacy_text,

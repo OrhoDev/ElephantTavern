@@ -9,6 +9,29 @@ from engine.narration_panels.tagged_prose_repair import (
 _ROSTER = [{"name": "Ren Carver", "char_key": "ren_carver"}]
 
 
+def test_screenplay_keeps_contractions_and_a_later_quote():
+    roster = [
+        {"name": "Mira Ashford", "char_key": "mira_ashford"},
+        {"name": "Ren Carver", "char_key": "ren_carver"},
+    ]
+    raw = (
+        'Mira Ashford: "You\'re slow at the gate. Kesh had you pegged." '
+        'She jerks her chin at the trail. '
+        '"I need a second set of eyes before sundown."'
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert diag.get("screenplay_converted") == 1
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    dialogue = [s.get("text") for s in segs if s.get("type") == "dialogue"]
+    narration = " ".join(s.get("text") or "" for s in segs if s.get("type") == "narration")
+    assert dialogue == [
+        "You're slow at the gate. Kesh had you pegged.",
+        "I need a second set of eyes before sundown.",
+    ]
+    assert "jerks her chin" in narration
+    assert "Kesh had you pegged" not in narration
+
+
 def test_screenplay_line_to_tags():
     raw = 'Ren Carver: "You smell like radiator dust."\nShe folds her arms.'
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
@@ -162,6 +185,159 @@ def test_quote_then_she_says_and_a_following_line():
     assert "voice flat" in narration
 
 
+def test_named_action_then_quote_becomes_that_npc_tag():
+    roster = [
+        {"name": "Jordan Reed", "is_player": True},
+        {"name": "Mira Ashford", "gender": "woman"},
+        {"name": "Ren Carver"},
+    ]
+    raw = (
+        "Ren doesn't look up from the brass scale, just thumbs a smear of ash "
+        "off the pan with his apron. \"Thick enough to swallow a hand at noon. "
+        "Buyers find the scale because I hang it high.\" He sets a pinch of "
+        "ember-salt on the pan. \"Wind's coming off the rim by then, so it'll "
+        "sting your eyes before it blinds them.\" Mira shifts her weight beside "
+        "the stall."
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert diag.get("loose_quotes_lifted") == 2
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    dialogue = [s for s in segs if s.get("type") == "dialogue"]
+    assert [s.get("speaker") for s in dialogue] == ["Ren Carver", "Ren Carver"]
+    narration = " ".join(s["text"] for s in segs if s.get("type") == "narration")
+    assert "Thick enough" not in narration
+    assert "Wind's coming" not in narration
+    assert "Mira shifts" in narration
+
+
+def test_kesh_last_name_can_own_a_following_quote():
+    roster = [
+        {"name": "Jordan Reed", "is_player": True},
+        {"name": "Guild Officer Kesh"},
+        {"name": "Mira Ashford"},
+    ]
+    raw = 'Kesh sets the ledger down. "Papers flat. Boots behind the chalk."'
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert diag.get("loose_quotes_lifted") == 1
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    dialogue = [s for s in segs if s.get("type") == "dialogue"]
+    assert len(dialogue) == 1
+    assert dialogue[0]["speaker"] == "Guild Officer Kesh"
+
+
+def test_glance_at_another_npc_does_not_steal_the_next_quote():
+    roster = [
+        {"name": "Jordan Reed", "is_player": True},
+        {"name": "Mira Ashford", "gender": "woman"},
+        {"name": "Ren Carver", "gender": "man"},
+    ]
+    raw = (
+        "Mira pulled Jordan past the scale and let out a short breath.\n\n"
+        "\"Three chits marked.\" She said it flat, like reading a number off a slate. "
+        "\"Kesh doesn't mark chits for the pleasure of it.\" She glanced back through "
+        "the fog at Ren, who had his brass scale in hand. "
+        "\"Cinder-nine-ash. That's tonight's, you say.\"\n\n"
+        "Ren's voice cut in. <Ren Carver>Do it quieter.</Ren Carver>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert diag.get("loose_quotes_lifted", 0) >= 1
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    dialogue = [s for s in segs if s.get("type") == "dialogue"]
+    cipher = next(s for s in dialogue if "Cinder-nine-ash" in str(s.get("text") or ""))
+    assert cipher["speaker"] == "Mira Ashford"
+    assert all(
+        s.get("speaker") != "Ren Carver" or "Cinder-nine-ash" not in str(s.get("text") or "")
+        for s in dialogue
+    )
+
+
+def test_spoken_walk_and_a_named_warning_stay_in_the_tag():
+    roster = [
+        {"name": "Mira Ashford"},
+        {"name": "Guild Officer Kesh"},
+        {"name": "Ren Carver"},
+    ]
+    raw = (
+        "<Mira Ashford>Twice a week, maybe. He walks the rings himself when the "
+        "tolls come up short, and he counts the seals on every licensed stall. "
+        "When he's down here he's not Kesh the gatekeeper.</Mira Ashford>\n\n"
+        "<Mira Ashford>That sprint was a fool's move. Kesh will have your name "
+        "on the board by noon. Why?</Mira Ashford>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert not diag.get("dialogue_bleed_splits")
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    spoken = [s for s in segs if s.get("type") == "dialogue"]
+    assert spoken
+    assert all(s.get("speaker") == "Mira Ashford" for s in spoken)
+    said = " ".join(s["text"] for s in spoken)
+    assert "He walks the rings himself" in said
+    assert "Kesh will have your name" in said
+    narration = " ".join(s["text"] for s in segs if s.get("type") == "narration")
+    assert "He walks the rings himself" not in narration
+    assert "Kesh will have your name" not in narration
+    report, report_diag = repair_tagged_narrator_raw(
+        "<Mira Ashford>He walks the rings himself when the tolls come up short, "
+        "and he counts the seals on every licensed stall.</Mira Ashford>",
+        roster,
+    )
+    assert not report_diag.get("dialogue_bleed_splits")
+    report_segs, _ = tagged_prose_to_segments(report, active_roster=roster)
+    assert report_segs[0]["type"] == "dialogue"
+    assert "He walks the rings himself" in report_segs[0]["text"]
+    from engine.narration_panels.quality import narration_turn_acceptance
+    from engine.narration_panels.tagged_prose import format_segments_as_tagged_text
+
+    canon = format_segments_as_tagged_text(segs)
+    ok, reason = narration_turn_acceptance(
+        {
+            "characters": roster,
+            "_dpr_mode": "social",
+            "session_prefs": {"narration_verbosity": "normal"},
+        },
+        final_output=canon,
+        raw_response=raw,
+        structured_diag={"mode": "tagged_prose"},
+        narration_segments=segs,
+        user_input="I ask Mira if Kesh ever comes down from the Crossing Gate.",
+    )
+    assert ok is True
+    assert reason == ""
+    from engine.narration_panels.tagged_prose_repair import dialogue_text_looks_like_bleed
+
+    assert dialogue_text_looks_like_bleed(
+        "Which is why I'm not standing at a stall that isn't mine when he walks past. "
+        "If you want to be useful, buy a sack of dry filters off her before the noon patrol."
+    ) is False
+
+
+def test_vocative_inside_speech_stays_in_the_tag():
+    roster = [{"name": "Ren Carver"}, {"name": "Mira Ashford"}]
+    raw = (
+        "<Ren Carver>Patrols come through at noon. "
+        "Mira — crate's yours, but move it or pay the tea.</Ren Carver>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert not diag.get("dialogue_bleed_splits")
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    spoken = " ".join(s["text"] for s in segs if s.get("type") == "dialogue")
+    assert "crate's yours" in spoken
+    narration = " ".join(s["text"] for s in segs if s.get("type") == "narration")
+    assert "crate's yours" not in narration
+
+
+def test_quote_after_two_named_people_stays_prose():
+    roster = [
+        {"name": "Ren Carver"},
+        {"name": "Mira Ashford"},
+    ]
+    raw = 'Ren counts salt while Mira waits. "Don\'t short me on the pinch today."'
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert "loose_quotes_lifted" not in diag
+    assert "<Ren Carver>" not in fixed
+    assert "<Mira Ashford>" not in fixed
+
+
 def test_embedded_title_quote_stays_narration():
     raw = 'The menu is set to "exploration" and he keeps scrolling.'
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
@@ -313,6 +489,28 @@ def test_fallout_one_space_restored_from_player_line():
     assert diag.get("title_numbers_restored", 0) >= 1
     assert "Fallout1" not in fixed
     assert "Fallout 1" in fixed
+
+
+def test_unclosed_tag_does_not_swallow_a_named_npc_staging_line():
+    roster = [
+        {"name": "Ren Carver"},
+        {"name": "Mira Ashford"},
+    ]
+    raw = (
+        "<Ren Carver>Which is more than I can say for the chits. Three marked, "
+        "one short, and the fog's going to eat the difference if you're slow about it.\n\n"
+        "Mira didn't move from her crate, but her eyes had gone flat and steady on Jordan.\n\n"
+        "<Mira Ashford>He's right about the fog.</Mira Ashford>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(raw, roster)
+    assert diag.get("orphan_tags_closed", 0) >= 1 or diag.get("dialogue_bleed_splits", 0) >= 1
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    spoken = [s for s in segs if s.get("type") == "dialogue"]
+    narration = " ".join(s["text"] for s in segs if s.get("type") == "narration")
+    assert spoken[0]["speaker"] == "Ren Carver"
+    assert "Mira didn't move" not in spoken[0]["text"]
+    assert "Mira didn't move" in narration
+    assert spoken[-1]["speaker"] == "Mira Ashford"
 
 
 def test_unclosed_tag_does_not_swallow_the_next_paragraph():

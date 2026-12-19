@@ -369,6 +369,16 @@ def launch_deferred_analyst(
                 )
 
                 def _run_extract():
+                    # Parse repair reads the beat off the snapshot. The payload
+                    # already carries this turn's line and narration.
+                    if not str(context_snapshot.get("_turn_user_input") or "").strip():
+                        context_snapshot["_turn_user_input"] = str(
+                            deferred_payload.get("user_input") or ""
+                        )
+                    if not str(context_snapshot.get("_turn_narration") or "").strip():
+                        context_snapshot["_turn_narration"] = str(
+                            deferred_payload.get("narration") or ""
+                        )
                     return execute_analyst_pipeline(
                         message,
                         context_snapshot,

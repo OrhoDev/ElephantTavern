@@ -394,7 +394,9 @@ _BOND_PARTY_RES = {
     "fear": re.compile(
         r"(?i)\b(?:afraid\s+of|fear(?:s|ed|ing)?)\s+((?:the\s+)?[A-Za-z][\w'’-]+)"
     ),
-    "owe": re.compile(r"(?i)\bowe(?:s|d)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
+    "owe": re.compile(
+        r"(?i)\b(?:owe(?:s|d|ing)?|debts?\s+to)\s+((?:the\s+)?[A-Za-z][\w'’-]+)"
+    ),
     "trust": re.compile(r"(?i)\btrust(?:s|ed|ing)?\s+((?:the\s+)?[A-Za-z][\w'’-]+)"),
 }
 
@@ -429,17 +431,33 @@ _PREDICATE_INFLECTION = r"(?:ing|ed|es|s|d)?"
 
 
 def _relation_established_in_message(ext: Dict[str, Any], message: str) -> bool:
-    """True when one sentence names both people and the predicate as a whole word."""
-    stem = _relation_predicate_stem(str(ext.get("predicate") or ""))
+    """True when one sentence names both people and the predicate as a whole word.
+
+    A single-word predicate may inflect (``likes`` / ``liked``). A compound
+    predicate must appear as its own phrase. The first token alone is not
+    enough: ``kesh_market_behavior`` is not earned just because someone said
+    ``Kesh``.
+    """
+    predicate = str(ext.get("predicate") or "").strip()
+    phrase = re.sub(r"[\s_\-]+", " ", predicate.casefold()).strip()
     subject = str(ext.get("subject") or "").strip()
     other = str(ext.get("object") or "").strip()
-    if not stem or not subject or not other:
+    if not phrase or not subject or not other:
         return False
-    stem_re = re.compile(
-        rf"(?i)(?<![a-z0-9]){re.escape(stem)}{_PREDICATE_INFLECTION}(?![a-z0-9])"
-    )
+    parts = phrase.split()
+    if len(parts) == 1:
+        stem = _relation_predicate_stem(predicate)
+        if not stem:
+            return False
+        pred_re = re.compile(
+            rf"(?i)(?<![a-z0-9]){re.escape(stem)}{_PREDICATE_INFLECTION}(?![a-z0-9])"
+        )
+    else:
+        pred_re = re.compile(
+            rf"(?i)(?<![a-z0-9]){re.escape(phrase)}(?![a-z0-9])"
+        )
     for sentence in re.findall(r"[^.!?]+(?:[.!?]+|$)", str(message or "")):
-        if not sentence.strip() or not stem_re.search(sentence):
+        if not sentence.strip() or not pred_re.search(sentence):
             continue
         if _party_named_in_sentence(subject, sentence) and _party_named_in_sentence(other, sentence):
             return True
@@ -483,7 +501,7 @@ def _bond_stem(predicate: str) -> str:
         return "fear"
     if word.startswith("trust"):
         return "trust"
-    if word.startswith("owe"):
+    if word.startswith("owe") or word.startswith("debt") or word == "indebted":
         return "owe"
     return ""
 

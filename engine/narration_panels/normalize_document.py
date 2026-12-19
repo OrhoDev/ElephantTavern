@@ -7,11 +7,28 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from engine.narration_panels.schemas import MARKER_RE, resolve_roster_speaker
 
+# Apostrophes inside a word are contractions, not quote marks.
+_DOUBLE_QUOTE_BODY = r'["“«]([^"”»]+)["”»]'
+_SINGLE_QUOTE_BODY = r"(?<![A-Za-z])['‘]([^'’]+)['’](?![A-Za-z])"
 _LEGACY_LINE_DIALOGUE_RE = re.compile(
-    r'^\s*([A-Za-z][A-Za-zÀ-ÿ\s\'-]{1,40}):\s*["“«\'](.+?)["”»\']\s*$',
+    r"^\s*([A-Za-z][A-Za-zÀ-ÿ\s'-]{1,40}):\s*(?:"
+    + _DOUBLE_QUOTE_BODY
+    + r"|"
+    + _SINGLE_QUOTE_BODY
+    + r")\s*$",
     re.IGNORECASE,
 )
-_SOLO_QUOTED_LINE_RE = re.compile(r'^\s*["“«\'](.+?)["”»\']\s*$')
+_SOLO_QUOTED_LINE_RE = re.compile(
+    r"^\s*(?:" + _DOUBLE_QUOTE_BODY + r"|" + _SINGLE_QUOTE_BODY + r")\s*$"
+)
+
+
+def quoted_dialogue_text(match: re.Match[str], *, skip: int = 0) -> str:
+    """Spoken text from a double- or single-quoted dialogue match."""
+    for group in match.groups()[skip:]:
+        if group:
+            return str(group).strip()
+    return ""
 
 
 def narration_contains_legacy_dialogue_lines(narration: str) -> bool:
@@ -120,7 +137,7 @@ def normalize_structured_narration_document(
         legacy = _LEGACY_LINE_DIALOGUE_RE.match(stripped)
         if legacy:
             raw_speaker = legacy.group(1).strip()
-            spoken = legacy.group(2).strip()
+            spoken = quoted_dialogue_text(legacy, skip=1)
             speaker = resolve_roster_speaker(raw_speaker, active_roster, fuzzy=True) or raw_speaker
             did, next_num = _append_dialogue_row(
                 dialogue, speaker=speaker, text=spoken, next_num=next_num
@@ -131,7 +148,7 @@ def normalize_structured_narration_document(
 
         solo = _SOLO_QUOTED_LINE_RE.match(stripped)
         if solo and last_speaker:
-            spoken = solo.group(1).strip()
+            spoken = quoted_dialogue_text(solo)
             did, next_num = _append_dialogue_row(
                 dialogue, speaker=last_speaker, text=spoken, next_num=next_num
             )

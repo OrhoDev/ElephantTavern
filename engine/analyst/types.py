@@ -87,6 +87,11 @@ _TYPE_ALIASES = {
     "secret_invent": "secret_invent",
     "secret invent": "secret_invent",
     "invent_secret": "secret_invent",
+    "secret": "secret_invent",
+    "cipher": "secret_invent",
+    "password": "secret_invent",
+    "watchword": "secret_invent",
+    "new_secret": "secret_invent",
     "vitals_delta": "vitals_delta",
     "vitals": "vitals_delta",
     "vitals delta": "vitals_delta",
@@ -109,13 +114,47 @@ _TYPE_ALIASES = {
 }
 
 
+_SECRET_BODY_KEYS = (
+    "body",
+    "secret",
+    "text",
+    "fact",
+    "cipher",
+    "password",
+    "watchword",
+    "phrase",
+)
+
+
+def _secret_payload_body(item: dict) -> str:
+    for key in _SECRET_BODY_KEYS:
+        text = str(item.get(key) or "").strip()
+        if text:
+            return text
+    return ""
+
+
 def _infer_change_type(item: dict) -> Optional[str]:
     raw_type = str(item.get("type") or "").strip().lower()
     if raw_type in _TYPE_ALIASES:
         return _TYPE_ALIASES[raw_type]
     if item.get("secret_id") and (item.get("entity") or item.get("entity_name")):
         return "secret_discover"
-    if str(item.get("about") or "").strip() and str(item.get("body") or item.get("secret") or "").strip():
+    secret_body = _secret_payload_body(item)
+    explicit_holder = (
+        item.get("audiences")
+        or item.get("audience")
+        or item.get("heard_by")
+        or item.get("who")
+        or item.get("about")
+    )
+    specific_secret = any(
+        str(item.get(key) or "").strip()
+        for key in ("body", "secret", "fact", "cipher", "password", "watchword", "phrase")
+    )
+    if secret_body and explicit_holder:
+        return "secret_invent"
+    if specific_secret and (item.get("entity") or item.get("entity_name")):
         return "secret_invent"
     if item.get("agenda_key") and (item.get("entity") or item.get("entity_name")):
         return "complete_agenda"
@@ -209,11 +248,17 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
         norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
         norm["secret_id"] = str(norm.get("secret_id") or norm.get("id") or "").strip()
     elif canonical == "secret_invent":
-        norm["about"] = str(norm.get("about") or norm.get("subject") or "").strip()
-        norm["body"] = str(norm.get("body") or norm.get("secret") or norm.get("text") or "").strip()
+        norm["about"] = str(
+            norm.get("about") or norm.get("subject") or norm.get("entity") or "world"
+        ).strip() or "world"
+        norm["body"] = _secret_payload_body(norm)
         audiences = norm.get("audiences")
         if audiences is None:
-            audiences = norm.get("audience")
+            audiences = (
+                norm.get("audience")
+                or norm.get("heard_by")
+                or norm.get("who")
+            )
         if isinstance(audiences, str):
             norm["audiences"] = [part.strip() for part in audiences.replace(";", ",").split(",") if part.strip()]
         elif isinstance(audiences, (list, tuple)):

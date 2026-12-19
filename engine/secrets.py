@@ -20,7 +20,15 @@ SESSION_SECRET_PREFIX = "sess_"
 MAX_LIVE_SESSION_SECRETS = 3
 _SESSION_BODY_MIN = 12
 _SESSION_BODY_MAX = 280
+_SESSION_BODY_MAX_WORDS = 32
 WORLD_AUDIENCE = "world"
+_SENTENCE_END_RE = re.compile(r"[.!?]+(?:\s+|$)")
+
+
+def session_secret_key(text: Any) -> str:
+    """Punctuation-insensitive key so a spoken cipher matches its restatement."""
+    folded = " ".join(str(text or "").casefold().split())
+    return "".join(ch for ch in folded if ch.isalnum())
 
 
 def normalize_audience_token(raw: Any) -> str:
@@ -298,6 +306,14 @@ def _clean_secret_body(raw: Any) -> str:
     return " ".join(str(raw or "").split())
 
 
+def session_secret_body_is_dialogue(text: Any) -> bool:
+    """True when the body is a spoken paragraph rather than one secret fact."""
+    cleaned = _clean_secret_body(text)
+    if len(cleaned.split()) > _SESSION_BODY_MAX_WORDS:
+        return True
+    return len(_SENTENCE_END_RE.findall(cleaned)) > 1
+
+
 def _is_player_character(context: dict, char: Optional[dict]) -> bool:
     if not isinstance(char, dict):
         return False
@@ -310,6 +326,24 @@ def _character_for_token(context: dict, token: str) -> Optional[dict]:
     for char in context.get("characters") or []:
         if isinstance(char, dict) and token_matches_character(token, char):
             return char
+    # A secret can be about someone who is not in the present cast.
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) if sm is not None else None
+    if not isinstance(roster, dict):
+        return None
+    needle = normalize_audience_token(token).lower()
+    if not needle or needle == WORLD_AUDIENCE:
+        return None
+    for key, record in roster.items():
+        if not isinstance(record, dict):
+            continue
+        row = dict(record)
+        if not str(row.get("character_id") or "").strip():
+            row["character_id"] = str(key or "").strip()
+        if str(key or "").strip().lower() == needle or token_matches_character(token, row):
+            if not str(row.get("name") or "").strip():
+                row["name"] = str(key or "").strip()
+            return row
     return None
 
 
@@ -387,8 +421,12 @@ def store_invented_secret(
         if not about_canon:
             return {"ok": False, "flag": "unknown_subject"}
 
+    text_key = session_secret_key(text)
     for secret in authored_secrets(context):
-        if str(secret.get("body") or "").casefold() == text.casefold():
+        authored = str(secret.get("body") or "")
+        if authored.casefold() == text.casefold() or (
+            len(text_key) >= 12 and session_secret_key(authored) == text_key
+        ):
             return {"ok": False, "flag": "already_authored"}
 
     reveal_player = False
@@ -417,7 +455,12 @@ def store_invented_secret(
         return {"ok": False, "flag": "no_holder"}
 
     existing = next(
-        (row for row in session_secrets(context) if str(row.get("body") or "").casefold() == text.casefold()),
+        (
+            row
+            for row in session_secrets(context)
+            if str(row.get("body") or "").casefold() == text.casefold()
+            or (len(text_key) >= 12 and session_secret_key(row.get("body")) == text_key)
+        ),
         None,
     )
     if existing is not None:
@@ -427,6 +470,9 @@ def store_invented_secret(
             if player_name:
                 record_discovery(context, sid, player_name)
         return {"ok": True, "id": sid, "created": False}
+
+    if session_secret_body_is_dialogue(text):
+        return {"ok": False, "flag": "dialogue_body"}
 
     if len(session_secrets(context)) >= MAX_LIVE_SESSION_SECRETS:
         return {"ok": False, "flag": "session_secret_cap"}

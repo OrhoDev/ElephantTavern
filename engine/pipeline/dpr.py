@@ -49,7 +49,8 @@ _MATERIAL_STATE_RE = re.compile(
     r"punch(?:es|ed)?|kick(?:s|ed)?|stab(?:s|bed)?|shoot(?:s)?|shot|slash(?:es|ed)?|"
     r"bled|bleeding|wounded|collapsed|dodged|blocked|"
     r"threatened|confessed|betrayed|"
-    r"trust(?:s|ed|ing)?|fear(?:s|ed|ing)?|owe(?:s|d)?|"
+    r"trust(?:s|ed|ing)?|fear(?:s|ed|ing)?|owe(?:s|d|ing)?|"
+    r"debts?|indebted|secrets?|cipher|ciphers|passphrase|passwords?|watchwords?|"
     r"we(?:'re| are)\s+going|let'?s\s+go|i(?:'m| am)\s+leaving|"
     # Elapsed time passage only — invitations ("next week?") are not material.
     r"spend(?:s|ing)?\s+the\s+(?:rest\s+of\s+the\s+)?(?:day|night|morning|afternoon|evening|week|weekend|month)|"
@@ -155,7 +156,7 @@ def _turn_has_material_state_signal(
 _CUE_CLASS_RES = (
     ("trust", re.compile(r"(?i)\btrust(?:s|ed|ing)?\b")),
     ("fear", re.compile(r"(?i)\bfear(?:s|ed|ing)?\b|\bafraid\b")),
-    ("owe", re.compile(r"(?i)\bowe(?:s|d)?\b")),
+    ("owe", re.compile(r"(?i)\b(?:owe(?:s|d|ing)?|debts?|indebted)\b")),
     (
         "item",
         re.compile(
@@ -192,9 +193,25 @@ def turn_cue_classes(
         return set()
     blob = f"{user_input or ''}\n{narration or ''}"
     found = {name for name, pattern in _CUE_CLASS_RES if pattern.search(blob)}
+    if _material_has_unclassified_cue(blob):
+        found.add("other")
     if not found:
         found.add("other")
     return found
+
+
+def _material_has_unclassified_cue(blob: str) -> bool:
+    """True when a material cue is not a trust, fear, debt, or item beat."""
+    text = str(blob or "")
+    for match in _MATERIAL_STATE_RE.finditer(text):
+        token = match.group(0).strip()
+        if _BARE_DEPARTURE_RE.match(token):
+            before = text[max(0, match.start() - 48): match.start()]
+            if _NEGATED_BEFORE_RE.search(before):
+                continue
+        if not any(pattern.search(token) for _name, pattern in _CUE_CLASS_RES):
+            return True
+    return False
 
 
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:

@@ -72,7 +72,9 @@ There are two identities:
 `engine.memory_store.normalize_memory_event_id` (implemented in
 `engine/memory/identity.py`) is the conversion. Every playthrough-scoped attribute, relation, event, checkpoint, and
 replay operation should use the integer identity internally. API and save boundaries
-may use the string identity.
+may use the string identity. A save keeps the integer it was written with.
+Load must not replace that integer with a fresh hash of the file id, or the
+checkpoints for that playthrough disappear.
 
 Conversion happens inside the write primitives: `bulk_set_attributes`, `set_attribute`,
 `log_event`, and `bulk_set_relations` all run `coerce_scoped_session_id`. Callers may
@@ -331,6 +333,10 @@ snapshots.
 - Turn count and event log.
 - Player/persona identity.
 - `_pending_turn` (uncommitted last turn; dropped on hydrate if the snapshot has none).
+- Occupancy stamps `_encounter_last_location` and `_encounter_state`. Load restores
+  them from the checkpoint, or from the save document when an older checkpoint
+  omitted them. Without the site stamp, the next turn treats the current place as
+  a new arrival.
 
 Default `checkpoint_interval` is 1 (schema default and new event-sourced sessions).
 Character DM enables event-sourced mode on its private `memory_session_id`;
@@ -508,7 +514,9 @@ re-apply mechanics — so `/api/turn` returns the stored payload instead of runn
 The frontend reuses one id across a stream attempt and its non-streaming retry.
 
 Still outstanding: the product is one live process session. The replay LRU uses a
-`threading.RLock`. Deferred analyst work checks session identity **and** generation /
+`threading.RLock` and keys each snapshot by the database path, the session id, and
+the turn, so a load against another `engine.db` does not reuse the previous file's
+checkpoint. Deferred analyst work checks session identity **and** generation /
 regen nonce / draft index / exact turn before SQLite or live merge. ESE persist
 is one `memory_transaction`; live publish follows a successful commit.
 

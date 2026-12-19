@@ -465,7 +465,13 @@ def split_capped_extractions(
         ([c for c in changes if c.get("type") == "itinerary"], MAX_ITINERARY_CHANGES_PER_TURN),
         ([c for c in changes if c.get("type") == "milestone"], MAX_MILESTONE_CHANGES_PER_TURN),
         ([c for c in changes if c.get("type") == "secret_discover"], MAX_SECRET_DISCOVER_CHANGES_PER_TURN),
-        ([c for c in changes if c.get("type") == "secret_invent"], MAX_SECRET_INVENT_CHANGES_PER_TURN),
+        (
+            sorted(
+                [c for c in changes if c.get("type") == "secret_invent"],
+                key=lambda row: 0 if len(" ".join(str(row.get("body") or "").split())) >= 12 else 1,
+            ),
+            MAX_SECRET_INVENT_CHANGES_PER_TURN,
+        ),
         ([c for c in changes if c.get("type") == "lore_invalidate"], MAX_MILESTONE_CHANGES_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "vitals_delta"]), MAX_VITALS_DELTAS_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "relation"]), MAX_RELATION_CHANGES_PER_TURN),

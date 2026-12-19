@@ -250,7 +250,7 @@ speech tag for that person drops through the end of its paragraph. Narration
 between two speech tags for that same person drops with them, except a
 sentence that names someone still on the roster. An untagged
 sentence that names someone off the roster, or a look that belongs only to them,
-including that look with -ed, -es, or -ing on its last word, is dropped. Speech about them stays. When an analyst,
+including that look with -ed, -es, or -ing on its last word, is dropped. Speech about them stays. The display length cap cuts at a sentence and closes an open speaker tag, so a trimmed beat does not leave a raw tag in the stored panels. When an analyst,
 `/location`, or ensure commit moves the site, roster names already in the player
 line are attached even if the narrator omitted `<present>`. A narrator
 `<scene_update>` that changes the macro site does not. Waypoints, fixtures, and
@@ -296,7 +296,8 @@ occupancy-injected locals of the old site. Walking Kitchen → Living Room is
 `_encounter_last_location` is stamped when an arrival is applied, when the skip
 reason is `same_site`, or when the pool is empty (`empty_pool`). Combat and
 cooldown blocks do not mark the site seen, so the same site can still arrive after
-the fight ends.
+the fight ends. The stamp is part of the save and of each checkpoint, so load and
+rewind keep the site already entered.
 
 ### 3. DPR and stage gating
 
@@ -313,6 +314,8 @@ Current behavior:
 - Analyst runs unless the systems toggle disables it; the fast-path flag does not
   directly prevent extraction. Classifier/analyst still need a working utility
   model route — empty gpt-oss completions are treated as router failures.
+  An analyst hop whose reply is not one JSON object or array is also a router
+  failure, so the chain continues instead of handing prose to the extractor.
 - Social stage (`systems.social_stage`, default on): when a promise is already
   open, Python injects that fact in `<social_stage>`. It does not list legal moves
   or ask the narrator to close with a tag. A quiet turn omits the block. A
@@ -408,8 +411,12 @@ The prompt includes:
   current `<user_action>`. When the cast is known, an attributed quotation in
   a stored beat is lifted into that speaker's tag for the replay only.
   `tagged_prose_repair` normalizes screenplay, broken tags, HTML-escaped closes,
-  leftover `[[Name]]` lines, and a quoted line whose speaker is one person here,
-  before segments/panels. Line breaks inside one speech stay in that speaker's row.
+  and a double-quoted line whose apostrophes are contractions,
+  leftover `[[Name]]` lines, a quoted line whose speaker is one person here,
+  and a quoted line after a nearby action. A second quote after that speaker's tag stays with the same speaker when only staging sits between them. A glance that names someone else does not give that person the next quote; she, he, or they stays with the NPC who was already acting. Quoted speech about an absent person stays. A vocative inside a tag stays speech.
+  A spoken sentence that names someone, or that reports what he walks or does,
+  stays inside that tag. Only a stage direction leaves the tag. Before
+  segments/panels. Line breaks inside one speech stay in that speaker's row.
   A reply that still cannot be shown as speaker rows is stored as ordinary narration,
   and the turn is kept. Marker JSON is for intent/analyst/import, not the narrator reply.
   `<prose_markers>` describes how to read the player's `<user_action>`, not how to write
@@ -660,6 +667,8 @@ A bond aimed at the other person in the room is refused when the player
 named someone else.
 A spoken trust, fear, or debt is a material cue, so a missing ledger still
 calls the Analyst when the narration is long enough to ground the beat.
+A planted secret, cipher, or password is also material, and a debt line does
+not cover that extra cue.
 `item`, `secret`, and `agenda` bind the entity to a roster display name, which
 may be several words. The id after that name is one token already in the prompt.
 A phrase is not an id. When the callback instead emits an attribute whose key
@@ -735,7 +744,9 @@ run through the analyst. The clock does **not** creep by a few minutes each turn
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
 unless the player opts into a rate (`chrono.tick_opt_in`). A starting scenario
 that names a time of day opens the clock on that band. `<now>` states the band
-and that this beat stays in that light. A sentence that names a different band than that clock is dropped. Players move time
+and that this beat stays in that light. A sentence that claims the current
+light is a different band is dropped. A plan, deadline, or noun that only
+mentions another band stays. Players move time
 with skip language, `/time`, `/pass`, Advance phase, or that
 opt-in per-turn rate. The narrator prompt
 includes a TIME CUTS hint so prose does not linger after sleep or departure,
@@ -814,7 +825,21 @@ Also wired into extract (via roster/schema blocks, not duplicated narrator promp
 It proposes typed changes such as vitals (residual injury only), attributes,
 relations, milestones, `secret_discover` (authored or session-secret audiences),
 `secret_invent` (a session secret proposal; Python stores it; the body stays off
-the narrator, play payloads, and logs), `lore_invalidate`
+the narrator, play payloads, and logs). A `secret_discover` whose id is not
+already in the catalog is stored as `secret_invent` when the body was spoken
+this turn. A `secret_invent` whose body is not that spoken cipher takes
+the cipher the player quoted this turn, or the one cipher-like phrase spoken
+when the player quoted none. A proposed body that was not spoken this turn
+and is not that cipher is dropped. If the player quoted one cipher to one
+named NPC and the extract missed it, Python stores that cipher as a session
+secret for that NPC. A later restatement that differs only by punctuation
+stays the same session secret. A multi-sentence spoken paragraph, or a body
+longer than 32 words, is not a session secret. `about` may be a world character id even when
+that person is off stage. Contractions and two-part description hyphens do
+not count as a second secret. A loose proposal that names that spoken cipher
+in `fact`, `cipher`, or a similar field is stored as `secret_invent`. The
+per-turn invent cap keeps a usable body ahead of a short one. A material turn
+whose proposals all fail normalization is extracted once more. `lore_invalidate`
 (NCE mute by catalog id), agenda completion when agendas exist, a one-bit
 `combat_state` (emit only when the beat clearly starts or ends a fight), and
 itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.

@@ -303,6 +303,17 @@ def ensure_runtime_user_character(
             upsert_active_char(active_chars, hydrated)
             return
 
+    from engine.context import character_matches_user_token
+
+    for row in active_chars or []:
+        if not isinstance(row, dict):
+            continue
+        if character_matches_user_token(row, user_id) and _player_row_has_mechanics(row):
+            # The saved sheet is the playthrough. The world card must not
+            # replace its HP, pocket, or conditions on load.
+            row["is_player"] = True
+            return
+
     user_char_data = resolve_runtime_character_token(state, user_id)
     if user_char_data is None and isinstance(persona_character, dict):
         seeded = dict(persona_character)

@@ -796,6 +796,26 @@ def _director_state() -> dict:
     }
 
 
+def test_checkpoint_round_trip_keeps_occupancy_site_stamp(mem_db):
+    assert "_encounter_last_location" in CHECKPOINT_STATE_KEYS
+    assert "_encounter_state" in CHECKPOINT_STATE_KEYS
+    ctx = _ctx("occupancy-rt", turn=4)
+    ctx["_encounter_last_location"] = "embermarket"
+    ctx["_encounter_state"] = {"location": "Ember Market", "site": "embermarket", "turn": 4}
+    snap = materialize_checkpoint_state(ctx)
+    assert snap["_encounter_last_location"] == "embermarket"
+    blank = _ctx("occupancy-rt", turn=4)
+    blank["_encounter_last_location"] = "crossinggate"
+    load_checkpoint_into_context(snap, blank)
+    assert blank["_encounter_last_location"] == "embermarket"
+    assert blank["_encounter_state"]["site"] == "embermarket"
+
+    missing = _ctx("occupancy-rt", turn=4)
+    missing["_encounter_last_location"] = "embermarket"
+    load_checkpoint_into_context({"scene": "Ember Market"}, missing)
+    assert "_encounter_last_location" not in missing
+
+
 def test_checkpoint_round_trip_keeps_director_state(mem_db):
     """Director keys that a full turn snapshot already keeps survive a checkpoint."""
     for key in (
@@ -869,6 +889,33 @@ def test_old_checkpoint_does_not_erase_director_state(mem_db):
     replay_session_to_context(fresh, 2, save_session_id="old-director", persist=False)
     for key, value in kept.items():
         assert fresh[key] == value
+
+
+def test_checkpoint_cache_does_not_cross_database_files(mem_db, tmp_path, monkeypatch):
+    """A snapshot cached for one engine.db must not hydrate another file."""
+    memory_id = "cache-db-a"
+    ctx = _ctx(memory_id, turn=2)
+    ctx["scene"] = "from-first-db"
+    seed_event_sourced_session(ctx, turn_number=0)
+    write_checkpoint(ctx, turn_number=2)
+    loaded = _ctx(memory_id, turn=2)
+    first = hydrate_event_sourced_session(
+        loaded, save_session_id=memory_id, target_turn=2, persist=True
+    )
+    assert first.get("cache_hit") is False
+    assert loaded["scene"] == "from-first-db"
+
+    other = tmp_path / "other.db"
+    monkeypatch.setattr("engine.memory_store.DB_PATH", other)
+    monkeypatch.setattr("engine.memory_store._schema_ready", False)
+    ensure_schema()
+    fresh = _ctx(memory_id, turn=2)
+    fresh["scene"] = "untouched"
+    second = hydrate_event_sourced_session(
+        fresh, save_session_id=memory_id, target_turn=2, persist=False
+    )
+    assert second.get("cache_hit") is not True
+    assert fresh["scene"] != "from-first-db"
 
 
 def test_hydrate_and_rewind_keep_existing_memory_session_id(mem_db):

@@ -2,8 +2,10 @@
 
 ## 0.9.0
 
-A narrated beat runs the Analyst. Python commits one object: the pocket, the session row, and the story card. Regex no longer mints items, skips the Analyst, or moves the scene because an extract failed.
+Quiet turns skip the Analyst. A material beat still extracts, including a spoken debt, secret, or cipher, and Python commits one object: the pocket, the session row, and the story card. A cipher the player quoted to one named person is stored even when the extract misses it, and a later restatement stays that same secret. Regex no longer mints items or moves the scene because an extract failed.
 
 What's true on the character wing is that ledger (label, material, holder, who was not there). Rewind restores the pocket and the card together.
+
+Live play keeps speaker tags, the cast list, and stored memory intact when a model drops the wire format, times out, or writes a placeholder present list. A length cap closes an open speaker line instead of cutting it mid-tag. A spoken line stays in its speaker tag when it names someone or says he walks. Load keeps the saved sheet, the occupancy stamp, and the session secrets. A spoken paragraph is not stored as a second secret.
 
 The first-run scene is The Gate Gift at Crossing Gate. The desktop bundle seeds that world and its four characters, not the rest of the library.

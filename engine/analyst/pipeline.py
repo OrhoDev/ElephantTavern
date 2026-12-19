@@ -11,6 +11,7 @@ from engine.analyst.attributes import (
 from engine.analyst.extract import (
     _entity_named_in_text,
     material_empty_retry_feedback,
+    maybe_inject_player_quoted_secret,
     resolve_entity,
     run_extractor,
 )
@@ -274,7 +275,7 @@ def execute_analyst_pipeline(
 
     material = context.get("_analyst_material") if isinstance(context, dict) else None
     if (
-        extract_debug.get("parse") == "empty"
+        extract_debug.get("parse") in {"empty", "rejected"}
         and isinstance(material, dict)
         and material.get("hit")
         and not extract_debug.get("material_retry")
@@ -314,6 +315,7 @@ def execute_analyst_pipeline(
     from engine.presence.arrival import maybe_inject_scene_arrival
 
     extractions = maybe_inject_scene_arrival(message, extractions, context)
+    extractions = maybe_inject_player_quoted_secret(extractions, context, chars)
     if not extractions and str(extract_debug.get("parse") or "") == "empty":
         from engine.session_items import explicit_pickup_extraction
 

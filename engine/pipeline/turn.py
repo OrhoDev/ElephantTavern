@@ -46,6 +46,10 @@ def begin_turn_receipt_hygiene(context: Any) -> None:
     except Exception:
         pass
     try:
+        context.pop("_turn_vitals_committed", None)
+    except Exception:
+        pass
+    try:
         from engine.location.travel import clear_scene_move_receipt
 
         clear_scene_move_receipt(context)

@@ -484,6 +484,37 @@ def test_material_empty_extract_retries_once(isolated_memory):
     assert rels
 
 
+def test_material_rejected_extract_retries_once(isolated_memory):
+    ctx = _roster_context()
+    ctx["_analyst_material"] = {"hit": True, "reason": "material_cue"}
+    calls = {"n": 0}
+
+    def ask_fn(prompt, system="", **kw):
+        text = str(prompt or "")
+        if "Extract durable" not in text and "MATERIAL TURN" not in text:
+            return '{"validations":[]}', 0, 0, ""
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return '{"changes":[{"note":"Ren got angry"}]}', 0, 0, ""
+        return REN_ANGER, 0, 0, ""
+
+    out = execute_analyst_pipeline(
+        "Ren is hostile toward Jordan.",
+        ctx,
+        ask_fn,
+        persist_changes=False,
+    )
+    assert calls["n"] == 2
+    debug = out.get("extract_debug") or {}
+    assert debug.get("material_retry") is True
+    rels = [
+        r
+        for r in (out.get("extractions") or [])
+        if r.get("type") == "relation" and r.get("committed")
+    ]
+    assert rels
+
+
 def test_existing_relation_is_not_recommitted(isolated_memory):
     from engine.memory_store import get_entity_id_by_name, resolve_memory_event_id, set_relation
 
@@ -571,6 +602,64 @@ def test_relation_stem_does_not_match_inside_another_word(
     assert rels
     assert rels[0].get("committed") is False
     assert rels[0].get("flag") == "relation_unearned"
+
+
+def test_a_compound_predicate_is_not_earned_by_a_name_token(isolated_memory):
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "relation",
+                    "subject": "Jordan Reed",
+                    "predicate": "kesh_market_behavior",
+                    "object": "Guild Officer Kesh",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+    ctx = _roster_context()
+    ctx["characters"].append({
+        "name": "Guild Officer Kesh",
+        "character_id": "guild_officer_kesh",
+        "state": {},
+    })
+    create_entity("Guild Officer Kesh", "character", world_id="ashfall_crossing")
+    out = execute_analyst_pipeline(
+        "Jordan Reed asks whether Guild Officer Kesh comes down to the market.",
+        ctx,
+        _ask(payload),
+        persist_changes=False,
+    )
+    rels = [r for r in (out.get("extractions") or []) if r.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is False
+    assert rels[0].get("flag") == "relation_unearned"
+
+
+def test_a_compound_predicate_commits_when_the_phrase_is_spoken(isolated_memory):
+    payload = json.dumps(
+        {
+            "changes": [
+                {
+                    "type": "relation",
+                    "subject": "Ren Carver",
+                    "predicate": "hostile_toward",
+                    "object": "Jordan Reed",
+                    "confidence": 0.9,
+                }
+            ]
+        }
+    )
+    out = execute_analyst_pipeline(
+        "Ren Carver is hostile toward Jordan Reed.",
+        _roster_context(),
+        _ask(payload),
+        persist_changes=False,
+    )
+    rels = [r for r in (out.get("extractions") or []) if r.get("type") == "relation"]
+    assert rels
+    assert rels[0].get("committed") is True
 
 
 def test_relation_the_sentence_likes_does_commit(isolated_memory):

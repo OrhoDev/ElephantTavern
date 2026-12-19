@@ -12,6 +12,7 @@ A synchronous wrapper `ask_sync()` is provided for contexts that cannot be async
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -257,6 +258,24 @@ def _is_failed_response(content: str | None) -> bool:
     if is_rate_limit_error(text):
         return True
     return any(text.startswith(p) for p in _FAILURE_PREFIXES)
+
+
+def _analyst_response_has_json(content: str | None) -> bool:
+    """True when an analyst hop returned one JSON object or array."""
+    text = str(content or "").strip()
+    if not text or _is_failed_response(text):
+        return False
+    try:
+        from engine.analyst.types import _clean_json
+
+        parsed = json.loads(_clean_json(text))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return False
+    return isinstance(parsed, (dict, list))
+
+
+def _analyst_hop_unusable(task: str, content: str | None) -> bool:
+    return str(task or "") == "analyst" and not _analyst_response_has_json(content)
 
 
 _TRANSIENT_TRANSPORT_MARKERS = (
@@ -603,8 +622,10 @@ def ask_sync(
                     time.sleep(_TRANSIENT_TRANSPORT_RETRY_S)
                     continue
                 break
-            if _is_failed_response(content):
+            if _is_failed_response(content) or _analyst_hop_unusable(task, content):
                 err_text = (content or "(empty response)")[:240]
+                if _analyst_hop_unusable(task, content) and not _is_failed_response(content):
+                    err_text = "analyst response was not valid JSON"
                 _record_provider_failure(assignment.provider, err_text)
                 raise RuntimeError(err_text)
             resolved_model = _resolved_model(assignment, kwargs)

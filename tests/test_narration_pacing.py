@@ -65,6 +65,43 @@ def test_truncate_prose_to_max_chars():
     assert len(out) <= 120
 
 
+def test_truncate_closes_a_speaker_tag_instead_of_splitting_it():
+    from engine.narration_pacing import truncate_prose_to_max_chars
+    from engine.narration_panels.tagged_prose import tagged_prose_to_segments
+    from engine.narration_panels.tagged_prose_repair import (
+        narration_text_has_leaked_roster_tag,
+    )
+
+    prose = (
+        "Mira set the rag aside and waited until Jordan finished.\n\n"
+        "<Mira Ashford>Three chits marked. Kesh doesn't mark chits unless he has "
+        "already decided how the debt gets paid.</>\n\n"
+        "Ren leaned over from the next stall and checked the scale.\n\n"
+        "<Ren Carver>Three chits marked is what, seven script? Eight? If Kesh is "
+        "marking, the rate's already gone up by morning. I'd not be standing here "
+        "talking about it where the fog's thin. Just a fact.</>"
+    )
+    roster = [{"name": "Mira Ashford"}, {"name": "Ren Carver"}]
+    # Cap lands inside Ren's open line, the live failure mode.
+    cap = prose.index("gone up by morning") + 8
+    out = truncate_prose_to_max_chars(prose, cap)
+    assert len(out) <= cap
+    assert narration_text_has_leaked_roster_tag(out, roster) is False
+    segments, diag = tagged_prose_to_segments(out, active_roster=roster)
+    assert not any(str(item).startswith("unclosed_tag:") for item in diag.get("warnings") or [])
+    spoken = " ".join(
+        str(row.get("text") or "")
+        for row in segments
+        if row.get("type") == "dialogue"
+    )
+    assert "Three chits marked is what" in spoken
+    assert "<Ren Carver>" not in " ".join(
+        str(row.get("text") or "")
+        for row in segments
+        if row.get("type") != "dialogue"
+    )
+
+
 def test_resolve_cast_tier_default():
     assert resolve_cast_tier({}) == "focused"
     assert resolve_cast_tier({"session_prefs": {"narration_cast": "ensemble"}}) == "ensemble"

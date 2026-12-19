@@ -312,7 +312,7 @@ def _cue_stem(token: str) -> str:
         return "fear"
     if word.startswith("trust"):
         return "trust"
-    if word.startswith("owe"):
+    if word.startswith("owe") or word.startswith("debt") or word == "indebted":
         return "owe"
     return ""
 

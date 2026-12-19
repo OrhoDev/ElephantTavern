@@ -677,6 +677,35 @@ def test_uncapped_analyst_requests_a_full_extraction():
     assert call.call_args.kwargs["max_tokens"] == ANALYST_COMPLETION_WHEN_UNCAPPED
 
 
+def test_analyst_non_json_hops_to_the_next_model():
+    from engine.llm_router import ask_sync, get_last_llm_route
+
+    chain = {
+        "analyst": FallbackChain(
+            [
+                ModelAssignment("groq", "openai/gpt-oss-20b", max_tokens=0, temperature=0.1),
+                ModelAssignment("groq", "llama-3.1-8b-instant", max_tokens=0, temperature=0.1),
+            ]
+        )
+    }
+
+    def fake_call(assignment, prompt, system, **kw):
+        if assignment.model.endswith("20b"):
+            return "The clerk counted the chits and said nothing useful.", 40, 16385, ""
+        return '{"changes": []}', 12, 8, ""
+
+    with patch("engine.llm_router._call_provider_sync", side_effect=fake_call):
+        content, _, _, _ = ask_sync(
+            "analyst", "extract", routing_config=chain, api_key="gsk_test"
+        )
+
+    assert content == '{"changes": []}'
+    route = get_last_llm_route()
+    assert route is not None
+    assert route["model"] == "llama-3.1-8b-instant"
+    assert route["fallback_used"] is True
+
+
 def test_explicit_analyst_cap_is_kept():
     from engine.llm_router import ask_sync
 

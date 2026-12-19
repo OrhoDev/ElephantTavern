@@ -79,6 +79,14 @@ def narration_turn_acceptance(
             return False, "truncated_json"
 
     segs = list(narration_segments or [])
+    roster = (context or {}).get("characters") or []
+    if roster:
+        from engine.narration_panels.tagged_prose_repair import (
+            narration_text_has_leaked_roster_tag,
+        )
+
+        if narration_text_has_leaked_roster_tag(prose, roster):
+            return False, "tagged_format_unparsed"
     if _dialogue_copies_card_examples(context, segs, prose):
         return False, "copied_example_dialogue"
 
@@ -101,7 +109,6 @@ def narration_turn_acceptance(
             segments_have_leaked_roster_tags,
         )
 
-        roster = (context or {}).get("characters") or []
         if segments_have_leaked_roster_tags(segs, roster):
             return False, "tagged_format_unparsed"
         if segments_have_dialogue_format_issues(segs, roster):

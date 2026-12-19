@@ -132,10 +132,15 @@ def test_receipt_clear_runs_when_the_helper_fails(monkeypatch):
         raise RuntimeError("helper")
 
     monkeypatch.setattr("engine.location.travel.clear_scene_move_receipt", _boom)
-    ctx = {"_scene_move": {"label": "Hall"}, "_turn_witnesses": ["Ren"]}
+    ctx = {
+        "_scene_move": {"label": "Hall"},
+        "_turn_witnesses": ["Ren"],
+        "_turn_vitals_committed": {"guild officer kesh": ["hp"]},
+    }
     begin_turn_receipt_hygiene(ctx)
     assert "_scene_move" not in ctx
     assert "_turn_witnesses" not in ctx
+    assert "_turn_vitals_committed" not in ctx
 
 
 def test_witness_pin_failure_still_drops_the_receipt():

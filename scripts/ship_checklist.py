@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,14 +73,31 @@ def main() -> int:
 
     setup = ROOT / "dist" / "installer" / "ElephantTavern-Setup-x64.exe"
     portable = ROOT / "dist" / "installer" / "ElephantTavern-portable-x64.zip"
-    if setup.is_file():
-        _ok(f"Setup.exe present ({setup.stat().st_size // (1024 * 1024)} MB)")
-    else:
-        _warn("Setup.exe not in dist/installer (rebuild before publish)")
-    if portable.is_file():
-        _ok(f"portable zip present ({portable.stat().st_size // (1024 * 1024)} MB)")
-    else:
-        _warn("portable zip not in dist/installer (rebuild before publish)")
+    head_unix = int(
+        subprocess.check_output(
+            ["git", "log", "-1", "--format=%ct"],
+            cwd=ROOT,
+            text=True,
+        ).strip()
+        or "0"
+    )
+
+    def _bundle_status(path: Path, label: str) -> None:
+        if not path.is_file():
+            _warn(f"{label} not in dist/installer (rebuild before publish)")
+            return
+        size_mb = path.stat().st_size // (1024 * 1024)
+        built = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
+        if head_unix and path.stat().st_mtime + 1 < head_unix:
+            _warn(
+                f"{label} is older than HEAD "
+                f"({built.strftime('%Y-%m-%d %H:%M UTC')}; rebuild before publish)"
+            )
+            return
+        _ok(f"{label} present ({size_mb} MB)")
+
+    _bundle_status(setup, "Setup.exe")
+    _bundle_status(portable, "portable zip")
 
     status = subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True)
     junk = [
@@ -105,8 +123,25 @@ def main() -> int:
         _warn(f"local is {ahead} commits ahead of origin/main (push before tag)")
 
     notes = ROOT / "docs" / "release" / f"v{version}-draft.md"
+    changelog = ROOT / "CHANGELOG.md"
+    changelog_text = changelog.read_text(encoding="utf-8") if changelog.is_file() else ""
+    section = ""
+    match = re.search(
+        rf"^##\s+{re.escape(version)}\s*\n(.*?)(?=^##\s+|\Z)",
+        changelog_text,
+        re.MULTILINE | re.DOTALL,
+    )
+    if match:
+        section = match.group(1).strip()
     if notes.is_file():
-        _ok(f"release draft present ({notes.relative_to(ROOT)})")
+        draft = notes.read_text(encoding="utf-8")
+        if section and section not in draft:
+            _warn(
+                f"release draft is stale against CHANGELOG "
+                f"(python scripts/draft_release_notes.py)"
+            )
+        else:
+            _ok(f"release draft present ({notes.relative_to(ROOT)})")
     else:
         _warn("release draft missing (python scripts/draft_release_notes.py)")
 

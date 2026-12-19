@@ -78,8 +78,9 @@ def build_secrets_prompt_block(context: Optional[Dict[str, Any]]) -> str:
     lines = [
         "\nAUTHORED SECRETS (use secret_discover when prose clearly reveals one; "
         "secret_id is the token below, not a name).",
-        "secret_invent: a new fact about the world or an NPC "
-        "(about is world or that NPC's name; audiences are who already know it). "
+        "secret_invent: a new fact about the world or an NPC. "
+        "Keys: type secret_invent, about (world or that NPC's name), "
+        "body (the spoken fact), audiences (roster names who heard it). "
         "Never the player character's backstory or motives.",
     ]
     for row in rows[:120]:

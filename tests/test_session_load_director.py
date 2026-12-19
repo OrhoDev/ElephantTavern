@@ -123,6 +123,139 @@ def test_ordinary_load_restores_locations_and_commitments(saved_world):
         close_state_manager(sm)
 
 
+def test_load_keeps_a_saved_memory_event_id_that_is_not_the_file_hash(saved_world):
+    """Init can rename the string id after the integer id is already bound."""
+    from api.state import GAME_SESSION
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory.replay import write_checkpoint
+    from engine.state_manager import close_state_manager
+
+    memory_id = "kept-playthrough-id"
+    event_id = normalize_memory_event_id(memory_id)
+    file_id = "file-save-id"
+    assert event_id != normalize_memory_event_id(file_id)
+    checkpoint_ctx = {
+        "memory_session_id": memory_id,
+        "memory_event_id": event_id,
+        "memory_mode": "event_sourced",
+        "world": "bleedworld",
+        "scene": "Ember Market",
+        "turn_count": 2,
+        "user_character": "jordan_reed",
+        "characters": [{
+            "name": "Jordan Reed",
+            "character_id": "jordan_reed",
+            "is_player": True,
+            "state": {
+                "stats": {"hp": 95, "max_hp": 100, "energy": 100, "max_energy": 100},
+                "inventory": [{"id": "ember-salt_vial", "name": "ember-salt vial", "qty": 1}],
+            },
+        }],
+        "_session_secrets": [{
+            "id": "sess_cipher",
+            "body": "cinder-nine-ash",
+            "audiences": ["Mira Ashford"],
+        }],
+    }
+    enable_event_sourced_mode(checkpoint_ctx)
+    write_checkpoint(checkpoint_ctx, turn_number=2)
+    _save(
+        file_id,
+        {
+            "world": "bleedworld",
+            "scene": "Ember Market",
+            "user_character": "jordan_reed",
+            "characters": [{
+                "name": "Jordan Reed",
+                "character_id": "jordan_reed",
+                "state": {"stats": {"hp": 100, "max_hp": 100}},
+            }],
+            "turn_count": 2,
+            "memory_session_id": file_id,
+            "memory_event_id": event_id,
+            "memory_mode": "event_sourced",
+            "_session_secrets": [{
+                "id": "sess_cipher",
+                "body": "cinder-nine-ash",
+                "audiences": ["Mira Ashford"],
+            }],
+        },
+        memory_mode="event_sourced",
+    )
+    try:
+        loaded = _load(file_id)
+        assert loaded["memory_event_id"] == event_id
+        jordan = next(row for row in loaded["characters"] if row.get("name") == "Jordan Reed")
+        assert jordan["state"]["stats"]["hp"] == 95
+        names = [
+            (item.get("name") or item.get("id")) if isinstance(item, dict) else item
+            for item in (jordan.get("state") or {}).get("inventory") or []
+        ]
+        assert any("ember-salt" in str(name) for name in names)
+        secrets = loaded.get("_session_secrets") or []
+        assert len(secrets) == 1
+        assert secrets[0].get("id") == "sess_cipher"
+    finally:
+        ctx = GAME_SESSION.get("context")
+        sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+        GAME_SESSION.clear()
+        close_state_manager(sm)
+
+
+def test_load_keeps_the_occupancy_site_stamp(saved_world):
+    """An older checkpoint omitted the site stamp. Load still keeps the entered site."""
+    from api.state import GAME_SESSION
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory.replay import write_checkpoint
+    from engine.state_manager import close_state_manager
+
+    memory_id = "occupancy-playthrough-id"
+    event_id = normalize_memory_event_id(memory_id)
+    file_id = "occupancy-save-id"
+    checkpoint_ctx = {
+        "memory_session_id": memory_id,
+        "memory_event_id": event_id,
+        "memory_mode": "event_sourced",
+        "world": "bleedworld",
+        "scene": "Ember Market",
+        "turn_count": 2,
+        "user_character": "jordan_reed",
+        "characters": [{
+            "name": "Jordan Reed",
+            "character_id": "jordan_reed",
+            "is_player": True,
+            "state": {"stats": {"hp": 95, "max_hp": 100}},
+        }],
+    }
+    enable_event_sourced_mode(checkpoint_ctx)
+    write_checkpoint(checkpoint_ctx, turn_number=2)
+    _save(
+        file_id,
+        {
+            "world": "bleedworld",
+            "scene": "Ember Market",
+            "user_character": "jordan_reed",
+            "characters": checkpoint_ctx["characters"],
+            "turn_count": 2,
+            "memory_session_id": memory_id,
+            "memory_event_id": event_id,
+            "memory_mode": "event_sourced",
+            "_encounter_last_location": "embermarket",
+            "_encounter_state": {"location": "Ember Market", "site": "embermarket", "turn": 2},
+        },
+        memory_mode="event_sourced",
+    )
+    try:
+        loaded = _load(file_id)
+        assert loaded.get("_encounter_last_location") == "embermarket"
+        assert (loaded.get("_encounter_state") or {}).get("site") == "embermarket"
+    finally:
+        ctx = GAME_SESSION.get("context")
+        sm = ctx.get("state_manager") if isinstance(ctx, dict) else None
+        GAME_SESSION.clear()
+        close_state_manager(sm)
+
+
 def test_event_sourced_load_keeps_memory_id_and_checkpoint_director_state(saved_world):
     from api.state import GAME_SESSION
     from engine.memory.attributes import get_active_attributes

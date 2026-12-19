@@ -292,6 +292,25 @@ def test_a_sentence_that_names_another_band_is_dropped():
     assert any(w == "other_band:Dusk" for w in warnings)
 
 
+def test_a_plan_or_noun_that_mentions_another_band_stays():
+    from engine.narration_panels.tagged_prose import narration_for_final_roster
+
+    prose = (
+        "Jordan slides Mira the cipher for the night's Free Company run.\n\n"
+        "<Mira Ashford>The gate won't stay open past dusk.</>\n\n"
+        "<Mira Ashford>We'll move at dawn, or we don't move.</>"
+    )
+    text, _segments, warnings = narration_for_final_roster(
+        prose,
+        [{"name": "Mira Ashford", "character_id": "mira_ashford"}],
+        context={"chrono": {"enabled": True, "minutes": 900}},
+    )
+    assert "night's Free Company run" in text
+    assert "past dusk" in text
+    assert "We'll move at dawn" in text
+    assert not any(str(w).startswith("other_band:") for w in warnings)
+
+
 def test_a_greeting_that_only_names_a_band_stays():
     from engine.narration_panels.tagged_prose import narration_for_final_roster
 
@@ -379,6 +398,13 @@ def test_untagged_sentence_that_stages_an_absent_person_is_dropped():
     assert "gray sash" not in text.lower()
     assert "gray-sash" not in text.lower()
     assert "Kesh walked the whole line twice already." in text
+    quoted, _segments, quoted_warnings = narration_for_final_roster(
+        'Ren says, "Kesh doesn\'t mark chits for sport." The awning sags.',
+        [ren],
+        context=context,
+    )
+    assert "Kesh doesn't mark chits for sport." in quoted
+    assert not any(str(item).startswith("absent_staging:") for item in quoted_warnings)
     assert "The awning sags." in text
     assert any(w == "absent_staging:Guild Officer Kesh" for w in warnings)
     # A look shared with someone else is not a private mark.

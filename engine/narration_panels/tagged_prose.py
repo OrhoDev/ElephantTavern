@@ -395,6 +395,11 @@ _PROTECTED_BLOCK_RE = re.compile(
     r"|<\s*(?!/?(?:scene_update|present|ledger|narration)\b)([^<>/][^<>]{0,80}?)\s*>.*?&?</\s*(?:\1)?\s*>",
     re.IGNORECASE | re.DOTALL,
 )
+# Quoted speech is talk, even before it has been lifted into a tag.
+_PROTECTED_SPEECH_RE = re.compile(
+    _PROTECTED_BLOCK_RE.pattern + r"|[\"“«][^\"“”«»]{1,600}[\"”»]",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def _known_people(context: Optional[dict]) -> List[dict]:
@@ -533,7 +538,7 @@ def drop_absent_staging_sentences(
     roster = list(active_roster or [])
     pieces: List[str] = []
     pos = 0
-    for block in _PROTECTED_BLOCK_RE.finditer(raw):
+    for block in _PROTECTED_SPEECH_RE.finditer(raw):
         pieces.append(
             _narration_without_absent_staging(
                 raw[pos : block.start()], names, looks, warnings, roster
@@ -669,29 +674,73 @@ _BAND_GREETING_RE = re.compile(
 )
 
 
+_BAND_CLAIM_TEMPLATES = (
+    r"(?:it(?:['’]s|\s+is)|now|already|still)\s+(?:almost\s+)?{band}",
+    r"{band}\s+(?:has\s+)?(?:fallen|settled|arrived|come)",
+    r"in\s+the\s+{band}(?:\s+(?:light|air|dark|sky))?",
+    r"{band}\s+light",
+    r"(?:after|by)\s+{band}",
+    r"(?:sky|light|air)\s+(?:is|turns|turned|goes|went)\s+{band}",
+)
+
+
+def _band_claim_phrases(label: str) -> List[str]:
+    from engine.chrono.bands import CHRONO_BANDS
+
+    wanted = str(label or "").strip().casefold()
+    phrases: List[str] = []
+    for band in CHRONO_BANDS:
+        if band.label.casefold() != wanted and band.id.casefold() != wanted:
+            continue
+        phrases.append(band.label)
+        phrases.append(band.id.replace("_", " "))
+        if band.id == "night":
+            phrases.append("night")
+        if band.id == "late_night":
+            phrases.append("late night")
+    # Longer phrases first so "late night" wins over "night".
+    uniq: List[str] = []
+    for phrase in phrases:
+        token = str(phrase or "").strip()
+        if token and token.casefold() not in {item.casefold() for item in uniq}:
+            uniq.append(token)
+    uniq.sort(key=len, reverse=True)
+    return uniq
+
+
+def _sentence_claims_band(sentence: str, label: str) -> bool:
+    text = str(sentence or "")
+    for phrase in _band_claim_phrases(label):
+        band = re.escape(phrase)
+        for template in _BAND_CLAIM_TEMPLATES:
+            if re.search(rf"(?i)\b{template.format(band=band)}\b", text):
+                return True
+    return False
+
+
 def _foreign_bands_asserted(sentence: str, current: str) -> List[str]:
-    """Bands the sentence claims. A greeting that only names a band does not."""
+    """Bands the sentence claims as the current light. A plan or noun does not."""
     from engine.chrono.bands import foreign_bands_named_in_text
 
     other = foreign_bands_named_in_text(sentence, current)
     if not other:
         return []
     without_greeting = _BAND_GREETING_RE.sub(" ", sentence)
-    if without_greeting == sentence:
-        return other
-    return foreign_bands_named_in_text(without_greeting, current)
+    claimed_source = without_greeting if without_greeting != sentence else sentence
+    return [label for label in other if _sentence_claims_band(claimed_source, label)]
 
 
 def drop_foreign_band_sentences(
     prose: str,
     context: Optional[dict] = None,
 ) -> Tuple[str, List[str]]:
-    """Drop a sentence that asserts a time of day other than the clock's band.
+    """Drop a sentence that claims the current light is another band.
 
-    A greeting that only uses the band word stays. Place tags and the ledger
-    stay. A sentence that names the current band stays. A sentence that says
-    hours already passed, or that the clock is running, drops too, unless
-    this turn already applied a time skip. A travel estimate stays.
+    A greeting that only uses the band word stays. A plan, deadline, or noun
+    such as ``night's run`` stays. Place tags and the ledger stay. A sentence
+    that names the current band stays. A sentence that says hours already
+    passed, or that the clock is running, drops too, unless this turn already
+    applied a time skip. A travel estimate stays.
     """
     raw = str(prose or "")
     current = _clock_band_label(context)

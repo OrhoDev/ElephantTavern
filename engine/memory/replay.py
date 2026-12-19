@@ -28,13 +28,21 @@ ESE_OPS_FORMAT_VERSION = 1
 EPISODIC_SCOPE_MAX_TURN = 1_000_000_000
 
 # In-process LRU for materialized event-sourced session state.
-_CACHE: "OrderedDict[Tuple[int, int], Dict[str, Any]]" = OrderedDict()
+# The database path is part of the key: the same session id on another file
+# must not reuse a snapshot written against a different save.
+_CACHE: "OrderedDict[Tuple[str, int, int], Dict[str, Any]]" = OrderedDict()
 _MAX_CACHE_ENTRIES = 8
 _CACHE_LOCK = threading.RLock()
 
 
-def _cache_key(session_event_id: int, turn_number: int) -> Tuple[int, int]:
-    return (int(session_event_id), int(turn_number))
+def _cache_db_id() -> str:
+    from engine.memory.schema import resolve_db_path
+
+    return str(resolve_db_path())
+
+
+def _cache_key(session_event_id: int, turn_number: int) -> Tuple[str, int, int]:
+    return (_cache_db_id(), int(session_event_id), int(turn_number))
 
 
 def get_cached_state(session_event_id: int, turn_number: int) -> Optional[Dict[str, Any]]:
@@ -57,12 +65,13 @@ def set_cached_state(session_event_id: int, turn_number: int, state: Dict[str, A
 
 def invalidate_session(session_event_id: int, *, after_turn: Optional[int] = None) -> None:
     eid = int(session_event_id)
+    db_id = _cache_db_id()
     with _CACHE_LOCK:
         doomed = []
         for k in _CACHE:
-            if k[0] != eid:
+            if k[0] != db_id or k[1] != eid:
                 continue
-            if after_turn is None or k[1] > int(after_turn):
+            if after_turn is None or k[2] > int(after_turn):
                 doomed.append(k)
         for k in doomed:
             _CACHE.pop(k, None)
@@ -110,6 +119,9 @@ CHECKPOINT_STATE_KEYS = (
     "session_items",
     "_offscreen_checked_turn",
     "carried_sheets",
+    # Occupancy stamps. Without these, load treats the current site as a new arrival.
+    "_encounter_last_location",
+    "_encounter_state",
     # Director state a full turn snapshot already keeps.
     "session_itinerary",
     "session_locations",
@@ -153,6 +165,8 @@ def load_checkpoint_into_context(state: Dict[str, Any], context: Dict[str, Any])
             "_session_secrets",
             "session_items",
             "carried_sheets",
+            "_encounter_last_location",
+            "_encounter_state",
         ):
             context.pop(key, None)
 
@@ -986,25 +1000,24 @@ def _memory_lineage_id(context: Dict[str, Any], save_session_id: Optional[str]) 
 
     An existing ``memory_session_id`` stays so graph, export, and lineage
     rows stored under it still match. The file id is copied onto the context
-    only when that key is absent. A stale ``memory_event_id`` is dropped so
-    the caller binds it to the id that remains. A session with neither id is
-    left blank here so ``ensure_memory_event_id`` can mint one.
+    only when that key is absent. A saved ``memory_event_id`` stays even when
+    it is not the hash of the current string id: init can rename
+    ``memory_session_id`` to the file id after the integer id was already
+    bound, and the checkpoints live under that integer. Drop the integer only
+    when it is missing or unusable, so the caller can bind one. A session with
+    neither id is left blank here so ``ensure_memory_event_id`` can mint one.
     """
-    from engine.memory_store import ensure_memory_event_id
-
     file_sid = str(save_session_id or "").strip()
     if file_sid and not str(context.get("memory_session_id") or "").strip():
         context["memory_session_id"] = file_sid
     kept = str(context.get("memory_session_id") or "").strip()
-    if kept:
-        expected = int(ensure_memory_event_id({"memory_session_id": kept}))
-        current = context.get("memory_event_id")
-        try:
-            current_n = int(current) if current is not None and str(current).strip() != "" else 0
-        except (TypeError, ValueError):
-            current_n = 0
-        if current_n != expected:
-            context.pop("memory_event_id", None)
+    current = context.get("memory_event_id")
+    try:
+        current_n = int(current) if current is not None and str(current).strip() != "" else 0
+    except (TypeError, ValueError):
+        current_n = 0
+    if current_n <= 0:
+        context.pop("memory_event_id", None)
     return file_sid or kept
 
 

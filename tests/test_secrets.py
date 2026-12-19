@@ -726,3 +726,476 @@ def test_secret_invent_validate_does_not_store_until_apply():
     assert len(stored) == 1
     assert stored[0]["body"] == INVENTED_BODY
     assert str(stored[0]["id"]).startswith("sess_")
+
+
+def test_unknown_secret_discover_of_a_spoken_cipher_becomes_invent():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    sm = _empty_sm()
+    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx["_turn_user_input"] = (
+        "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+    )
+    ctx["_turn_narration"] = "Mira repeats cinder-nine-ash once, quietly."
+    ctx["characters"] = [
+        {"name": "Jordan Reed", "character_id": "joh", "state": {}},
+        {"name": "Mira Ashford", "character_id": "mira", "state": {}},
+    ]
+    ctx["user_character"] = "joh"
+    ctx["user_character_label"] = "Jordan Reed"
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_discover",
+                        "secret_id": "cinder-nine-ash",
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Jordan Reed", "Mira Ashford"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_invent"
+    assert rows[0]["body"] == "cinder-nine-ash"
+    assert rows[0]["about"] == "Mira Ashford"
+    assert "Mira Ashford" in rows[0]["audiences"]
+
+
+def test_spoken_cipher_survives_contractions_and_color_hyphens():
+    from engine.analyst.extract import spoken_secret_body
+
+    ctx = {
+        "_turn_user_input": (
+            "I take Mira Ashford aside at her stall and tell her the Free Company "
+            "cipher for tonight is 'cinder-nine-ash', and that Kesh already marked "
+            "three of her toll chits against the debt."
+        ),
+        "_turn_narration": (
+            "Mira didn't answer right away. She looked back, gray-green eyes narrow.\n"
+            "<Mira Ashford>Cinder-nine-ash. Fine. I'll carry it.</>"
+        ),
+    }
+    assert spoken_secret_body(ctx) == "cinder-nine-ash"
+
+
+def test_two_quoted_player_secrets_do_not_pick_one():
+    from engine.analyst.extract import spoken_secret_body
+
+    ctx = {
+        "_turn_user_input": (
+            "I tell Mira the cipher is 'cinder-nine-ash' and the watchword is "
+            "'ember-salt-wicket'."
+        ),
+        "_turn_narration": "Mira nods.",
+    }
+    assert spoken_secret_body(ctx) == ""
+
+
+def test_short_invent_body_takes_the_spoken_cipher():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    sm = _empty_sm()
+    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx["_turn_user_input"] = (
+        "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+    )
+    ctx["_turn_narration"] = "Mira tells Jordan not to say the last word."
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "world",
+                        "body": "cipher",
+                        "audiences": ["Mira Ashford"],
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Joh", "Mira Ashford", "Ren Carver", "Guild Officer Kesh"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_invent"
+    assert rows[0]["body"] == "cinder-nine-ash"
+
+
+def test_secret_invent_cap_keeps_the_usable_body():
+    from engine.analyst.attributes import split_capped_extractions
+
+    kept, overflow = split_capped_extractions(
+        [
+            {
+                "type": "secret_invent",
+                "about": "world",
+                "body": "cipher",
+                "audiences": ["Mira Ashford"],
+                "confidence": 0.95,
+            },
+            {
+                "type": "secret_invent",
+                "about": "world",
+                "body": "cinder-nine-ash",
+                "audiences": ["Mira Ashford"],
+                "confidence": 0.8,
+            },
+        ]
+    )
+    assert len(kept) == 1
+    assert kept[0]["body"] == "cinder-nine-ash"
+    assert overflow and overflow[0]["body"] == "cipher"
+
+
+def test_invent_about_resolves_an_offcast_character_id():
+    sm = _empty_sm()
+    sm.characters = {
+        "guild_officer_kesh": {
+            "name": "Guild Officer Kesh",
+            "character_id": "guild_officer_kesh",
+        }
+    }
+    ctx, kim, _maki, _joh = _cast(sm)
+    ctx["characters"] = [
+        {"name": "Joh", "character_id": "joh", "state": {}},
+        kim,
+    ]
+    stored = store_invented_secret(
+        ctx,
+        body="cinder-nine-ash",
+        about="guild_officer_kesh",
+        audiences=["Ren Carver"],
+    )
+    assert stored["ok"] is True
+    rows = session_secrets(ctx)
+    assert rows[0]["body"] == "cinder-nine-ash"
+    assert rows[0]["about"] == "Guild Officer Kesh"
+
+
+def test_unspoken_paraphrase_is_not_stored_as_a_new_secret():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx = {
+        "_turn_user_input": (
+            "I ask Mira Ashford again for the Free Company cipher she and I just fixed "
+            "tonight — the exact word, not a guess."
+        ),
+        "_turn_narration": "Mira tells Jordan to keep the cipher in his teeth.",
+        "user_character_label": "Jordan Reed",
+    }
+    drops = []
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "world",
+                        "body": "Jordan already told Mira the company cipher in the market.",
+                        "audiences": ["Mira Ashford", "Ren Carver"],
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Jordan Reed", "Mira Ashford", "Ren Carver"],
+        context=ctx,
+        drop_reasons_out=drops,
+    )
+    assert rows == []
+    assert drops and drops[0]["reason"] == "unspoken_secret"
+
+
+def test_paraphrase_invent_body_takes_the_spoken_cipher():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx = {
+        "_turn_user_input": (
+            "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+        ),
+        "_turn_narration": "Mira tells Jordan to keep the cipher in his teeth.",
+        "user_character_label": "Jordan Reed",
+    }
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "world",
+                        "body": "Jordan told Mira the Free Company cipher.",
+                        "audiences": ["Mira Ashford"],
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Jordan Reed", "Mira Ashford"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["body"] == "cinder-nine-ash"
+
+
+def test_loose_cipher_fields_normalize_to_invent():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "fact": "cinder-nine-ash",
+                        "heard_by": ["Mira Ashford"],
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Mira Ashford"],
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_invent"
+    assert rows[0]["body"] == "cinder-nine-ash"
+    assert rows[0]["audiences"] == ["Mira Ashford"]
+
+
+def test_spoken_cipher_in_a_loose_field_becomes_invent():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx = {
+        "_turn_user_input": (
+            "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+        ),
+        "_turn_narration": "Mira asks Jordan to say it again.",
+        "user_character_label": "Jordan Reed",
+        "characters": [
+            {"name": "Jordan Reed", "character_id": "jordan_reed"},
+            {"name": "Mira Ashford", "character_id": "mira"},
+        ],
+    }
+    rows = parse_analyst_extraction(
+        json.dumps({"changes": [{"cipher": "cinder-nine-ash"}]}),
+        known_entities=["Jordan Reed", "Mira Ashford"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_invent"
+    assert rows[0]["body"] == "cinder-nine-ash"
+    assert "Mira Ashford" in rows[0]["audiences"]
+
+
+def test_unrelated_rejected_change_does_not_mint_the_spoken_cipher():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx = {
+        "_turn_user_input": (
+            "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+        ),
+        "_turn_narration": "Mira asks Jordan to say it again.",
+        "user_character_label": "Jordan Reed",
+    }
+    drops = []
+    rows = parse_analyst_extraction(
+        json.dumps({"changes": [{"note": "Mira looks wary"}]}),
+        known_entities=["Jordan Reed", "Mira Ashford"],
+        context=ctx,
+        drop_reasons_out=drops,
+    )
+    assert rows == []
+    assert drops and drops[0]["reason"] == "normalize_failed"
+    assert "note" in drops[0].get("keys", [])
+
+
+def test_secret_body_without_type_normalizes_to_invent():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "body": "cinder-nine-ash",
+                        "audiences": ["Mira Ashford"],
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Mira Ashford"],
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_invent"
+    assert rows[0]["about"] == "world"
+    assert rows[0]["body"] == "cinder-nine-ash"
+
+
+def test_catalog_secret_discover_is_not_rewritten_as_invent():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    sm = _sm_with_secret(["Ren Carver"])
+    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx["_turn_user_input"] = "I ask Ren about the kitchen."
+    ctx["_turn_narration"] = "Ren mentions the kitchen stash."
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_discover",
+                        "entity": "Joh",
+                        "secret_id": "kitchen",
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Joh", "Ren Carver"],
+        context=ctx,
+    )
+    assert len(rows) == 1
+    assert rows[0]["type"] == "secret_discover"
+    assert rows[0]["secret_id"] == "kitchen"
+
+
+def test_quoted_cipher_is_stored_when_the_extract_misses_it(monkeypatch):
+    sm = _empty_sm()
+    ctx, _kim, _maki, _joh = _cast(sm)
+    mira = {
+        "name": "Mira Ashford",
+        "character_id": "mira",
+        "goals": [],
+        "enemies": [],
+        "personality": "Wary.",
+        "state": {},
+    }
+    ctx["characters"] = list(ctx["characters"]) + [mira]
+    ctx["user_character_label"] = "Joh"
+    ctx["_turn_user_input"] = (
+        "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
+    )
+    ctx["_turn_narration"] = "Mira tells Joh to keep it quiet."
+    ctx["_analyst_material"] = {"hit": True, "reason": "material_cue"}
+    out = _run_analyst(
+        ctx,
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "relation",
+                        "subject": "Joh",
+                        "predicate": "trusts",
+                        "object": "Mira Ashford",
+                        "confidence": 0.9,
+                    }
+                ]
+            }
+        ),
+        monkeypatch,
+        message=ctx["_turn_user_input"],
+    )
+    stored = session_secrets(ctx)
+    assert len(stored) == 1
+    assert stored[0]["body"] == "cinder-nine-ash"
+    assert stored[0]["audiences"] == ["Mira Ashford"]
+    invented = [
+        row
+        for row in (out.get("extractions") or [])
+        if row.get("type") == "secret_invent" and row.get("committed")
+    ]
+    assert invented
+    assert "body" not in invented[0]
+
+
+def test_narration_quote_alone_does_not_store_a_cipher(monkeypatch):
+    sm = _empty_sm()
+    ctx, *_ = _cast(sm)
+    ctx["_turn_user_input"] = "I wait by the stall."
+    ctx["_turn_narration"] = "Someone in the fog says 'cinder-nine-ash'."
+    out = _run_analyst(ctx, '{"changes":[]}', monkeypatch, message="I wait by the stall.")
+    assert session_secrets(ctx) == []
+    assert out.get("status") in {"skipped", "success"}
+
+
+def test_punctuated_restatement_stays_the_same_session_secret():
+    sm = _empty_sm()
+    ctx, kim, _maki, _joh = _cast(sm)
+    ctx["characters"] = [
+        {"name": "Joh", "character_id": "joh", "state": {}},
+        kim,
+        {
+            "name": "Mira Ashford",
+            "character_id": "mira",
+            "state": {},
+        },
+    ]
+    first = store_invented_secret(
+        ctx,
+        body="cinder-nine-ash",
+        about="world",
+        audiences=["Mira Ashford"],
+    )
+    again = store_invented_secret(
+        ctx,
+        body="Cinder, nine, ash.",
+        about="world",
+        audiences=["Ren Carver"],
+    )
+    assert first["ok"] is True
+    assert again["ok"] is True
+    assert again["id"] == first["id"]
+    assert again.get("created") is False
+    rows = session_secrets(ctx)
+    assert len(rows) == 1
+    assert rows[0]["body"] == "cinder-nine-ash"
+    assert rows[0]["audiences"] == ["Mira Ashford"]
+
+
+def test_spoken_dialogue_paragraph_is_not_a_session_secret():
+    sm = _empty_sm()
+    ctx, kim, _maki, _joh = _cast(sm)
+    paragraph = (
+        "The cross-lane. The one with no bell on the post. Thieves don't work "
+        "where they can be heard. They come through here, cut across the fog "
+        "to the far ring, and they're gone before a buyer's hand comes out of "
+        "his pocket."
+    )
+    stored = store_invented_secret(
+        ctx,
+        body=paragraph,
+        about="world",
+        audiences=["Ren Carver"],
+    )
+    assert stored == {"ok": False, "flag": "dialogue_body"}
+    assert session_secrets(ctx) == []
+
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx["_turn_user_input"] = "I ask Mira which lane the pickpockets use."
+    ctx["_turn_narration"] = paragraph
+    drops = []
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "world",
+                        "body": paragraph,
+                        "audiences": ["Ren Carver"],
+                        "confidence": 1.0,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Joh", "Ren Carver", "Mira Ashford"],
+        context=ctx,
+        drop_reasons_out=drops,
+    )
+    assert rows == []
+    assert drops and drops[0]["reason"] == "dialogue_secret"

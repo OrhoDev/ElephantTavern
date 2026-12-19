@@ -42,6 +42,301 @@ _NOT_A_BOND = frozenset({
 })
 
 
+_SPOKEN_TOKEN_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+", re.IGNORECASE)
+_DASH_FOLD = str.maketrans({
+    "\u2010": "-",
+    "\u2011": "-",
+    "\u2012": "-",
+    "\u2013": "-",
+    "\u2014": "-",
+    "\u2212": "-",
+})
+
+
+def _fold_spoken(text: Any) -> str:
+    return " ".join(str(text or "").translate(_DASH_FOLD).casefold().split())
+
+
+def _turn_speech_blob(context: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(context, dict):
+        return ""
+    return _fold_spoken(
+        f"{context.get('_turn_user_input') or ''} {context.get('_turn_narration') or ''}"
+    )
+
+
+# Apostrophes in contractions are not quote marks. A single-quoted secret has
+# a non-letter on both sides of the quotes.
+_DOUBLE_QUOTED_SECRET_RE = re.compile(r"[\"“«]([^\"“«»”]{12,80})[\"”»]")
+_SINGLE_QUOTED_SECRET_RE = re.compile(
+    r"(?<![A-Za-z0-9])['‘]([^'’]{12,80})['’](?![A-Za-z0-9])"
+)
+
+
+def _quoted_secret_spans(text: str) -> List[str]:
+    found: List[str] = []
+    for cre in (_DOUBLE_QUOTED_SECRET_RE, _SINGLE_QUOTED_SECRET_RE):
+        for match in cre.finditer(text):
+            found.append(match.group(1))
+    return found
+
+
+def _cipher_tokens(text: str) -> List[str]:
+    """Hyphenated codes. A two-part color word is ordinary description."""
+    found: List[str] = []
+    for token in _SPOKEN_TOKEN_RE.findall(str(text or "").translate(_DASH_FOLD)):
+        parts = token.split("-")
+        if any(ch.isdigit() for ch in token) or len(parts) >= 3:
+            found.append(token)
+    return found
+
+
+def _unique_secret_candidates(items: List[str]) -> List[str]:
+    found: List[str] = []
+    seen: set[str] = set()
+    for text in items:
+        cleaned = " ".join(str(text or "").split())
+        key = cleaned.casefold()
+        if len(cleaned) < 12 or key in seen:
+            continue
+        seen.add(key)
+        found.append(cleaned)
+    return found
+
+
+def spoken_secret_body(context: Optional[Dict[str, Any]]) -> str:
+    """One cipher, password, or quoted secret spoken this turn, else empty.
+
+    A single phrase the player quoted wins. Otherwise the turn has to contain
+    exactly one cipher-like token or quoted phrase. Contractions and two-part
+    description hyphens are not a second secret.
+    """
+    if not isinstance(context, dict):
+        return ""
+    user = str(context.get("_turn_user_input") or "")
+    narr = str(context.get("_turn_narration") or "")
+    player = _unique_secret_candidates(_quoted_secret_spans(user))
+    if len(player) == 1:
+        return player[0]
+    combined = f"{user} {narr}"
+    found = _unique_secret_candidates(
+        _quoted_secret_spans(combined) + _cipher_tokens(combined)
+    )
+    if len(found) == 1:
+        return found[0]
+    return ""
+
+
+def _secret_key(text: Any) -> str:
+    from engine.secrets import session_secret_key
+
+    return session_secret_key(text)
+
+
+def _speech_mentions(blob: str, text: str) -> bool:
+    needle = _fold_spoken(text)
+    if not blob or not needle:
+        return False
+    if needle in blob:
+        return True
+    for token in _SPOKEN_TOKEN_RE.findall(needle):
+        if len(token) >= 12 and token.casefold() in blob:
+            return True
+    return False
+
+
+def maybe_inject_player_quoted_secret(
+    extractions: Optional[List[Dict[str, Any]]],
+    context: Optional[Dict[str, Any]],
+    known_entities: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Store a cipher the player quoted to one named NPC when the extract missed it."""
+    rows = [row for row in (extractions or []) if isinstance(row, dict)]
+    if not isinstance(context, dict):
+        return rows
+    quoted = _unique_secret_candidates(
+        _quoted_secret_spans(str(context.get("_turn_user_input") or ""))
+    )
+    if len(quoted) != 1:
+        return rows
+    body = quoted[0]
+    key = _secret_key(body)
+    if len(key) < 12:
+        return rows
+    for row in rows:
+        if str(row.get("type") or "") == "secret_invent" and _secret_key(row.get("body")) == key:
+            return rows
+    from engine.secrets import session_secrets
+
+    if any(_secret_key(secret.get("body")) == key for secret in session_secrets(context)):
+        return rows
+    known_display: Dict[str, str] = {}
+    names = list(known_entities or [])
+    for char in context.get("characters") or []:
+        if isinstance(char, dict) and str(char.get("name") or "").strip():
+            names.append(str(char.get("name")).strip())
+    for raw_name in names:
+        text = str(raw_name or "").strip()
+        if text:
+            known_display.setdefault(text.lower(), text)
+    named = _named_turn_npc(context, known_display)
+    if not named:
+        return rows
+    rows.append(
+        {
+            "type": "secret_invent",
+            "about": "world",
+            "body": body,
+            "audiences": [named],
+            "confidence": 1.0,
+        }
+    )
+    return rows
+
+
+def _named_turn_npc(context: Optional[Dict[str, Any]], known_display: Dict[str, str]) -> str:
+    if not isinstance(context, dict):
+        return ""
+    player = _player_display_name(context).casefold()
+    user = _fold_spoken(context.get("_turn_user_input") or "")
+    named = [
+        name
+        for key, name in known_display.items()
+        if key and key != player and key in user
+    ]
+    if len(named) == 1:
+        return named[0]
+    return ""
+
+
+def _coerce_spoken_secret_item(
+    item: Any,
+    context: Optional[Dict[str, Any]],
+    known_display: Dict[str, str],
+) -> Any:
+    """A loose secret proposal becomes secret_invent when its body was spoken."""
+    if not isinstance(item, dict) or not isinstance(context, dict):
+        return item
+    if _normalize_change_item(item):
+        return item
+    from engine.analyst.types import _secret_payload_body
+
+    body = " ".join(_secret_payload_body(item).split())
+    if not body:
+        return item
+    spoken = spoken_secret_body(context)
+    blob = _turn_speech_blob(context)
+    if len(body) < 12 or not _speech_mentions(blob, body):
+        if spoken and len(body) < 12:
+            body = spoken
+        else:
+            return item
+    audiences = item.get("audiences") or item.get("audience") or item.get("heard_by") or item.get("who")
+    if isinstance(audiences, str):
+        audience_list = [part.strip() for part in audiences.replace(";", ",").split(",") if part.strip()]
+    elif isinstance(audiences, (list, tuple)):
+        audience_list = [str(part).strip() for part in audiences if str(part).strip()]
+    else:
+        audience_list = []
+    entity = str(item.get("entity") or item.get("about") or "").strip()
+    if entity and entity.casefold() != "world" and entity not in audience_list:
+        audience_list.append(entity)
+    if not audience_list:
+        named = _named_turn_npc(context, known_display)
+        if named:
+            audience_list.append(named)
+    if not audience_list:
+        return item
+    about = str(item.get("about") or "").strip() or "world"
+    return {
+        "type": "secret_invent",
+        "about": about,
+        "body": body,
+        "audiences": audience_list,
+        "confidence": item.get("confidence", 1.0),
+    }
+
+
+def _player_display_name(context: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(context, dict):
+        return ""
+    try:
+        from engine.context.roster_labels import user_character_label_for_prompt
+
+        return str(user_character_label_for_prompt(context) or "").strip()
+    except Exception:
+        return str(context.get("user_character_label") or context.get("user_character") or "").strip()
+
+
+def _invent_from_unknown_discover(
+    norm: Dict[str, Any],
+    context: Optional[Dict[str, Any]],
+    known_display: Dict[str, str],
+) -> Optional[Dict[str, Any]]:
+    """A new spoken secret filed as secret_discover is stored as secret_invent.
+
+    Catalog tokens stay discoveries. The body has to have been spoken this turn.
+    """
+    if not isinstance(context, dict) or str(norm.get("type") or "") != "secret_discover":
+        return None
+    from engine.analyst.epistemic_context import authored_secret_id_map
+
+    sid = str(norm.get("secret_id") or "").strip()
+    if sid and authored_secret_id_map(context).get(sid.lower()):
+        return None
+    body = str(norm.get("body") or norm.get("secret") or norm.get("text") or sid).strip()
+    body = " ".join(body.split())
+    blob = _turn_speech_blob(context)
+    if len(body) < 12 or not _speech_mentions(blob, body):
+        if sid and sid != body and _speech_mentions(blob, sid) and len(sid) >= 12:
+            body = sid
+        else:
+            return None
+    player = _player_display_name(context).casefold()
+    entity = str(norm.get("entity") or norm.get("about") or "").strip()
+    if entity.casefold() == player:
+        entity = ""
+    if not entity:
+        user = _fold_spoken(context.get("_turn_user_input") or "")
+        named = [
+            name
+            for key, name in known_display.items()
+            if key and key != player and key in user
+        ]
+        if len(named) == 1:
+            entity = named[0]
+    about_raw = str(norm.get("about") or "").strip()
+    if about_raw.casefold() == "world":
+        about = "world"
+    elif about_raw and about_raw.casefold() != player:
+        about = known_display.get(about_raw.casefold(), about_raw)
+    elif entity:
+        about = entity
+    else:
+        about = "world"
+    audiences = norm.get("audiences")
+    if isinstance(audiences, str):
+        audience_list = [part.strip() for part in audiences.replace(";", ",").split(",") if part.strip()]
+    elif isinstance(audiences, (list, tuple)):
+        audience_list = [str(part).strip() for part in audiences if str(part).strip()]
+    else:
+        audience_list = []
+    if entity and entity not in audience_list:
+        audience_list.append(entity)
+    player_name = _player_display_name(context)
+    if player_name and player_name not in audience_list:
+        audience_list.append(player_name)
+    if not audience_list:
+        return None
+    return {
+        "type": "secret_invent",
+        "about": about,
+        "body": body,
+        "audiences": audience_list,
+        "confidence": norm.get("confidence", 1.0),
+    }
+
+
 def _known_display_name(raw: Any, known_display: Dict[str, str]) -> Optional[str]:
     text = str(raw or "").strip()
     if not text:
@@ -125,6 +420,8 @@ def parse_analyst_extraction(
             kind = tip.get("type") or tip.get("attribute")
             if kind:
                 row["type"] = kind
+            elif reason == "normalize_failed":
+                row["keys"] = sorted(str(key) for key in tip.keys())[:12]
         drop_reasons_out.append(row)
 
     try:
@@ -145,10 +442,14 @@ def parse_analyst_extraction(
 
     parsed: List[Dict[str, Any]] = []
     for item in changes:
+        item = _coerce_spoken_secret_item(item, context, known_display)
         norm = _normalize_change_item(item)
         if not norm:
             _drop("normalize_failed", item if isinstance(item, dict) else None)
             continue
+        invented = _invent_from_unknown_discover(norm, context, known_display)
+        if invented is not None:
+            norm = invented
         if norm.get("type") == "relation" and _contains_placeholder_entity(
             norm.get("subject"), norm.get("object"), known=known
         ):
@@ -189,8 +490,31 @@ def parse_analyst_extraction(
             _drop("placeholder_entity", norm)
             continue
         if norm.get("type") == "secret_invent":
-            about = str(norm.get("about") or "").strip()
+            body = " ".join(str(norm.get("body") or "").split())
+            spoken = spoken_secret_body(context)
+            if spoken and _secret_key(spoken) != _secret_key(body):
+                norm["body"] = spoken
+                body = spoken
+            blob = _turn_speech_blob(context)
+            # No turn speech means this hop cannot tell whether the body was said.
+            if blob and body:
+                spoken_here = _speech_mentions(blob, body)
+                cipher_here = bool(spoken) and _secret_key(spoken) == _secret_key(body)
+                if not spoken_here and not cipher_here:
+                    _drop("unspoken_secret", norm)
+                    continue
+            from engine.secrets import session_secret_body_is_dialogue
+
+            if session_secret_body_is_dialogue(body):
+                _drop("dialogue_secret", norm)
+                continue
             audience_names = norm.get("audiences") if isinstance(norm.get("audiences"), list) else []
+            if not audience_names:
+                named = _named_turn_npc(context, known_display)
+                if named:
+                    norm["audiences"] = [named]
+                    audience_names = [named]
+            about = str(norm.get("about") or "").strip()
             if about.lower() != "world" and _contains_placeholder_entity(about, known=known):
                 _drop("placeholder_entity", norm)
                 continue
@@ -369,10 +693,14 @@ def material_empty_retry_feedback(material: Optional[Dict[str, Any]]) -> str:
     """One-shot prompt when a material turn extracted no changes."""
     reason = str((material or {}).get("reason") or "material").strip() or "material"
     return (
-        f"MATERIAL TURN ({reason}): the prior extract returned {{\"changes\":[]}}. "
+        f"MATERIAL TURN ({reason}): the prior extract returned no usable changes. "
         "Do not return empty. Emit 1-3 durable facts from <narrator_response> this turn only "
         "(inventory change, new/moved relation, "
         "location.current for a macro-site move, or time_skip with band). "
+        "A newly spoken cipher, password, watchword, or secret is secret_invent: "
+        "about is world or the NPC it concerns, body is the spoken fact, "
+        "audiences are who heard it. secret_discover is only for a catalog token already listed. "
+        "A spoken debt is a relation or a knowledge note. "
         "No milestones for arrivals, parties, or mild tension."
     )
 

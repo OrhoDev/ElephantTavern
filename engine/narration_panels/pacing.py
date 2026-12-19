@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+import re
+from typing import Any, Dict, List, Optional, Tuple
 
 PROSE_TIERS = frozenset({"minimal", "brief", "normal", "rich", "vivid"})
 CAST_TIERS = frozenset({"minimal", "focused", "social", "ensemble"})
@@ -221,12 +222,58 @@ def narration_max_dialogue_rows(context: Optional[dict] = None) -> int:
     return int(_CAST_DIALOGUE_MAX_ITEMS.get(cast, 4))
 
 
-def truncate_prose_to_max_chars(prose: str, max_len: int) -> str:
-    """Trim display prose at a sentence boundary when over the tier cap."""
-    text = str(prose or "").strip()
-    cap = int(max_len)
-    if cap <= 0 or len(text) <= cap:
-        return text
+_TAG_TOKEN_RE = re.compile(r"<\s*(/?)\s*([^<>]*?)\s*>")
+_ENGINE_TAG_NAMES = frozenset({
+    "narration",
+    "scene_update",
+    "present",
+    "world_update",
+    "analysis",
+    "player_action",
+    "narrator_response",
+    "user_action",
+    "turn_frame",
+    "output_contract",
+    "social_take",
+    "social_stage",
+    "ledger",
+})
+_SENTENCE_CUT_RE = re.compile(r"""[.!?](?:["'”’])?(?=\s|</|$)""")
+
+
+def _open_tags_before(text: str, end: int) -> List[str]:
+    stack: List[str] = []
+    for match in _TAG_TOKEN_RE.finditer(text, 0, max(0, end)):
+        closing = bool(match.group(1))
+        name = str(match.group(2) or "").strip()
+        if name.endswith("/"):
+            continue
+        if closing:
+            if not name:
+                if stack:
+                    stack.pop()
+                continue
+            for index in range(len(stack) - 1, -1, -1):
+                if stack[index].casefold() == name.casefold():
+                    del stack[index:]
+                    break
+            continue
+        if name:
+            stack.append(name)
+    return stack
+
+
+def _closers_for_open_tags(stack: List[str]) -> str:
+    parts: List[str] = []
+    for name in reversed(stack):
+        if name.casefold() in _ENGINE_TAG_NAMES:
+            parts.append(f"</{name}>")
+        else:
+            parts.append("</>")
+    return "".join(parts)
+
+
+def _plain_truncate_prose(text: str, cap: int) -> str:
     chunk = text[:cap]
     cut = max(
         chunk.rfind(". "),
@@ -244,6 +291,67 @@ def truncate_prose_to_max_chars(prose: str, max_len: int) -> str:
             out = out[: max(0, cap - 1)].rstrip()
         out = f"{out}…"
     return out if len(out) <= cap else out[:cap]
+
+
+def _tagged_prefix(text: str, end: int, cap: int) -> str:
+    prefix = text[:end].rstrip()
+    if not prefix:
+        return ""
+    closed = prefix + _closers_for_open_tags(_open_tags_before(text, end))
+    if len(closed) <= cap:
+        return closed
+    return ""
+
+
+def truncate_prose_to_max_chars(prose: str, max_len: int) -> str:
+    """Trim display prose at a sentence boundary when over the tier cap.
+
+    Tagged speaker lines stay closed. A cut inside a line keeps the last
+    complete sentence and writes the missing close, so the stored beat does
+    not leave a raw tag in narration.
+    """
+    text = str(prose or "").strip()
+    cap = int(max_len)
+    if cap <= 0 or len(text) <= cap:
+        return text
+    if "<" not in text:
+        return _plain_truncate_prose(text, cap)
+
+    floor = max(40, int(cap * 0.35))
+    best = ""
+    for match in _SENTENCE_CUT_RE.finditer(text):
+        end = match.end()
+        if end > cap:
+            break
+        if end < floor:
+            continue
+        candidate = _tagged_prefix(text, end, cap)
+        if candidate:
+            best = candidate
+    if best:
+        return best
+
+    open_at = -1
+    for match in _TAG_TOKEN_RE.finditer(text):
+        if match.start() >= cap:
+            break
+        if not match.group(1) and str(match.group(2) or "").strip():
+            open_at = match.start()
+    if open_at >= floor:
+        candidate = _tagged_prefix(text, open_at, cap)
+        if candidate:
+            return candidate.rstrip()
+
+    fallback = _plain_truncate_prose(text, cap)
+    closed = fallback + _closers_for_open_tags(_open_tags_before(fallback, len(fallback)))
+    if len(closed) <= cap:
+        return closed
+    shrunk = fallback
+    while shrunk and len(shrunk) + len(_closers_for_open_tags(_open_tags_before(shrunk, len(shrunk)))) > cap:
+        shrunk = shrunk[:-1].rstrip()
+    if not shrunk:
+        return fallback[:cap]
+    return shrunk + _closers_for_open_tags(_open_tags_before(shrunk, len(shrunk)))
 
 
 def narration_cast_directives(context: Optional[dict] = None) -> Tuple[str, str]:

@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from engine.narration_panels.normalize_document import quoted_dialogue_text
+
 _ATTR_VERB = (
     r"(?:says|said|speaks|spoke|speak|shouts|shouted|barks|barked|murmurs|murmured|whispers|whispered|"
     r"calls|called|asks|asked|replies|replied|snaps|snapped|growls|growled|snarls|snarled|"
@@ -38,10 +40,16 @@ _SINGLE_NAME_ATTR_RE = re.compile(
 _SPEAKER_PREFIX_RE = re.compile(r"^([A-Za-z][A-Za-zÀ-ÿ\s'-]{1,40}):\s*")
 _TOKEN_RE = re.compile(r'(\*\*[^*]+\*\*|\*[^*]+\*|["“«][^"”»]+["”»])')
 _LINE_DIALOGUE_RE = re.compile(
-    r'^([A-Za-z][A-Za-zÀ-ÿ\s\'-]{1,30}):\s*["“«\'](.+?)["”»\']$',
+    r"^([A-Za-z][A-Za-zÀ-ÿ\s'-]{1,30}):\s*(?:"
+    r'["“«]([^"”»]+)["”»]'
+    r"|"
+    r"(?<![A-Za-z])['‘]([^'’]+)['’](?![A-Za-z])"
+    r")$",
     re.IGNORECASE,
 )
-_SOLO_DIALOGUE_RE = re.compile(r'^["“«\'](.+?)["”»\']$')
+_SOLO_DIALOGUE_RE = re.compile(
+    r'^(?:["“«]([^"”»]+)["”»]|(?<![A-Za-z])[\'‘]([^\'’]+)[\'’](?![A-Za-z]))$'
+)
 
 _PRONOUNS = frozenset({
     "i", "you", "he", "him", "his", "she", "her", "hers", "they", "them", "their", "theirs",
@@ -451,7 +459,7 @@ def narration_to_panels(
         dm = _LINE_DIALOGUE_RE.match(t)
         if dm:
             spk = _sanitize_speaker(dm.group(1).strip()) or pending_speaker
-            panel = {"type": "dialogue", "text": _normalize_dialogue_text(dm.group(2))}
+            panel = {"type": "dialogue", "text": _normalize_dialogue_text(quoted_dialogue_text(dm, skip=1))}
             if spk:
                 panel["speaker"] = spk
                 last_mentioned = spk
@@ -461,7 +469,7 @@ def narration_to_panels(
 
         solo = _SOLO_DIALOGUE_RE.match(t)
         if solo:
-            panel = {"type": "dialogue", "text": _normalize_dialogue_text(solo.group(1))}
+            panel = {"type": "dialogue", "text": _normalize_dialogue_text(quoted_dialogue_text(solo))}
             spk = _resolve_solo_dialogue_speaker(
                 pending_speaker=pending_speaker,
                 prev_narration=prev_narration,

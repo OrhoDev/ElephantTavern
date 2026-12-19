@@ -173,6 +173,32 @@ def test_verbatim_card_sample_is_rejected():
     assert reason == "copied_example_dialogue"
 
 
+def test_unclosed_speaker_tag_in_final_output_is_rejected():
+    prose = (
+        "Ren set the scale down and watched the lane. "
+        "<Ren Carver>Fog gets thick after noon, and buyers still find the scale."
+    )
+    ok, reason = narration_turn_acceptance(
+        {
+            "session_prefs": {"narration_verbosity": "normal"},
+            "characters": [{"name": "Ren Carver"}],
+        },
+        final_output=prose,
+        raw_response=prose,
+        narration_segments=[
+            {"type": "narration", "text": "Ren set the scale down and watched the lane."},
+            {
+                "type": "dialogue",
+                "speaker": "Ren Carver",
+                "text": "Fog gets thick after noon, and buyers still find the scale.",
+            },
+        ],
+        structured_diag={"mode": "tagged_prose"},
+    )
+    assert ok is False
+    assert reason == "tagged_format_unparsed"
+
+
 def test_above_max_chars_clamped_not_rejected():
     from engine.narration_pacing import narration_max_chars, truncate_prose_to_max_chars
 
