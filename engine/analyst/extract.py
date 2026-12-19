@@ -508,6 +508,11 @@ def parse_analyst_extraction(
             if session_secret_body_is_dialogue(body):
                 _drop("dialogue_secret", norm)
                 continue
+            # A spoken sentence is not a session secret. The turn has to have
+            # spoken one cipher or quoted secret, and the body has to be that.
+            if blob and (not spoken or _secret_key(body) != _secret_key(spoken)):
+                _drop("not_spoken_cipher", norm)
+                continue
             audience_names = norm.get("audiences") if isinstance(norm.get("audiences"), list) else []
             if not audience_names:
                 named = _named_turn_npc(context, known_display)

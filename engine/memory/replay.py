@@ -543,25 +543,18 @@ def _relation_ids_at_turn(
     turn_number: int,
     lo,
     hi,
-    prev_cutoff,
+    prev_cutoff=None,
 ) -> List[int]:
     """Relations written on ``turn_number``.
 
-    Event timestamps bound the created_at window when this turn has events.
-    ``source_turn`` still names the turn when the events table has no row, and
-    must not be inferred from other turns' clocks.
+    A stamped row belongs to the turn in ``source_turn``. A slash command
+    between turns keeps the turn that had already finished, even when its
+    clock falls before the next beat's events. An unstamped row uses this
+    turn's own event clock. ``prev_cutoff`` stays in the signature for callers
+    and does not widen that window back across the gap.
     """
+    del prev_cutoff
     doomed: Set[int] = set()
-    if lo is not None and hi is not None:
-        rel_lo = (prev_cutoff + 1) if prev_cutoff is not None else lo
-        rows = conn.execute(
-            """
-            SELECT id FROM relations
-            WHERE session_id = ? AND created_at >= ? AND created_at <= ?
-            """,
-            (session_event_id, rel_lo, hi),
-        ).fetchall()
-        doomed.update(int(r["id"]) for r in rows)
     stamped = conn.execute(
         """
         SELECT id FROM relations
@@ -570,6 +563,16 @@ def _relation_ids_at_turn(
         (session_event_id, int(turn_number)),
     ).fetchall()
     doomed.update(int(r["id"]) for r in stamped)
+    if lo is not None and hi is not None:
+        rows = conn.execute(
+            """
+            SELECT id FROM relations
+            WHERE session_id = ? AND source_turn IS NULL
+              AND created_at >= ? AND created_at <= ?
+            """,
+            (session_event_id, lo, hi),
+        ).fetchall()
+        doomed.update(int(r["id"]) for r in rows)
     return sorted(doomed)
 
 

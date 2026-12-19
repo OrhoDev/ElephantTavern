@@ -357,7 +357,9 @@ re-verifies `analyst_generation`, `_regen_nonce`, `active_draft_index`, and
 `live_turn == turn_no` before `persist_applied_ese_ops`. Before persisting, the
 worker calls `purge_session_memory_at_turn` so a regenerate draft **replaces**
 same-turn attributes/events/relations/checkpoints from a discarded draft rather
-than stacking them. After that transaction commits it re-checks identity, then
+than stacking them. A relation stamped with an earlier `source_turn` stays,
+including a god-mode write made between turns. Only this turn's stamped rows,
+and unstamped rows whose clock falls inside this turn's events, are replaced. After that transaction commits it re-checks identity, then
 merges roster/inventory/scene/`_turn_witnesses`, `_secret_discoveries`, and
 `_session_secrets`, and
 stores the post-analyst context on `draft_contexts[active_draft_index]`.

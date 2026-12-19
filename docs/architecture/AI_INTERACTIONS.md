@@ -415,7 +415,9 @@ The prompt includes:
   leftover `[[Name]]` lines, a quoted line whose speaker is one person here,
   and a quoted line after a nearby action. A second quote after that speaker's tag stays with the same speaker when only staging sits between them. A glance that names someone else does not give that person the next quote; she, he, or they stays with the NPC who was already acting. Quoted speech about an absent person stays. A vocative inside a tag stays speech.
   A spoken sentence that names someone, or that reports what he walks or does,
-  stays inside that tag. Only a stage direction leaves the tag. Before
+  stays inside that tag. A stage verb inside ordinary words, such as rolls in
+  a medical roll, does not end the tag. A tagged report stays speech when only
+  its first sentence starts with he walks. Only a stage direction leaves the tag. Before
   segments/panels. Line breaks inside one speech stay in that speaker's row.
   A reply that still cannot be shown as speaker rows is stored as ordinary narration,
   and the turn is kept. Marker JSON is for intent/analyst/import, not the narrator reply.
@@ -829,7 +831,9 @@ the narrator, play payloads, and logs). A `secret_discover` whose id is not
 already in the catalog is stored as `secret_invent` when the body was spoken
 this turn. A `secret_invent` whose body is not that spoken cipher takes
 the cipher the player quoted this turn, or the one cipher-like phrase spoken
-when the player quoted none. A proposed body that was not spoken this turn
+when the player quoted none. A turn that spoke no cipher and no quoted secret
+stores none. A spoken sentence that is not that cipher is dropped
+(`not_spoken_cipher`). A proposed body that was not spoken this turn
 and is not that cipher is dropped. If the player quoted one cipher to one
 named NPC and the extract missed it, Python stores that cipher as a session
 secret for that NPC. A later restatement that differs only by punctuation

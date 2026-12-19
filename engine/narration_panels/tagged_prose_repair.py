@@ -70,9 +70,11 @@ _STAGE_CLAUSE_SKIP = frozenset({
     "when", "if", "while", "because", "that", "as", "until", "before",
     "after", "unless", "and", "or", "but", "than",
 })
+# A stage subject is a capitalized name, not any words that happen to end in a verb.
+# "It's in the medical rolls" is speech. "Kesh walks" is staging.
 _NAMED_STAGE_RE = re.compile(
-    rf"(?i)^[A-Za-z][A-Za-zÀ-ÿ' -]{{0,40}}\s+"
-    rf"(?:{_STAGE_VERBS}|didn['’]t|does not|stays|stayed)\b"
+    rf"^[A-Z][A-Za-zÀ-ÿ'’-]*(?:\s+[A-Z][A-Za-zÀ-ÿ'’-]*){{0,3}}\s+"
+    rf"(?i:{_STAGE_VERBS}|didn['’]t|does not|stays|stayed)\b"
 )
 # A habit or condition inside speech: "He walks the rings himself when the tolls…"
 _REPORT_CLAUSE_RE = re.compile(
@@ -370,6 +372,33 @@ def _tail_looks_like_staging(tail: str, roster: Optional[List[dict]] = None) -> 
     return _sentence_looks_like_staging(_first_sentence(tail), roster)
 
 
+def _inner_is_only_stage_direction(
+    inner: str,
+    roster: Optional[List[dict]] = None,
+) -> bool:
+    """True when every sentence in a tag is staging, not a spoken report."""
+    body = str(inner or "").strip()
+    if not body or "?" in body or re.search(r'["“«]', body):
+        return False
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", body) if part.strip()]
+    if not sentences:
+        return False
+    return all(_sentence_looks_like_staging(sentence, roster) for sentence in sentences)
+
+
+def _stage_direction_before_quote(
+    inner: str,
+    roster: Optional[List[dict]] = None,
+) -> bool:
+    """A tag that is staging plus a quoted line, not a spoken report."""
+    body = str(inner or "").strip()
+    quote_at = re.search(r'["“«]', body)
+    if not quote_at:
+        return False
+    prefix = body[: quote_at.start()].strip(" ,")
+    return bool(prefix) and _sentence_looks_like_staging(prefix, roster)
+
+
 def _split_speech_from_staging_in_tag_inner(
     inner: str,
     roster: Optional[List[dict]] = None,
@@ -430,8 +459,10 @@ def _normalize_roster_tag_inners(text: str, roster: List[dict]) -> Tuple[str, di
             continue
         if (
             re.match(r"(?i)^(she|he|they)\b", inner)
-            and _pronoun_stage_clause(inner)
-            and not _REPORT_CLAUSE_RE.search(_first_sentence(inner))
+            and (
+                _inner_is_only_stage_direction(inner, roster)
+                or _stage_direction_before_quote(inner, roster)
+            )
         ):
             diag["dialogue_bleed_splits"] = diag.get("dialogue_bleed_splits", 0) + 1
             out.append(f"\n\n{inner}")

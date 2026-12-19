@@ -1156,6 +1156,42 @@ def test_punctuated_restatement_stays_the_same_session_secret():
     assert rows[0]["audiences"] == ["Mira Ashford"]
 
 
+def test_spoken_lore_sentence_is_not_a_session_secret():
+    from engine.analyst.extract import parse_analyst_extraction
+
+    ctx = {
+        "_turn_user_input": (
+            "I ask Guild Officer Kesh whether ash-lung is real and what the "
+            "Cinder Church preaches."
+        ),
+        "_turn_narration": (
+            "<Guild Officer Kesh>Ash-lung is a fact. It's in the medical rolls.</>"
+        ),
+        "user_character_label": "Jordan Reed",
+    }
+    drops = []
+    rows = parse_analyst_extraction(
+        json.dumps(
+            {
+                "changes": [
+                    {
+                        "type": "secret_invent",
+                        "about": "world",
+                        "body": "Ash-lung is a fact.",
+                        "audiences": ["Guild Officer Kesh"],
+                        "confidence": 1.0,
+                    }
+                ]
+            }
+        ),
+        known_entities=["Jordan Reed", "Guild Officer Kesh"],
+        context=ctx,
+        drop_reasons_out=drops,
+    )
+    assert rows == []
+    assert drops and drops[0]["reason"] == "not_spoken_cipher"
+
+
 def test_spoken_dialogue_paragraph_is_not_a_session_secret():
     sm = _empty_sm()
     ctx, kim, _maki, _joh = _cast(sm)

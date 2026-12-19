@@ -311,6 +311,51 @@ def test_spoken_walk_and_a_named_warning_stay_in_the_tag():
     ) is False
 
 
+def test_spoken_rolls_and_a_walk_report_stay_in_the_tag():
+    roster = [
+        {"name": "Mira Ashford"},
+        {"name": "Guild Officer Kesh"},
+        {"name": "Ren Carver"},
+    ]
+    lore = (
+        "<Guild Officer Kesh>Ash-lung is a fact. It's in the medical rolls, "
+        "it's in the burial counts, and it's on every filter I hand out at this gate. "
+        "What the Church preaches is their business and their license, not mine. "
+        "I don't repeat sermons in a toll lane.</Guild Officer Kesh>"
+    )
+    fixed, diag = repair_tagged_narrator_raw(lore, roster)
+    assert not diag.get("dialogue_bleed_splits")
+    segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
+    spoken = " ".join(s["text"] for s in segs if s.get("type") == "dialogue")
+    narration = " ".join(s["text"] for s in segs if s.get("type") == "narration")
+    assert "medical rolls" in spoken
+    assert "medical rolls" not in narration
+    assert all(
+        s.get("speaker") == "Guild Officer Kesh"
+        for s in segs
+        if s.get("type") == "dialogue"
+    )
+
+    report = (
+        "<Mira Ashford>He walks the stalls slow. Counts the vials, checks the "
+        "pinches against the scribes' sheet. If your count's off by one, he "
+        "doesn't shout — he just marks your stall and comes back with a writ."
+        "</Mira Ashford>"
+    )
+    report_fixed, report_diag = repair_tagged_narrator_raw(report, roster)
+    assert not report_diag.get("dialogue_bleed_splits")
+    report_segs, _ = tagged_prose_to_segments(report_fixed, active_roster=roster)
+    report_spoken = " ".join(
+        s["text"] for s in report_segs if s.get("type") == "dialogue"
+    )
+    report_narration = " ".join(
+        s["text"] for s in report_segs if s.get("type") == "narration"
+    )
+    assert "He walks the stalls slow" in report_spoken
+    assert "He walks the stalls slow" not in report_narration
+    assert report_segs[0]["speaker"] == "Mira Ashford"
+
+
 def test_vocative_inside_speech_stays_in_the_tag():
     roster = [{"name": "Ren Carver"}, {"name": "Mira Ashford"}]
     raw = (
