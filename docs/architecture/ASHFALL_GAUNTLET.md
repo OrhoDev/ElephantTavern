@@ -20,6 +20,8 @@ Those reports are the source of truth for a run. Treat check names such as
 
 ## How to run
 
+The live gauntlet script and the scorecard renderer are local lab tools. They are not in the public checkout. When those files are present on the machine:
+
 ```bash
 # API must already be up with keys / models configured
 python scripts/ashfall_release_gauntlet.py

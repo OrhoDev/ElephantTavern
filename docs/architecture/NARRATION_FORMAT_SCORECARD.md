@@ -31,6 +31,8 @@ Secondary: extra narrator LLM retries (live), tokens, `dialogue_panels_agree` in
 
 ## Offline A/B
 
+These commands use the local lab harness, which is not in the public checkout:
+
 ```bash
 python scripts/narration_format_ab.py --variants tagged,screenplay
 python scripts/narration_format_ab.py --fixture apartment_ramen --variants tagged

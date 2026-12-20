@@ -1,7 +1,7 @@
 # Narration wire-format A/B — results & industry notes
 
 **Last updated:** 2026-10-23  
-**Harness:** [`scripts/narration_format_ab.py`](../../scripts/narration_format_ab.py) (live LLM), [`scripts/narration_format_ab_offline.py`](../../scripts/narration_format_ab_offline.py) (no LLM).  
+**Harness:** local lab scripts `scripts/narration_format_ab.py` (live LLM) and `scripts/narration_format_ab_offline.py` (no LLM). Those files are not in the public checkout.  
 **Metric definitions:** [`NARRATION_FORMAT_SCORECARD.md`](NARRATION_FORMAT_SCORECARD.md).
 
 ---

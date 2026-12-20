@@ -123,25 +123,12 @@ def main() -> int:
         _warn(f"local is {ahead} commits ahead of origin/main (push before tag)")
 
     notes = ROOT / "docs" / "release" / f"v{version}-draft.md"
-    changelog = ROOT / "CHANGELOG.md"
-    changelog_text = changelog.read_text(encoding="utf-8") if changelog.is_file() else ""
-    section = ""
-    match = re.search(
-        rf"^##\s+{re.escape(version)}\s*\n(.*?)(?=^##\s+|\Z)",
-        changelog_text,
-        re.MULTILINE | re.DOTALL,
-    )
-    if match:
-        section = match.group(1).strip()
     if notes.is_file():
         draft = notes.read_text(encoding="utf-8")
-        if section and section not in draft:
-            _warn(
-                f"release draft is stale against CHANGELOG "
-                f"(python scripts/draft_release_notes.py)"
-            )
-        else:
+        if "### Notes" in draft and "(write the release notes)" not in draft:
             _ok(f"release draft present ({notes.relative_to(ROOT)})")
+        else:
+            _warn(f"release draft is missing notes ({notes.relative_to(ROOT)})")
     else:
         _warn("release draft missing (python scripts/draft_release_notes.py)")
 

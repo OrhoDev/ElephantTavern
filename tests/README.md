@@ -51,4 +51,4 @@ Local soak/live probes under `scripts/` stay gitignored; pytest is what contribu
 
 - Prefer targeted modules while iterating (`pytest tests/test_analyst_strict.py`).
 - After structural moves, keep `pytest tests -m "not live"` green.
-- Live scripts under `scripts/live_*.py` are probes, not the default CI path.
+- Live scripts under `scripts/_*.py` and the other gitignored lab scripts are probes, not the default CI path.

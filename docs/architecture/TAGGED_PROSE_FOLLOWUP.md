@@ -1,6 +1,6 @@
 # Tagged prose narrator
 
-Parser: [`engine/narration_panels/tagged_prose.py`](../../engine/narration_panels/tagged_prose.py). Format repair: [`engine/narration_panels/tagged_prose_repair.py`](../../engine/narration_panels/tagged_prose_repair.py). Eval harness: [`scripts/narration_format_ab.py`](../../scripts/narration_format_ab.py). Metrics: [`NARRATION_FORMAT_SCORECARD.md`](NARRATION_FORMAT_SCORECARD.md).
+Parser: [`engine/narration_panels/tagged_prose.py`](../../engine/narration_panels/tagged_prose.py). Format repair: [`engine/narration_panels/tagged_prose_repair.py`](../../engine/narration_panels/tagged_prose_repair.py). Eval harness: local lab script `scripts/narration_format_ab.py` (not in the public checkout). Metrics: [`NARRATION_FORMAT_SCORECARD.md`](NARRATION_FORMAT_SCORECARD.md).
 
 **Live play:** the narrator is taught `<Roster Name>Yeah. The gate's shut.</Roster Name>`. The open tag is the roster display name, and the close repeats it. A bare `</>` still parses. Staging sits outside the tags. If a reply still arrives as screenplay, HTML-escaped closes, or leftover `[[Name]]` lines, repair/adopt rewrites it and the stored beat is `<Name>words</>`. Marker JSON (`[[Dn:]]` + `dialogue[]`) remains for **intent, analyst, import, and tests**.
 

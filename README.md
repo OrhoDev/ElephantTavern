@@ -56,7 +56,7 @@ Copy `.env.example` to `.env`, add your API key, and run:
 npm start
 ```
 
-See the Installer and User Guide for more information.
+See the [Installer guide](docs/INSTALLER.md) and [User Guide](docs/USER_GUIDE.md) for more information.
 
 ## License
 

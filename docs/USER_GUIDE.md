@@ -15,7 +15,7 @@
 7. [Character DM Mode](#7-character-dm-mode)
 8. [Sessions and Saves](#8-sessions-and-saves)
 9. [Importing chats and cards](#9-importing-chats-and-cards)
-10. [Token Economy Presets](#10-token-economy-presets)
+10. [Prompt size](#10-prompt-size-local-and-api)
 11. [Music Moods](#11-music-moods)
 12. [Feedback System](#12-feedback-system)
 13. [Providers and content](#13-providers-and-content)
@@ -25,7 +25,7 @@
 
 ## 1. Quick Start
 
-1. **Install** the desktop app (Windows setup or macOS disk image; see `README.md`). It opens on this computer. A source checkout (`venv`, npm, `.env`) is the developer path, not the usual way in.
+1. **Install** the desktop app (Windows setup or macOS disk image; see the [Installer guide](./INSTALLER.md)). It opens in your browser on this computer. An unsigned Windows build may show SmartScreen: **More info** → **Run anyway**. Closing the last ElephantTavern browser page quits the engine after a few seconds. A refresh does not. Desktop saves, keys, worlds, and the library live in `%APPDATA%\ElephantTavern` on Windows and `~/Library/Application Support/ElephantTavern` on macOS. A source checkout (`venv`, npm, `.env`) is the developer path, not the usual way in.
 2. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first and applies Story/Fast defaults. The next screen is your name and a person — that starts **Talk**. Change models only if you want. Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
 3. **Talk:** from Setup, enter a name and pick a person. Later, a character card starts chat immediately when that name is saved. If the name is missing, Deploy opens so you can set one; **Talk now** is on that first step.
 4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play. Setup can also open **The Gate Gift**, the seeded Crossing Gate chat.
@@ -33,7 +33,7 @@
 6. **Import:** The **+** in the top bar is Import (character card, chat export, SillyTavern folder, or Obsidian vault — the last two only on the host). Chat export is not SillyTavern-only: SillyTavern or Chub JSONL/PNG, CAI Tools JSON, Character.AI GDPR ZIP, Janitor JSON, Backyard ChatItems JSON or `.byaf`, OpenAI/ChatGPT/ShareGPT JSON, or a `Name: line` transcript. Home → Characters also has **Import** / **Bring SillyTavern**, and you can drop a card or chat on Home. First-run Setup can open the same import after your name. A SillyTavern folder import stays on a result that lists what came in and what stayed behind. A whole world file is imported from Studio, not from this menu.
 7. Type your action in the input box and press **Enter**.
 
-Full-engine play is one adaptive session: memory, analyst, and Lane R always run; lore and mechanics incur work when the turn needs them. World Deploy shows **Systems** (supplementals) on the last step; the same extras can be flipped mid-session under Look → Systems. Character Deploy keeps those extras under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
+Full-engine play is one session: memory, the analyst, and lore search always run. Lore and mechanics do extra work when the turn needs them. World Deploy shows **Systems** on the last step; the same extras can be flipped mid-session under Look → Systems. Character Deploy keeps those extras under **Advanced**. Character Talk never auto-picks a starting scenario; world Play only sends one if you pick it in Deploy.
 
 **Phone:** Settings → **Phone** (same Wi-Fi). Scan the QR or open the pairing link, then **Pair** if the code is not in the URL. Pairing is HTTPS on port 8443; the phone may warn that the certificate is this computer — continue, or install the **iOS profile** / **Certificate** from that Settings panel so later visits stay quiet. HTTP on this computer (`127.0.0.1:8000`) is the PC browser only. Only paired phones can play, load saves, or use Studio. Keys, model, budget changes, and raw JSON editing stay on the computer. Windows Setup may ask once (UAC) to allow ElephantTavern on **Private** networks (TCP 8443) — do not turn Windows Firewall off. Port 8000 is only the browser on this computer.
 
@@ -42,7 +42,7 @@ Full-engine play is one adaptive session: memory, analyst, and Lane R always run
 ## 2. Modes of Play
 
 ### Adaptive (default)
-One full-engine profile. Memory, analyst, and Lane R (including semantic refs when embeddings are available) always run. Deploy → Advanced / Systems (and Look → Systems mid-session) toggles **supplementals** only, with plain-language labels: inventory, off-catalog items, techniques, NPC planner, rules check, site encounters, story choices, scene plan, social promises, wait for save, and skip quiet Analyst.
+One full-engine profile. Memory, the analyst, and lore search (including semantic matches when embeddings are available) always run. Deploy → Advanced / Systems (and Look → Systems mid-session) toggles the optional systems only, with plain-language labels: inventory, off-catalog items, techniques, NPC planner, rules check, site encounters, story choices, scene plan, social promises, wait for save, and skip quiet Analyst.
 
 ### World Play
 Shared-world sessions: combat math, technique gating, authored world rules, optional Studio hard rules, the Analyst writing to the world graph, occupancy arrivals, and session memory.
@@ -80,7 +80,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Narration panels** | The narrator's output, broken into scene / dialogue / action panels |
 | **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
 | **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
-| **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat/DPR state (not narrator text). |
+| **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat and the current scene mode (not narrator text). |
 | **Turn status strip** | Above the input: what the sheet recorded this beat (place, inventory, mood, relations) plus memories recalled. On the latest beat, **Undo** clears a fact the engine can reverse; it does not restore the previous value. |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
 | **Analyst log** | What the Analyst wrote to the database this turn |
@@ -89,7 +89,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down RAG/NCE vs referenced-entities vs memory. If **prompt assembly** is slow, Semantic Lane R is always eligible when embeddings are configured — cold cache can trigger many embedding API calls; check Diagnostics → prompt build.
+**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
 
 ---
 
@@ -311,7 +311,7 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 ## 7. Character DM Mode
 
 1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Crossing Gate** under Recent as the world example.
-2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied. Occupancy stays off so extra people cannot walk in; sandbox Lane R, analyst, and memory stay on.
+2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied. Occupancy stays off so extra people cannot walk in; sandbox lore search, analyst, and memory stay on.
 3. Play as normal. Event-sourced memory for this chat (milestones, relations) is stored on the sandbox session. The analyst may mint scene places into the sandbox `locations.json`. Lore promotion writes the sandbox `world.json`.
 4. The sandbox is deleted when you delete the save.
 
@@ -321,7 +321,7 @@ Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, ru
 
 ## 8. Sessions and Saves
 
-Sessions are stored in SQLite (`saves/engine.db`) and the `saves/` folder (JSON metadata).
+Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `engine.db` inside that data folder.
 
 - **Auto-save:** Every turn the session context is updated in memory. Explicit `/save` writes it to disk.
 - **Load:** From the Home screen, click an existing session card.
@@ -387,11 +387,11 @@ ignored.
 
 ## 11. Music Moods
 
-Each turn, the engine sets **music mood** from simulation state (combat flag and DPR mode), not from narrator output. Values you may see:
+Each turn, the engine sets **music mood** from simulation state (combat flag and scene mode), not from narrator output. Values you may see:
 
-- `downtime` — no active combat and not in social DPR mode
-- `combat` — combat is active or the turn is in combat DPR mode
-- `social` — dialogue/social DPR mode without active combat
+- `downtime` — no active combat and not in a social scene
+- `combat` — combat is active or the turn is a combat scene
+- `social` — a dialogue or social scene without active combat
 
 **In the play UI:** with **Smart BGM** enabled (session preferences) and linked tracks that carry mood tags, ElephantTavern can auto-select a matching track from the world / library catalog. Mood does not change simulation rules — it drives ambiance only.
 
@@ -436,6 +436,8 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
 | Phone warns the connection is unsafe / not private | Desktop pairing is HTTPS with this computer's certificate | Continue, or install **iOS profile** / **Certificate** from Settings → Phone, then reopen the link |
 | Phone loads then APIs fail / 403 | Token missing, expired, or revoked | New code on the PC, scan again; revoke unused devices in Settings → Phone |
+| Windows SmartScreen blocks Setup | The build is unsigned | **More info** → **Run anyway** |
+| The app disappears after the browser closes | Closing the last ElephantTavern page quits the engine | Open ElephantTavern again. A refresh does not quit it |
 | Phone cannot open the QR URL | Firewall / Public Wi-Fi / loopback bind | Keep Windows Firewall on. Allow ElephantTavern on **Private** (installer rule `ElephantTavern Phone Access`, TCP 8443). Dev: allow Node.js Private. Same Wi-Fi, not guest/AP isolation. Desktop must not use `--host 127.0.0.1` |
 | Phone says pairing needs HTTPS | Opened an HTTP Wi-Fi page | Scan the QR again (`https://…:8443`). Install **Certificate** / **iOS profile** from Settings → Phone on the computer if the phone refuses the cert. |
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
@@ -460,4 +462,4 @@ The Cursor SDK hook remains for scripts and the Play **Cursor** chip (session to
 
 ---
 
-*Playing: [USER_GUIDE.md](./USER_GUIDE.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*
+*Install: [INSTALLER.md](./INSTALLER.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*

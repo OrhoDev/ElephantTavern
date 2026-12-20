@@ -19,24 +19,24 @@ def _package_version() -> str:
     return str(pkg.get("version") or "").strip()
 
 
-def _changelog_section(version: str) -> str:
-    path = ROOT / "CHANGELOG.md"
+def _existing_notes(version: str) -> str:
+    """Keep the Notes block already written in the release draft."""
+    path = ROOT / "docs" / "release" / f"v{version}-draft.md"
     if not path.is_file():
         return ""
     text = path.read_text(encoding="utf-8")
-    # ## 0.9.0 ... until next ## or EOF
-    pat = re.compile(
-        rf"^##\s+{re.escape(version)}\s*\n(.*?)(?=^##\s+|\Z)",
+    match = re.search(
+        r"^### Notes\n(.*?)(?=^### |\Z)",
+        text,
         re.MULTILINE | re.DOTALL,
     )
-    match = pat.search(text)
     return (match.group(1).strip() if match else "").strip()
 
 
 def _build(version: str) -> str:
     tag = f"v{version}"
     base = "https://github.com/OrhoDev/ElephantTavern"
-    changelog = _changelog_section(version) or "(add changelog bullets)"
+    notes = _existing_notes(version) or "(write the release notes)"
     return f"""# ElephantTavern {tag}
 
 ## GitHub release body (paste into Releases)
@@ -48,7 +48,7 @@ def _build(version: str) -> str:
 - macOS: build from the Release desktop workflow on this tag (arm64 / x64 dmgs)
 
 ### Notes
-{changelog}
+{notes}
 
 ### Own these up front
 - Chat is bring-your-own-key (or Ollama). The package ships a small local embedder for memory search only — no story model inside the installer.
@@ -61,6 +61,7 @@ def _build(version: str) -> str:
 - Repo: {base}
 - README: {base}#readme
 - Installer doc: {base}/blob/main/docs/INSTALLER.md
+- User Guide: {base}/blob/main/docs/USER_GUIDE.md
 
 ---
 

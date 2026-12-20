@@ -8,7 +8,7 @@ ElephantTavern ships self-contained desktop builds: a packaged Python engine tha
    - **Windows:** `ElephantTavern-Setup-x64.exe` (or the portable `.zip`)
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
 2. Install / open the app. Your browser should open automatically.
-3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home.
+3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home. Play controls are in the [User Guide](./USER_GUIDE.md).
 4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8443**, **Private** profile only). Port 8000 stays on this computer and is not in that rule. Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
