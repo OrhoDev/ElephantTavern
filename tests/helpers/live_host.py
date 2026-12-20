@@ -1,4 +1,4 @@
-"""Live LLM host routing helpers (keys / Ollama / Cursor-dev)."""
+"""Live LLM host routing helpers (keys / Ollama)."""
 
 from __future__ import annotations
 
@@ -39,13 +39,6 @@ def host_has_narrator() -> bool:
 
         urllib.request.urlopen(get_ollama_base_url() + "/api/tags", timeout=0.7)
         return True
-    except Exception:
-        pass
-    try:
-        from engine.dev_cursor_llm import cursor_dev_llm_configured
-
-        if cursor_dev_llm_configured():
-            return True
     except Exception:
         pass
     return False

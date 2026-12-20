@@ -1,7 +1,6 @@
 """Live prefix-cache probe on a real narrator prompt, then two Play turns on DeepSeek.
 
-RUN_LIVE_LLM=1. Does not write host routing. Cursor primary is turned off for this test
-so the Play turns actually hit DeepSeek.
+RUN_LIVE_LLM=1. Does not write host routing. Play turns use the pinned DeepSeek chain.
 """
 
 from __future__ import annotations
@@ -78,9 +77,8 @@ def _call(label: str, fn) -> dict:
     return row
 
 
-def test_real_narrator_prompt_caches_then_play_loop(monkeypatch):
+def test_real_narrator_prompt_caches_then_play_loop():
     load_keys()
-    monkeypatch.setattr("engine.dev_cursor_llm.cursor_dev_primary", lambda: False)
 
     ctx = _talk_ctx()
     system, stable_a, vol_a = _compile(ctx, "See you Thursday?")
@@ -170,7 +168,7 @@ def test_real_narrator_prompt_caches_then_play_loop(monkeypatch):
             second = {}
         results[name] = [first, second]
 
-    print("\n=== PLAY LOOP on deepseek-flash (cursor primary off) ===")
+    print("\n=== PLAY LOOP on deepseek-flash ===")
     save_task_config(
         "narrator",
         FallbackChain([

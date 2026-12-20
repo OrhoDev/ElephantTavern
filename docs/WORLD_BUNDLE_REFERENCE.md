@@ -100,7 +100,7 @@ library/
   ],
   "techniques": ["ember-lance", "ash-veil"],
   "items": ["ember-salt-vial"],
-  "tracks": ["mixkit-driving-ambition-32"]
+  "tracks": []
 }
 ```
 

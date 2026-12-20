@@ -529,7 +529,7 @@ def test_ask_sync_exhausted_includes_exact_provider_errors():
     clear_provider_cooldown()
 
 
-def test_ask_sync_does_not_call_cursor_when_chain_fails():
+def test_ask_sync_reports_failure_when_chain_fails():
     from engine.llm_router.cooldowns import clear_provider_cooldown
 
     clear_provider_cooldown()
@@ -544,18 +544,14 @@ def test_ask_sync_does_not_call_cursor_when_chain_fails():
 
     with patch("engine.llm_router._provider_available", return_value=True), patch(
         "engine.llm_router._call_provider_sync", side_effect=fake_call
-    ), patch("engine.dev_cursor_llm.cursor_dev_primary", return_value=True), patch(
-        "engine.dev_cursor_llm.cursor_dev_ask",
-        return_value=("Cursor must not run", 1, 1, "cursor_dev_ok"),
-    ) as cursor_ask:
+    ):
         content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
 
-    cursor_ask.assert_not_called()
     assert content.startswith("[All providers failed for task 'narrator']")
     clear_provider_cooldown()
 
 
-def test_ask_stream_does_not_call_cursor_when_chain_fails():
+def test_ask_stream_reports_failure_when_chain_fails():
     from engine.llm_router.cooldowns import clear_provider_cooldown
 
     clear_provider_cooldown()
@@ -574,20 +570,15 @@ def test_ask_stream_does_not_call_cursor_when_chain_fails():
     async def _run():
         with patch("engine.llm_router._provider_available", return_value=True), patch(
             "engine.llm_router._call_provider_stream", side_effect=fake_call
-        ), patch("engine.dev_cursor_llm.cursor_dev_primary", return_value=True), patch(
-            "engine.dev_cursor_llm.cursor_dev_ask",
-            return_value=("Cursor must not run", 1, 1, "cursor_dev_ok"),
-        ) as cursor_ask:
+        ):
             chunks = []
             async for piece in ask_stream("narrator", "prompt", routing_config=chain):
                 chunks.append(piece)
-        return chunks, cursor_ask
+        return chunks
 
-    chunks, cursor_ask = asyncio.run(_run())
-    cursor_ask.assert_not_called()
+    chunks = asyncio.run(_run())
     text = "".join(chunks)
     assert text.startswith("[All providers failed for task 'narrator']")
-    assert "Cursor must not run" not in text
     clear_provider_cooldown()
 
 

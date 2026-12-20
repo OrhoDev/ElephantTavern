@@ -83,11 +83,10 @@ def _cache_pair(cache: dict, prompt: int) -> tuple[int, int]:
     return hit, int(miss)
 
 
-def test_live_deepseek_six_beat_spend(monkeypatch):
+def test_live_deepseek_six_beat_spend():
     load_keys()
     if not get_key("DEEPSEEK_API_KEY"):
         pytest.skip("DEEPSEEK_API_KEY missing")
-    monkeypatch.setattr("engine.dev_cursor_llm.cursor_dev_primary", lambda: False)
     save_task_config("narrator", _deepseek_only())
     save_task_config("analyst", _deepseek_only())
 

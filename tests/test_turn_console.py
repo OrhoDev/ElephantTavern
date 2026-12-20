@@ -155,7 +155,7 @@ def test_turn_console_shows_cooldowns_after_fallback(monkeypatch):
                 "llm_routes": [
                     {
                         "stage": "narrator",
-                        "provider": "cursor_dev",
+                        "provider": "openrouter",
                         "model": "auto",
                         "fallback_used": True,
                         "failed": ["gemini/gemini-3.5-flash: 503"],

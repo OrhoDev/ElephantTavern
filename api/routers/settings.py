@@ -13,22 +13,8 @@ router = APIRouter(tags=["settings"])
 
 @router.get("/api_status")
 def get_api_status():
-    """Returns the current status of the AI API (Groq) and optional Cursor dev quota."""
-    out = dict(GLOBAL_STATUS)
-    try:
-        from engine.cursor_dev_usage import snapshot
-
-        out["cursor_dev"] = snapshot()
-    except Exception:
-        pass
-    return out
-
-
-@router.get("/cursor_dev/quota")
-def get_cursor_dev_quota():
-    from engine.cursor_dev_usage import snapshot
-
-    return snapshot()
+    """Returns the current status of the AI API (Groq)."""
+    return dict(GLOBAL_STATUS)
 
 
 @router.post("/admin/backfill-embeddings")

@@ -14,15 +14,7 @@ export default function ApiStatusPoller({ enabled }) {
                 .then((res) => res.json())
                 .then((data) => {
                     setApiStatus((prev) => {
-                        const cd = data?.cursor_dev;
-                        const pcd = prev?.cursor_dev;
-                        const cdSame = (
-                            pcd?.calls === cd?.calls
-                            && pcd?.total_tokens === cd?.total_tokens
-                            && pcd?.errors === cd?.errors
-                            && pcd?.last_call_ms === cd?.last_call_ms
-                        );
-                        if (prev?.groq === data?.groq && prev?.reset_time === data?.reset_time && cdSame) {
+                        if (prev?.groq === data?.groq && prev?.reset_time === data?.reset_time) {
                             return prev;
                         }
                         return data;
