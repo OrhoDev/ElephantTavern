@@ -12,14 +12,9 @@ Persistence and AI detail live beside this file:
 - `MODULE_MAP.md` — where modules live
 - `DATABASE_AND_STATE.md`
 - `AI_INTERACTIONS.md`
-- `TECHNOLOGY_BENCHMARK_2026.md`
 - `ASHFALL_GAUNTLET.md` — live memory / lore / Character DM release probe
-- `KNOWN_DEFECTS.md` — remediation table. D4, D5, and D8 are accepted design.
 
-Do not treat deleted root docs (`SYSTEM_ARCHITECTURE.md`, `BACKEND_ARCHITECTURE.md`,
-`TECHNICAL_GUIDE.md`), root `AUDIT_REPORT.md`, or `docs/whitepaper/` as live
-architecture authority. Verify claims against this directory and the
-implementation.
+Verify claims against this directory and the implementation.
 
 ## Product thesis
 
@@ -630,10 +625,10 @@ Agents must preserve this firewall in retrieval, analyst writes, session
 branching, and world/library imports. Do not persist `metadata.world` as
 `unknown`; prefer `sandbox_world_id`.
 
-## Architectural strengths
+## Current architecture notes
 
-- Correct separation of creative prose from deterministic mechanics.
-- Local-first SQLite is appropriate for the desktop deployment.
+- Creative prose and deterministic mechanics stay on separate paths.
+- Local-first SQLite is the desktop store.
 - WAL, foreign keys, and explicit transactional helpers are used.
 - Task-specific model routing and provider fallback are established.
 - Structured narration has schema, repair, validation, and local panel projection.
@@ -642,12 +637,6 @@ branching, and world/library imports. Do not persist `metadata.world` as
 - Provisional turns prevent discarded regenerations from entering canonical memory; retrieval also caps at the pre-increment turn so a live regen cannot quote that draft.
 - Branch lineage, replay, rewind, and checkpoints exist with focused tests.
 - Diagnostics cover prompts, routes, retrieval selections, timings, and token counts.
-
-## Remaining architecture notes (after 2026-08-17 commit-boundary pass)
-
-Closed items from the 2026-08-15 hotspot list and later audits live in
-`KNOWN_DEFECTS.md`. What is still true of the current tree:
-
 - The world clock is global while play chronology is session-local.
 - `GAME_SESSION` is one process-global session. Mutating routes take
   `session_mutation` (including rewind/load/init/branch); that is not a multi-user

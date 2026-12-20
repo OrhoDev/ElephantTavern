@@ -1,5 +1,5 @@
 """
-Regressions for the defects registered in docs/architecture/KNOWN_DEFECTS.md.
+Regressions for persistence, identity, prompt-budget, and session-mutation invariants.
 
 Each test fails on the pre-fix code and describes the invariant, not the implementation.
 """

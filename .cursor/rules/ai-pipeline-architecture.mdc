@@ -6,8 +6,7 @@ alwaysApply: false
 
 # AI pipeline changes
 
-Read `docs/architecture/AI_INTERACTIONS.md` and
-`docs/architecture/TECHNOLOGY_BENCHMARK_2026.md`.
+Read `docs/architecture/AI_INTERACTIONS.md`.
 
 - LLM output is a proposal. Validate entity IDs, permissions, revisions, quantities,
   and transitions in Python before state mutation.

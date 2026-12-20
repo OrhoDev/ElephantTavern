@@ -443,23 +443,6 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Settings says listening but phone fails | Local TCP probe cannot see firewall | Same as above — `listening` is not “phone reachable” |
 | Model returns garbage in streaming mode | Provider streaming misconfiguration | Try again; switch narrator provider or disable stream fallback in dev tools |
 
-### Dev-only Cursor SDK
-
-The Play router does **not** call Cursor. Narrator, analyst, and the other tasks use only the saved provider chain. If every hop fails, the turn reports that and stops.
-
-The Cursor SDK hook remains for scripts and the Play **Cursor** chip (session token counts). It is not a hidden last hop:
-
-1. `pip install cursor-sdk` in the same venv that runs the API.
-2. Put in `.env` (no spaces around `=`):
-   - `CURSOR_API_KEY=…` from [Dashboard → API Keys](https://cursor.com/dashboard/api)
-   - `ET_ALLOW_DEV_CURSOR_LLM=1`
-   - Optional per task: `ET_CURSOR_LLM_MODEL_NARRATOR=auto`, `ET_CURSOR_LLM_MODEL_ANALYST=composer-2.5` (valid Cursor SDK slug; `composer-2.5-fast` is not offered)
-   - `ET_CURSOR_LLM_WORKER_POOL=1` (default on Windows) keeps a warm bridge worker. Optional `ET_CURSOR_LLM_FAST=1` adds a “completion only” preamble; default is off.
-3. **Restart the API** after changing `.env`. Logs should show  
-   `cursor_dev=armed router=off narrator=auto analyst=composer-2.5 architect=composer-2.5 pool=pool fast=False`.
-4. Play UI shows a **Cursor** chip under the composer (calls + session tokens). Same data: `GET /api/api_status` → `cursor_dev`, or `GET /api/cursor_dev/quota`. USD is not returned by the SDK—use your [Cursor dashboard](https://cursor.com/dashboard) for billing.
-5. Long turns: `ET_CURSOR_LLM_TIMEOUT_S` (default 900). First call pays bridge startup; later pool calls are usually faster.
-
 ---
 
 *Install: [INSTALLER.md](./INSTALLER.md). Bundle layout: [WORLD_BUNDLE_REFERENCE.md](./WORLD_BUNDLE_REFERENCE.md).*

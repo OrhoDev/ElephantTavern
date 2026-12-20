@@ -27,7 +27,7 @@ def get_game_context() -> Dict[str, Any]:
 
 GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 
-# Single-session lock: reject overlapping mutations (see KNOWN_DEFECTS D8).
+# Single-session lock: reject overlapping mutations.
 _MUTATION_GUARD = threading.Lock()
 _ACTIVE_MUTATION: Optional[str] = None
 

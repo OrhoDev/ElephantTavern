@@ -88,5 +88,6 @@ prompt_dump/
 Thumbs.db
 .idea/
 .vscode/
+.cursor/mcp.json
 *.swp
 *.swo

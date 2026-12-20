@@ -5,14 +5,5 @@
     "file": "mixkit-driving-ambition-32.mp3",
     "tags": [],
     "used_by": []
-  },
-  "test-track": {
-    "id": "test-track",
-    "name": "Test Track",
-    "file": "test_track.mp3",
-    "tags": [
-      "downtime"
-    ],
-    "used_by": []
   }
 }

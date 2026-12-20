@@ -87,7 +87,7 @@ def invalidate_cached_from_turn(session_event_id: int, turn_number: int) -> None
     invalidate_session(session_event_id, after_turn=int(turn_number) - 1)
 
 
-# Dense by default: ESE omits some mechanics (see docs/architecture/KNOWN_DEFECTS.md D2).
+# Dense by default: ESE omits some mechanics, so replay uses checkpoints.
 DEFAULT_CHECKPOINT_INTERVAL = 1
 HIGH_LOAD_CHECKPOINT_INTERVAL = 20
 LOAD_COUNT_SHRINK_THRESHOLD = 10

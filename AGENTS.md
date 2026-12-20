@@ -10,7 +10,6 @@ Short map for humans and coding agents. **Do not treat this file as the architec
 4. Then only as needed:
    - [`DATABASE_AND_STATE.md`](docs/architecture/DATABASE_AND_STATE.md)
    - [`AI_INTERACTIONS.md`](docs/architecture/AI_INTERACTIONS.md)
-   - [`KNOWN_DEFECTS.md`](docs/architecture/KNOWN_DEFECTS.md)
 
 Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/rules/project-architecture.mdc).
 
@@ -51,8 +50,6 @@ Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/ru
 
 ## Do not treat as live design authority
 
-- [`docs/whitepaper/`](docs/whitepaper/) — non-runtime notes (see its README).
-- Root [`AUDIT_REPORT.md`](AUDIT_REPORT.md) — historical snapshot (2026-09-18).
 - Stale path strings that say `engine/context/prompts.py` as a **file** — the live code is the **package** `engine/context/prompts/`.
 
 ## Quick “where is…?”
@@ -64,7 +61,7 @@ Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/ru
 | Combat turn math | `engine/pipeline/dpr.py`, `engine/combat/` |
 | Incapacitation / combat flags | `engine/combat_state/` |
 | Narration parse / panels | `engine/narration_panels/` |
-| Narrator wire-format A/B | `scripts/narration_format_ab.py`, `docs/architecture/NARRATION_FORMAT_SCORECARD.md` |
+| Narrator wire-format metrics | `docs/architecture/NARRATION_FORMAT_SCORECARD.md`, `docs/architecture/TAGGED_PROSE_FOLLOWUP.md` |
 | Narration pacing / lint | `engine/narration_panels/pacing.py` (shim: `engine/narration_pacing.py`) |
 | History prefix / epoch compact | `engine/turn_history.py`, `docs/architecture/NARRATOR_HISTORY_PREFIX.md` |
 | Providers | `engine/providers/` (shim: `engine/engine_*.py`) |
@@ -78,6 +75,6 @@ Cursor always-on pointers: [`.cursor/rules/project-architecture.mdc`](.cursor/ru
 
 - Prefer maps and naming before moving files.
 - Module docstring markers: `SHIM → <canonical>` (alias — do not add behavior), `PUBLIC BARREL → <package>` (stable import over a package), `COMPAT AGGREGATOR → <parts>` (multi-module compat surface). Edit the canonical module, not only the shim.
-- Phase 2 clusters (providers, library, narration helpers, importing) are moved; root paths are **SHIMs** — see [`MODULE_MAP.md` § Phase 2 status](docs/architecture/MODULE_MAP.md#phase-2-status-2026-10-09).
+- Providers, library, narration helpers, and importing live behind root **SHIMs** — see [`MODULE_MAP.md` § Moved packages](docs/architecture/MODULE_MAP.md#moved-packages).
 - After structural changes: update `docs/architecture/` in the same change; run `pytest tests -m "not live"`.
 - Legacy surface probe: `python scripts/audit_legacy_surface.py`.

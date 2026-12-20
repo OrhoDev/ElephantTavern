@@ -20,7 +20,7 @@ Writable data (saves, `.env`, worlds, library) lives outside the install tree so
 | Windows | `%APPDATA%\ElephantTavern` (app install: `%LOCALAPPDATA%\Programs\ElephantTavern`) |
 | macOS | `~/Library/Application Support/ElephantTavern` |
 
-Fresh installs seed **Ashfall Crossing** only (demo world). Your personal repo worlds are not copied into the installer.
+Fresh installs seed **Ashfall Crossing** only (demo world). Worlds added in a source checkout are not copied into the installer.
 
 Override with env var `ELEPHANTTAVERN_DATA_DIR` if needed.
 

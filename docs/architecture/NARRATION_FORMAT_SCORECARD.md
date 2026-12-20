@@ -39,19 +39,12 @@ python scripts/narration_format_ab.py --fixture apartment_ramen --variants tagge
 python scripts/narration_format_ab_offline.py   # no LLM; see offline_samples.json
 ```
 
-Reports: `logs/narration_ab/report_*.md` and `.json`.  
-**Recorded runs + industry comparison:** [`NARRATION_FORMAT_AB_RESULTS.md`](NARRATION_FORMAT_AB_RESULTS.md).
+Reports: `logs/narration_ab/report_*.md` and `.json`.
 
 Fixtures: [`tests/fixtures/narration_ab/fixtures.json`](../../tests/fixtures/narration_ab/fixtures.json).
 
 ## Live shadow (dev)
 
 After each narrator turn, `diagnostics.narration_format_shadow` runs both adopters on the **same raw** response without changing committed segments. Use regenerate-heavy sessions to build a provider matrix.
-
-## Choosing a default contract
-
-1. Run A/B across fixtures + your fallback chain (not only Gemini).
-2. Prefer the arm with higher `format_ok` on **fallback** routes.
-3. Keep the other arm in shadow until disagreement rate is negligible.
 
 See also [`TAGGED_PROSE_FOLLOWUP.md`](TAGGED_PROSE_FOLLOWUP.md).

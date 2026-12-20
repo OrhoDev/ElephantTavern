@@ -66,7 +66,7 @@ In tables below, **SHIM** / **BARREL** / **AGGREGATOR** label those roles.
 | Budget / hard cap | `engine/prompt_budget.py` | |
 | Markup helpers | `engine/prompt_markup.py` | |
 | Live history / epoch compact | `engine/turn_history.py` | Append-only until `compact_live_history` |
-| Why history stopped sliding | [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md) | Plain-language cache note |
+| Narrator history prefix | [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md) | Append-only history and prefix-cache compact |
 
 ---
 
@@ -301,9 +301,9 @@ See [`tests/README.md`](../../tests/README.md).
 
 ---
 
-## Phase 2 status (2026-10-09)
+## Moved packages
 
-Four clusters moved **behind root SHIMs** (kept import paths unchanged):
+Four clusters live **behind root SHIMs** (kept import paths unchanged):
 
 | Cluster | Canonical package | Kept root shims |
 |---------|-------------------|-----------------|
