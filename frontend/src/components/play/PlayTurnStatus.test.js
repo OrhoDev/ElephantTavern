@@ -88,7 +88,7 @@ describe('buildPlayTurnProof', () => {
             },
         });
         expect(proof.changed).toHaveLength(2);
-        expect(proof.changed[0]).toMatch(/Clash at Demonhead/);
+        expect(proof.changed[0]).toMatch(/night bell/);
         expect(proof.changed[1]).toMatch(/took a light hit/);
     });
 

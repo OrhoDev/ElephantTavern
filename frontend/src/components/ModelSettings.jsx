@@ -7,9 +7,6 @@ import ProseMarkersFields from './play/ProseMarkersFields';
 import PromptLibraryFields from './play/PromptLibraryFields';
 import PromptGuidePanel from './settings/PromptGuidePanel';
 import { useNotifications } from '../context/NotificationContext';
-import StExtensionTry from '../home/StExtensionTry';
-import { isHostBrowser } from '../utils/pairToken';
-import { ST_EXTENSION_HOST_ENABLED } from '../utils/stExtensionHost';
 import {
     providerOptions,
     taskGuide,
@@ -1244,7 +1241,6 @@ const SETTINGS_TABS = [
     { id: 'writing', label: 'Writing' },
     { id: 'prompts', label: 'Prompts' },
     { id: 'models', label: 'Models' },
-    ...(isHostBrowser() && ST_EXTENSION_HOST_ENABLED ? [{ id: 'extensions', label: 'Extensions' }] : []),
 ];
 
 function initialSettingsTab() {
@@ -1302,18 +1298,6 @@ export default function ModelSettings({
         window.addEventListener('et-settings-tab', onTab);
         return () => window.removeEventListener('et-settings-tab', onTab);
     }, [selectSettingsTab]);
-
-    useEffect(() => {
-        if (settingsTab !== 'extensions' || !config) return undefined;
-        const mount = document.getElementById('et-st-extension-mount');
-        const dock = document.getElementById('et-st-extension-dock');
-        const home = document.getElementById('et-st-extension-home');
-        if (!mount || !dock) return undefined;
-        dock.appendChild(mount);
-        return () => {
-            if (home && mount.parentElement === dock) home.appendChild(mount);
-        };
-    }, [settingsTab, config]);
 
     const loadConfig = useCallback(async () => {
         try {
@@ -1406,15 +1390,6 @@ export default function ModelSettings({
                 </div>
             ) : null}
 
-            {settingsTab === 'extensions' ? (
-                <div className="et-ms-extensions">
-                    <StExtensionTry />
-                    <section className="et-ms-extensions__settings">
-                        <h3 className="et-ms-subsection-title">Extension settings</h3>
-                        <div id="et-st-extension-dock" className="et-ms-extensions__dock" />
-                    </section>
-                </div>
-            ) : null}
             <PromptGuidePanel open={promptGuideOpen} onClose={() => setPromptGuideOpen(false)} />
 
             {settingsTab === 'models' ? (

@@ -38,7 +38,6 @@ python scripts/draft_release_notes.py
 | `dump_role_prompts.py` | Dump role prompts for inspection |
 | `db_stress_probe.py` | Memory/DB stress probe |
 | `probe_groq_limits.py` | Provider limit probe |
-| `gen_st_surface.py` / `st_ext_corpus*.py` | SillyTavern surface / corpus tools |
 
 ## Local-only lab (not in git)
 

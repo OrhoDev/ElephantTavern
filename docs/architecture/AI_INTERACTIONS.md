@@ -117,16 +117,13 @@ applies technique permission, energy, cooldown, and status checks in Python. A s
 author's note on `session_prefs.author_note` is injected every turn as `<author_note>`.
 A same-turn `(OOC: …)` remains `<player_directive>` and overrides the note where they conflict.
 Extension contributions (`engine/extensions/`) are injected beside that note as
-`<extension_prompt>`. A browser `setExtensionPrompt` with `ephemeral` false is kept
+`<extension_prompt>`. A standing contribution with `ephemeral` false is kept
 by id on `context["_extension_prompts"]` and injected again on later turns until
 that extension replaces or clears it. Contributions with `position="in_chat"` are
 inserted into `<history>` at their requested `depth` via `split_extension_blocks`.
-Before `POST /api/turn`, the browser runner awaits registered manifest
-`generate_interceptor` callbacks (5s timeout) and resolves extension macros.
-One-turn notes stay on `_extension_ephemeral` and are consumed once. Extension
-message metadata (`st_extra` and `chat_metadata`) and `extension_settings` persist
-as non-authoritative projection state. The text is escaped and untrusted, the same as retrieved memory.
-It is not ledger truth. The summary extension writes only that block, and only when
+One-turn notes stay on `_extension_ephemeral` and are consumed once. The text is
+escaped and untrusted, the same as retrieved memory. It is not ledger truth.
+The summary extension writes only that block, and only when
 `systems.extension_summary` is on.
 When `systems.scene_plan` is on, one quiet call writes `context["_scene_plan"]` before
 narration and the assembler injects it as `<scene_plan>`. That note is untrusted prompt

@@ -113,20 +113,6 @@ export function useTurnSubmit({
             ? ''
             : String(userInputOverride != null ? userInputOverride : inputRef.current).trim();
         if (!isContinuation && !cur) return;
-        if (!isContinuation && cur.startsWith('/') && !isMechanicalSlashCommand(cur) && typeof window !== 'undefined') {
-            const st = window.SillyTavern;
-            const cmdHead = cur.slice(1).trim().split(/\s+/)[0]?.toLowerCase() || '';
-            if (cmdHead && st?.slash_commands?.[cmdHead] && typeof st.executeSlashCommandsWithOptions === 'function') {
-                setInput('');
-                try {
-                    const out = await st.executeSlashCommandsWithOptions(cur);
-                    if (out?.pipe) onNotify?.(String(out.pipe), 'info');
-                } catch (err) {
-                    onNotify?.(String(err?.message || err || 'Extension command failed'), 'error');
-                }
-                return;
-            }
-        }
         if (turnAbortRef.current) return;
         const turnReq = beginTurnRequest();
         const hadSessionId = Boolean(sessionId);
@@ -285,9 +271,6 @@ export function useTurnSubmit({
             } else {
                 replaceOrAppendTurn(normalizedTurn);
             }
-            if (!isCommand && typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-narration-done'));
-            }
             if (!isCommand && !data.blocked) {
                 void refreshStoryChoicesRef.current();
             }
@@ -372,16 +355,6 @@ export function useTurnSubmit({
 
         const runTurnRequest = async (useStream) => {
             streamTerminal = false;
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-message-sent'));
-                const runInterceptors = window.SillyTavern?.runGenerationInterceptors;
-                if (typeof runInterceptors === 'function') {
-                    await Promise.race([
-                        Promise.resolve().then(() => runInterceptors(undefined, 4096, isContinuation ? 'continue' : 'normal')),
-                        new Promise((resolve) => setTimeout(resolve, 5000)),
-                    ]).catch(() => {});
-                }
-            }
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },

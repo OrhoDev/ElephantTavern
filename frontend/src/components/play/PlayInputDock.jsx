@@ -56,9 +56,6 @@ export default function PlayInputDock({
         : [];
     return (
         <>
-            <div id="form_sheld" className="et-st-form-sheld">
-                <div id="qr--bar" className="et-st-qr-bar" />
-            </div>
             <PlayInputZone
                 input={input}
                 storyChoicesEnabled={storyChoicesEnabled && latestReady}

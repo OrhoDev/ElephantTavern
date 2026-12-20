@@ -24,6 +24,19 @@ describe('parseActiveEntityCards', () => {
     });
 
     it('ignores nested scene_social_map', () => {
+        const block = `<active_entities>
+## Mira Ashford
+**Inventory:** none
+<scene_social_map>
+foo
+</scene_social_map>
+</active_entities>`;
+        const cards = parseActiveEntityCards(block);
+        expect(cards).toHaveLength(1);
+        expect(cards[0].body).not.toContain('scene_social_map');
+    });
+
+    it('does not strip a nested close tag when the outer wrapper is missing', () => {
         const block = `## Mira Ashford
 **Inventory:** none
 <scene_social_map>

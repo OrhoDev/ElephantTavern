@@ -1,6 +1,6 @@
 # Module map
 
-Last verified: 2026-10-09.
+Last verified: 2026-12-20.
 
 Navigability index for ElephantTavern. For invariants and turn-stage detail, read
 [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md). For a one-page agent landing,
@@ -238,38 +238,14 @@ Flow: **HTTP router → `play_runtime` / session helpers → `TurnPipeline` / st
 
 ---
 
-## Extensions + SillyTavern compatibility
+## Extensions
 
 | Concern | Path | Notes |
 |--------|------|--------|
 | Five-hook Python host | `engine/extensions/host.py` | `Contribution`, `on_turn`, `commands`, `notebook`, `quiet`, `in_chat` depth |
 | Built-in summary extension | `engine/extensions/summary.py` | Gated by `systems.extension_summary` |
-| Static gap scanner | `engine/extensions/st_gap.py` | Reads `frontend/public/et-st/surface.json` + `FACADE_EXPORTS` |
-| Extension HTTP + registry | `api/routers/st_ext.py` | Multi-extension registry, `st_extra`, read-only World Info, compat endpoints |
-| Surface generator | `scripts/gen_st_surface.py` | Generates `/script.js`, `/lib.js`, `/scripts/**`, and `surface.json` (names only) |
-| Corpus harness | `scripts/st_ext_corpus.py`, `scripts/st_ext_corpus_runner.mjs` | Evaluates load/init/play-effect across real extensions |
-| Browser runtime backing | `frontend/public/et-st/impl.js` | Real DOM `$`, event bus, `runGenerationInterceptors`, STscript runner |
-| Folder discovery | `engine/extensions/st_discover.py` | From an ST install or `data/<user>`, lists third-party extensions without running them |
-| Loader UI + auto-boot | `frontend/src/home/StExtensionTry.jsx` | Parked behind `ST_EXTENSION_HOST_ENABLED` in `frontend/src/utils/stExtensionHost.js` (false). When flipped on: scan lists extensions; Import or Load registers and starts them; settings panels stay in `#et-st-extension-mount` on Settings → Extensions. |
-| Hosted ST page contract | `frontend/public/et-st/impl.js`, `frontend/public/lib/` | Host-as-is for any extension, not a curated list. `ensureStDom()` materializes SillyTavern ids from `surface.json` so a missing node is a hidden element instead of `null`. `t` / `translate` return the source string. Secret reads are empty (extensions do not receive API keys). Real `Popup`, jQuery, `/lib/*` as JS/CSS, drawers, `#movingDivs`, `.mes_buttons`. Python `engine/extensions/host.py` is the turn-hook path. Ledger writes stay refused. |
 
-### ST extension host acceptance set (settings / chrome)
-
-Scored from a temp clone of the [X00LA gist](https://gist.github.com/X00LA/ea409ec5541e56cf3c4166845fcb226b) slice — never vendored. First host cut is settings/chrome, not authoring studios.
-
-| Extension | Repo | Host role | Remaining static misses after this cut |
-|-----------|------|-----------|----------------------------------------|
-| Dialogue Colorizer | `XanadusWorks/SillyTavern-Dialogue-Colorizer` | Settings + message chrome | none (was `EventEmitter`, `user_avatar`) |
-| Input History | `LenAnderson/SillyTavern-InputHistory` | Input chrome (`#send_textarea`) | none (was `delay`) |
-| Message Actions | `LenAnderson/SillyTavern-MessageActions` | `.mes_buttons` + settings | `quickReplyApi`, `QuickReplySet` (QR is not this cut) |
-| MoreFlexibleContinues | `LenAnderson/SillyTavern-MoreFlexibleContinues` | Continue chrome | none (was `Generate`, `messageFormatting`, `saveChatConditional`, `delay`) |
-| Message Summarize | `qvink/SillyTavern-MessageSummarize` | Settings + interceptor / `setExtensionPrompt` | `i18n` (`t`, `translate`), `formatInstructModePrompt`, regex engine, `itemizedPrompts` — instruct / regex / itemize stay out of product |
-
-Parked until a later Popup + `/lib` studio cut: Character Creator (now *starts* — `/lib/dialog-polyfill.esm.js` is JS, not the SPA HTML fallback), FileExplorer, LandingPage, AnotherCharManager, `*Plugin` / Extras / Live2D / MCP.
-
-World-info **writes** stay a ledger miss. The product UI for this host is parked (`ST_EXTENSION_HOST_ENABLED = false`): no Settings → Extensions tab, no Import → extension, no folder-scan load, no auto-boot. Code and APIs stay. When the flag is on, Settings → Extensions is the settings home; Play chrome stays ElephantTavern; extensions inject into the ST IDs we already keep (`#sheld`, `#chat`, `#form_sheld`, `#qr--bar`, `#extensions_settings`, `#movingDivs`).
-
-Corpus after this host cut (`python scripts/st_ext_corpus.py --limit 25`): load/init/play-effect all 100%. Top static misses are `secrets.js`, `i18n.js`, `openai.js`, `react` — **not** `Popup`. `callGenericPopup` / `Popup` resolve on the facade.
+SillyTavern folder import copies cards, chats, lore, and personas. Extensions, regex, presets, and scripts stay in the source folder and do not run.
 
 ---
 

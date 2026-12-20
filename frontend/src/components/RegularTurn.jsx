@@ -816,13 +816,10 @@ export default function RegularTurn({
                 },
             };
         };
-        const userMesId = Number.isFinite(Number(idx)) ? Number(idx) * 2 : 0;
-        const aiMesId = userMesId + 1;
         const userNameRow = (label) => (
             <div className="rt-play-msg__head">
-                <div className="rt-play-msg__name ch_name"><span className="name_text">{label}</span></div>
+                <div className="rt-play-msg__name">{label}</div>
                 <div className="rt-play-msg__head-actions">
-                    <span className="mes_buttons extraMesButtons" />
                     {showBubbleActions ? (
                         <MessageBubbleActions {...bubbleActionProps('user')} />
                     ) : null}
@@ -832,9 +829,8 @@ export default function RegularTurn({
         );
         const aiNameRow = (label) => (
             <div className="rt-play-msg__head">
-                <div className="rt-play-msg__name ch_name"><span className="name_text">{label}</span></div>
+                <div className="rt-play-msg__name">{label}</div>
                 <div className="rt-play-msg__head-actions">
-                    <span className="mes_buttons extraMesButtons" />
                     {showBubbleActions ? (
                         <MessageBubbleActions {...bubbleActionProps('ai')} />
                     ) : null}
@@ -850,12 +846,9 @@ export default function RegularTurn({
             >
                 {showUser ? (
                     <div
-                        className={`rt-play-msg rt-play-msg--user mes${showUserPortrait ? '' : ' rt-play-msg--no-avatar'}${
+                        className={`rt-play-msg rt-play-msg--user${showUserPortrait ? '' : ' rt-play-msg--no-avatar'}${
                             narrowPlay ? ' rt-play-msg--user-mobile' : ''
                         }`}
-                        mesid={String(userMesId)}
-                        is_user="true"
-                        ch_name={userCharName}
                     >
                         {narrowPlay ? (
                             <div className="rt-play-msg__mobile-strip">
@@ -869,9 +862,8 @@ export default function RegularTurn({
                                         />
                                     </div>
                                 ) : null}
-                                <div className="rt-play-msg__name ch_name"><span className="name_text">{userCharName}</span></div>
+                                <div className="rt-play-msg__name">{userCharName}</div>
                                 <div className="rt-play-msg__mobile-strip-actions">
-                                    <span className="mes_buttons extraMesButtons" />
                                     {showBubbleActions ? (
                                         <MessageBubbleActions {...bubbleActionProps('user')} />
                                     ) : null}
@@ -889,10 +881,10 @@ export default function RegularTurn({
                                 />
                             </div>
                         ) : null}
-                        <div className="rt-play-msg__main mes_block">
+                        <div className="rt-play-msg__main">
                             {!narrowPlay ? userNameRow(userCharName) : null}
                             <div
-                                className={`rt-play-msg__bubble rt-play-msg__bubble--user mes_text${
+                                className={`rt-play-msg__bubble rt-play-msg__bubble--user${
                                     userBubbleEditOpen ? ' rt-play-msg__bubble--user-editor' : ''
                                 }`}
                             >
@@ -1046,12 +1038,9 @@ export default function RegularTurn({
                 ) : null}
                 {showAi ? (
                     <div
-                        className={`rt-play-msg rt-play-msg--ai mes${showAiPortrait ? '' : ' rt-play-msg--no-avatar'}${
+                        className={`rt-play-msg rt-play-msg--ai${showAiPortrait ? '' : ' rt-play-msg--no-avatar'}${
                             isNarratorNarrow ? ' rt-play-msg--narrator-mobile' : ''
                         }${draftSwipe.enabled ? ' rt-play-msg--draft-swipe' : ''}`}
-                        mesid={String(aiMesId)}
-                        is_user="false"
-                        ch_name={aiHeaderName}
                         {...draftSwipe.bind}
                     >
                         {isNarratorNarrow ? (
@@ -1069,9 +1058,8 @@ export default function RegularTurn({
                                         />
                                     </div>
                                 ) : null}
-                                <div className="rt-play-msg__name ch_name"><span className="name_text">{aiHeaderName}</span></div>
+                                <div className="rt-play-msg__name">{aiHeaderName}</div>
                                 <div className="rt-play-msg__mobile-strip-actions">
-                                    <span className="mes_buttons extraMesButtons" />
                                     {showBubbleActions ? (
                                         <MessageBubbleActions {...bubbleActionProps('ai')} />
                                     ) : null}
@@ -1092,10 +1080,10 @@ export default function RegularTurn({
                                 />
                             </div>
                         ) : null}
-                        <div className="rt-play-msg__main mes_block">
+                        <div className="rt-play-msg__main">
                             {!isNarratorNarrow ? aiNameRow(aiHeaderName) : null}
                             <div
-                                className={`rt-play-msg__bubble rt-play-msg__bubble--ai mes_text${
+                                className={`rt-play-msg__bubble rt-play-msg__bubble--ai${
                                     aiBubbleEditOpen ? ' rt-play-msg__bubble--ai-editor' : ''
                                 }`}
                             >

@@ -24,7 +24,6 @@ from api.routers import (
     rules,
     session,
     settings,
-    st_ext,
     studio,
     tts,
     universe,
@@ -237,15 +236,6 @@ def create_app() -> FastAPI:
     app.include_router(local_setup.router, prefix="/api")
     app.include_router(tts.router, prefix="/api")
     app.include_router(studio.router, prefix="/api/studio")
-    app.include_router(st_ext.router, prefix="/api")
-
-    @app.get("/scripts/extensions/{full_path:path}")
-    def st_extension_files(full_path: str):
-        return st_ext.serve_extension_file(full_path)
-
-    @app.get("/lib/{full_path:path}")
-    def st_public_lib(full_path: str):
-        return st_ext.serve_st_lib_file(full_path)
 
     _mount_frontend(app)
 

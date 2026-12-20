@@ -37,21 +37,5 @@ export const SLASH_COMMANDS = [
 ];
 
 export function getCombinedSlashCommands() {
-    if (typeof window === 'undefined' || !window.SillyTavern?.slash_commands) {
-        return SLASH_COMMANDS;
-    }
-    const existing = new Set(SLASH_COMMANDS.map((c) => c.command.toLowerCase()));
-    const extra = [];
-    for (const [name, obj] of Object.entries(window.SillyTavern.slash_commands)) {
-        const cmd = `/${String(name).replace(/^\/+/, '')}`;
-        const key = cmd.toLowerCase();
-        if (existing.has(key)) continue;
-        existing.add(key);
-        extra.push({
-            command: cmd,
-            description: String(obj?.helpString || 'Extension command').slice(0, 80),
-            syntax: cmd,
-        });
-    }
-    return extra.length ? [...SLASH_COMMANDS, ...extra] : SLASH_COMMANDS;
+    return SLASH_COMMANDS;
 }

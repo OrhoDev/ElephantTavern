@@ -18,7 +18,7 @@ const CUSTOM_FONT_STYLE_ID = 'et-custom-font-face';
 
 export const FONT_MODES = [
     { label: 'Neutral (UI / readable)', value: 'neutral' },
-    { label: 'Themed (Arimo)', value: 'jjk' },
+    { label: 'Themed (Arimo)', value: 'themed' },
     { label: 'Custom import', value: 'custom' },
 ];
 
@@ -43,7 +43,8 @@ export function loadFontMode() {
         const v = localStorage.getItem(LS_FONT_MODE);
         if (v === 'readable') return 'neutral';
         if (v === 'custom' && !loadCustomFont()) return 'neutral';
-        if (v && ['neutral', 'jjk', 'themed', 'custom'].includes(v)) return v === 'themed' ? 'jjk' : v;
+        if (v === 'jjk' || v === 'themed') return 'themed';
+        if (v && ['neutral', 'custom'].includes(v)) return v;
     } catch {
         /* ignore */
     }
@@ -212,7 +213,7 @@ export function applyPlayPreferences({ fontMode, customFont, proseSize, proseCol
     const custom = customFont === undefined ? loadCustomFont() : customFont;
     const colors = proseColors === undefined ? loadProseColors() : normalizeProseColors(proseColors);
 
-    document.body.setAttribute('data-font-mode', mode === 'themed' ? 'jjk' : mode);
+    document.body.setAttribute('data-font-mode', mode === 'jjk' ? 'themed' : mode);
     document.body.setAttribute('data-prose-size', prose);
     applyProseColorVars(colors);
 

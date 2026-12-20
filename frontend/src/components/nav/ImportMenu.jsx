@@ -4,18 +4,14 @@ import { useSpring, animated } from '@react-spring/web';
 import GhostButton from '../ui/GhostButton';
 import { SPRING_SNAPPY } from '../../springs';
 import { isHostBrowser } from '../../utils/pairToken';
-import { ST_EXTENSION_HOST_ENABLED } from '../../utils/stExtensionHost';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
-/** @typedef {'card' | 'chat' | 'st' | 'obsidian' | 'ext'} ImportPick */
+/** @typedef {'card' | 'chat' | 'st' | 'obsidian'} ImportPick */
 
 const ITEMS = [
     { pick: 'card', label: 'Character card', hint: 'PNG or JSON' },
     { pick: 'chat', label: 'Chat export', hint: 'ST, C.ai, Janitor, Chub, Backyard' },
     { pick: 'st', label: 'SillyTavern folder', hint: 'Host PC only', hostOnly: true },
-    ...(ST_EXTENSION_HOST_ENABLED
-        ? [{ pick: 'ext', label: 'SillyTavern extension', hint: 'Folder or GitHub', hostOnly: true }]
-        : []),
     { pick: 'obsidian', label: 'Obsidian vault', hint: 'Host PC only', hostOnly: true },
 ];
 

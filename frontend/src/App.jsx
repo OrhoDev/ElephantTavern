@@ -58,9 +58,6 @@ import { useVisualViewportInsets } from './hooks/useVisualViewportInsets';
 import { buildQuickDeployOverrides, persistQuickDeployPrefs } from './utils/playLaunch';
 import { PROFILE_ADAPTIVE, savePlayProfile } from './utils/playProfile';
 import { setBootSplashVisible, settleWithTimeout } from './utils/bootSplash';
-import { autoLoadRegisteredStExtensions } from './home/StExtensionTry';
-import { ST_EXTENSION_HOST_ENABLED } from './utils/stExtensionHost';
-
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 const LS_ET_WORLD_SELECTED = 'ET_WORLD_SELECTED';
 
@@ -1177,7 +1174,7 @@ function AppContent() {
 
     const openImportFromNav = useCallback((pick) => {
         setIsImportMenuOpen(false);
-        const tab = pick === 'st' || (ST_EXTENSION_HOST_ENABLED && pick === 'ext') || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
+        const tab = pick === 'st' || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
         setPendingImportTab(tab);
         if (navActiveView !== 'HOME') {
             void navigateView('HOME');
@@ -1286,25 +1283,6 @@ function AppContent() {
     useEffect(() => {
         if (serverUnreachable) setBootSplashVisible(false);
     }, [serverUnreachable]);
-
-    useEffect(() => {
-        if (!ST_EXTENSION_HOST_ENABLED) return;
-        if (!bootstrapDone || serverUnreachable) return;
-        const stScriptUrl = `${window.location.origin}/script.js`;
-        void import(/* @vite-ignore */ stScriptUrl)
-            .then(() => autoLoadRegisteredStExtensions())
-            .then((outcomes) => {
-                window.__etStExtOutcomes = outcomes;
-                window.dispatchEvent(new CustomEvent('et-st-ext-outcomes', { detail: outcomes }));
-            })
-            .catch(() => {});
-    }, [bootstrapDone, serverUnreachable]);
-
-    useEffect(() => {
-        const real = document.querySelector('#chat.scroll-host');
-        const placeholder = document.querySelector('#chat[data-et-st-chat-placeholder]');
-        if (real && placeholder && placeholder !== real) placeholder.remove();
-    });
 
     const homeScreen = (
         <HomeScreen
@@ -1759,23 +1737,6 @@ export default function App() {
             <BootstrapProvider>
                 <BrowserRouter>
                     <SessionProvider>
-                        <div id="movingDivs" className="et-st-moving-divs" />
-                        <div id="et-st-extension-home">
-                            <div id="et-st-extension-mount">
-                                <div id="summarize_container" />
-                                <div id="vectors_container" />
-                                <div id="regex_container" />
-                                <div id="qr--settings" />
-                                <div id="extensions_settings" />
-                                <div id="extensions_settings2" />
-                                <div id="extensionsMenu" />
-                                <div id="send_but" hidden />
-                                <div id="rm_api_block" hidden />
-                                <template id="generic_draggable_template">
-                                    <div className="draggable" />
-                                </template>
-                            </div>
-                        </div>
                         <AppPlayShell>
                             <AppContent />
                         </AppPlayShell>

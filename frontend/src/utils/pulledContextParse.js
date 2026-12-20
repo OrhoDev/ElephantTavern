@@ -3,10 +3,12 @@
 export function stripTagBlock(text) {
     const raw = String(text || '').trim();
     if (!raw) return '';
-    return raw
-        .replace(/^<[^>]+>\s*/i, '')
-        .replace(/\s*<\/[^>]+>\s*$/i, '')
-        .trim();
+    const open = raw.match(/^<([A-Za-z][\w:-]*)\b[^>]*>/);
+    if (!open) return raw;
+    const tag = open[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const close = new RegExp(`</${tag}\\s*>\\s*$`, 'i');
+    if (!close.test(raw)) return raw;
+    return raw.slice(open[0].length).replace(close, '').trim();
 }
 
 export function stripNestedPromptTags(text) {

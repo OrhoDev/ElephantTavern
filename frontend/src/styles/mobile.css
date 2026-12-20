@@ -1460,11 +1460,6 @@ html.et-narrow .app-shell--play .et-settings-advanced .et-ms-root {
     padding: 0.75rem max(var(--et-gutter), env(safe-area-inset-left, 0px)) 2.5rem;
 }
 
-html.et-narrow .et-st-ext-grid,
-html.et-narrow .et-studio-import-preview .et-st-ext-grid {
-    grid-template-columns: 1fr;
-}
-
 html.et-narrow .et-ms-table-header {
     display: none;
 }

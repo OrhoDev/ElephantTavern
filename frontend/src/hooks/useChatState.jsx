@@ -486,9 +486,6 @@ export function useChatState({
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
                 setMusicPlaybackActive?.(false);
-                if (typeof window !== 'undefined') {
-                    window.dispatchEvent(new CustomEvent('et-st-chat-changed'));
-                }
                 try {
                     const live = await fetch(`${API_BASE}/api/session/live`);
                     if (live.ok) {
@@ -1188,9 +1185,6 @@ export function useChatState({
                 return false;
             }
             patchTurnByTurnNumber(data);
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-message-edited'));
-            }
             return true;
         } catch (err) {
             onNotify?.(describeApiError(err, 'Could not save that edit.'), 'error');
@@ -1220,9 +1214,6 @@ export function useChatState({
                 return false;
             }
             patchTurnByTurnNumber(data);
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-message-edited'));
-            }
             return true;
         } catch (err) {
             onNotify?.(describeApiError(err, 'Could not save that edit.'), 'error');
@@ -1272,9 +1263,6 @@ export function useChatState({
                 return;
             }
             patchTurnByTurnNumber(data);
-            if (typeof window !== 'undefined') {
-                window.dispatchEvent(new CustomEvent('et-st-message-swiped'));
-            }
             if (Array.isArray(data.characters)) setCharacters(data.characters);
             if (data.scene) applySceneFromPayload(data, setScene, setSceneDisplay);
             if (data.chrono) setChronoState(data.chrono);

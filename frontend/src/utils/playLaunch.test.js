@@ -33,14 +33,15 @@ describe('adaptive play profile', () => {
 
     it('marks advanced overrides as non-default', () => {
         expect(systemsDifferFromDefault(ADAPTIVE_SYSTEMS)).toBe(false);
-        expect(systemsDifferFromDefault({ ...ADAPTIVE_SYSTEMS, memory: false })).toBe(true);
+        expect(systemsDifferFromDefault({ ...ADAPTIVE_SYSTEMS, encounters: false })).toBe(true);
+        expect(systemsDifferFromDefault({ ...ADAPTIVE_SYSTEMS, memory: false })).toBe(false);
     });
 
     it('character DM keeps occupancy off and sandbox Lane R on', () => {
         const s = systemsForProfile(PROFILE_ADAPTIVE, { characterDm: true });
         expect(s.encounters).toBe(false);
         expect(s.referenced_entities).toBe(true);
-        expect(s.referenced_entities_semantic).toBe(false);
+        expect(s.referenced_entities_semantic).toBe(true);
         expect(s.memory).toBe(true);
         expect(s.analyst).toBe(true);
     });

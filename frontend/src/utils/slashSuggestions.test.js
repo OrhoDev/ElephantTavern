@@ -58,7 +58,7 @@ describe('turnFeedbackSuggestions', () => {
 
 describe('buildParameterSuggestions', () => {
     it('suggests characters for /spawn with prefix match even if already in scene', () => {
-        const { suggestions } = buildParameterSuggestions('/spawn K', {
+        const { suggestions } = buildParameterSuggestions('/spawn C', {
             roster: ['Ren Carver', 'Mira Ashford', 'Young Courier'],
             characters: [{ name: 'Ren Carver' }],
         });
@@ -74,7 +74,7 @@ describe('buildParameterSuggestions', () => {
     });
 
     it('suggests characters for /dead with prefix match (Minecraft-style)', () => {
-        const { suggestions } = buildParameterSuggestions('/dead K', {
+        const { suggestions } = buildParameterSuggestions('/dead C', {
             characters: [
                 { name: 'Ren Carver' },
                 { name: 'Mira Ashford' },

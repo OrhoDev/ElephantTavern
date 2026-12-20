@@ -1894,10 +1894,10 @@ function PlayChatChrome({
                                             <GhostButton
                                                 type="button"
                                                 className="hud-look-btn et-btn--sm"
-                                                onClick={() => setFontMode(fontMode === 'jjk' ? 'neutral' : 'jjk')}
+                                                onClick={() => setFontMode(fontMode === 'themed' ? 'neutral' : 'themed')}
                                                 title="Typography"
                                             >
-                                                {fontMode === 'jjk' ? 'Themed type' : 'Clean type'}
+                                                {fontMode === 'themed' ? 'Themed type' : 'Clean type'}
                                             </GhostButton>
                                             {typeof setProseSize === 'function' ? (
                                                 <GhostButton

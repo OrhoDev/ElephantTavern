@@ -4,7 +4,7 @@ How ElephantTavern remembers a campaign: what is truth, what is only a quote,
 how the two search eyes work, and where a fact like “this gift is that
 necklace, and it is gold now” actually has to live.
 
-This is the thinking map. Older design notes:
+This is the thinking map. Store and lane contract:
 [`NARRATIVE_MEMORY_DESIGN.md`](NARRATIVE_MEMORY_DESIGN.md). Storage topology:
 [`DATABASE_AND_STATE.md`](DATABASE_AND_STATE.md). Prompt wiring:
 [`AI_INTERACTIONS.md`](AI_INTERACTIONS.md) (episodic section).
