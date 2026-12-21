@@ -1052,7 +1052,7 @@ def compose_tagged_prose_output_contract(
         if player
         else "Spoken tags belong to NPCs in <active_entities> only."
     )
-    sample_names = roster_speech_example_names(active_roster, player_name=player)
+    sample_names = roster_speech_example_names(active_roster, player_name=player, limit=2)
     if sample_names:
         shown = sample_names[0]
         example = f"<{shown}>Spoken line here.</{shown}>\n"
@@ -1075,22 +1075,34 @@ def compose_tagged_prose_output_contract(
         else "<ledger>"
     )
     scene_line = _SCENE_COMMIT_LAW if allow_scene_update else ""
+    # Ledger sample uses live roster names so the model copies the shape, not a slot.
+    receiver = sample_names[0] if sample_names else "Exact display name"
+    giver = player or (sample_names[1] if len(sample_names) > 1 else receiver)
     return f"""<output_contract>
 Write the scene in reading order as plain prose, wrapping each NPC's spoken lines inline in roster element tags.
 The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
 {example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
 {scene_example}{scene_line}{player_rule}
-End every reply with exactly one <ledger> block after the prose, listing what this beat changed for good: at most six lines, or the single word none when nothing changed.
-Each Name is a roster name written exactly, with no commentary around the block. Words in quotes must be words the player's line or your prose used in this beat.
-- A thing changes hands: item Name "thing" take (a hand-over also gets item Name "thing" drop for the giver).
-- A promise: promise Name Name "what was promised". The first Name is whoever has to do it, the second is who it is owed to. Add kept or broken only when an earlier promise is settled.
-- A detail learned or corrected, whether the player states it or your prose does: fact, then the thing or person in quotes, one word for the kind of detail (material, colour, origin, condition, job, home), and a few words of value in quotes, as in the example below.
-- A bond changes and the scene map does not show it yet: rel Name Name word, where word is one unquoted word such as trusts, fears or owes.
-- secret Name secretId and agenda Name agendaKey use only ids already in this prompt.
+Every reply ends with one <ledger> after the prose. That block is this beat's lasting changes, at most six lines. A beat that only stages the room or continues talk ends with the single word none.
+Roster names are written exactly. Quoted words are words this beat already used.
+Hand-over — take for who receives it, drop for who gives it:
+item {receiver} "silver compass" take
+item {giver} "silver compass" drop
+Promise — first name does it, second is owed:
+promise {giver} {receiver} "bring back the brass lantern"
+Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home):
+fact "spare key" material "bone"
+Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
+rel {receiver} {giver} trusts
+secret and agenda lines use only ids already in this prompt.
 <ledger>
-item Name "rope" take
-promise Name Name "mend the sail"
-fact "rope" colour "red"
+item {receiver} "silver compass" take
+item {giver} "silver compass" drop
+fact "spare key" material "bone"
+</ledger>
+A beat with nothing lasting to record:
+<ledger>
+none
 </ledger>
 </output_contract>"""
 

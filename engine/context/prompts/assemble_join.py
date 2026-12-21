@@ -154,17 +154,10 @@ def join_and_cap_prompt(
     offscene_block = prompt_xml_block("offscene_relations", active_relations, trailing_newlines=2)
     social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)
     canon_block = prompt_xml_block("canon", world_text, trailing_newlines=1)
-    # Saved history has no ledger, so the model never sees itself write one.
-    # One line in the volatile tail keeps the contract in view each turn.
-    ledger_reminder = (
-        "Close with the <ledger> block: things handed over, promises, new or "
-        "corrected facts, changed bonds, or none.\n"
-        if "<ledger>" in str(context.get("system") or "")
-        else ""
-    )
     # World head stays in front so a prefix cache can reuse it. History is
     # append-only. Live vitals/combat sit after history so HP ticks do not
     # bust that prefix. Retrieval, the clock, and the turn frame follow.
+    # Ledger shape lives only in <output_contract> (system); not restated here.
     assembled_prompt = f"""{canon_block}{offscene_block}{known_secrets_block}{private_knowledge_block}
 <active_entities>
 {char_text}
@@ -181,7 +174,7 @@ turn={turn_count}
 {user_action_block}
 </user_action>
 {player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
-{voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}{ledger_reminder}</turn_frame>
+{voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap
 

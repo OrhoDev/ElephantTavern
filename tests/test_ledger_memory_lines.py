@@ -448,9 +448,14 @@ def test_promise_written_with_to_before_the_second_name():
 def test_narrator_is_told_to_close_every_reply_with_the_block():
     from engine.narration_panels.tagged_prose import compose_tagged_prose_output_contract
 
-    contract = compose_tagged_prose_output_contract([{"name": "Ren Carver"}])
-    assert "End every reply with exactly one <ledger> block" in contract
-    assert "the single word none" in contract
+    contract = compose_tagged_prose_output_contract(
+        [{"name": "Ren Carver"}], player_name="Jordan Reed"
+    )
+    assert "Every reply ends with one <ledger>" in contract
+    assert 'item Ren Carver "silver compass" take' in contract
+    assert 'fact "spare key" material "bone"' in contract
+    assert "<ledger>\nnone\n</ledger>" in contract
+    assert 'item Name "rope"' not in contract
 
 
 @pytest.mark.parametrize(

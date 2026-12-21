@@ -137,6 +137,9 @@ def test_output_contract_lists_roster_tags():
     assert "Jordan Reed" in block
     assert "exact display name" in block.lower()
     assert "whole reply" not in block
+    assert 'item Lane Ash "silver compass" take' in block
+    assert 'item Jordan Reed "silver compass" drop' in block
+    assert "<ledger>\nnone\n</ledger>" in block
 
 
 def test_output_contract_sample_survives_light_compile():

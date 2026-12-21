@@ -136,8 +136,12 @@ def test_ledger_lines_commit_through_a_play_turn(fresh_db):
         )
     assert "error" not in result, result.get("error")
     call = extras["mock_ask"].call_args_list[0]
-    assert "Close with the <ledger> block" in call.args[1]
-    assert "End every reply with exactly one <ledger> block" in call.kwargs["system"]
+    # Ledger law is system <output_contract> only — not restated in the turn frame.
+    assert "Close with the <ledger> block" not in call.args[1]
+    system = call.kwargs["system"]
+    assert "Every reply ends with one <ledger>" in system
+    assert 'item Ren Carver "silver compass" take' in system
+    assert "<ledger>\nnone\n</ledger>" in system
     assert "<ledger" not in str(result.get("narration_text") or "")
     assert "<ledger" not in str(ctx.get("history") or "")
     tail = (result.get("diagnostics") or {}).get("ledger_tail") or {}
