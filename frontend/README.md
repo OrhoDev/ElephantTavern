@@ -4,7 +4,7 @@ This is the React web interface for ElephantTavern play sessions.
 
 ## For players
 
-- **Playing a session:** Start the app via `npm start` from the root directory, then open `http://localhost:5173`.
+- **Playing a session:** From the repo root, run `python scripts/start.py`. The clone already includes `frontend/dist`. The browser opens on `http://127.0.0.1:8000`. Node.js is only needed to rebuild that UI.
 - **Troubleshooting:** See [USER_GUIDE.md](../docs/USER_GUIDE.md) for session controls, slash commands, and UI features.
 
 ## For developers

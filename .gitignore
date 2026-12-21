@@ -17,8 +17,7 @@ models/
 # Dependencies & build
 node_modules/
 frontend/node_modules/
-frontend/dist/
-dist/
+/dist/
 build/
 
 # Local session / export artifacts (keep world JSON in git; keep saves private)
@@ -27,6 +26,19 @@ saves/
 
 # Runtime Character DM sandboxes (created per chat; do not commit)
 worlds/dm_*/
+
+# Personal / imported library cards and portraits (shipped Ashfall demo cards stay tracked)
+library/characters/*
+!library/characters/guild_officer_kesh.json
+!library/characters/jordan_reed.json
+!library/characters/mira_ashford.json
+!library/characters/ren_carver.json
+library/portraits/
+
+# Local session world and standalone import leftovers (tracked standalone JSON stays)
+worlds/session/
+worlds/standalone/characters/
+worlds/standalone/lorebooks/
 
 # LAN pairing secret and claimed devices (machine-local)
 pairings.json

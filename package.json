@@ -6,6 +6,7 @@
     "api": "python -X utf8 scripts/dev_api.py",
     "ui": "npm run dev --prefix frontend",
     "start": "concurrently \"npm run api\" \"npm run ui\"",
+    "play": "python scripts/start.py",
     "setup": "npm install && npm install --prefix frontend",
     "desktop": "python desktop/run_desktop.py",
     "desktop:build:win": "python desktop/build_desktop.py --platform win",
@@ -25,8 +26,5 @@
   "homepage": "https://github.com/OrhoDev/ElephantTavern#readme",
   "devDependencies": {
     "concurrently": "^9.2.1"
-  },
-  "dependencies": {
-    "@phosphor-icons/react": "^2.1.10"
   }
 }

@@ -1,6 +1,6 @@
 # Module map
 
-Last verified: 2026-12-20.
+Last verified: 2026-12-21.
 
 Navigability index for ElephantTavern. For invariants and turn-stage detail, read
 [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md). For a one-page agent landing,
@@ -270,8 +270,9 @@ SillyTavern folder import copies cards, chats, lore, and personas. Extensions, r
 | Offline gauntlets | `tests/gauntlets/` | Marker `gauntlet` |
 | Markers | `pytest.ini` | `live`, `slow`, `gauntlet` |
 | Default safe run | `pytest tests -m "not live"` | |
+| Source play bootstrap | `scripts/start.py` | venv, packages, shipped `frontend/dist`, embedder, then `desktop/run_desktop.py`. Node rebuilds the UI only with `--rebuild-ui` or when `frontend/dist` is missing. | |
 | Legacy surface audit | `scripts/audit_legacy_surface.py` | |
-| Live probes / dumps | `scripts/live_*.py`, `dump_*.py` | |
+| Live probes / dumps | Local-only on disk (`.gitignore`). There are no tracked `scripts/live_*.py` files. Tracked dump helper: `scripts/dump_role_prompts.py`. Local probes include `scripts/_live_*.py` and gitignored soaks / gauntlets listed in `.gitignore`. | |
 
 See [`tests/README.md`](../../tests/README.md).
 

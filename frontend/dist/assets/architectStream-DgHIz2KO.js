@@ -1,0 +1,2 @@
+async function e(e,t={}){let n=new TextDecoder,r=``;for(;;){let{done:i,value:a}=await e.read();if(i)break;r+=n.decode(a,{stream:!0});let o=r.split(`
+`);r=o.pop()||``;for(let e of o){let n=e.trim();if(!n)continue;let r;try{r=JSON.parse(n)}catch{continue}let i=String(r?.phase||``);i===`done`?t.onDone?.(r.result):i===`error`?t.onError?.(String(r.message||`Architect failed`)):t.onProgress?.(r)}}if(r.trim())try{let e=JSON.parse(r.trim());e?.phase===`done`&&t.onDone?.(e.result)}catch{}}export{e as consumeArchitectStream};

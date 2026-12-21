@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#141416" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>ElephantTavern</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" href="/icon.png" sizes="512x512" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <style>
+      html, body { margin: 0; background: #141416; }
+      #et-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.55rem;
+        margin: 0;
+        background: #141416;
+        color: #9a9aa3;
+        font: 0.9rem/1.4 system-ui, sans-serif;
+      }
+      #et-boot-splash[hidden] { display: none !important; }
+      #et-boot-splash .et-boot-splash__spin {
+        width: 1rem;
+        height: 1rem;
+        border: 2px solid rgba(154, 154, 163, 0.35);
+        border-top-color: #c8c8d0;
+        border-radius: 50%;
+        display: inline-block;
+        animation: et-boot-spin 0.7s linear infinite;
+      }
+      @keyframes et-boot-spin { to { transform: rotate(360deg); } }
+    </style>
+    <script type="module" crossorigin src="/assets/index-C_7bfBl9.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-DdWTcpev.css">
+  </head>
+  <body>
+    <!-- Lives outside #root so React mount does not replace it mid-boot. -->
+    <div id="et-boot-splash" role="status" aria-live="polite" aria-busy="true">
+      <span class="et-boot-splash__spin" aria-hidden="true"></span>
+      Spooling up…
+    </div>
+    <!-- Sizing lives in CSS (index.css / styles/mobile.css); an inline height would
+         outrank the phone layout's visual-viewport height. -->
+    <div id="root"></div>
+  </body>
+</html>

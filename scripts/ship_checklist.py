@@ -61,6 +61,13 @@ def main() -> int:
         _bad("missing docs/media/elephanttavern-hero.png")
         fails += 1
 
+    dist_index = ROOT / "frontend" / "dist" / "index.html"
+    if dist_index.is_file():
+        _ok("frontend/dist/index.html shipped for source play")
+    else:
+        _bad("missing frontend/dist/index.html (rebuild UI before publish)")
+        fails += 1
+
     icon = ROOT / "frontend" / "public" / "icon.png"
     mark = ROOT / "frontend" / "public" / "icon-mark.png"
     ico = ROOT / "frontend" / "public" / "favicon.ico"
@@ -103,7 +110,14 @@ def main() -> int:
     junk = [
         line
         for line in status.splitlines()
-        if re.search(r"(^\?\? data/|^\?\? worlds/(camp|test|patchworld|verifyworld)|pytest_.*\.txt|kobold_child)", line)
+        if re.search(
+            r"(^\?\? data/|^\?\? worlds/(camp|test|patchworld|verifyworld|session)|"
+            r"^\?\? worlds/standalone/(characters|lorebooks)|"
+            r"^\?\? library/portraits/|"
+            r"^\?\? library/characters/(seraphina|user_default)\.json|"
+            r"pytest_.*\.txt|kobold_child)",
+            line,
+        )
     ]
     if junk:
         _warn("untracked junk still present (do not commit):")
@@ -111,6 +125,33 @@ def main() -> int:
             print(f"       {line}")
     else:
         _ok("no known junk untracked")
+
+    leftover_paths = [
+        "library/characters/seraphina.json",
+        "library/characters/user_default.json",
+        "library/portraits",
+        "worlds/session",
+        "worlds/standalone/characters",
+        "worlds/standalone/lorebooks",
+    ]
+    unignored = []
+    for rel in leftover_paths:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", rel],
+            cwd=ROOT,
+        ).returncode == 0
+        if not ignored:
+            unignored.append(rel)
+    if unignored:
+        _bad("personal library/world leftovers are not gitignored (do not commit):")
+        for rel in unignored:
+            print(f"       {rel}")
+        fails += 1
+    else:
+        _ok("personal library/world leftovers are gitignored")
 
     ahead = subprocess.check_output(
         ["git", "rev-list", "--count", "origin/main..HEAD"],

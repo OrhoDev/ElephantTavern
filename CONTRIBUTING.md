@@ -2,7 +2,13 @@
 
 ## Setup
 
-Python 3.10+, Node.js 18+, and a virtualenv:
+Player / source start needs Python 3.10+. The clone ships `frontend/dist`, so Node is not required to play:
+
+```bash
+python scripts/start.py
+```
+
+UI work needs Node.js 18+. Day-to-day frontend work keeps the Vite loop:
 
 ```bash
 python -m venv .venv
@@ -10,11 +16,16 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 npm run setup
-cp .env.example .env   # Windows: copy .env.example .env
 npm start
 ```
 
-UI: http://localhost:5173. API: http://127.0.0.1:8000.
+Vite UI: http://localhost:5173. API: http://127.0.0.1:8000. Keys can be entered in Setup or written to `.env`.
+
+After a frontend change, rebuild the shipped UI and keep `frontend/dist` with that change:
+
+```bash
+python scripts/start.py --rebuild-ui --prepare-only
+```
 
 ## Lab map
 
@@ -53,7 +64,9 @@ python scripts/draft_release_notes.py
 - `pairings.json` (LAN pairing secret)
 - `logs/`, `prompt_dump/`, pytest dump txt
 - `worlds/dm_*` sandboxes
+- `worlds/session/` and standalone import leftovers (`worlds/standalone/characters/`, `worlds/standalone/lorebooks/`)
+- Personal library imports and portraits (`library/characters/` except the four shipped Ashfall cards, `library/portraits/`)
 - Local soak/live scripts matched by `.gitignore` (`scripts/_*.py`, soaks, etc.)
-- `__pycache__/`, `node_modules/`, `frontend/dist/`, `dist/`
+- `__pycache__/`, `node_modules/`, `dist/`
 
-Authored worlds under `worlds/` (except `dm_*`) and `library/` JSON are source content and may be committed when that is the intent.
+Shipped demo content is `worlds/ashfall_crossing/`, the tracked `worlds/standalone/` baseline JSON, and the four Ashfall cards under `library/characters/`. Personal imports stay local. Commit authored world or library JSON only when that addition is intended public source.

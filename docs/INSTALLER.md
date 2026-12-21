@@ -1,6 +1,6 @@
 # Desktop installers (Windows / macOS)
 
-ElephantTavern ships self-contained desktop builds: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). HTTP stays on loopback. HTTPS listens on all interfaces (`0.0.0.0:8443`) so a phone on the same Wi-Fi can pair without sending the claim in the clear. No Node.js or Vite is required at runtime.
+When a packaged desktop build is published, ElephantTavern runs as a self-contained app: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). HTTP stays on loopback. HTTPS listens on all interfaces (`0.0.0.0:8443`) so a phone on the same Wi-Fi can pair without sending the claim in the clear. No Node.js or Vite is required at runtime. Until GitHub Releases lists a build, run from source as described in the README, or use the developer desktop smoke below.
 
 ## End users
 
@@ -53,7 +53,13 @@ Packaged builds set `ELEPHANTTAVERN_DESKTOP=1`, which turns off FastAPI `/docs`,
 
 ## Developers
 
-Keep using the normal loop for day-to-day work:
+Source play:
+
+```bash
+python scripts/start.py   # serves the shipped UI at http://127.0.0.1:8000
+```
+
+Keep using the Vite loop for day-to-day UI work:
 
 ```bash
 npm run setup
@@ -63,7 +69,7 @@ npm start   # API :8000 + Vite :5173
 ### Local desktop smoke (no PyInstaller)
 
 ```bash
-npm run build --prefix frontend
+python scripts/start.py --prepare-only
 python desktop/run_desktop.py --no-browser
 # PC browser: http://127.0.0.1:8000
 # Phone: Settings → Phone (scan QR to pair), or https://<lan-ip>:8443/?pair=CODE

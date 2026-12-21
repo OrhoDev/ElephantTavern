@@ -34,25 +34,17 @@ The conversation is still retained, but the model no longer has to rely on its a
 
 ## How to get started?
 
-Run it from source:
+Python 3.10 or newer. The clone already includes the built UI, so Node.js is not required to play.
 
 ```bash
 git clone https://github.com/OrhoDev/ElephantTavern.git
 cd ElephantTavern
-
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
-
-pip install -r requirements.txt
-npm run setup
+python scripts/start.py
 ```
 
-Copy `.env.example` to `.env`, add your API key, and run:
+Windows can also run `start.bat`. macOS and Linux can run `./start.sh`.
 
-```bash
-npm start
-```
+The browser opens on this computer. The Setup sheet asks for a key or a local model. Node.js 18+ is only needed if you change the frontend and rebuild with `python scripts/start.py --rebuild-ui`.
 
 A packaged desktop build will be posted on [Releases](https://github.com/OrhoDev/ElephantTavern/releases) when one is published. Until then, use the source path above.
 

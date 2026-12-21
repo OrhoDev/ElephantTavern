@@ -93,7 +93,7 @@ Hand-editing JSON is optional at every step; use it when you need bulk changes o
 
 ## Before you start
 
-1. Run the app (`npm start`) - API `http://127.0.0.1:8000`, UI `http://localhost:5173`.
+1. Run the app (`python scripts/start.py`, or `npm start` for the Vite loop).
 2. **Settings** → API keys + **Embeddings** (memory search uses this).
 3. Pick a **world id** (slug): lowercase, underscores ok, e.g. `ashfall_crossing`. Folder name = `worlds/ashfall_crossing/`.
 4. Decide **mechanics** (`mechanics: true` → HP, techniques, combat) vs **lore-only** (`mechanics: false`).

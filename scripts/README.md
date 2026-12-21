@@ -6,6 +6,7 @@ Small tools for contributors and maintainers. The product does not need these at
 
 | Script | Use |
 |--------|-----|
+| `start.py` | Source play: venv, packages, shipped UI, embedder, desktop launch |
 | `dev_api.py` | API process for `npm start` / local desktop |
 | `rebuild_app_icons.py` | Rebuild `favicon.ico` / `icon.ico` from `frontend/public/icon.png` |
 

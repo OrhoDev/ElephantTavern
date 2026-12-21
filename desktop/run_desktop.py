@@ -154,7 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     if not (dist / "index.html").is_file():
         print(
             f"WARNING: UI build not found at {dist}\n"
-            "  Run: npm run build --prefix frontend\n"
+            "  Source play ships frontend/dist. Restore that folder, or run:\n"
+            "  python scripts/start.py --rebuild-ui\n"
             "  API will still start; open the Vite dev UI separately if needed."
         )
     else:
@@ -162,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[desktop] Data directory: {data}")
     if log_path:
         print(f"[desktop] Log file: {log_path}")
+
+    if not getattr(sys, "frozen", False):
+        from desktop.fetch_embed_model import try_ensure_embed_model
+
+        try_ensure_embed_model()
 
     from engine.keys import load_keys
 
