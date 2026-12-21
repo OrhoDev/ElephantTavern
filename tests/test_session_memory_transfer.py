@@ -23,9 +23,9 @@ from engine.memory_store import (
 from engine.session_store import persist_session
 import engine.session_store as session_store
 
-TURN_QUOTE = "Player: I bought the Ethiopian blend.\nNarrator: Ren took the cup without thanking him."
+TURN_QUOTE = "Player: I bought the river-mint tea.\nNarrator: Ren took the cup without thanking him."
 OATH = "Crossing Gate coffee betrayal oath sealed the pact"
-MEMO = "Talks too much, but at least he bought the Ethiopian blend."
+MEMO = "Talks too much, but at least he bought the river-mint tea."
 
 
 def _pkg(session_id: str, ctx: dict, turn_log: list) -> dict:
@@ -50,22 +50,22 @@ def _kitchen_save(save_id: str = "graph-kitchen"):
         "memory_session_id": save_id,
         "world": "scenario_world",
         "scene": "Kitchen",
-        "user_character": "jack",
+        "user_character": "jordan",
         "user_character_label": "Jordan Reed",
         "characters": [
-            {"name": "Jordan Reed", "character_id": "jack"},
-            {"name": "Ren Carver", "character_id": "kim"},
+            {"name": "Jordan Reed", "character_id": "jordan"},
+            {"name": "Ren Carver", "character_id": "ren"},
         ],
         "turn_count": 4,
     }
     enable_event_sourced_mode(ctx)
     sid = normalize_memory_event_id(save_id, ctx)
-    kim = create_entity("Ren Carver", "character", world_id="scenario_world")
-    jack = create_entity("Jordan Reed", "character", world_id="scenario_world")
+    ren = create_entity("Ren Carver", "character", world_id="scenario_world")
+    jordan = create_entity("Jordan Reed", "character", world_id="scenario_world")
     set_relation(
-        kim,
+        ren,
         "tolerates",
-        jack,
+        jordan,
         strength=0.7,
         valence="complex",
         memo=MEMO,
@@ -81,7 +81,7 @@ def _kitchen_save(save_id: str = "graph-kitchen"):
             [
                 {
                     "turn": 4,
-                    "user_input": "I bought the Ethiopian blend",
+                    "user_input": "I bought the river-mint tea",
                     "panels": [{"type": "narration", "text": "Ren took the cup without thanking him."}],
                 }
             ],
@@ -112,7 +112,7 @@ def test_graph_round_trip_new_ids_keep_turn_memo_checkpoint():
         limit_per_source=5,
         scene_names=["Ren Carver", "Jordan Reed"],
     )
-    assert "Ethiopian blend" in " ".join(str(h.get("content") or "") for h in orig_hits)
+    assert "river-mint tea" in " ".join(str(h.get("content") or "") for h in orig_hits)
     new_ctx = loaded["context"]
     new_sid = resolve_memory_event_id(new_ctx)
     assert new_sid != orig_sid
@@ -126,7 +126,7 @@ def test_graph_round_trip_new_ids_keep_turn_memo_checkpoint():
     )
     injectable = filter_episodic_hits_for_prompt(new_hits)
     assert 4 in injectable
-    assert "Ethiopian blend" in injectable[4]["content"]
+    assert "river-mint tea" in injectable[4]["content"]
     assert "betrayal oath" not in injectable[4]["content"]
     rels = get_active_relations(new_sid)
     assert any(str(r.get("memo") or "") == MEMO for r in rels)

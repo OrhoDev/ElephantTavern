@@ -29,14 +29,14 @@ def _people():
 
 def _ctx(session_id):
     return {
-        "user_character": "jack",
+        "user_character": "jordan",
         "memory_session_id": session_id,
         "memory_event_id": int(session_id) if str(session_id).isdigit() else None,
         "scene": "Kitchen",
         "characters": [
-            {"name": "Jordan Reed", "character_id": "jack", "is_player": True, "state": {"relationships": {}}},
-            {"name": "Ren Carver", "character_id": "kim", "state": {"relationships": {}}},
-            {"name": "Guild Officer Kesh", "character_id": "maki", "state": {"relationships": {}}},
+            {"name": "Jordan Reed", "character_id": "jordan", "is_player": True, "state": {"relationships": {}}},
+            {"name": "Ren Carver", "character_id": "ren", "state": {"relationships": {}}},
+            {"name": "Guild Officer Kesh", "character_id": "guild_officer_kesh", "state": {"relationships": {}}},
         ],
         "state_manager": type("SM", (), {"world_name": "vis-world", "config": {}})(),
         "history": [],
@@ -47,10 +47,10 @@ def _ctx(session_id):
 def test_shared_prompts_hide_edges_the_player_is_not_audience_of(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 11
-    kim, jack, _maki = _people()
-    set_relation(kim, "adores", _maki, memo=SECRET, session_id=sid, visibility="secret")
-    set_relation(kim, "avoids", jack, memo=MUTUAL, session_id=sid, visibility="acknowledged")
-    set_relation(_maki, "rivals", jack, memo=PUBLIC, session_id=sid, visibility="public")
+    ren, jordan, _guild_officer_kesh = _people()
+    set_relation(ren, "adores", _guild_officer_kesh, memo=SECRET, session_id=sid, visibility="secret")
+    set_relation(ren, "avoids", jordan, memo=MUTUAL, session_id=sid, visibility="acknowledged")
+    set_relation(_guild_officer_kesh, "rivals", jordan, memo=PUBLIC, session_id=sid, visibility="public")
     ctx = _ctx(sid)
     social = _build_scene_social_map(ctx)
     offscene = _build_active_relations_block(ctx)
@@ -68,8 +68,8 @@ def test_shared_prompts_hide_edges_the_player_is_not_audience_of(tmp_path, monke
 def test_solo_npc_intent_keeps_own_memo_and_shared_call_hides_it(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 16
-    kim, _jack, _maki = _people()
-    set_relation(kim, "adores", _maki, memo=SECRET, session_id=sid, visibility="secret")
+    ren, _jordan, _guild_officer_kesh = _people()
+    set_relation(ren, "adores", _guild_officer_kesh, memo=SECRET, session_id=sid, visibility="secret")
     body = "Ren keeps the cinder stairwell key"
     ctx = _ctx(sid)
     for char in ctx["characters"]:
@@ -90,29 +90,29 @@ def test_solo_npc_intent_keeps_own_memo_and_shared_call_hides_it(tmp_path, monke
 def test_character_read_follows_the_audience(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 12
-    kim, jack, maki = _people()
-    set_relation(kim, "adores", maki, memo=SECRET, session_id=sid, visibility="secret")
-    set_relation(kim, "trusts", jack, memo=MUTUAL, session_id=sid, visibility="acknowledged")
+    ren, jordan, guild_officer_kesh = _people()
+    set_relation(ren, "adores", guild_officer_kesh, memo=SECRET, session_id=sid, visibility="secret")
+    set_relation(ren, "trusts", jordan, memo=MUTUAL, session_id=sid, visibility="acknowledged")
     rows = get_active_relations(sid)
-    kim_c = {"name": "Ren Carver", "character_id": "kim"}
-    jack_c = {"name": "Jordan Reed", "character_id": "jack", "is_player": True}
-    maki_c = {"name": "Guild Officer Kesh", "character_id": "maki"}
-    kim_memos = {row.get("memo") for row in relations_for_character(rows, kim_c)}
-    jack_memos = {row.get("memo") for row in relations_for_character(rows, jack_c)}
-    maki_memos = {row.get("memo") for row in relations_for_character(rows, maki_c)}
-    assert SECRET in kim_memos
-    assert SECRET not in jack_memos
-    assert SECRET not in maki_memos
-    assert MUTUAL in kim_memos and MUTUAL in jack_memos
-    assert MUTUAL not in maki_memos
+    ren_c = {"name": "Ren Carver", "character_id": "ren"}
+    jordan_c = {"name": "Jordan Reed", "character_id": "jordan", "is_player": True}
+    guild_officer_kesh_c = {"name": "Guild Officer Kesh", "character_id": "guild_officer_kesh"}
+    ren_memos = {row.get("memo") for row in relations_for_character(rows, ren_c)}
+    jordan_memos = {row.get("memo") for row in relations_for_character(rows, jordan_c)}
+    guild_officer_kesh_memos = {row.get("memo") for row in relations_for_character(rows, guild_officer_kesh_c)}
+    assert SECRET in ren_memos
+    assert SECRET not in jordan_memos
+    assert SECRET not in guild_officer_kesh_memos
+    assert MUTUAL in ren_memos and MUTUAL in jordan_memos
+    assert MUTUAL not in guild_officer_kesh_memos
 
 
 def test_rewrite_without_visibility_keeps_the_audience(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 13
-    kim, jack, _maki = _people()
-    set_relation(kim, "adores", jack, memo=SECRET, strength=0.4, session_id=sid, visibility="secret")
-    set_relation(kim, "adores", jack, memo=SECRET, strength=0.6, session_id=sid)
+    ren, jordan, _guild_officer_kesh = _people()
+    set_relation(ren, "adores", jordan, memo=SECRET, strength=0.4, session_id=sid, visibility="secret")
+    set_relation(ren, "adores", jordan, memo=SECRET, strength=0.6, session_id=sid)
     rows = [row for row in get_active_relations(sid) if row.get("predicate") == "adores"]
     assert len(rows) == 1
     assert rows[0]["visibility"] == "secret"
@@ -122,14 +122,14 @@ def test_rewrite_without_visibility_keeps_the_audience(tmp_path, monkeypatch):
 def test_widening_visibility_moves_the_edge_into_the_shared_map(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 14
-    kim, _jack, maki = _people()
-    set_relation(kim, "adores", maki, memo=SECRET, session_id=sid, visibility="secret")
+    ren, _jordan, guild_officer_kesh = _people()
+    set_relation(ren, "adores", guild_officer_kesh, memo=SECRET, session_id=sid, visibility="secret")
     ctx = _ctx(sid)
     from engine.private_knowledge import narrator_private_knowledge
 
     assert SECRET not in _build_scene_social_map(ctx)
     assert SECRET not in narrator_private_knowledge(ctx)
-    set_relation(kim, "adores", maki, memo=SECRET, session_id=sid, visibility="public")
+    set_relation(ren, "adores", guild_officer_kesh, memo=SECRET, session_id=sid, visibility="public")
     assert SECRET in _build_scene_social_map(ctx)
     assert SECRET not in narrator_private_knowledge(ctx)
 
@@ -137,14 +137,14 @@ def test_widening_visibility_moves_the_edge_into_the_shared_map(tmp_path, monkey
 def test_source_turn_stamps_the_write_and_survives_a_quiet_update(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 15
-    kim, jack, _maki = _people()
-    set_relation(kim, "trusts", jack, memo=MUTUAL, session_id=sid, source_turn=18)
+    ren, jordan, _guild_officer_kesh = _people()
+    set_relation(ren, "trusts", jordan, memo=MUTUAL, session_id=sid, source_turn=18)
     rows = [row for row in get_active_relations(sid) if row.get("predicate") == "trusts"]
     assert rows[0]["source_turn"] == 18
-    set_relation(kim, "trusts", jack, memo=MUTUAL, strength=0.7, session_id=sid)
+    set_relation(ren, "trusts", jordan, memo=MUTUAL, strength=0.7, session_id=sid)
     rows = [row for row in get_active_relations(sid) if row.get("predicate") == "trusts"]
     assert rows[0]["source_turn"] == 18
-    set_relation(kim, "trusts", jack, memo=MUTUAL, session_id=sid, source_turn=30)
+    set_relation(ren, "trusts", jordan, memo=MUTUAL, session_id=sid, source_turn=30)
     rows = [row for row in get_active_relations(sid) if row.get("predicate") == "trusts"]
     assert rows[0]["source_turn"] == 30
 

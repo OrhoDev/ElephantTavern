@@ -51,7 +51,7 @@ CAFE = {
     "clerk": {
         "character_id": "clerk",
         "name": "Cafe Clerk",
-        "location": "Second Cup",
+        "location": "Ember Market",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
     "ren_carver": {
@@ -70,7 +70,7 @@ CAFE = {
 
 class CafeSM(SM):
     locations = [
-        {"id": "second-cup", "name": "Second Cup", "parent": ""},
+        {"id": "ember-market", "name": "Ember Market", "parent": ""},
         {"id": "apartment", "name": "Apartment", "parent": ""},
         {"id": "living-room", "name": "Living Room", "parent": "Apartment"},
         {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
@@ -81,12 +81,12 @@ class CafeSM(SM):
         self.characters = copy.deepcopy(CAFE)
 
 
-def cafe_context(scene="Second Cup", **overrides):
-    jack = {"name": "Jordan Reed", "type": "persona", "state": {}}
-    kim = copy.deepcopy(CAFE["ren_carver"])
+def cafe_context(scene="Ember Market", **overrides):
+    jordan = {"name": "Jordan Reed", "type": "persona", "state": {}}
+    ren = copy.deepcopy(CAFE["ren_carver"])
     ctx = context(scene=scene, **overrides)
     ctx["state_manager"] = CafeSM()
-    ctx["characters"] = [jack, kim]
+    ctx["characters"] = [jordan, ren]
     return ctx
 
 

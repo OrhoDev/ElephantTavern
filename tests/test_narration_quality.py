@@ -7,7 +7,7 @@ def _ctx_normal():
     return {"session_prefs": {"narration_verbosity": "normal"}}
 
 
-def test_kim_gives_fails_normal_tier():
+def test_ren_gives_fails_normal_tier():
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
         final_output="Ren gives",
@@ -20,10 +20,10 @@ def test_kim_gives_fails_normal_tier():
 
 def test_complete_paragraph_passes():
     prose = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
@@ -84,10 +84,10 @@ def test_prose_incomplete_short_fragment():
 
 def test_plain_prose_passes_quality_gate_without_structured_diag():
     prose = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),
@@ -116,10 +116,10 @@ def test_planning_dump_is_rejected():
 
 def test_placeholder_present_tag_is_rejected():
     prose = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     ok, reason = narration_turn_acceptance(
         _ctx_normal(),

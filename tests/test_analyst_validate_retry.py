@@ -17,7 +17,7 @@ def _mood_change(conf=0.7):
 def _run(ask_fn, te):
     ctx = {
         "scene": "hall",
-        "characters": [{"name": "Kesh", "character_id": "maki", "state": {"stats": {}}}],
+        "characters": [{"name": "Kesh", "character_id": "guild_officer_kesh", "state": {"stats": {}}}],
         "turn_count": 2,
         "memory_session_id": "1",
         "token_economy": te,
@@ -27,7 +27,7 @@ def _run(ask_fn, te):
 
     def fake_eid(name, world_id=None):
         n = str(name or "").strip().lower()
-        if n == "maki":
+        if n == "guild_officer_kesh":
             return 42
         if n == "hall":
             return 7

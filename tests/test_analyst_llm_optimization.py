@@ -103,7 +103,7 @@ def test_material_signal_ignores_never_quite_leaves():
     hit, reason = _turn_has_material_state_signal(
         user_input="I sit on the couch playing a game.",
         narration=(
-            "A streetcar hisses in the distance and never quite leaves the city's edge. "
+            "A wagon hisses in the distance and never quite leaves the city's edge. "
             "Ren stays on the couch."
         ),
         diagnostics={"dpr": {"mode": "social"}},
@@ -367,7 +367,7 @@ def test_player_mood_is_dropped_npc_mood_commits():
     ctx = {
         "scene": "Street",
         "characters": [
-            {"name": "Jordan", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan", "is_player": True, "character_id": "jordan"},
             {"name": "Ren Carver"},
         ],
         "user_character": "Jordan",

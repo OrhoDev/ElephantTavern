@@ -9,7 +9,7 @@ from engine.pipeline import (
 
 
 def _tc(systems: dict, user_input: str = "hello", characters=None, combat_active: bool = False) -> TurnContextState:
-    chars = characters or [{"name": "Kesh", "id": "maki"}]
+    chars = characters or [{"name": "Kesh", "id": "guild_officer_kesh"}]
     tc = TurnContextState(
         user_input=user_input,
         context={
@@ -72,8 +72,8 @@ def test_combat_active_enables_intent_with_two_npcs():
         {"rules_validation": True, "npc_intent": True},
         user_input="the brawl continues",
         characters=[
-            {"name": "Kesh", "id": "maki"},
-            {"name": "Ren", "id": "kim"},
+            {"name": "Kesh", "id": "guild_officer_kesh"},
+            {"name": "Ren", "id": "ren"},
         ],
         combat_active=True,
     )

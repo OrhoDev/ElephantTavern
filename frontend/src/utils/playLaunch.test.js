@@ -97,7 +97,7 @@ describe('quick world play', () => {
 });
 
 describe('quick character talk', () => {
-    const persona = { world_id: 'standalone', char_key: 'maki', name: 'Kesh' };
+    const persona = { world_id: 'standalone', char_key: 'guild_officer_kesh', name: 'Kesh' };
 
     it('uses the default library persona and satisfies the DM name gate', () => {
         const catalog = {
@@ -106,7 +106,7 @@ describe('quick character talk', () => {
         const overrides = buildQuickTalkOverrides({ persona, catalog });
         expect(overrides).toBeTruthy();
         expect(overrides.chat_mode).toBe('character_dm');
-        expect(overrides.target_character_id).toBe('maki');
+        expect(overrides.target_character_id).toBe('guild_officer_kesh');
         expect(overrides.user_character_label).toBe('Jordan Reed');
         expect(isValidPlayerLabel(overrides.user_character_label)).toBe(true);
         expect(overrides).not.toHaveProperty('starting_scenario');

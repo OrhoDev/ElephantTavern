@@ -30,9 +30,9 @@ from engine.secrets import intent_secret_lines_for_npc, narrator_secret_lines, r
 from engine.session_store import persist_session, search_session_turns
 
 COSTCO_OATH = "Crossing Gate coffee betrayal oath sealed the pact"
-KITCHEN_WHISPER = "Ren whispered the eviction notice over the Ethiopian blend."
+KITCHEN_WHISPER = "Ren whispered the eviction notice over the river-mint tea."
 PUBLIC_TURN = (
-    "Player: I bought the Ethiopian blend at Crossing Gate.\n"
+    "Player: I bought the river-mint tea at Crossing Gate.\n"
     "Narrator: Ren took the cup without thanking him."
 )
 PRIVATE_TURN = (
@@ -40,14 +40,14 @@ PRIVATE_TURN = (
     "Narrator: Ren whispered the eviction notice. Mira was not in the kitchen."
 )
 OTHER_SAVE_TURN = (
-    "Player: I also bought Ethiopian blend.\n"
+    "Player: I also bought river-mint tea.\n"
     "Narrator: A different Mira in a different save spilled it."
 )
 DM_TURN = (
     "Player: Just passing through.\n"
     "Narrator: Nyx asked for papers in the alley."
 )
-MEMO = "A well-meaning prairie transplant who talks too much, but at least he bought the Ethiopian blend."
+MEMO = "A well-meaning prairie transplant who talks too much, but at least he bought the river-mint tea."
 EVICTION_BODY = "Received an eviction notice yesterday for unpaid rent."
 
 
@@ -71,13 +71,13 @@ def _kitchen_world():
     """One world save with a public Crossing Gate beat and a Ren-only kitchen beat."""
     save_id = "scenario-kitchen"
     sid = normalize_memory_event_id(save_id)
-    kim = create_entity("Ren Carver", "character", world_id="scenario_world")
-    scott = create_entity("Mira Ashford", "character", world_id="scenario_world")
-    jack = create_entity("Jordan Reed", "character", world_id="scenario_world")
+    ren = create_entity("Ren Carver", "character", world_id="scenario_world")
+    mira = create_entity("Mira Ashford", "character", world_id="scenario_world")
+    jordan = create_entity("Jordan Reed", "character", world_id="scenario_world")
     set_relation(
-        kim,
+        ren,
         "tolerates",
-        jack,
+        jordan,
         strength=0.7,
         valence="complex",
         memo=MEMO,
@@ -110,7 +110,7 @@ def _kitchen_world():
         [
             {
                 "turn": 4,
-                "user_input": "I bought the Ethiopian blend at Crossing Gate",
+                "user_input": "I bought the river-mint tea at Crossing Gate",
                 "panels": [{"type": "narration", "text": "Ren took the cup without thanking him."}],
             },
             {
@@ -128,9 +128,9 @@ def _kitchen_world():
     return {
         "save_id": save_id,
         "sid": sid,
-        "kim": kim,
-        "scott": scott,
-        "jack": jack,
+        "ren": ren,
+        "mira": mira,
+        "jordan": jordan,
     }
 
 
@@ -149,7 +149,7 @@ def _other_save():
         [
             {
                 "turn": 1,
-                "user_input": "I also bought Ethiopian blend",
+                "user_input": "I also bought river-mint tea",
                 "panels": [{"type": "narration", "text": "A different Mira spilled it."}],
             }
         ],
@@ -214,11 +214,11 @@ def _secret_ctx(*, isolated=False, discoveries=None):
     ctx = {
         "state_manager": sm,
         "characters": [
-            {"name": "Jordan Reed", "character_id": "jack", "state": {}},
-            {"name": "Ren Carver", "character_id": "kim", "state": {}},
-            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+            {"name": "Jordan Reed", "character_id": "jordan", "state": {}},
+            {"name": "Ren Carver", "character_id": "ren", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "state": {}},
         ],
-        "user_character": "jack",
+        "user_character": "jordan",
         "scene": "Kitchen",
         "memory_isolated": isolated,
         "memory_session_id": "scenario-kitchen",
@@ -264,12 +264,12 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
         )
     injectable = filter_episodic_hits_for_prompt(hits)
     assert 4 in injectable
-    assert "Ethiopian blend" in injectable[4]["content"]
+    assert "river-mint tea" in injectable[4]["content"]
     assert "betrayal oath" not in injectable[4]["content"]
     assert "eviction notice" not in injectable[4]["content"]
     assert any(str(h.get("source") or "") == "fused" for h in hits)
 
-    scott_scene = retrieve_memory_context(
+    mira_scene = retrieve_memory_context(
         "eviction notice lease kitchen",
         session_id=sid,
         include_graph=False,
@@ -277,11 +277,11 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
         limit_per_source=8,
         scene_names=["Ren Carver", "Mira Ashford", "Jordan Reed"],
     )
-    scott_quotes = " ".join(str(h.get("content") or "") for h in scott_scene)
-    assert "eviction notice" not in scott_quotes
+    mira_quotes = " ".join(str(h.get("content") or "") for h in mira_scene)
+    assert "eviction notice" not in mira_quotes
 
     # Ren alone on stage may recall her own aside; extras on stage keep it private.
-    kim_alone_scene = retrieve_memory_context(
+    ren_alone_scene = retrieve_memory_context(
         "eviction notice lease kitchen",
         session_id=sid,
         include_graph=False,
@@ -289,18 +289,18 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
         limit_per_source=8,
         scene_names=["Ren Carver"],
     )
-    kim_inject = filter_episodic_hits_for_prompt(kim_alone_scene)
-    assert 5 in kim_inject
-    assert "eviction notice" in kim_inject[5]["content"]
+    ren_inject = filter_episodic_hits_for_prompt(ren_alone_scene)
+    assert 5 in ren_inject
+    assert "eviction notice" in ren_inject[5]["content"]
 
-    kim_wit = retrieve_witnessed_episodic("eviction notice", sid, "Ren Carver", limit=5)
-    scott_wit = retrieve_witnessed_episodic("eviction notice", sid, "Mira Ashford", limit=5)
-    assert 5 in filter_episodic_hits_for_prompt(kim_wit)
-    assert 5 not in filter_episodic_hits_for_prompt(scott_wit)
+    ren_wit = retrieve_witnessed_episodic("eviction notice", sid, "Ren Carver", limit=5)
+    mira_wit = retrieve_witnessed_episodic("eviction notice", sid, "Mira Ashford", limit=5)
+    assert 5 in filter_episodic_hits_for_prompt(ren_wit)
+    assert 5 not in filter_episodic_hits_for_prompt(mira_wit)
 
     recall = recall_hits_for_prompt(
         "scenario-kitchen",
-        "Ethiopian blend",
+        "river-mint tea",
         memory_session_id=sid,
         scene_names=scene,
         injectable_turns={4},
@@ -313,18 +313,18 @@ def test_kitchen_playthrough_pointer_witness_recall_and_memo():
     chars = [
         {
             "name": "Jordan Reed",
-            "character_id": "jack",
+            "character_id": "jordan",
             "state": {"relationships": {"Ren Carver": "Roommate"}},
         },
         {
             "name": "Ren Carver",
-            "character_id": "kim",
+            "character_id": "ren",
             "state": {"relationships": {"Jordan Reed": "Roommate / Handler"}},
         },
-        {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+        {"name": "Mira Ashford", "character_id": "mira", "state": {}},
     ]
     ctx = {
-        "user_character": "jack",
+        "user_character": "jordan",
         "memory_session_id": kitchen["save_id"],
         "characters": chars,
         "scene": "Kitchen",
@@ -343,7 +343,7 @@ def test_other_save_and_unscoped_retrieve_do_not_leak_kitchen():
     other = _other_save()
 
     kitchen_hits = retrieve_memory_context(
-        "Ethiopian blend",
+        "river-mint tea",
         session_id=kitchen["sid"],
         include_graph=False,
         total_limit=8,
@@ -352,10 +352,10 @@ def test_other_save_and_unscoped_retrieve_do_not_leak_kitchen():
     )
     kitchen_text = " ".join(str(h.get("content") or "") for h in kitchen_hits)
     assert "different save" not in kitchen_text
-    assert "Ethiopian blend" in kitchen_text
+    assert "river-mint tea" in kitchen_text
 
     other_hits = retrieve_memory_context(
-        "Ethiopian blend",
+        "river-mint tea",
         session_id=other,
         include_graph=False,
         total_limit=8,
@@ -367,7 +367,7 @@ def test_other_save_and_unscoped_retrieve_do_not_leak_kitchen():
     assert "Ren took the cup" not in other_text
 
     unscoped = retrieve_memory_context(
-        "Ethiopian blend",
+        "river-mint tea",
         session_id=None,
         include_graph=False,
         total_limit=8,
@@ -375,7 +375,7 @@ def test_other_save_and_unscoped_retrieve_do_not_leak_kitchen():
     )
     assert unscoped == []
 
-    raw_bm25 = search_events_bm25("Ethiopian blend", session_id=None, limit=20)
+    raw_bm25 = search_events_bm25("river-mint tea", session_id=None, limit=20)
     sessions = {int(h.get("session_id") or 0) for h in raw_bm25}
     assert kitchen["sid"] in sessions
     assert other in sessions
@@ -396,7 +396,7 @@ def test_character_dm_sandbox_does_not_share_world_beats():
     assert not any("Nyx" in str(h.get("content") or "") for h in world_hits)
 
     dm_hits = retrieve_memory_context(
-        "Ethiopian blend Crossing Gate",
+        "river-mint tea Crossing Gate",
         session_id=dm,
         include_graph=False,
         total_limit=8,
@@ -426,7 +426,7 @@ def test_guarded_secret_stays_out_of_episodic_and_intent():
 
     intent = intent_secret_lines_for_npc(
         ctx,
-        {"name": "Mira Ashford", "character_id": "scott"},
+        {"name": "Mira Ashford", "character_id": "mira"},
     )
     assert EVICTION_BODY not in (intent or "")
 
@@ -456,16 +456,16 @@ def test_recall_drops_turns_with_no_events_row():
         [
             {
                 "turn": 9,
-                "user_input": "I bought Ethiopian blend",
+                "user_input": "I bought river-mint tea",
                 "panels": [{"type": "narration", "text": "Nobody wrote an events row."}],
             }
         ],
     )
-    fts = search_session_turns(save_id, "Ethiopian blend", limit=5)
+    fts = search_session_turns(save_id, "river-mint tea", limit=5)
     assert fts
     public = recall_hits_for_prompt(
         save_id,
-        "Ethiopian blend",
+        "river-mint tea",
         memory_session_id=sid,
         scene_names=["Ren Carver"],
         injectable_turns=set(),
@@ -476,12 +476,12 @@ def test_recall_drops_turns_with_no_events_row():
 
 def test_session_recall_quotes_events_not_fts_snippet():
     kitchen = _kitchen_world()
-    hits = search_session_turns("scenario-kitchen", "Ethiopian blend", limit=5)
+    hits = search_session_turns("scenario-kitchen", "river-mint tea", limit=5)
     bodies = [str(h.get("snippet") or h.get("content") or "") for h in hits]
-    assert any("Ren took the cup" in body or "Ethiopian blend" in body for body in bodies)
+    assert any("Ren took the cup" in body or "river-mint tea" in body for body in bodies)
     recall = recall_hits_for_prompt(
         "scenario-kitchen",
-        "Ethiopian blend",
+        "river-mint tea",
         memory_session_id=kitchen["sid"],
         scene_names=["Ren Carver", "Mira Ashford", "Jordan Reed"],
         injectable_turns=set(),
@@ -489,4 +489,4 @@ def test_session_recall_quotes_events_not_fts_snippet():
     )
     joined = " ".join(str(h.get("snippet") or h.get("content") or "") for h in recall)
     assert "betrayal oath" not in joined
-    assert "Ren took the cup" in joined or "Ethiopian blend" in joined
+    assert "Ren took the cup" in joined or "river-mint tea" in joined

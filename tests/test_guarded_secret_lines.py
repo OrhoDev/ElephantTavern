@@ -25,12 +25,12 @@ def _sm(audiences):
 
 
 def _ctx(audiences, *, isolated=False, discoveries=None):
-    joh = {"name": "Joh", "character_id": "joh", "state": {}}
-    kim = {"name": "Ren Carver", "character_id": "kim", "state": {}}
+    jordan = {"name": "Jordan Reed", "character_id": "jordan", "state": {}}
+    ren = {"name": "Ren Carver", "character_id": "ren", "state": {}}
     ctx = {
         "state_manager": _sm(audiences),
-        "characters": [joh, kim],
-        "user_character": "joh",
+        "characters": [jordan, ren],
+        "user_character": "jordan",
         "scene": "Hallway",
         "memory_isolated": isolated,
     }
@@ -49,13 +49,13 @@ def test_scene_npc_only_secret_gets_hide_brief_without_body():
 
 
 def test_shared_secret_names_the_group_not_two_solo_facts():
-    joh = {"name": "Joh", "character_id": "joh", "state": {}}
-    kim = {"name": "Ren Carver", "character_id": "kim", "state": {}}
-    scott = {"name": "Mira Ashford", "character_id": "scott", "state": {}}
+    jordan = {"name": "Jordan Reed", "character_id": "jordan", "state": {}}
+    ren = {"name": "Ren Carver", "character_id": "ren", "state": {}}
+    mira = {"name": "Mira Ashford", "character_id": "mira", "state": {}}
     ctx = {
         "state_manager": _sm(["Ren Carver", "Mira Ashford"]),
-        "characters": [joh, kim, scott],
-        "user_character": "joh",
+        "characters": [jordan, ren, mira],
+        "user_character": "jordan",
         "scene": "Hallway",
     }
     text = narrator_secret_lines(ctx)
@@ -66,7 +66,7 @@ def test_shared_secret_names_the_group_not_two_solo_facts():
 
 
 def test_player_audience_is_known_not_guarded():
-    text = narrator_secret_lines(_ctx(["Joh"]))
+    text = narrator_secret_lines(_ctx(["Jordan Reed"]))
     assert "Known secrets" in text
     assert KITCHEN_BODY in text
     assert "Guarded secrets" not in text
@@ -75,7 +75,7 @@ def test_player_audience_is_known_not_guarded():
 
 def test_player_discovery_drops_hide_brief():
     ctx = _ctx(["Ren Carver"])
-    record_discovery(ctx, "eviction", "Joh")
+    record_discovery(ctx, "eviction", "Jordan Reed")
     text = narrator_secret_lines(ctx)
     assert "Known secrets" in text
     assert KITCHEN_BODY in text

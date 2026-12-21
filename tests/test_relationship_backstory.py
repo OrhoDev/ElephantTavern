@@ -9,12 +9,12 @@ def test_triples_preserve_context_field():
         "relationship_triples": [
             {
                 "object": "Mira Ashford",
-                "predicate": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
-                "context": "Mira left for Toronto without telling her.",
+                "predicate": "Ex-boyfriend/Stallmate (Aggressive annoyance)",
+                "context": "Mira left for Caldera Rim without telling her.",
             },
         ],
         "state": {},
     }
     out = sync_character_relationship_fields(char)
-    assert out["relationship_triples"][0]["context"] == "Mira left for Toronto without telling her."
-    assert out["state"]["relationships"]["Mira Ashford"] == "Ex-boyfriend/Bandmate (Aggressive annoyance)"
+    assert out["relationship_triples"][0]["context"] == "Mira left for Caldera Rim without telling her."
+    assert out["state"]["relationships"]["Mira Ashford"] == "Ex-boyfriend/Stallmate (Aggressive annoyance)"

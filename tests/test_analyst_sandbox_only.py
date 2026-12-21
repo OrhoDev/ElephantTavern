@@ -20,7 +20,7 @@ def test_analyst_sandbox_mode_skips_db_persist():
         "characters": [{"name": "Jordan"}, {"name": "Alex"}],
         "chat_mode": "character_dm",
         "target_character_name": "Jordan",
-        "target_character_id": "jack",
+        "target_character_id": "jordan",
         "user_character_label": "Alex",
         "user_character": "you",
     }

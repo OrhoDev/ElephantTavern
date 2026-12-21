@@ -1,4 +1,4 @@
-"""Apply combat HP/CE from turn signals (Python math) before analyst extract."""
+"""Apply combat HP/energy from turn signals (Python math) before analyst extract."""
 
 from __future__ import annotations
 

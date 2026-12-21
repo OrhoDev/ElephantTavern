@@ -229,7 +229,7 @@ def test_social_turn_drops_fight_canon_and_keeps_scene_facts():
     assert "<ledger>" in system
     assert "<scene_update>" in system
     assert "The radiator just kicked the pipe" not in system
-    assert "Cameron House, Ember Market, Chaos Theatre" not in system
+    assert "North Pier, South Dock, Old Mill" not in system
     assert "Never a bartender" not in system
     assert "Spoken line here." in system
 

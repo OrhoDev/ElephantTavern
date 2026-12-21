@@ -1,8 +1,18 @@
-"""Starting point for a port. Not registered. Copy and fill the hooks.
+"""Starting point for an in-process Python extension. Not registered.
 
-The gap report lists what the SillyTavern file imported. Map hook items onto
-the methods below. Skip page items or rebuild the control here. Do not write
-ledger items; those already live in SQLite.
+Copy this file, give the class a unique ``id``, fill the hooks, and register
+one instance with ``engine.extensions.host.register``. The built-in rolling
+summary lives in ``engine/extensions/summary.py`` and is installed from
+``ensure_installed``.
+
+Hooks on ``engine.extensions.host``:
+- ``contribute`` returns ``Contribution`` prompt text. That text is untrusted.
+- ``on_turn`` may run on ``before_generation`` or ``narration_done``.
+- ``commands`` maps slash names to handlers.
+- ``notebook`` stores scratch JSON. It is not simulation truth.
+- ``quiet`` asks the fast model for a string and writes nothing.
+
+Extensions do not apply HP, inventory, place, mood, or relations.
 """
 
 from __future__ import annotations
@@ -12,8 +22,8 @@ from typing import Optional
 from engine.extensions.host import Contribution, Extension, notebook, quiet
 
 
-class PortedExtension(Extension):
-    id = "ported"
+class ExampleExtension(Extension):
+    id = "example"
 
     def contribute(self, context: dict) -> list[Contribution]:
         text = str(notebook(context, self.id)["chat"].get("text") or "").strip()

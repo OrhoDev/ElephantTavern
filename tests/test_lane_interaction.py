@@ -17,7 +17,7 @@ import engine.session_store as session_store
 
 MILESTONE_TEXT = "Crossing Gate coffee betrayal oath sealed the pact"
 TURN_QUOTE = (
-    "Player: I bought the Ethiopian blend.\n"
+    "Player: I bought the river-mint tea.\n"
     "Narrator: Ren took the cup without thanking him."
 )
 
@@ -43,7 +43,7 @@ def test_fuse_collapses_milestone_id_and_turn_id_for_same_beat():
             "type": "turn",
             "session_id": 7,
             "turn_number": 4,
-            "content": "Player: I bought Ethiopian blend.",
+            "content": "Player: I bought river-mint tea.",
         }
     ]
     semantic = [
@@ -95,7 +95,7 @@ def test_retrieve_fuses_bm25_milestone_with_semantic_turn():
         )
     injectable = filter_episodic_hits_for_prompt(hits)
     assert list(injectable) == [4]
-    assert "Ethiopian blend" in injectable[4]["content"]
+    assert "river-mint tea" in injectable[4]["content"]
     assert "betrayal oath" not in injectable[4]["content"]
     assert any(str(h.get("source") or "") == "fused" for h in hits)
     assert debug.get("fused_count") == 1
@@ -103,15 +103,15 @@ def test_retrieve_fuses_bm25_milestone_with_semantic_turn():
 
 def test_witnessed_lane_expands_pointer_and_keeps_attendee():
     sid = _seed_pointer_beat("lane-wit-keep", turn_witnesses=["Ren Carver"])
-    kim = retrieve_witnessed_episodic(
+    ren = retrieve_witnessed_episodic(
         "Crossing Gate coffee betrayal oath",
         sid,
         "Ren Carver",
         limit=3,
     )
-    injectable = filter_episodic_hits_for_prompt(kim)
+    injectable = filter_episodic_hits_for_prompt(ren)
     assert 4 in injectable
-    assert "Ethiopian blend" in injectable[4]["content"]
+    assert "river-mint tea" in injectable[4]["content"]
     assert "betrayal oath" not in injectable[4]["content"]
 
 
@@ -121,14 +121,14 @@ def test_witnessed_lane_drops_when_turn_row_excludes_npc():
         turn_witnesses=["Mira Ashford"],
         milestone_witnesses=["Ren Carver"],
     )
-    kim = retrieve_witnessed_episodic(
+    ren = retrieve_witnessed_episodic(
         "Crossing Gate coffee betrayal oath",
         sid,
         "Ren Carver",
         limit=3,
     )
-    assert 4 not in filter_episodic_hits_for_prompt(kim)
-    assert not any("Ethiopian blend" in str(h.get("content") or "") for h in kim)
+    assert 4 not in filter_episodic_hits_for_prompt(ren)
+    assert not any("river-mint tea" in str(h.get("content") or "") for h in ren)
 
 
 def test_session_recall_uses_events_turn_quote_and_skips_lane_b():
@@ -141,7 +141,7 @@ def test_session_recall_uses_events_turn_quote_and_skips_lane_b():
             "turn_log": [
                 {
                     "turn": 4,
-                    "user_input": "I bought the Ethiopian blend at Crossing Gate",
+                    "user_input": "I bought the river-mint tea at Crossing Gate",
                     "panels": [
                         {
                             "type": "narration",
@@ -158,12 +158,12 @@ def test_session_recall_uses_events_turn_quote_and_skips_lane_b():
         TURN_QUOTE + " The oath was already live in events.",
         witnesses=["Ren Carver", "Mira Ashford"],
     )
-    hits = search_session_turns(save_id, "Ethiopian blend Crossing Gate")
+    hits = search_session_turns(save_id, "river-mint tea Crossing Gate")
     assert hits
     assert "oath was already live in events" in str(hits[0].get("snippet") or "")
     skipped = recall_hits_for_prompt(
         save_id,
-        "Ethiopian blend Crossing Gate",
+        "river-mint tea Crossing Gate",
         memory_session_id=sid,
         scene_names=["Ren Carver", "Mira Ashford"],
         injectable_turns=[4],
@@ -208,7 +208,7 @@ def test_bm25_turn_snippet_rehydrates_to_canonical_quote():
         TURN_QUOTE + " Canonical body, not an FTS window.",
         witnesses=["Ren Carver"],
     )
-    hits = search_events_bm25("Ethiopian blend Canonical", session_id=sid, limit=5)
+    hits = search_events_bm25("river-mint tea Canonical", session_id=sid, limit=5)
     assert hits
     injectable = filter_episodic_hits_for_prompt(hits)
     assert 6 in injectable
@@ -239,7 +239,7 @@ def test_unscoped_retrieve_does_not_scan_other_saves():
 def test_scoped_retrieve_does_not_cross_session():
     keep = normalize_memory_event_id("lane-keep-save")
     leak = normalize_memory_event_id("lane-leak-save")
-    replace_turn_episodic_event(keep, 3, "Ren bought the Ethiopian blend here.", witnesses=["Ren Carver"])
+    replace_turn_episodic_event(keep, 3, "Ren bought the river-mint tea here.", witnesses=["Ren Carver"])
     replace_turn_episodic_event(
         leak,
         3,
@@ -247,7 +247,7 @@ def test_scoped_retrieve_does_not_cross_session():
         witnesses=["Ren Carver"],
     )
     hits = retrieve_memory_context(
-        "Ethiopian blend",
+        "river-mint tea",
         session_id=keep,
         include_graph=False,
         total_limit=8,
@@ -255,7 +255,7 @@ def test_scoped_retrieve_does_not_cross_session():
         scene_names=["Ren Carver"],
     )
     blob = " ".join(str(h.get("content") or "") for h in hits)
-    assert "Ethiopian blend" in blob
+    assert "river-mint tea" in blob
     assert "other save" not in blob
 
 
@@ -277,8 +277,8 @@ def test_witnessed_unscoped_is_empty():
     replace_turn_episodic_event(
         normalize_memory_event_id("lane-wit-unscoped"),
         1,
-        "Ren Carver bass rehearsal noise",
+        "Ren Carver mask fitting noise",
         witnesses=["Ren Carver"],
     )
-    out = retrieve_witnessed_episodic("bass rehearsal", None, "Ren Carver", limit=3)
+    out = retrieve_witnessed_episodic("mask fitting", None, "Ren Carver", limit=3)
     assert out == []

@@ -231,7 +231,7 @@ def test_retrieved_quote_drops_unheld_time_and_bond():
         "See you Thursday. The drums stayed in the corner. "
         "Ren said they were dating. She kept the sticks."
     )
-    cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
+    cleaned = scrub_retrieved_quote(raw, {"scene": "Cinder Cup", "chrono": {"enabled": False}})
     assert "Thursday" not in cleaned
     assert "dating" not in cleaned
     assert "drums stayed" in cleaned
@@ -247,7 +247,7 @@ def test_retrieved_quote_keeps_matching_weekday_and_ledger_bond(monkeypatch):
     cleaned = scrub_retrieved_quote(
         raw,
         {
-            "scene": "Second Cup",
+            "scene": "Cinder Cup",
             "memory_session_id": "s1",
             "chrono": {
                 "enabled": True,
@@ -264,7 +264,7 @@ def test_retrieved_quote_keeps_matching_weekday_and_ledger_bond(monkeypatch):
 
 def test_retrieved_quote_keeps_a_place_sentence():
     raw = "They walk to the park. The park was loud. She kept talking."
-    cleaned = scrub_retrieved_quote(raw, {"scene": "Second Cup", "chrono": {"enabled": False}})
+    cleaned = scrub_retrieved_quote(raw, {"scene": "Cinder Cup", "chrono": {"enabled": False}})
     assert "walk to the park" in cleaned.lower()
     assert "park was loud" in cleaned.lower()
     assert "talking" in cleaned.lower()

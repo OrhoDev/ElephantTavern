@@ -12,7 +12,7 @@ _ROSTER = {
     "cafe_clerk": {
         "character_id": "cafe_clerk",
         "name": "Cafe Clerk",
-        "location": "Second Cup",
+        "location": "Cinder Cup",
         "state": {"stats": {"hp": 20, "max_hp": 20}},
     },
     "mira": {
@@ -22,8 +22,8 @@ _ROSTER = {
         "work_location": "Ember Market",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     },
-    "wallace": {
-        "character_id": "wallace",
+    "kesh": {
+        "character_id": "kesh",
         "name": "Guild Officer Kesh",
         "location": "Kesh's Apartment",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
@@ -40,11 +40,11 @@ _ROSTER = {
 
 class _SM:
     locations = [
-        {"id": "second-cup", "name": "Second Cup", "parent": None},
+        {"id": "cinder-cup", "name": "Cinder Cup", "parent": None},
         {"id": "ember-market", "name": "Ember Market", "parent": None},
         {"id": "crossing-gate", "name": "Crossing Gate", "parent": None},
         {"id": "ash-flats", "name": "Ash Flats", "parent": None},
-        {"id": "wallace-apt", "name": "Kesh's Apartment", "parent": None},
+        {"id": "kesh-apt", "name": "Kesh's Apartment", "parent": None},
     ]
 
     def __init__(self):
@@ -83,8 +83,8 @@ def test_authored_local_arrives_without_explicit_chance():
 
 
 def test_unmarked_offsite_npc_does_not_barge_into_cafe():
-    """Kesh is not a Second Cup local and has no encounter_chance → stays out."""
-    ctx = _ctx("Second Cup")
+    """Kesh is not a Cinder Cup local and has no encounter_chance → stays out."""
+    ctx = _ctx("Cinder Cup")
     out = try_schedule_encounter(ctx)
     assert out["applied"] is True
     assert "Cafe Clerk" in (out.get("names") or [])
@@ -124,8 +124,8 @@ def test_per_draft_nonce_changes_encounter_seed():
 def test_draft_index_alone_also_splits_rolls_without_nonce():
     a = _ctx("Ash Flats", active_draft_index=0)
     b = _ctx("Ash Flats", active_draft_index=2)
-    assert encounter_roll_seed(a, site_key="ash-flats", entity_key="wallace") != (
-        encounter_roll_seed(b, site_key="ash-flats", entity_key="wallace")
+    assert encounter_roll_seed(a, site_key="ash-flats", entity_key="kesh") != (
+        encounter_roll_seed(b, site_key="ash-flats", entity_key="kesh")
     )
 
 

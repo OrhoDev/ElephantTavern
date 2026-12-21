@@ -3,27 +3,27 @@
   "samples": [
     {
       "id": "tagged_clean",
-      "raw": "Kim taps the amp.\n<Kim Pine>You're late.</Kim Pine>\nShe looks away.",
+      "raw": "Ren taps the crate.\n<Ren Carver>You're late.</Ren Carver>\nShe looks away.",
       "expect_dialogue": true
     },
     {
       "id": "screenplay_clean",
-      "raw": "Kim taps the amp.\n\nKim Pine: \"You're late.\"\n\nShe looks away.",
+      "raw": "Ren taps the crate.\n\nRen Carver: \"You're late.\"\n\nShe looks away.",
       "expect_dialogue": true
     },
     {
       "id": "screenplay_bleed",
-      "raw": "Kim Pine: \"You're still at it. She flicks a cigarette and the kettle whistles.\"",
+      "raw": "Ren Carver: \"You're still at it. She flicks a cigarette and the kettle whistles.\"",
       "expect_dialogue": true
     },
     {
       "id": "tagged_leak",
-      "raw": "Kim taps the amp.\n<Kim Pine>You're late.",
+      "raw": "Ren taps the crate.\n<Ren Carver>You're late.",
       "expect_dialogue": true
     },
     {
       "id": "screenplay_truncated",
-      "raw": "Kim Pine: \"You're going to burn",
+      "raw": "Ren Carver: \"You're going to burn",
       "expect_dialogue": true
     }
   ]

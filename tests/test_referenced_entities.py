@@ -17,13 +17,13 @@ from tests.helpers.mock_state import mock_state as _mock_state
 def test_off_scene_character_mentioned():
     state = _mock_state(
         characters={
-            "gojo": {"name": "Mira Ashford", "appearance": "White hair, blindfold."},
-            "yuji": {"name": "Jordan Reed", "appearance": "Pink hair."},
+            "mira_ashford": {"name": "Mira Ashford", "appearance": "Ash-stained coat, Guild-gray scarf."},
+            "jordan_reed": {"name": "Jordan Reed", "appearance": "Travel cloak, mud-caked boots."},
         }
     )
     context = {
         "state_manager": state,
-        "characters": [{"name": "Jordan Reed", "character_id": "yuji"}],
+        "characters": [{"name": "Jordan Reed", "character_id": "jordan_reed"}],
         "systems": {"referenced_entities": True},
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
     }
@@ -35,10 +35,10 @@ def test_off_scene_character_mentioned():
 
 
 def test_in_scene_character_skipped():
-    state = _mock_state(characters={"gojo": {"name": "Mira Ashford", "appearance": "White hair."}})
+    state = _mock_state(characters={"mira_ashford": {"name": "Mira Ashford", "appearance": "Short dark hair."}})
     context = {
         "state_manager": state,
-        "characters": [{"name": "Mira Ashford", "character_id": "gojo"}],
+        "characters": [{"name": "Mira Ashford", "character_id": "mira_ashford"}],
         "systems": {"referenced_entities": True},
         "token_economy": {},
     }
@@ -96,10 +96,10 @@ def test_char_cap_drops_extras():
 def test_semantic_fallback_mocked(mock_embed):
     mock_embed.return_value = [1.0, 0.0, 0.0]
     state = _mock_state(
-        characters={"gojo": {"name": "Mira Ashford", "appearance": "The strongest sorcerer."}},
+        characters={"mira_ashford": {"name": "Mira Ashford", "appearance": "Former Free Company scout."}},
     )
     idx = state.referenced_entity_index
-    idx._emb_cache["character::gojo"] = [0.95, 0.1, 0.0]
+    idx._emb_cache["character::mira_ashford"] = [0.95, 0.1, 0.0]
     context = {
         "state_manager": state,
         "characters": [{"name": "Jordan Reed"}],
@@ -117,8 +117,8 @@ def test_semantic_fallback_mocked(mock_embed):
 def test_semantic_skips_uncached_entries(mock_embed):
     state = _mock_state(
         characters={
-            "gojo": {"name": "Mira Ashford", "appearance": "The strongest sorcerer."},
-            "yuji": {"name": "Jordan Reed", "appearance": "Pink hair."},
+            "mira_ashford": {"name": "Mira Ashford", "appearance": "Former Free Company scout."},
+            "jordan_reed": {"name": "Jordan Reed", "appearance": "Travel cloak, mud-caked boots."},
         },
     )
     context = {
@@ -134,7 +134,7 @@ def test_semantic_skips_uncached_entries(mock_embed):
 
 
 def test_disabled_when_system_off():
-    state = _mock_state(characters={"gojo": {"name": "Mira Ashford", "appearance": "White hair."}})
+    state = _mock_state(characters={"mira_ashford": {"name": "Mira Ashford", "appearance": "Short dark hair."}})
     context = {
         "state_manager": state,
         "characters": [],
@@ -179,7 +179,7 @@ def test_social_mode_drops_unheld_status_blurbs():
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
     }
     block, debug = build_referenced_entities_block(
-        context, "The grey Toronto light is beginning to fade near the fire exit."
+        context, "The grey ash light is beginning to fade near the fire exit."
     )
     assert "Burning" not in block
     assert not any(h["kind"] == "status" for h in debug["hits"])

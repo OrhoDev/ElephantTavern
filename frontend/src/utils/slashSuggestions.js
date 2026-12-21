@@ -11,7 +11,7 @@ export const STATUS_EFFECTS = [
 export const LOCK_TARGETS = ['time', 'location'];
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 export const PASS_PRESETS = ['30m', '1h', '8h', '1d'];
-export const STAT_KEYS = ['ce'];
+export const STAT_KEYS = ['energy'];
 export const FEEDBACK_FLAGS = ['world', 'refresh'];
 
 /**

@@ -1,7 +1,7 @@
 """
 Engine core: authoritative world/character state for ElephantTavern.
 
-Design wedge (vs. prose-only chat UIs): HP, CE, techniques, cooldowns, and world
+Design wedge (vs. prose-only chat UIs): HP, energy, techniques, cooldowns, and world
 JSON are loaded here and enforced in Python (see ``TurnPipeline.run``). The LLM
 narrates; it does not own the save file. Lane M (techniques) uses an FTS5/BM25
 retriever; Lane A (canon lore) uses the Narrative Context Engine.

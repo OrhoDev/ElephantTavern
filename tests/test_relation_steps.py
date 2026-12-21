@@ -95,15 +95,15 @@ def test_a_live_row_hides_the_card_tie():
 
 def test_replace_pair_retires_the_old_predicate_only(isolated_memory):
     world = "steps"
-    knives = create_entity("Young Courier", "character", world_id=world)
-    ramona = create_entity("Sera Voss", "character", world_id=world)
-    scott = create_entity("Mira Ashford", "character", world_id=world)
-    set_relation(knives, "rivals", ramona, strength=0.8, session_id=4)
-    set_relation(knives, "promised", ramona, strength=0.0, session_id=4, source="social_stage")
-    set_relation(knives, "rivals", scott, strength=0.7, session_id=4)
-    set_relation(knives, "rivals", ramona, strength=0.9, session_id=None, source="studio")
+    courier = create_entity("Young Courier", "character", world_id=world)
+    sera = create_entity("Sera Voss", "character", world_id=world)
+    mira = create_entity("Mira Ashford", "character", world_id=world)
+    set_relation(courier, "rivals", sera, strength=0.8, session_id=4)
+    set_relation(courier, "promised", sera, strength=0.0, session_id=4, source="social_stage")
+    set_relation(courier, "rivals", mira, strength=0.7, session_id=4)
+    set_relation(courier, "rivals", sera, strength=0.9, session_id=None, source="studio")
     set_relation(
-        knives, "neutral", ramona, strength=0.4, session_id=4, replace_pair=True,
+        courier, "neutral", sera, strength=0.4, session_id=4, replace_pair=True,
     )
     active = get_active_relations(4)
     pair = {
@@ -133,19 +133,19 @@ def _ask(payload: str):
 
 def _play_context():
     ctx = {
-        "scene": "Second Cup",
+        "scene": "Ember Market",
         "turn_count": 3,
         "_dpr_mode": "social",
-        "user_character": "scott",
-        "persona_id": "scott",
+        "user_character": "mira",
+        "persona_id": "mira",
         "play_profile": "simulation",
         "memory_session_id": "steps-play",
         "world": "mira_ashford",
         "systems": {"analyst": True},
         "characters": [
-            {"name": "Mira Ashford", "character_id": "scott", "is_player": True, "state": {}},
-            {"name": "Young Courier", "character_id": "knives", "state": {}},
-            {"name": "Sera Voss", "character_id": "ramona", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "is_player": True, "state": {}},
+            {"name": "Young Courier", "character_id": "courier", "state": {}},
+            {"name": "Sera Voss", "character_id": "sera", "state": {}},
         ],
     }
     enable_event_sourced_mode(ctx)
@@ -186,9 +186,9 @@ def _flags(ctx, change, message="They meet."):
 def test_a_raised_player_line_lets_a_warmer_rivalry_become_neutral(isolated_memory):
     ctx = _play_context()
     ctx["session_prefs"] = {"relation_neutral_below": 0.6}
-    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
-    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
-    set_relation(knives, "rivals", ramona, strength=0.5, session_id=ctx["memory_session_id"])
+    courier = create_entity("Young Courier", "character", world_id="mira_ashford")
+    sera = create_entity("Sera Voss", "character", world_id="mira_ashford")
+    set_relation(courier, "rivals", sera, strength=0.5, session_id=ctx["memory_session_id"])
     rels, active = _flags(
         ctx,
         _relation("Young Courier", "neutral", "Sera Voss", 0.4),
@@ -201,9 +201,9 @@ def test_a_raised_player_line_lets_a_warmer_rivalry_become_neutral(isolated_memo
 
 def test_a_hot_rivalry_keeps_its_label(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
-    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
-    set_relation(knives, "rivals", ramona, strength=0.8, session_id=ctx["memory_session_id"])
+    courier = create_entity("Young Courier", "character", world_id="mira_ashford")
+    sera = create_entity("Sera Voss", "character", world_id="mira_ashford")
+    set_relation(courier, "rivals", sera, strength=0.8, session_id=ctx["memory_session_id"])
     rels, active = _flags(
         ctx,
         _relation("Young Courier", "neutral", "Sera Voss", 0.2),
@@ -216,9 +216,9 @@ def test_a_hot_rivalry_keeps_its_label(isolated_memory):
 
 def test_a_cooled_rivalry_becomes_neutral_and_the_old_word_retires(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
-    ramona = create_entity("Sera Voss", "character", world_id="mira_ashford")
-    set_relation(knives, "rivals", ramona, strength=0.3, session_id=ctx["memory_session_id"])
+    courier = create_entity("Young Courier", "character", world_id="mira_ashford")
+    sera = create_entity("Sera Voss", "character", world_id="mira_ashford")
+    set_relation(courier, "rivals", sera, strength=0.3, session_id=ctx["memory_session_id"])
     rels, active = _flags(
         ctx,
         _relation("Young Courier", "neutral", "Sera Voss", 0.4),
@@ -231,9 +231,9 @@ def test_a_cooled_rivalry_becomes_neutral_and_the_old_word_retires(isolated_memo
 
 def test_a_crush_can_become_lover_when_the_analyst_says_so(isolated_memory):
     ctx = _play_context()
-    knives = create_entity("Young Courier", "character", world_id="mira_ashford")
-    scott = create_entity("Mira Ashford", "character", world_id="mira_ashford")
-    set_relation(knives, "crush", scott, strength=0.8, session_id=ctx["memory_session_id"])
+    courier = create_entity("Young Courier", "character", world_id="mira_ashford")
+    mira = create_entity("Mira Ashford", "character", world_id="mira_ashford")
+    set_relation(courier, "crush", mira, strength=0.8, session_id=ctx["memory_session_id"])
     rels, active = _flags(
         ctx,
         _relation("Young Courier", "lover", "Mira Ashford", 0.7),
@@ -261,7 +261,7 @@ def test_an_unnumbered_card_rivalry_cannot_skip_to_neutral(isolated_memory):
     ctx["state_manager"] = type("SM", (), {
         "world_name": "mira_ashford",
         "characters": {
-            "knives": {
+            "courier": {
                 "name": "Young Courier",
                 "relationship_triples": [{
                     "object": "Sera Voss",
@@ -269,7 +269,7 @@ def test_an_unnumbered_card_rivalry_cannot_skip_to_neutral(isolated_memory):
                     "context": "Blames her for Mira leaving",
                 }],
             },
-            "ramona": {"name": "Sera Voss", "relationship_triples": []},
+            "sera": {"name": "Sera Voss", "relationship_triples": []},
         },
     })()
     rels, active = _flags(
@@ -284,9 +284,9 @@ def test_an_unnumbered_card_rivalry_cannot_skip_to_neutral(isolated_memory):
 
 def test_the_scene_shows_the_live_label_instead_of_the_card(isolated_memory):
     world = "mira_ashford"
-    knives = create_entity("Young Courier", "character", world_id=world)
-    ramona = create_entity("Sera Voss", "character", world_id=world)
-    set_relation(knives, "neutral", ramona, strength=0.4, session_id=9)
+    courier = create_entity("Young Courier", "character", world_id=world)
+    sera = create_entity("Sera Voss", "character", world_id=world)
+    set_relation(courier, "neutral", sera, strength=0.4, session_id=9)
     chars = [
         {
             "name": "Young Courier",
@@ -304,9 +304,9 @@ def test_the_scene_shows_the_live_label_instead_of_the_card(isolated_memory):
         },
     ]
     ctx = {
-        "user_character": "scott",
+        "user_character": "mira",
         "memory_session_id": 9,
-        "scene": "Second Cup",
+        "scene": "Ember Market",
         "characters": chars,
         "state_manager": type("SM", (), {"world_name": world, "config": {}})(),
     }

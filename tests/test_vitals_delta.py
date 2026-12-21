@@ -160,18 +160,19 @@ def test_unauthored_condition_is_dropped():
 
 
 def test_ghost_dedup_when_analyst_applied_hp():
-    applied = {"maki zenin": {"hp"}}
-    assert should_skip_ghost_command("/damage 20 maki", applied) is True
-    assert ghost_command_target("/damage 20 maki") == "maki"
-    assert ghost_command_kind("/damage 20 maki") == "hp"
+    applied = {"kesh": {"hp"}}
+    assert should_skip_ghost_command("/damage 20 guild_officer_kesh", applied) is True
+    assert ghost_command_target("/damage 20 guild_officer_kesh") == "guild_officer_kesh"
+    assert ghost_command_kind("/damage 20 guild_officer_kesh") == "hp"
 
 
 def test_non_hp_ghost_commands_are_dropped():
-    applied = {"maki zenin": {"hp"}}
-    assert should_skip_ghost_command("/stat ce -10 maki", applied) is True
+    applied = {"kesh": {"hp"}}
+    assert should_skip_ghost_command("/stat ce -10 guild_officer_kesh", applied) is True
+    assert should_skip_ghost_command("/stat energy -10 guild_officer_kesh", applied) is True
     assert should_skip_ghost_command("/spawn ghost", applied) is True
-    assert is_allowed_narrator_ghost("/damage 20 maki") is True
-    assert is_allowed_narrator_ghost("/heal 5 maki") is True
+    assert is_allowed_narrator_ghost("/damage 20 guild_officer_kesh") is True
+    assert is_allowed_narrator_ghost("/heal 5 guild_officer_kesh") is True
 
 
 def test_untracked_hp_is_reported_not_silently_dropped():

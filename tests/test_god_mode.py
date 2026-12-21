@@ -23,10 +23,10 @@ def _ctx():
 
 def test_god_mood_is_not_stored():
     sm, ctx = _ctx()
-    kim = sm.get_character("ren_carver") or sm.get_character("Ren Carver")
-    if kim:
-        ctx["characters"].append(dict(kim))
-        target = str(kim.get("name") or "Ren Carver")
+    ren = sm.get_character("ren_carver") or sm.get_character("Ren Carver")
+    if ren:
+        ctx["characters"].append(dict(ren))
+        target = str(ren.get("name") or "Ren Carver")
     else:
         target = str((ctx["characters"][0] or {}).get("name"))
     out = apply_god_ops(ctx, [

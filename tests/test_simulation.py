@@ -23,9 +23,9 @@ def _narrator_llm(text: str) -> tuple:
 @pytest.fixture
 def sim_ctx():
     sm = StateManager(world_name="standalone")
-    maki = {
+    guild_officer_kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {
             "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
             "cooldowns": {},
@@ -35,8 +35,8 @@ def sim_ctx():
     }
     ctx = create_context(
         state_manager=sm,
-        characters=[maki],
-        user_character="maki",
+        characters=[guild_officer_kesh],
+        user_character="guild_officer_kesh",
         scene="Testing grounds",
         mode="api",
     )
@@ -45,12 +45,12 @@ def sim_ctx():
         "analyst": False,
         "memory": False,
     }
-    return ctx, maki
+    return ctx, guild_officer_kesh
 
 
 @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
 def test_basic_turn(mock_llm_ask, sim_ctx):
-    ctx, _maki = sim_ctx
+    ctx, _guild_officer_kesh = sim_ctx
     mock_llm_ask.return_value = _narrator_llm("Kesh swings her spear.")
     result = process_turn("Kesh attacks a target", ctx)
     assert "Kesh swings her spear" in result["narration_text"]
@@ -60,19 +60,19 @@ def test_basic_turn(mock_llm_ask, sim_ctx):
 
 
 def test_player_slash_damage_command(sim_ctx):
-    ctx, maki = sim_ctx
-    initial_hp = maki["state"]["stats"]["hp"]
-    result = process_turn("/damage 20 maki", ctx)
-    assert maki["state"]["stats"]["hp"] == initial_hp - 20
+    ctx, guild_officer_kesh = sim_ctx
+    initial_hp = guild_officer_kesh["state"]["stats"]["hp"]
+    result = process_turn("/damage 20 guild_officer_kesh", ctx)
+    assert guild_officer_kesh["state"]["stats"]["hp"] == initial_hp - 20
     assert (result.get("diagnostics") or {}).get("command_mode")
 
 
 @patch("engine.pipeline.llm_ask", new_callable=AsyncMock)
 def test_narrator_sys_command_does_not_damage(mock_llm_ask, sim_ctx):
-    ctx, maki = sim_ctx
+    ctx, guild_officer_kesh = sim_ctx
     mock_llm_ask.return_value = _narrator_llm(
-        "The target is hit! [SYS_COMMAND: /damage 20 maki]",
+        "The target is hit! [SYS_COMMAND: /damage 20 guild_officer_kesh]",
     )
-    initial_hp = maki["state"]["stats"]["hp"]
+    initial_hp = guild_officer_kesh["state"]["stats"]["hp"]
     process_turn("hit me", ctx)
-    assert maki["state"]["stats"]["hp"] == initial_hp
+    assert guild_officer_kesh["state"]["stats"]["hp"] == initial_hp

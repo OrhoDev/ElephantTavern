@@ -62,8 +62,8 @@ def _prior_save() -> str:
         "turn_count": 2,
         "user_character_label": "Jordan Reed",
         "characters": [
-            {"name": "Jordan Reed", "character_id": "jack"},
-            {"name": "Ren Carver", "character_id": "kim"},
+            {"name": "Jordan Reed", "character_id": "jordan"},
+            {"name": "Ren Carver", "character_id": "ren"},
         ],
     }
     enable_event_sourced_mode(ctx)

@@ -427,7 +427,7 @@ Studio Architect may still emit optional `root_concept` / `mechanism` / `output`
 
 ### Tags
 
-Use short retrieval-friendly tags: `offensive`, `defensive`, `movement`, `ultimate`, plus setting tags (`ash-rite`, `cursed-energy`, …).
+Use short retrieval-friendly tags: `offensive`, `defensive`, `movement`, `ultimate`, plus setting tags (`ash-rite`, `guild`, …).
 
 ### `cost` / `requirements` vs `mechanics`
 

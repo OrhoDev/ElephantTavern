@@ -32,7 +32,7 @@ def test_post_quote_she_resolves_to_last_mentioned():
     assert dlg.get("speaker") == "Lane"
 
 
-def test_julie_paragraph_same_line_she_says():
+def test_vane_paragraph_same_line_she_says():
     raw = (
         'Lane Ash stands in the doorway, glaring at the pair. '
         '"You think you\'re so special, don\'t you, Jordan?" she says, her voice loud.'
@@ -46,7 +46,7 @@ def test_julie_paragraph_same_line_she_says():
     assert dlg.get("speaker") == "Lane Ash"
 
 
-def test_kim_speaks_up_attribution():
+def test_ren_speaks_up_attribution():
     raw = (
         'Ren Carver, sitting on the couch behind Jordan, speaks up in a monotone drawl, '
         '"Oh, great, here we go again."'
@@ -59,7 +59,7 @@ def test_kim_speaks_up_attribution():
     assert dlg.get("speaker") == "Ren Carver"
 
 
-def test_cross_line_solo_quote_after_julie_narration():
+def test_cross_line_solo_quote_after_vane_narration():
     raw = (
         "Lane Ash stands in the doorway, glaring at Jordan and Ren.\n"
         '"You think you\'re so special, don\'t you, Jordan?"\n'

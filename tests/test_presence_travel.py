@@ -23,7 +23,7 @@ def _ctx(scene="Apartment", **overrides):
             {"name": "Jordan Reed", "type": "persona", "state": {}, "location": {"current": scene}},
             {
                 "name": "Ren Carver",
-                "character_id": "kim",
+                "character_id": "ren",
                 "state": {},
                 "location": {"current": "Kitchen"},
             },
@@ -40,9 +40,9 @@ def test_commit_scene_move_stamps_player_only_inline():
     info = commit_scene_move(ctx, "Video Store")
     assert info and info["label"] == "Video Store"
     player = ctx["characters"][0]
-    kim = ctx["characters"][1]
+    ren = ctx["characters"][1]
     assert player["location"]["current"] == "Video Store"
-    assert kim["location"]["current"] == "Kitchen"
+    assert ren["location"]["current"] == "Kitchen"
 
 
 def test_stamp_player_on_scene_commit_sqlite(monkeypatch):

@@ -26,7 +26,7 @@ from engine.state_manager import StateManager
 from engine.studio.world_authoring import load_secrets, save_secrets
 
 
-KITCHEN_BODY = "KIM_KITCHEN_BASS_STASH"
+KITCHEN_BODY = "REN_KITCHEN_BASS_STASH"
 
 
 def _sm_with_secret(audiences):
@@ -51,19 +51,19 @@ def _sm_with_secret(audiences):
     )()
 
 
-def _cast(sm, *, player="Joh"):
-    joh = {"name": player, "character_id": "joh", "state": {}}
-    kim = {
+def _cast(sm, *, player="Jordan Reed"):
+    jordan = {"name": player, "character_id": "jordan", "state": {}}
+    ren = {
         "name": "Ren Carver",
-        "character_id": "kim",
+        "character_id": "ren",
         "goals": [],
         "enemies": [],
         "personality": "Dry.",
         "state": {},
     }
-    maki = {
+    guild_officer_kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "goals": [],
         "enemies": [],
         "personality": "Blunt.",
@@ -71,8 +71,8 @@ def _cast(sm, *, player="Joh"):
     }
     ctx = {
         "state_manager": sm,
-        "characters": [joh, kim, maki],
-        "user_character": "joh",
+        "characters": [jordan, ren, guild_officer_kesh],
+        "user_character": "jordan",
         "scene": "Garage",
         "history": [],
         "memory_isolated": False,
@@ -81,34 +81,34 @@ def _cast(sm, *, player="Joh"):
         "turn_count": 1,
         "chat_mode": "play",
     }
-    return ctx, kim, maki, joh
+    return ctx, ren, guild_officer_kesh, jordan
 
 
 def test_intent_contains_secret_only_for_audience():
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, kim, maki, _joh = _cast(sm)
-    kim_lines = intent_secret_lines_for_npc(ctx, kim)
-    maki_lines = intent_secret_lines_for_npc(ctx, maki)
-    assert KITCHEN_BODY in kim_lines
-    assert KITCHEN_BODY not in maki_lines
+    ctx, ren, guild_officer_kesh, _jordan = _cast(sm)
+    ren_lines = intent_secret_lines_for_npc(ctx, ren)
+    guild_officer_kesh_lines = intent_secret_lines_for_npc(ctx, guild_officer_kesh)
+    assert KITCHEN_BODY in ren_lines
+    assert KITCHEN_BODY not in guild_officer_kesh_lines
     prompt = build_decision_prompt(ctx, "What now?")
-    kim_at = prompt.find("## Ren Carver")
-    maki_at = prompt.find("## Guild Officer Kesh")
-    assert kim_at != -1 and maki_at != -1
+    ren_at = prompt.find("## Ren Carver")
+    guild_officer_kesh_at = prompt.find("## Guild Officer Kesh")
+    assert ren_at != -1 and guild_officer_kesh_at != -1
     # Multi-NPC intent prompts omit per-character secret bodies; single-NPC includes it.
     assert KITCHEN_BODY not in prompt
-    solo_ctx = dict(ctx, characters=[kim, _joh])
+    solo_ctx = dict(ctx, characters=[ren, _jordan])
     solo_prompt = build_decision_prompt(solo_ctx, "What now?")
     assert KITCHEN_BODY in solo_prompt
 
 
 def test_narrator_does_not_see_npc_only_secret():
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     assert KITCHEN_BODY not in narrator_secret_lines(ctx)
     real_sm = StateManager(world_name="standalone")
     real_sm.secrets = sm.secrets
-    player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
+    player = {"name": "Jordan Reed", "character_id": "jordan", "state": {"stats": {}, "relationships": {}}}
     npc = {
         "name": "Ren Carver",
         "example_dialogue": "Whatever.",
@@ -122,13 +122,13 @@ def test_narrator_does_not_see_npc_only_secret():
     play = create_context(
         state_manager=real_sm,
         characters=[player, npc],
-        user_character="joh",
+        user_character="jordan",
         scene="Garage",
         mode="api",
     )
     play["chat_mode"] = "character_dm"
     play["characters"] = [player, npc]
-    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Joh")
+    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Jordan Reed")
     assert KITCHEN_BODY not in prompt
     assert "Guarded secrets" in prompt
     assert "Ren Carver knows a private fact" in prompt
@@ -139,37 +139,37 @@ def test_narrator_does_not_see_npc_only_secret():
 
 
 def test_narrator_sees_player_audience_secret():
-    sm = _sm_with_secret(["Joh"])
-    ctx, _kim, _maki, joh = _cast(sm)
+    sm = _sm_with_secret(["Jordan Reed"])
+    ctx, _ren, _guild_officer_kesh, jordan = _cast(sm)
     assert KITCHEN_BODY in narrator_secret_lines(ctx)
-    assert KITCHEN_BODY in intent_secret_lines_for_npc(ctx, joh)
+    assert KITCHEN_BODY in intent_secret_lines_for_npc(ctx, jordan)
 
 
 def test_rewind_drops_session_discovered_audience():
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx[SECRET_DISCOVERIES_KEY] = {}
     snap = materialize_checkpoint_state(ctx)
-    assert record_discovery(ctx, "kitchen", "Joh") is True
-    assert "Joh" in discoveries_from_context(ctx)["kitchen"]
+    assert record_discovery(ctx, "kitchen", "Jordan Reed") is True
+    assert "Jordan Reed" in discoveries_from_context(ctx)["kitchen"]
     load_checkpoint_into_context(snap, ctx)
     assert discoveries_from_context(ctx).get("kitchen") in (None, [])
 
 
 def test_missing_checkpoint_key_clears_discoveries():
-    ctx = {SECRET_DISCOVERIES_KEY: {"kitchen": ["Joh"]}}
+    ctx = {SECRET_DISCOVERIES_KEY: {"kitchen": ["Jordan Reed"]}}
     load_checkpoint_into_context({"characters": []}, ctx)
     assert SECRET_DISCOVERIES_KEY not in ctx
 
 
 def test_knowledge_attribute_does_not_record_discovery():
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     apply_ese_ops(
         [
             {
                 "type": "attribute",
-                "entity": "Joh",
+                "entity": "Jordan Reed",
                 "attribute": "knowledge.kitchen",
                 "new_value": True,
                 "committed": True,
@@ -184,7 +184,7 @@ def test_knowledge_attribute_does_not_record_discovery():
 
 def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     from engine.analyst.extract import parse_analyst_extraction
 
     rows = parse_analyst_extraction(
@@ -193,7 +193,7 @@ def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
                 "changes": [
                     {
                         "type": "attribute",
-                        "entity": "Joh",
+                        "entity": "Jordan Reed",
                         "attribute": "knowledge.kitchen",
                         "new_value": True,
                         "confidence": 0.9,
@@ -201,18 +201,18 @@ def test_legacy_knowledge_secret_id_normalizes_to_secret_discover():
                 ]
             }
         ),
-        known_entities=["Joh", "Ren Carver"],
+        known_entities=["Jordan Reed", "Ren Carver"],
         context=ctx,
     )
     assert len(rows) == 1
     assert rows[0]["type"] == "secret_discover"
     assert rows[0]["secret_id"] == "kitchen"
-    assert rows[0]["entity"] == "Joh"
+    assert rows[0]["entity"] == "Jordan Reed"
 
 
 def test_secret_discover_pipeline_records_discovery(monkeypatch):
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["memory_session_id"] = "test_secrets_discover"
     ctx["_dpr_mode"] = "social"
     from engine.analyst import execute_analyst_pipeline
@@ -222,7 +222,7 @@ def test_secret_discover_pipeline_records_discovery(monkeypatch):
             "changes": [
                 {
                     "type": "secret_discover",
-                    "entity": "Joh",
+                    "entity": "Jordan Reed",
                     "secret_id": "kitchen",
                     "confidence": 0.9,
                 }
@@ -237,7 +237,7 @@ def test_secret_discover_pipeline_records_discovery(monkeypatch):
 
     def _fake_eid(name, world_id=None):
         low = str(name or "").strip().lower()
-        if low == "joh":
+        if low in {"jordan", "jordan reed"}:
             return 9
         if low == "garage":
             return 10
@@ -246,7 +246,7 @@ def test_secret_discover_pipeline_records_discovery(monkeypatch):
     monkeypatch.setattr("engine.memory_store.get_entity_id_by_name", _fake_eid)
 
     out = execute_analyst_pipeline(
-        "Joh finally learns what is in the kitchen.",
+        "Jordan Reed finally learns what is in the kitchen.",
         ctx,
         ask_fn,
         persist_changes=False,
@@ -254,40 +254,40 @@ def test_secret_discover_pipeline_records_discovery(monkeypatch):
     assert out.get("status") == "success"
     committed = [e for e in out.get("extractions") or [] if e.get("committed")]
     assert any(e.get("type") == "secret_discover" for e in committed)
-    assert "Joh" in discoveries_from_context(ctx).get("kitchen", [])
+    assert "Jordan Reed" in discoveries_from_context(ctx).get("kitchen", [])
 
 
 def test_sanitize_strips_raw_secrets_and_shows_player_audience(monkeypatch):
-    sm = _sm_with_secret(["Joh"])
-    ctx, kim, _maki, joh = _cast(sm)
-    kim["secrets"] = sm.secrets
-    joh["secrets"] = sm.secrets
+    sm = _sm_with_secret(["Jordan Reed"])
+    ctx, ren, _guild_officer_kesh, jordan = _cast(sm)
+    ren["secrets"] = sm.secrets
+    jordan["secrets"] = sm.secrets
     monkeypatch.setattr("engine.studio.world_authoring.world_exists", lambda _wid: False)
     out = sanitize_characters_for_client(
-        [joh, kim],
+        [jordan, ren],
         "ashfall_crossing",
-        user_character="joh",
+        user_character="jordan",
         play_context=ctx,
     )
     by_name = {row["name"]: row for row in out}
-    assert "secrets" not in by_name["Joh"]
+    assert "secrets" not in by_name["Jordan Reed"]
     assert "secrets" not in by_name["Ren Carver"]
-    assert any(row["body"] == KITCHEN_BODY for row in by_name["Joh"].get("visible_secrets") or [])
+    assert any(row["body"] == KITCHEN_BODY for row in by_name["Jordan Reed"].get("visible_secrets") or [])
     assert not by_name["Ren Carver"].get("visible_secrets")
 
 
 def test_visible_secrets_hidden_when_player_not_audience(monkeypatch):
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, kim, _maki, joh = _cast(sm)
-    kim["secrets"] = sm.secrets
+    ctx, ren, _guild_officer_kesh, jordan = _cast(sm)
+    ren["secrets"] = sm.secrets
     monkeypatch.setattr("engine.studio.world_authoring.world_exists", lambda _wid: False)
     out = sanitize_characters_for_client(
-        [joh, kim],
+        [jordan, ren],
         "ashfall_crossing",
-        user_character="joh",
+        user_character="jordan",
         play_context=ctx,
     )
-    assert visible_secrets_for_client(ctx, kim) == []
+    assert visible_secrets_for_client(ctx, ren) == []
     assert all(not row.get("visible_secrets") for row in out)
 
 
@@ -308,7 +308,7 @@ def test_save_and_load_world_secrets(tmp_path, monkeypatch):
     assert (world_dir / "secrets.json").is_file()
 
 
-INVENTED_BODY = "KIM_PAWNED_THE_BASS_FOR_RENT_MONEY"
+INVENTED_BODY = "REN_PAWNED_THE_BASS_FOR_RENT_MONEY"
 
 
 def _empty_sm():
@@ -340,7 +340,7 @@ def _run_analyst(ctx, payload, monkeypatch, message="Ren keeps something back.")
 
     def _fake_eid(name, world_id=None):
         low = str(name or "").strip().lower()
-        if low == "joh":
+        if low in {"jordan", "jordan reed"}:
             return 9
         if low == "ren carver":
             return 11
@@ -355,7 +355,7 @@ def _run_analyst(ctx, payload, monkeypatch, message="Ren keeps something back.")
 
 def test_session_secret_stays_hidden_until_discover(monkeypatch):
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, kim, _maki, joh = _cast(sm)
+    ctx, ren, _guild_officer_kesh, jordan = _cast(sm)
     authored_before = list(sm.secrets)
     payload = json.dumps(
         {
@@ -393,10 +393,10 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
     assert INVENTED_BODY not in hidden
     assert KITCHEN_BODY not in hidden
     assert "Ren Carver knows a private fact" in hidden
-    assert INVENTED_BODY in intent_secret_lines_for_npc(ctx, kim)
-    assert INVENTED_BODY not in intent_secret_lines_for_npc(ctx, _maki)
-    assert visible_secrets_for_client(ctx, joh) == []
-    assert visible_secrets_for_client(ctx, kim) == []
+    assert INVENTED_BODY in intent_secret_lines_for_npc(ctx, ren)
+    assert INVENTED_BODY not in intent_secret_lines_for_npc(ctx, _guild_officer_kesh)
+    assert visible_secrets_for_client(ctx, jordan) == []
+    assert visible_secrets_for_client(ctx, ren) == []
 
     from engine.systems_view import project_play_systems
 
@@ -433,7 +433,7 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
                 "changes": [
                     {
                         "type": "secret_discover",
-                        "entity": "Joh",
+                        "entity": "Jordan Reed",
                         "secret_id": token,
                         "confidence": 0.9,
                     }
@@ -441,14 +441,14 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
             }
         ),
         monkeypatch,
-        message="Ren tells Joh the thing she had been keeping.",
+        message="Ren tells Jordan Reed the thing she had been keeping.",
     )
     assert revealed.get("status") == "success"
-    assert "Joh" in discoveries_from_context(ctx).get(sid, [])
+    assert "Jordan Reed" in discoveries_from_context(ctx).get(sid, [])
     shown = narrator_secret_lines(ctx)
     assert INVENTED_BODY in shown
     assert KITCHEN_BODY not in shown
-    visible = visible_secrets_for_client(ctx, joh)
+    visible = visible_secrets_for_client(ctx, jordan)
     assert any(row["body"] == INVENTED_BODY for row in visible)
 
 
@@ -476,9 +476,9 @@ def test_player_backstory_is_not_a_session_secret(monkeypatch):
                 "changes": [
                     {
                         "type": "secret_invent",
-                        "about": "Joh",
-                        "body": "Joh used to fence stolen basses at the docks",
-                        "audiences": ["Joh"],
+                        "about": "Jordan Reed",
+                        "body": "Jordan Reed used to run contraband ash-salt at the docks",
+                        "audiences": ["Jordan Reed"],
                         "confidence": 0.95,
                     }
                 ]
@@ -490,12 +490,12 @@ def test_player_backstory_is_not_a_session_secret(monkeypatch):
     assert rows and rows[0].get("committed") is False
     assert rows[0].get("flag") == "player_subject"
     assert INVENTED_BODY not in json.dumps(out)
-    assert "fence stolen basses" not in json.dumps(out)
+    assert "contraband ash-salt" not in json.dumps(out)
     assert session_secrets(ctx) == []
 
     rejected = store_invented_secret(
         ctx,
-        body="Joh used to fence stolen basses at the docks",
+        body="Jordan Reed used to run contraband ash-salt at the docks",
         about="Ren Carver",
         audiences=["Ren Carver"],
     )
@@ -505,10 +505,10 @@ def test_player_backstory_is_not_a_session_secret(monkeypatch):
 
 def test_session_secret_cap_and_disclose_reveal():
     sm = _empty_sm()
-    ctx, kim, _maki, _joh = _cast(sm)
+    ctx, ren, _guild_officer_kesh, _jordan = _cast(sm)
     bodies = [
         "The garage safe code is north wall",
-        "Ren keeps a second snare under the amp",
+        "Ren keeps a spare mask under the stall",
         "The landlord changed the lock last Tuesday",
     ]
     for body in bodies:
@@ -537,7 +537,7 @@ def test_session_secret_cap_and_disclose_reveal():
         {
             "actions": [
                 {
-                    "actor_id": "kim",
+                    "actor_id": "ren",
                     "actor_name": "Ren Carver",
                     "action": "leans in",
                     "beat": "tells him",
@@ -548,7 +548,7 @@ def test_session_secret_cap_and_disclose_reveal():
     )
     assert unlocked == [first_id]
     assert "north wall" in narrator_secret_lines(ctx)
-    assert "north wall" not in intent_secret_lines_for_npc(ctx, _maki)
+    assert "north wall" not in intent_secret_lines_for_npc(ctx, _guild_officer_kesh)
 
 
 def test_rewind_drops_and_restores_session_secrets():
@@ -563,8 +563,8 @@ def test_rewind_drops_and_restores_session_secrets():
     )
     assert stored["ok"] is True
     after = materialize_checkpoint_state(ctx)
-    record_discovery(ctx, stored["id"], "Joh")
-    assert "Joh" in discoveries_from_context(ctx)[stored["id"]]
+    record_discovery(ctx, stored["id"], "Jordan Reed")
+    assert "Jordan Reed" in discoveries_from_context(ctx)[stored["id"]]
     load_checkpoint_into_context(after, ctx)
     assert session_secrets(ctx)[0]["body"] == INVENTED_BODY
     assert discoveries_from_context(ctx).get(stored["id"]) in (None, [])
@@ -578,9 +578,9 @@ def test_roster_merge_publishes_session_secrets():
     from engine.roster_merge import merge_character_roster_from_snapshot
 
     sm = _empty_sm()
-    live, kim, _maki, joh = _cast(sm)
+    live, ren, _guild_officer_kesh, jordan = _cast(sm)
     snap = {
-        "characters": [joh, kim],
+        "characters": [jordan, ren],
         SESSION_SECRETS_KEY: [
             {
                 "id": "sess_mergecase01",
@@ -599,7 +599,7 @@ def test_narrator_prompt_hides_session_secret_body():
     sm = _empty_sm()
     real_sm = StateManager(world_name="standalone")
     real_sm.secrets = []
-    player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
+    player = {"name": "Jordan Reed", "character_id": "jordan", "state": {"stats": {}, "relationships": {}}}
     npc = {
         "name": "Ren Carver",
         "example_dialogue": "Whatever.",
@@ -612,7 +612,7 @@ def test_narrator_prompt_hides_session_secret_body():
     play = create_context(
         state_manager=real_sm,
         characters=[player, npc],
-        user_character="joh",
+        user_character="jordan",
         scene="Garage",
         mode="api",
     )
@@ -625,7 +625,7 @@ def test_narrator_prompt_hides_session_secret_body():
         audiences=["Ren Carver"],
     )
     assert stored["created"] is True
-    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Joh")
+    prompt = build_prompt(play, "Hey Ren", npc_decisions="- Ren Carver: DO nods | BEAT dry | AT Jordan Reed")
     assert INVENTED_BODY not in prompt
     assert "Guarded secrets" in prompt
     assert "Ren Carver knows a private fact" in prompt
@@ -649,13 +649,13 @@ def _validate_one(ctx, ext, *, persist_changes=False, char_entities=None):
             dm_firewall=None,
             world_id="standalone",
             agenda_allowlist=set(),
-            char_entities=char_entities or {9: "Joh", 11: "Ren Carver"},
+            char_entities=char_entities or {9: "Jordan Reed", 11: "Ren Carver"},
             session_id=None,
             turn_number=1,
-            turn_witnesses=["Joh", "Ren Carver"],
+            turn_witnesses=["Jordan Reed", "Ren Carver"],
             validation_status_for=lambda _idx, _ext: "clean",
-            message="Joh learns something Ren had kept.",
-            target_entities=char_entities or {9: "Joh", 11: "Ren Carver"},
+            message="Jordan Reed learns something Ren had kept.",
+            target_entities=char_entities or {9: "Jordan Reed", 11: "Ren Carver"},
             db_state={},
             place_names=set(),
             resolve_offcast_arrival_location=lambda *_a, **_k: None,
@@ -670,7 +670,7 @@ def test_secret_discover_validate_does_not_record_until_apply():
     ctx, *_rest = _cast(sm)
     ext = {
         "type": "secret_discover",
-        "entity": "Joh",
+        "entity": "Jordan Reed",
         "secret_id": "kitchen",
         "confidence": 0.9,
     }
@@ -682,7 +682,7 @@ def test_secret_discover_validate_does_not_record_until_apply():
     out = apply_ese_ops([ext], ctx, persist_changes=False)
     applied = out.get("applied_ops") or []
     assert any(op.get("type") == "secret_discover" for op in applied)
-    assert "Joh" in discoveries_from_context(ctx).get("kitchen", [])
+    assert "Jordan Reed" in discoveries_from_context(ctx).get("kitchen", [])
 
 
 def test_secret_discover_validate_only_does_not_stick():
@@ -690,7 +690,7 @@ def test_secret_discover_validate_only_does_not_stick():
     ctx, *_rest = _cast(sm)
     ext = {
         "type": "secret_discover",
-        "entity": "Joh",
+        "entity": "Jordan Reed",
         "secret_id": "kitchen",
         "confidence": 0.9,
     }
@@ -732,16 +732,16 @@ def test_unknown_secret_discover_of_a_spoken_cipher_becomes_invent():
     from engine.analyst.extract import parse_analyst_extraction
 
     sm = _empty_sm()
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["_turn_user_input"] = (
         "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
     )
     ctx["_turn_narration"] = "Mira repeats cinder-nine-ash once, quietly."
     ctx["characters"] = [
-        {"name": "Jordan Reed", "character_id": "joh", "state": {}},
+        {"name": "Jordan Reed", "character_id": "jordan", "state": {}},
         {"name": "Mira Ashford", "character_id": "mira", "state": {}},
     ]
-    ctx["user_character"] = "joh"
+    ctx["user_character"] = "jordan"
     ctx["user_character_label"] = "Jordan Reed"
     rows = parse_analyst_extraction(
         json.dumps(
@@ -799,7 +799,7 @@ def test_short_invent_body_takes_the_spoken_cipher():
     from engine.analyst.extract import parse_analyst_extraction
 
     sm = _empty_sm()
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["_turn_user_input"] = (
         "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
     )
@@ -818,7 +818,7 @@ def test_short_invent_body_takes_the_spoken_cipher():
                 ]
             }
         ),
-        known_entities=["Joh", "Mira Ashford", "Ren Carver", "Guild Officer Kesh"],
+        known_entities=["Jordan Reed", "Mira Ashford", "Ren Carver", "Guild Officer Kesh"],
         context=ctx,
     )
     assert len(rows) == 1
@@ -860,10 +860,10 @@ def test_invent_about_resolves_an_offcast_character_id():
             "character_id": "guild_officer_kesh",
         }
     }
-    ctx, kim, _maki, _joh = _cast(sm)
+    ctx, ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["characters"] = [
-        {"name": "Joh", "character_id": "joh", "state": {}},
-        kim,
+        {"name": "Jordan Reed", "character_id": "jordan", "state": {}},
+        ren,
     ]
     stored = store_invented_secret(
         ctx,
@@ -1039,7 +1039,7 @@ def test_catalog_secret_discover_is_not_rewritten_as_invent():
     from engine.analyst.extract import parse_analyst_extraction
 
     sm = _sm_with_secret(["Ren Carver"])
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["_turn_user_input"] = "I ask Ren about the kitchen."
     ctx["_turn_narration"] = "Ren mentions the kitchen stash."
     rows = parse_analyst_extraction(
@@ -1048,14 +1048,14 @@ def test_catalog_secret_discover_is_not_rewritten_as_invent():
                 "changes": [
                     {
                         "type": "secret_discover",
-                        "entity": "Joh",
+                        "entity": "Jordan Reed",
                         "secret_id": "kitchen",
                         "confidence": 0.9,
                     }
                 ]
             }
         ),
-        known_entities=["Joh", "Ren Carver"],
+        known_entities=["Jordan Reed", "Ren Carver"],
         context=ctx,
     )
     assert len(rows) == 1
@@ -1065,7 +1065,7 @@ def test_catalog_secret_discover_is_not_rewritten_as_invent():
 
 def test_quoted_cipher_is_stored_when_the_extract_misses_it(monkeypatch):
     sm = _empty_sm()
-    ctx, _kim, _maki, _joh = _cast(sm)
+    ctx, _ren, _guild_officer_kesh, _jordan = _cast(sm)
     mira = {
         "name": "Mira Ashford",
         "character_id": "mira",
@@ -1075,11 +1075,11 @@ def test_quoted_cipher_is_stored_when_the_extract_misses_it(monkeypatch):
         "state": {},
     }
     ctx["characters"] = list(ctx["characters"]) + [mira]
-    ctx["user_character_label"] = "Joh"
+    ctx["user_character_label"] = "Jordan Reed"
     ctx["_turn_user_input"] = (
         "I tell Mira Ashford the Free Company cipher for tonight is 'cinder-nine-ash'."
     )
-    ctx["_turn_narration"] = "Mira tells Joh to keep it quiet."
+    ctx["_turn_narration"] = "Mira tells Jordan Reed to keep it quiet."
     ctx["_analyst_material"] = {"hit": True, "reason": "material_cue"}
     out = _run_analyst(
         ctx,
@@ -1088,7 +1088,7 @@ def test_quoted_cipher_is_stored_when_the_extract_misses_it(monkeypatch):
                 "changes": [
                     {
                         "type": "relation",
-                        "subject": "Joh",
+                        "subject": "Jordan Reed",
                         "predicate": "trusts",
                         "object": "Mira Ashford",
                         "confidence": 0.9,
@@ -1124,10 +1124,10 @@ def test_narration_quote_alone_does_not_store_a_cipher(monkeypatch):
 
 def test_punctuated_restatement_stays_the_same_session_secret():
     sm = _empty_sm()
-    ctx, kim, _maki, _joh = _cast(sm)
+    ctx, ren, _guild_officer_kesh, _jordan = _cast(sm)
     ctx["characters"] = [
-        {"name": "Joh", "character_id": "joh", "state": {}},
-        kim,
+        {"name": "Jordan Reed", "character_id": "jordan", "state": {}},
+        ren,
         {
             "name": "Mira Ashford",
             "character_id": "mira",
@@ -1194,7 +1194,7 @@ def test_spoken_lore_sentence_is_not_a_session_secret():
 
 def test_spoken_dialogue_paragraph_is_not_a_session_secret():
     sm = _empty_sm()
-    ctx, kim, _maki, _joh = _cast(sm)
+    ctx, ren, _guild_officer_kesh, _jordan = _cast(sm)
     paragraph = (
         "The cross-lane. The one with no bell on the post. Thieves don't work "
         "where they can be heard. They come through here, cut across the fog "
@@ -1229,7 +1229,7 @@ def test_spoken_dialogue_paragraph_is_not_a_session_secret():
                 ]
             }
         ),
-        known_entities=["Joh", "Ren Carver", "Mira Ashford"],
+        known_entities=["Jordan Reed", "Ren Carver", "Mira Ashford"],
         context=ctx,
         drop_reasons_out=drops,
     )

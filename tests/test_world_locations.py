@@ -86,16 +86,16 @@ def test_save_and_load_locations(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
 
     saved = save_locations(world_id, [
-        {"name": "Kitchen", "parent": "Jordan and Ren's Apartment", "description": "Galley kitchen."},
-        {"name": "Living Room", "parent": "Jordan and Ren's Apartment"},
+        {"name": "Kitchen", "parent": "Ren's Stall", "description": "Galley kitchen."},
+        {"name": "Living Room", "parent": "Ren's Stall"},
     ])
     assert len(saved) == 2
     loaded = load_locations(world_id)
-    assert loaded[0]["parent"] == "Jordan and Ren's Apartment"
+    assert loaded[0]["parent"] == "Ren's Stall"
     assert (world_dir / "locations.json").is_file()
 
     parent_map = get_location_parent_map(world_id=world_id)
-    assert parent_map.get("kitchen") == "Jordan and Ren's Apartment"
+    assert parent_map.get("kitchen") == "Ren's Stall"
 
 
 def test_sanitize_characters_attaches_current_location(tmp_path, monkeypatch):
@@ -155,7 +155,7 @@ def test_sanitize_present_cast_does_not_show_other_site(tmp_path, monkeypatch):
             {
                 "entity_id": eid,
                 "key": "location.current",
-                "value": "Second Cup",
+                "value": "Ember Market",
                 "value_type": "text",
                 "source": "analyst",
                 "session_id": sid,

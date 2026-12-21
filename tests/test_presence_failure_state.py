@@ -7,7 +7,7 @@ class _SM:
     def __init__(self):
         self.world_name = "occ_world"
         self.characters = {
-            "clerk": {"name": "Cafe Clerk", "location": "Second Cup"},
+            "clerk": {"name": "Cafe Clerk", "location": "Ember Market"},
         }
 
     def get_character(self, key):
@@ -27,7 +27,7 @@ def _ctx():
                 "name": "Cafe Clerk",
                 "character_id": "clerk",
                 "_presence_origin": "occupancy",
-                "location": {"current": "Second Cup"},
+                "location": {"current": "Ember Market"},
             },
         ],
         "state_manager": _SM(),
@@ -58,10 +58,10 @@ def test_failed_location_record_keeps_the_occupancy_local(monkeypatch):
 
     _patch_memory(monkeypatch, fail=True)
     ctx = _ctx()
-    names = drop_old_site_occupants(ctx, "Second Cup")
+    names = drop_old_site_occupants(ctx, "Ember Market")
     assert names == []
     assert "Cafe Clerk" in [c["name"] for c in ctx["characters"]]
-    assert ctx["characters"][1]["location"]["current"] == "Second Cup"
+    assert ctx["characters"][1]["location"]["current"] == "Ember Market"
 
 
 def test_recorded_location_still_drops_the_occupancy_local(monkeypatch):
@@ -69,20 +69,20 @@ def test_recorded_location_still_drops_the_occupancy_local(monkeypatch):
 
     writes = _patch_memory(monkeypatch, fail=False)
     ctx = _ctx()
-    names = drop_old_site_occupants(ctx, "Second Cup")
+    names = drop_old_site_occupants(ctx, "Ember Market")
     assert names == ["Cafe Clerk"]
     assert "Cafe Clerk" not in [c["name"] for c in ctx["characters"]]
     assert writes and writes[0][1] == "location.current"
-    assert writes[0][2] == "Second Cup"
+    assert writes[0][2] == "Ember Market"
 
 
 def test_failed_companion_stamp_keeps_the_previous_location(monkeypatch):
     from engine.presence.occupancy import _stamp_companion_location
 
     _patch_memory(monkeypatch, fail=True)
-    row = {"name": "Cafe Clerk", "location": {"current": "Second Cup"}}
+    row = {"name": "Cafe Clerk", "location": {"current": "Ember Market"}}
     _stamp_companion_location(_ctx(), row, "Hall", promote_session=True)
-    assert row["location"]["current"] == "Second Cup"
+    assert row["location"]["current"] == "Ember Market"
     assert "_presence_origin" not in row
 
 

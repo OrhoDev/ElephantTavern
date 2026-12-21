@@ -118,7 +118,7 @@ def test_truncated_json_salvages_narration_and_complete_rows():
 
 
 def test_truncated_mid_marker_leaves_no_partial_marker():
-    raw = '{"narration": "Ren looks up from the amp, unimpressed and tired. [[D1:Ki'
+    raw = '{"narration": "Ren looks up from the stall, unimpressed and tired. [[D1:Ki'
     text = extract_narration_text_fallback(raw, active_roster=ROSTER)
     _assert_player_safe(text)
     assert text.startswith("Ren looks up")
@@ -157,11 +157,11 @@ def test_legacy_text_is_readable_by_defeated_dialogue_filter():
 
 def test_duplicate_marker_does_not_replay_line():
     segs = splice_narration_and_dialogue(
-        "Ren sighs. [[D1:Ren Carver]] Nobody moves. [[D1:Ren Carver]] The amp hums.",
+        "Ren sighs. [[D1:Ren Carver]] Nobody moves. [[D1:Ren Carver]] The lantern hums.",
         [{"id": "D1", "speaker": "Ren Carver", "text": "Great."}],
     )
     assert [s["type"] for s in segs] == ["narration", "dialogue", "narration"]
-    assert segs[2]["text"] == "Nobody moves. The amp hums."
+    assert segs[2]["text"] == "Nobody moves. The lantern hums."
 
 
 def test_missing_marker_row_keeps_sentence_flow():
@@ -380,14 +380,14 @@ def test_system_contract_matches_tagged_mode():
 GARAGE_ROSTER = ROSTER + [{"name": "Mira Ashford"}]
 
 MIXED_LEGACY_NARRATION = (
-    "Ren stares at the open suitcase, her face a mask of practiced annoyance as she heaves a sigh "
-    "and clambers over a stray amp cord. She doesn't offer a thank-you, but the way she shoves her "
-    "drumsticks into her back pocket before sliding into the passenger seat tells Jordan everything "
+    "Ren stares at the open crate, her face a mask of practiced annoyance as she heaves a sigh "
+    "and clambers over a stray stall pole. She doesn't offer a thank-you, but the way she shoves her "
+    "tally sticks into her back pocket before sliding into the passenger seat tells Jordan everything "
     "he needs to know about her stance on his logistical meddling.\n\n"
     'Ren Carver: "Don\'t get used to me being easy to manage."\n\n'
-    "Mira, you heard the man. Get in before he decides to leave us here to rot in the garage.\n\n"
+    "Mira, you heard the man. Get in before he decides to leave us here to rot at the stall.\n\n"
     'Mira Ashford: "Nobody\'s rotting, Ren. We\'re just... taking a minute."\n\n'
-    "Yeah, yeah, I'm going. Just let me grab my bass."
+    "Yeah, yeah, I'm going. Just let me grab my crate."
 )
 
 
@@ -406,7 +406,7 @@ def test_normalize_hoists_mixed_legacy_dialogue_in_narration_field():
     assert "Mira, you heard" in dialogue[0]["text"]
     assert dialogue[1]["speaker"] == "Mira Ashford"
     assert "Nobody's rotting" in dialogue[1]["text"]
-    assert "grab my bass" in dialogue[1]["text"]
+    assert "grab my crate" in dialogue[1]["text"]
 
 
 def test_schema_dialogue_text_rejects_wrapping_quotes():

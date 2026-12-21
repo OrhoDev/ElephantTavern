@@ -11,7 +11,7 @@ def _ctx():
         state_manager=sm,
         characters=[{
             "name": "Ren Carver",
-            "character_id": "kim",
+            "character_id": "ren",
             "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
         }],
         user_character="you",
@@ -36,13 +36,13 @@ def test_ninth_pin_drops_the_oldest():
 
 def test_prompt_contains_pinned_snapshot_and_legacy_strings():
     ctx = _ctx()
-    toggle_pin(ctx, turn=3, role="narrator", text="Keep the van keys in the amp.", pinned=True)
+    toggle_pin(ctx, turn=3, role="narrator", text="Keep the stall keys in the crate.", pinned=True)
     ctx["important"] = ["legacy string pin"] + ctx["important"]
     lines = pin_lines_for_prompt(ctx["important"])
     assert "legacy string pin" in lines
-    assert "Keep the van keys in the amp." in lines
+    assert "Keep the stall keys in the crate." in lines
     prompt = build_prompt(ctx, "Where are the keys?")
     assert "<pinned_memory>" in prompt
     assert prompt.find("<pinned_memory>") < prompt.find("<history>")
-    assert "Keep the van keys in the amp." in prompt
+    assert "Keep the stall keys in the crate." in prompt
     assert "legacy string pin" in prompt

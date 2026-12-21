@@ -12,7 +12,7 @@ def test_unknown_scene_label_skipped_when_index_nonempty():
     ctx = create_context(
         sm,
         characters=[],
-        user_character="jack",
+        user_character="jordan",
         scene="Testing grounds",
         mode="api",
     )

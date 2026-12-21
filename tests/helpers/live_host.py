@@ -88,7 +88,7 @@ def talk_ctx():
         characters=[
             {
                 "name": "Jordan Reed",
-                "character_id": "jack",
+                "character_id": "jordan",
                 "is_player": True,
                 "type": "persona",
                 "state": {"stats": {"hp": 100, "max_hp": 100}},
@@ -100,7 +100,7 @@ def talk_ctx():
                 "state": {"stats": {"hp": 50, "max_hp": 50}},
             },
         ],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
         rp_style="slice",

@@ -25,17 +25,17 @@ from tests.gauntlets.conftest import (
     char_by,
     count_turn_events,
     offline_embeddings,
-    player_jack,
+    player_jordan,
     rook,
     run_turn,
-    scott_mini_context,
+    mira_mini_context,
     stub_semantic_ranks,
     wrap_narration,
 )
 
 pytestmark = pytest.mark.gauntlet
 
-SECRET_BODY = "GAUNTLET_KIM_BASS_STASH_ZX9"
+SECRET_BODY = "GAUNTLET_REN_BASS_STASH_ZX9"
 
 
 class _CapturingThread:
@@ -48,7 +48,7 @@ class _CapturingThread:
 
 
 def test_authored_secret_body_never_enters_retrieval_prompt_or_client(fresh_db):
-    ctx = scott_mini_context()
+    ctx = mira_mini_context()
     sm = ctx["state_manager"]
     sm.secrets = [
         {
@@ -57,20 +57,20 @@ def test_authored_secret_body_never_enters_retrieval_prompt_or_client(fresh_db):
             "audiences": ["Ren Carver"],
         }
     ]
-    kim = char_by(ctx, "ren_carver")
-    kim["secrets"] = list(sm.secrets)
+    ren = char_by(ctx, "ren_carver")
+    ren["secrets"] = list(sm.secrets)
     sid = ensure_memory_event_id(ctx)
     log_event(
         sid,
         2,
         "turn",
-        "Ren Carver bought Ethiopian blend and sat in the apartment kitchen.",
+        "Ren Carver bought river-mint tea and sat in the stall back room.",
         witnesses=["Ren Carver", "Jordan Reed"],
     )
 
     with offline_embeddings(), stub_semantic_ranks([]):
         hits = retrieve_memory_context(
-            "Ren kitchen Ethiopian blend",
+            "Ren kitchen river-mint tea",
             session_id=sid,
             include_graph=False,
             total_limit=8,
@@ -88,7 +88,7 @@ def test_authored_secret_body_never_enters_retrieval_prompt_or_client(fresh_db):
     client = sanitize_characters_for_client(
         ctx.get("characters") or [],
         "standalone",
-        user_character="jack",
+        user_character="jordan",
         play_context=ctx,
     )
     dumped = json.dumps(client)
@@ -189,7 +189,7 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
     GAME_SESSION["_completed_requests"] = None
 
     ctx = ashfall_mini_context(
-        characters=[player_jack(), rook()],
+        characters=[player_jordan(), rook()],
         memory=True,
         techniques=True,
         encounters=False,
@@ -197,8 +197,8 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
     )
     ensure_memory_event_id(ctx)
     sid = int(ctx["memory_event_id"])
-    jack = char_by(ctx, "jack")
-    start_energy = int(jack["state"]["stats"]["energy"])
+    jordan = char_by(ctx, "jordan")
+    start_energy = int(jordan["state"]["stats"]["energy"])
     request_id = "gauntlet-beat-ember-1"
 
     def _once(user_input: str, narration: str):
@@ -220,18 +220,18 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
     first, replayed_first = _once("/use Ember Lance", "Jordan fires Ember Lance.")
     assert replayed_first is False
     assert "error" not in first
-    jack = char_by(ctx, "jack")
-    energy_after = int(jack["state"]["stats"]["energy"])
+    jordan = char_by(ctx, "jordan")
+    energy_after = int(jordan["state"]["stats"]["energy"])
     assert energy_after == start_energy - 15
     events_after_first = count_turn_events(sid)
 
     second, replayed_second = _once("/use Ember Lance", "Jordan fires Ember Lance again.")
     assert replayed_second is True
     assert second is first
-    jack = char_by(ctx, "jack")
-    assert int(jack["state"]["stats"]["energy"]) == energy_after
+    jordan = char_by(ctx, "jordan")
+    assert int(jordan["state"]["stats"]["energy"]) == energy_after
     assert count_turn_events(sid) == events_after_first
-    cds = jack["state"].get("cooldowns") or {}
+    cds = jordan["state"].get("cooldowns") or {}
     assert int(cds.get("ember-lance") or 0) == 1
 
     GAME_SESSION.clear()

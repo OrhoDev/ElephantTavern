@@ -388,13 +388,13 @@ def test_resolve_commits_soft_cue_when_narrator_missed_tag():
 
 
 def test_request_path_soft_close_commits_named_presence_venue():
-    """Deferred-analyst turns still close Sonic-style soft cues on the request path."""
+    """Deferred-analyst turns still close venue-style soft cues on the request path."""
     from engine.location import close_pending_soft_travel_on_request_path
 
     class _SM:
         locations = [
-            {"id": "lees", "name": "Lee's Palace", "parent": None},
-            {"id": "sonic", "name": "Sonic & Knuckles", "parent": None},
+            {"id": "cinder-chapel", "name": "Cinder Chapel", "parent": None},
+            {"id": "caldera-rim", "name": "Caldera Rim", "parent": None},
         ]
         characters = {}
 
@@ -402,20 +402,20 @@ def test_request_path_soft_close_commits_named_presence_venue():
             return None
 
     ctx = {
-        "scene": "Lee's Palace",
+        "scene": "Cinder Chapel",
         "turn_count": 14,
-        "_soft_travel_label": "Sonic & Knuckles",
-        "_pending_site_cue": "Sonic & Knuckles",
+        "_soft_travel_label": "Caldera Rim",
+        "_pending_site_cue": "Caldera Rim",
         "session_locations": {
-            "Lee's Palace": {"name": "Lee's Palace"},
-            "Sonic & Knuckles": {"name": "Sonic & Knuckles"},
+            "Cinder Chapel": {"name": "Cinder Chapel"},
+            "Caldera Rim": {"name": "Caldera Rim"},
         },
         "user_character": "Jordan Reed",
         "characters": [
             {
                 "name": "Jordan Reed",
                 "is_player": True,
-                "location": {"current": "Lee's Palace"},
+                "location": {"current": "Cinder Chapel"},
                 "state": {},
             }
         ],
@@ -426,14 +426,14 @@ def test_request_path_soft_close_commits_named_presence_venue():
     tail = close_pending_soft_travel_on_request_path(
         ctx,
         user_input=(
-            "*We're under the Sonic & Knuckles awning now — sticky floor smell.* "
-            '"Sonic and Knuckles. Not Lee\'s. We are here. Commit it."'
+            "*We're under the Caldera Rim awning now — sticky floor smell.* "
+            '"Caldera Rim. Not the Chapel. We are here. Commit it."'
         ),
-        narration="The Sonic & Knuckles awning hangs over the door.",
+        narration="The Caldera Rim awning hangs over the door.",
         diagnostics=diag,
     )
     assert tail["path"] == "noop"
-    assert ctx["scene"] == "Lee's Palace"
+    assert ctx["scene"] == "Cinder Chapel"
     assert diag.get("scene_move") is None
     assert "_soft_travel_label" not in ctx
 
@@ -442,22 +442,22 @@ def test_request_path_soft_close_noop_when_narrator_already_committed():
     from engine.location import close_pending_soft_travel_on_request_path
 
     ctx = {
-        "scene": "Sonic & Knuckles",
+        "scene": "Caldera Rim",
         "turn_count": 14,
         "_explicit_location_move_turn": 14,
-        "_soft_travel_label": "Sonic & Knuckles",
+        "_soft_travel_label": "Caldera Rim",
         "user_character": "Jordan Reed",
         "characters": [],
         "systems": {"encounters": False},
     }
     tail = close_pending_soft_travel_on_request_path(
         ctx,
-        user_input="*We're under the Sonic & Knuckles awning now.*",
+        user_input="*We're under the Caldera Rim awning now.*",
         narration="Already tagged.",
         diagnostics={},
     )
     assert tail["path"] == "noop"
-    assert ctx["scene"] == "Sonic & Knuckles"
+    assert ctx["scene"] == "Caldera Rim"
 
 
 def test_analyst_skipped_no_soft_falls_through_to_ensure_then_occupancy_gate():

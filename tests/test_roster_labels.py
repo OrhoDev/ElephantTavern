@@ -17,7 +17,7 @@ def test_ice_token_resolves_to_ice_not_alice():
 
 
 def test_kesh_token_matches_guild_officer_and_exact_name_wins():
-    long_name = {"name": "Guild Officer Kesh", "character_id": "maki"}
+    long_name = {"name": "Guild Officer Kesh", "character_id": "guild_officer_kesh"}
     exact = {"name": "Kesh", "character_id": "kesh_short"}
     # Longer name is first. A first-hit substring match would return it.
     ctx = {"characters": [long_name, exact]}

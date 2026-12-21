@@ -6,7 +6,7 @@ def test_sanitize_strips_placeholder_portrait():
     chars = [
         {
             "name": "Guild Officer Kesh",
-            "character_id": "maki",
+            "character_id": "guild_officer_kesh",
             "portrait": "https://via.placeholder.com/64x64/228B22/FFFFFF?text=MA",
         }
     ]
@@ -27,7 +27,7 @@ def test_sanitize_turn_log_strips_placeholder_portraits():
             "characters": [
                 {
                     "name": "Guild Officer Kesh",
-                    "character_id": "maki",
+                    "character_id": "guild_officer_kesh",
                     "portrait": "https://via.placeholder.com/64x64/228B22/FFFFFF?text=MA",
                 }
             ],
@@ -45,7 +45,7 @@ def test_persist_sanitize_strips_prompt_dumps_and_runtime():
             "diagnostics": {
                 "command_mode": False,
                 "narration_prompt": "<turn_frame>huge</turn_frame>",
-                "decision_prompt": "Only this person knows:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+                "decision_prompt": "Only this person knows:\nGAUNTLET_REN_BASS_STASH_ZX9",
                 "prompt_blocks": {"history": "x" * 200},
                 "system_prompt": "You are a roleplay engine.",
                 "waterfall": {"cap_chars": 24000},
@@ -54,11 +54,11 @@ def test_persist_sanitize_strips_prompt_dumps_and_runtime():
                 {
                     "panels": [{"type": "narration", "text": "The door yields."}],
                     "narration_prompt": "assembled prompt",
-                    "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+                    "decision_prompt": "Private knowledge:\nGAUNTLET_REN_BASS_STASH_ZX9",
                     "diagnostics": {
                         "prompt_blocks": {"state": "[2] DYNAMIC"},
                         "system_prompt": "compiled",
-                        "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+                        "decision_prompt": "Private knowledge:\nGAUNTLET_REN_BASS_STASH_ZX9",
                         "analyst_pipeline": {"extractions": []},
                     },
                 }
@@ -92,7 +92,7 @@ def test_public_turn_payload_drops_assembled_prompts_keeps_prompt_blocks():
         "panels": [{"type": "narration", "text": "The door yields."}],
         "diagnostics": {
             "narration_prompt": "<known_secrets>hidden</known_secrets>",
-            "decision_prompt": "Only this person knows:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+            "decision_prompt": "Only this person knows:\nGAUNTLET_REN_BASS_STASH_ZX9",
             "system_prompt": "compiled",
             "prompt_blocks": {"history": "Ren bought coffee."},
             "waterfall": {"cap_chars": 24000},
@@ -100,9 +100,9 @@ def test_public_turn_payload_drops_assembled_prompts_keeps_prompt_blocks():
         "drafts": [
             {
                 "panels": [{"type": "narration", "text": "The door yields."}],
-                "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+                "decision_prompt": "Private knowledge:\nGAUNTLET_REN_BASS_STASH_ZX9",
                 "diagnostics": {
-                    "decision_prompt": "Private knowledge:\nGAUNTLET_KIM_BASS_STASH_ZX9",
+                    "decision_prompt": "Private knowledge:\nGAUNTLET_REN_BASS_STASH_ZX9",
                     "prompt_blocks": {"active_entities": "## Ren Carver"},
                     "analyst_pipeline": {"extractions": []},
                 },

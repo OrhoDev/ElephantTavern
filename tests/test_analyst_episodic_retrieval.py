@@ -33,7 +33,7 @@ def test_analyst_episodic_excludes_recent_history_turns(fresh_db):
     save_id = "analyst-episodic-rrf"
     sid = normalize_memory_event_id(save_id)
     old_quote = (
-        "Player: I bought the Ethiopian blend at Crossing Gate.\n"
+        "Player: I bought the river-mint tea at Crossing Gate.\n"
         "Narrator: Ren took the cup without thanking him."
     )
     recent_quote = (
@@ -56,12 +56,12 @@ def test_analyst_episodic_excludes_recent_history_turns(fresh_db):
     }
     block = build_analyst_episodic_slice(
         ctx,
-        user_input="Crossing Gate Ethiopian blend",
+        user_input="Crossing Gate river-mint tea",
         narration="Ren remembers the betrayal oath.",
         history_max_turns=3,
     )
     assert "<analyst_episodic>" in block
-    assert "Ethiopian" in block or "Crossing Gate" in block
+    assert "river-mint" in block or "Crossing Gate" in block
     assert "eviction notice" not in block
 
 
@@ -71,7 +71,7 @@ def test_assemble_includes_analyst_episodic_when_hits_exist(fresh_db):
     replace_turn_episodic_event(
         sid,
         1,
-        "Player: Crossing Gate run.\nNarrator: Ethiopian blend secured.",
+        "Player: Crossing Gate run.\nNarrator: river-mint tea secured.",
         witnesses=["Ren Carver"],
     )
     ctx = {
@@ -88,7 +88,7 @@ def test_assemble_includes_analyst_episodic_when_hits_exist(fresh_db):
     }
     msg = assemble_analyst_turn_message(
         "Alex",
-        "Ethiopian blend Crossing Gate",
+        "river-mint tea Crossing Gate",
         "Ren nods at the bag.",
         context=ctx,
     )
@@ -104,7 +104,7 @@ def test_assemble_skips_episodic_on_non_material_turn(fresh_db):
     replace_turn_episodic_event(
         sid,
         1,
-        "Player: Crossing Gate run.\nNarrator: Ethiopian blend secured.",
+        "Player: Crossing Gate run.\nNarrator: river-mint tea secured.",
         witnesses=["Ren Carver"],
     )
     ctx = {
@@ -120,7 +120,7 @@ def test_assemble_skips_episodic_on_non_material_turn(fresh_db):
     }
     msg = assemble_analyst_turn_message(
         "Alex",
-        "Ethiopian blend Crossing Gate",
+        "river-mint tea Crossing Gate",
         "Ren nods at the bag.",
         context=ctx,
     )

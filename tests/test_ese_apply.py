@@ -19,7 +19,7 @@ from engine.vitals_apply import should_skip_ghost_command
 def _char(name="Guild Officer Kesh", hp=100):
     return {
         "name": name,
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {
             "stats": {"hp": hp, "max_hp": 100, "ce": 50, "max_energy": 100},
             "conditions": [],
@@ -31,13 +31,13 @@ def _char(name="Guild Officer Kesh", hp=100):
 @pytest.fixture()
 def ese():
     sm = StateManager(world_name="standalone")
-    maki = _char()
-    kim = _char("Ren Carver", hp=100)
-    kim["character_id"] = "kim"
+    guild_officer_kesh = _char()
+    ren = _char("Ren Carver", hp=100)
+    ren["character_id"] = "ren"
     context = create_context(
         state_manager=sm,
-        characters=[maki, kim],
-        user_character="maki",
+        characters=[guild_officer_kesh, ren],
+        user_character="guild_officer_kesh",
         scene="Training hall",
         mode="api",
     )
@@ -48,7 +48,7 @@ def ese():
     txn_cm.__enter__.return_value = MagicMock()
     txn_cm.__exit__.return_value = False
     with patch("engine.ese_apply.memory_transaction", return_value=txn_cm):
-        yield SimpleNamespace(sm=sm, maki=maki, kim=kim, context=context)
+        yield SimpleNamespace(sm=sm, guild_officer_kesh=guild_officer_kesh, ren=ren, context=context)
 
 
 def test_vitals_delta_applied_in_memory(ese):
@@ -73,7 +73,7 @@ def test_vitals_delta_applied_in_memory(ese):
             persist_changes=True,
             social_mode=False,
         )
-    assert ese.maki["state"]["stats"]["hp"] == 85
+    assert ese.guild_officer_kesh["state"]["stats"]["hp"] == 85
     assert "hp" in out["vitals_applied"].get("guild officer kesh", [])
     mock_log.assert_called()
     ledger_call = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "ese_ledger"]
@@ -155,16 +155,16 @@ def test_player_location_move_drags_the_scene(ese):
     ) as mock_move:
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
     assert ese.context["scene"] == "Rooftop"
-    kim = next(c for c in ese.context["characters"] if c.get("name") == "Ren Carver")
-    assert (kim.get("location") or {}).get("current") == "Rooftop"
+    ren = next(c for c in ese.context["characters"] if c.get("name") == "Ren Carver")
+    assert (ren.get("location") or {}).get("current") == "Rooftop"
     mock_move.assert_called_once()
     assert mock_move.call_args.kwargs.get("source") == "analyst"
 
 
 def test_npc_location_move_leaves_the_scene_alone(ese):
-    gojo = _char(name="Mira Ashford")
-    gojo["character_id"] = "gojo"
-    ese.context["characters"].append(gojo)
+    mira_ashford = _char(name="Mira Ashford")
+    mira_ashford["character_id"] = "mira_ashford"
+    ese.context["characters"].append(mira_ashford)
     changes = [
         {
             "type": "attribute",
@@ -179,7 +179,7 @@ def test_npc_location_move_leaves_the_scene_alone(ese):
     with patch("engine.ese_apply.bulk_set_attributes"), patch("engine.ese_apply.log_event"):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
     assert ese.context["scene"] == "Training hall"
-    assert (gojo.get("location") or {}).get("current") == "Rooftop"
+    assert (mira_ashford.get("location") or {}).get("current") == "Rooftop"
 
 
 def test_time_skip_noops_when_python_already_applied(ese):
@@ -272,7 +272,7 @@ def test_catalog_item_pickup_lands_in_live_inventory(ese):
     ]
     with patch("engine.ese_apply.bulk_set_attributes"), patch("engine.ese_apply.log_event"):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
-    inv = ese.maki["state"]["inventory"]
+    inv = ese.guild_officer_kesh["state"]["inventory"]
     assert [it["id"] for it in inv] == ["bone-charm"]
     assert changes[0]["committed"]
 
@@ -281,7 +281,7 @@ def test_catalog_item_drop_removes_stack(ese):
     ese.sm.items_catalog = {
         "bone-charm": {"id": "bone-charm", "name": "Bone charm", "stackable": True},
     }
-    ese.maki["state"]["inventory"] = [{"id": "bone-charm", "name": "Bone charm", "qty": 1}]
+    ese.guild_officer_kesh["state"]["inventory"] = [{"id": "bone-charm", "name": "Bone charm", "qty": 1}]
     changes = [
         {
             "type": "attribute",
@@ -295,7 +295,7 @@ def test_catalog_item_drop_removes_stack(ese):
     ]
     with patch("engine.ese_apply.bulk_set_attributes"), patch("engine.ese_apply.log_event"):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
-    assert ese.maki["state"]["inventory"] == []
+    assert ese.guild_officer_kesh["state"]["inventory"] == []
 
 
 def test_unauthored_item_is_dropped_entirely(ese):
@@ -317,7 +317,7 @@ def test_unauthored_item_is_dropped_entirely(ese):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
     assert not changes[0]["committed"]
     assert changes[0]["flag"] == "item_not_material"
-    assert (ese.maki["state"].get("inventory") or []) == []
+    assert (ese.guild_officer_kesh["state"].get("inventory") or []) == []
     mock_bulk.assert_not_called()
 
 
@@ -379,7 +379,7 @@ def test_emergent_mints_session_item_on_transfer(ese):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
     assert changes[0]["committed"]
     assert ese.context.get("session_items")
-    inv = ese.kim["state"].get("inventory") or []
+    inv = ese.ren["state"].get("inventory") or []
     assert len(inv) == 1
     assert str(inv[0].get("id", "")).startswith("session-")
 
@@ -412,10 +412,10 @@ def test_session_item_removed_on_inventory_false(ese):
     ]
     with patch("engine.ese_apply.bulk_set_attributes"), patch("engine.ese_apply.log_event"):
         apply_ese_ops(gain, ese.context, session_id=42, turn_number=3)
-        assert len(ese.kim["state"].get("inventory") or []) == 1
+        assert len(ese.ren["state"].get("inventory") or []) == 1
         apply_ese_ops(loss, ese.context, session_id=42, turn_number=4)
     assert loss[0]["committed"]
-    assert (ese.kim["state"].get("inventory") or []) == []
+    assert (ese.ren["state"].get("inventory") or []) == []
 
 
 def test_emergent_off_drops_unknown_item_loss(ese):
@@ -440,13 +440,13 @@ def test_emergent_off_drops_unknown_item_loss(ese):
 def test_technique_unlock_appends_catalog_move(ese):
     ese.context.setdefault("systems", {})["techniques"] = True
     ese.sm.techniques_catalog = {
-        "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        "ember-lance": {"id": "ember-lance", "name": "Ember Lance"},
     }
     changes = [
         {
             "type": "attribute",
             "entity": "Guild Officer Kesh",
-            "attribute": "technique.love-overdrive.unlock",
+            "attribute": "technique.ember-lance.unlock",
             "new_value": True,
             "committed": True,
             "confidence": 0.9,
@@ -455,8 +455,8 @@ def test_technique_unlock_appends_catalog_move(ese):
     ]
     with patch("engine.ese_apply.bulk_set_attributes"), patch("engine.ese_apply.log_event"):
         apply_ese_ops(changes, ese.context, session_id=42, turn_number=3)
-    unlocked = ese.maki["state"].get("unlocked_techniques") or []
-    assert "love-overdrive" in unlocked
+    unlocked = ese.guild_officer_kesh["state"].get("unlocked_techniques") or []
+    assert "ember-lance" in unlocked
 
 
 def test_unknown_technique_unlock_dropped(ese):
@@ -482,13 +482,13 @@ def test_unknown_technique_unlock_dropped(ese):
 def test_technique_revoke_removes_unlocked_only(ese):
     ese.context.setdefault("systems", {})["techniques"] = True
     ese.sm.techniques_catalog = {
-        "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        "ember-lance": {"id": "ember-lance", "name": "Ember Lance"},
     }
     grant = [
         {
             "type": "attribute",
             "entity": "Guild Officer Kesh",
-            "attribute": "technique.love-overdrive.unlock",
+            "attribute": "technique.ember-lance.unlock",
             "new_value": True,
             "committed": True,
             "confidence": 0.9,
@@ -499,7 +499,7 @@ def test_technique_revoke_removes_unlocked_only(ese):
         {
             "type": "attribute",
             "entity": "Guild Officer Kesh",
-            "attribute": "technique.love-overdrive.unlock",
+            "attribute": "technique.ember-lance.unlock",
             "new_value": False,
             "committed": True,
             "confidence": 0.9,
@@ -510,20 +510,20 @@ def test_technique_revoke_removes_unlocked_only(ese):
         apply_ese_ops(grant, ese.context, session_id=42, turn_number=3)
         apply_ese_ops(revoke, ese.context, session_id=42, turn_number=4)
     assert revoke[0]["committed"]
-    assert (ese.maki["state"].get("unlocked_techniques") or []) == []
+    assert (ese.guild_officer_kesh["state"].get("unlocked_techniques") or []) == []
 
 
 def test_technique_revoke_base_loadout_no_op(ese):
     ese.context.setdefault("systems", {})["techniques"] = True
     ese.sm.techniques_catalog = {
-        "love-overdrive": {"id": "love-overdrive", "name": "Love Overdrive"},
+        "ember-lance": {"id": "ember-lance", "name": "Ember Lance"},
     }
-    ese.maki["base_techniques"] = ["love-overdrive"]
+    ese.guild_officer_kesh["base_techniques"] = ["ember-lance"]
     changes = [
         {
             "type": "attribute",
             "entity": "Guild Officer Kesh",
-            "attribute": "technique.love-overdrive.unlock",
+            "attribute": "technique.ember-lance.unlock",
             "new_value": False,
             "committed": True,
             "confidence": 0.9,
@@ -594,7 +594,7 @@ def test_persist_failure_does_not_publish_live_roster(ese):
                 turn_number=3,
                 persist_changes=True,
             )
-    assert ese.maki["state"]["stats"]["hp"] == 100
+    assert ese.guild_officer_kesh["state"]["stats"]["hp"] == 100
 
 
 def test_derive_combat_active_social_banter_off(ese):
@@ -627,7 +627,7 @@ def test_secret_discover_publishes_onto_live_context(ese):
     changes = [
         {
             "type": "secret_discover",
-            "entity": "Joh",
+            "entity": "Jordan Reed",
             "secret_id": "kitchen",
             "committed": True,
             "confidence": 0.9,
@@ -642,7 +642,7 @@ def test_secret_discover_publishes_onto_live_context(ese):
             persist_changes=True,
         )
     assert [op.get("type") for op in out["applied_ops"]] == ["secret_discover"]
-    assert "Joh" in ((ese.context.get("_secret_discoveries") or {}).get("kitchen", []))
+    assert "Jordan Reed" in ((ese.context.get("_secret_discoveries") or {}).get("kitchen", []))
     mock_bulk.assert_not_called()
 
 
@@ -650,7 +650,7 @@ def test_secret_discover_persist_failure_does_not_publish(ese):
     changes = [
         {
             "type": "secret_discover",
-            "entity": "Joh",
+            "entity": "Jordan Reed",
             "secret_id": "kitchen",
             "committed": True,
             "confidence": 0.9,
@@ -692,8 +692,8 @@ def test_lore_invalidate_publishes_mute_onto_live_context(ese):
 
 
 def test_skip_ghost_helper_when_hp_committed():
-    vitals = {"maki zenin": {"hp"}}
-    assert should_skip_ghost_command("/damage 20 maki", vitals)
+    vitals = {"kesh": {"hp"}}
+    assert should_skip_ghost_command("/damage 20 guild_officer_kesh", vitals)
 
 
 def test_deferred_path_applies_python_vitals_before_queue():
@@ -708,7 +708,7 @@ def test_deferred_path_applies_python_vitals_before_queue():
     sm = StateManager(world_name="standalone")
     player = {
         "name": "Jordan Reed",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {
@@ -717,11 +717,11 @@ def test_deferred_path_applies_python_vitals_before_queue():
             "conditions": [],
         },
     }
-    maki = _char()
+    guild_officer_kesh = _char()
     ctx = create_context(
         state_manager=sm,
-        characters=[player, maki],
-        user_character="jack",
+        characters=[player, guild_officer_kesh],
+        user_character="jordan",
         scene="Training grounds",
         mode="api",
     )
@@ -736,7 +736,7 @@ def test_deferred_path_applies_python_vitals_before_queue():
 
     from engine.pipeline import TurnPipeline
 
-    initial_hp = maki["state"]["stats"]["hp"]
+    initial_hp = guild_officer_kesh["state"]["stats"]["hp"]
 
     async def _run():
         pipeline = TurnPipeline("I punch Kesh.", ctx, defer_analyst=True)
@@ -749,7 +749,7 @@ def test_deferred_path_applies_python_vitals_before_queue():
     payload = diag.get("_deferred_analyst_payload") or {}
     assert "message" in payload
     assert "pending_ghost_commands" not in payload
-    assert maki["state"]["stats"]["hp"] == initial_hp
+    assert guild_officer_kesh["state"]["stats"]["hp"] == initial_hp
     assert not (diag.get("python_vitals") or {}).get("applied")
     assert "ghost_fallback_applied" not in diag
 
@@ -770,7 +770,7 @@ def test_combat_flag_entity_is_the_session_concept_not_the_scene():
     with patch("engine.ese.work.get_entity_id_by_name", side_effect=_get), patch(
         "engine.ese.work.create_entity", side_effect=_create
     ), patch("engine.ese.work.world_id_from_context", return_value="mira_ashford"):
-        eid = _resolve_session_entity_id({"scene": "Lee's Palace"}, session_id=98034761)
+        eid = _resolve_session_entity_id({"scene": "Cinder Chapel"}, session_id=98034761)
     assert eid == 44
     assert calls["get"] == "session:98034761"
     assert calls["create"] == ("session:98034761", "concept")
@@ -799,7 +799,7 @@ def test_lore_invalidate_validate_does_not_mute_until_apply():
     )
     ctx = {
         "state_manager": type("SM", (), {"nce": nce, "world_name": "standalone"})(),
-        "characters": [{"name": "Joh"}],
+        "characters": [{"name": "Jordan Reed"}],
         "turn_count": 2,
         "nce_muted_entries": {},
     }
@@ -819,13 +819,13 @@ def test_lore_invalidate_validate_does_not_mute_until_apply():
             dm_firewall=None,
             world_id="standalone",
             agenda_allowlist=set(),
-            char_entities={9: "Joh"},
+            char_entities={9: "Jordan Reed"},
             session_id=7,
             turn_number=2,
-            turn_witnesses=["Joh"],
+            turn_witnesses=["Jordan Reed"],
             validation_status_for=lambda _idx, _ext: "clean",
             message="The gate is gone.",
-            target_entities={9: "Joh"},
+            target_entities={9: "Jordan Reed"},
             db_state={},
             place_names=set(),
             resolve_offcast_arrival_location=lambda *_a, **_k: None,

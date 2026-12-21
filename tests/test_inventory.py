@@ -12,9 +12,9 @@ from engine.inventory import (
 
 
 def test_id_only_inventory_uses_humanized_prompt_label():
-    line = format_inventory_for_prompt([{"id": "splintered-drumsticks", "qty": 1}])
-    assert "splintered-drumsticks" not in line
-    assert "Splintered Drumsticks" in line
+    line = format_inventory_for_prompt([{"id": "cracked-tally-sticks", "qty": 1}])
+    assert "cracked-tally-sticks" not in line
+    assert "Cracked Tally Sticks" in line
 
 
 def test_item_prompt_label_prefers_catalog_name():

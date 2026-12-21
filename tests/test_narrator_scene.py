@@ -179,16 +179,16 @@ def test_cafe_reuses_the_live_meal_site():
     assert ctx["scene"] == "The Diner"
 
 
-def test_cafe_reuses_second_cup_via_cup_hint():
+def test_cafe_reuses_cinder_cup_via_cup_hint():
     ctx = {
-        "scene": "Second Cup",
+        "scene": "Cinder Cup",
         "state_manager": _SM(),
         "characters": [],
-        "session_locations": [{"name": "Second Cup"}],
+        "session_locations": [{"name": "Cinder Cup"}],
     }
     out = apply_narrator_scene_update(ctx, label="a cafe", diagnostics={})
     assert out and out.get("reused") is True
-    assert ctx["scene"] == "Second Cup"
+    assert ctx["scene"] == "Cinder Cup"
 
 
 def test_negated_roster_mention_is_not_an_attach():
@@ -269,7 +269,7 @@ def test_a_reply_with_no_place_tag_is_remembered_as_uncommitted():
     assert ctx.get("_narrator_place_committed_last_beat") is False
 
 
-def test_follow_kim_to_cameron_does_not_move_until_the_tag():
+def test_follow_ren_to_crossing_gate_does_not_move_until_the_tag():
     """A follow line does not move the scene. The narrator tag does."""
     from engine.location import resolve_turn_scene_move
 
@@ -291,7 +291,7 @@ def test_follow_kim_to_cameron_does_not_move_until_the_tag():
     assert ctx["scene"] == "Crossing Gate"
 
 
-def test_narrator_prose_scott_without_present_keeps_the_companion():
+def test_narrator_prose_mira_without_present_keeps_the_companion():
     """A site change with no <present> tags keeps who was already walking along.
 
     Speech does not spawn Mira. She was not in the company.
@@ -330,7 +330,7 @@ def test_narrator_prose_scott_without_present_keeps_the_companion():
     raw = (
         "Ren kicks the door open.\n"
         "<Ren Carver>Rock bottom with a liquor licence.</>\n"
-        "Mira spills out with a bass on his back.\n"
+        "Mira spills out with a crate on his back.\n"
         "<Mira Ashford>Ren! You came!</>\n"
         "<scene_update>Crossing Gate</scene_update>\n"
     )
@@ -352,7 +352,7 @@ def test_ensure_does_not_move_from_a_player_line():
             super().__init__()
             self.locations = [
                 {"id": "driveway", "name": "Driveway", "parent": None},
-                {"id": "cameron", "name": "Crossing Gate", "parent": None},
+                {"id": "crossing-gate", "name": "Crossing Gate", "parent": None},
             ]
             self.characters = {
                 "mira_ashford": {
@@ -383,7 +383,7 @@ def test_ensure_does_not_move_from_a_player_line():
         "characters": [{"name": "Jordan Reed", "is_player": True, "state": {}}],
         "user_character": "Jordan Reed",
         "systems": {"encounters": True},
-        "memory_session_id": "follow-scott",
+        "memory_session_id": "follow-mira",
     }
     extractions = [
         {
@@ -455,58 +455,58 @@ def test_apply_respects_location_lock():
 
 
 def test_minor_exterior_stays_on_the_place_and_a_lane_does_not():
-    """A curb or alley of Lee's Palace is still Lee's Palace. A lane is a waypoint."""
+    """A curb or alley of Cinder Chapel is still Cinder Chapel. A lane is a waypoint."""
     ctx = {
-        "scene": "Lee's Palace",
+        "scene": "Cinder Chapel",
         "state_manager": _SM(),
         "characters": [{"name": "Mira Ashford", "state": {}}],
         "user_character": "Mira Ashford",
         "session_locations": [],
     }
     ctx["state_manager"].locations = [
-        {"id": "lee-palace", "name": "Lee's Palace", "parent": ""},
+        {"id": "cinder-chapel", "name": "Cinder Chapel", "parent": ""},
     ]
     diag = {}
     with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
         alley = apply_narrator_scene_update(ctx, label="Alley", diagnostics=diag)
         curb = apply_narrator_scene_update(
-            ctx, label="curb outside Lee's Palace", diagnostics={}
+            ctx, label="curb outside Cinder Chapel", diagnostics={}
         )
     assert alley and not alley.get("skipped")
-    assert ctx["scene"] == "Lee's Palace"
-    assert curb and ctx["scene"] == "Lee's Palace"
+    assert ctx["scene"] == "Cinder Chapel"
+    assert curb and ctx["scene"] == "Cinder Chapel"
     minted = [str(row.get("name") or "") for row in ctx.get("session_locations") or []]
     assert not any("alley" in name.lower() or "curb" in name.lower() for name in minted)
     lane_ctx = dict(ctx)
-    lane_ctx["scene"] = "Lee's Palace"
+    lane_ctx["scene"] = "Cinder Chapel"
     lane_ctx["session_locations"] = []
     lane = apply_narrator_scene_update(lane_ctx, label="Lane", diagnostics={})
     assert lane and lane.get("skipped") is True
     assert lane.get("reason") == "waypoint_or_fixture"
-    assert lane_ctx["scene"] == "Lee's Palace"
+    assert lane_ctx["scene"] == "Cinder Chapel"
 
 
 def test_sidewalk_stays_put_and_a_shop_can_mint():
     sm = _SM()
     sm.locations = [
-        {"id": "second-cup", "name": "Second Cup", "parent": ""},
-        {"id": "lee-palace", "name": "Lee's Palace", "parent": ""},
+        {"id": "cinder-cup", "name": "Cinder Cup", "parent": ""},
+        {"id": "cinder-chapel", "name": "Cinder Chapel", "parent": ""},
     ]
     ctx = {
-        "scene": "Second Cup",
+        "scene": "Cinder Cup",
         "state_manager": sm,
         "characters": [],
-        "session_locations": [{"name": "Second Cup"}],
+        "session_locations": [{"name": "Cinder Cup"}],
     }
     with patch("engine.presence.boundary.apply_scene_side_effects", return_value={}):
-        sidewalk = apply_narrator_scene_update(ctx, label="Bloor Street sidewalk", diagnostics={})
-        assert ctx["scene"] == "Second Cup"
+        sidewalk = apply_narrator_scene_update(ctx, label="Crossing Road sidewalk", diagnostics={})
+        assert ctx["scene"] == "Cinder Cup"
         assert sidewalk and not sidewalk.get("skipped")
         names = [str(row.get("name") or "") for row in ctx.get("session_locations") or []]
         assert not any("sidewalk" in name.lower() for name in names)
-        shop = apply_narrator_scene_update(ctx, label="Copy shop on Bloor Street", diagnostics={})
+        shop = apply_narrator_scene_update(ctx, label="Copy shop on Crossing Road", diagnostics={})
     assert shop and not shop.get("skipped")
-    assert ctx["scene"] == "Copy shop on Bloor Street"
+    assert ctx["scene"] == "Copy shop on Crossing Road"
 
 
 def test_alley_behind_the_venue_stays_the_current_place():
@@ -534,8 +534,8 @@ def test_uncued_macro_jump_commits_when_acceptable():
         def __init__(self):
             super().__init__()
             self.locations = [
-                {"id": "chaos-theatre", "name": "Ember Market", "parent": ""},
-                {"id": "cameron", "name": "Crossing Gate", "parent": ""},
+                {"id": "ember-market", "name": "Ember Market", "parent": ""},
+                {"id": "crossing-gate", "name": "Crossing Gate", "parent": ""},
             ]
 
     ctx = {
@@ -582,7 +582,7 @@ def test_compound_catalog_label_canonicalizes_when_cued():
         def __init__(self):
             super().__init__()
             self.locations = [
-                {"id": "chaos-theatre", "name": "Ember Market", "parent": ""},
+                {"id": "ember-market", "name": "Ember Market", "parent": ""},
             ]
 
     ctx = {
@@ -804,7 +804,7 @@ def test_same_site_present_of_one_person_drops_the_others():
             return None
 
     ctx = {
-        "scene": "Lee's Palace",
+        "scene": "Cinder Chapel",
         "_turn_user_input": (
             "Earlier — Mira. Remind me what you said about him, "
             "without turning it into a comic book."
@@ -822,13 +822,13 @@ def test_same_site_present_of_one_person_drops_the_others():
         ctx,
         raw_response=(
             "Young answers about Mira.\n"
-            "<scene_update>Lee's Palace</scene_update>\n"
+            "<scene_update>Cinder Chapel</scene_update>\n"
             "<present>Jordan Reed</present>\n"
             "<present>Young Courier</present>\n"
         ),
         diagnostics=diag,
     )
-    assert ctx["scene"] == "Lee's Palace"
+    assert ctx["scene"] == "Cinder Chapel"
     names = [c["name"] for c in ctx["characters"]]
     assert "Ren Carver" not in names
     assert "Young Courier" in names
@@ -855,7 +855,7 @@ def _band_at_lees(user_line: str) -> dict:
             return None
 
     return {
-        "scene": "Lee's Palace",
+        "scene": "Cinder Chapel",
         "user_character": "Mira Ashford",
         "state_manager": _CastSM(),
         "characters": [
@@ -863,19 +863,19 @@ def _band_at_lees(user_line: str) -> dict:
                 "name": "Mira Ashford",
                 "character_id": "mira_ashford",
                 "state": {},
-                "location": {"current": "Lee's Palace"},
+                "location": {"current": "Cinder Chapel"},
             },
             {
                 "name": "Ren Carver",
                 "character_id": "ren_carver",
                 "state": {},
-                "location": {"current": "Lee's Palace"},
+                "location": {"current": "Cinder Chapel"},
             },
             {
                 "name": "Toll Clerk",
                 "character_id": "toll_clerk",
                 "state": {},
-                "location": {"current": "Lee's Palace"},
+                "location": {"current": "Cinder Chapel"},
             },
         ],
         "_turn_user_input": user_line,
@@ -907,11 +907,11 @@ def test_narrator_move_without_present_keeps_the_band(monkeypatch):
         ctx,
         raw_response=(
             "The door shuts. Mira is on the sidewalk.\n"
-            "<scene_update>Dundas Square</scene_update>\n"
+            "<scene_update>Ashfall Crossing</scene_update>\n"
         ),
         diagnostics=diag,
     )
-    assert ctx["scene"] == "Dundas Square"
+    assert ctx["scene"] == "Ashfall Crossing"
     names = [c["name"] for c in ctx["characters"]]
     assert "Mira Ashford" in names
     assert "Ren Carver" in names
@@ -923,10 +923,10 @@ def test_narrator_move_without_present_keeps_the_band(monkeypatch):
     assert "Ren Carver" not in left
     assert "Toll Clerk" not in left
     written = {(eid, key, value) for eid, key, value in calls}
-    assert (1, "location.current", "Dundas Square") in written
-    assert (2, "location.current", "Dundas Square") in written
-    assert (1, "location.current", "Lee's Palace") not in written
-    assert (2, "location.current", "Lee's Palace") not in written
+    assert (1, "location.current", "Ashfall Crossing") in written
+    assert (2, "location.current", "Ashfall Crossing") in written
+    assert (1, "location.current", "Cinder Chapel") not in written
+    assert (2, "location.current", "Cinder Chapel") not in written
 
 
 def test_narrator_move_present_list_keeps_only_who_was_named(monkeypatch):
@@ -937,18 +937,18 @@ def test_narrator_move_present_list_keeps_only_who_was_named(monkeypatch):
         ctx,
         raw_response=(
             "Ren follows Mira out. Toll stays with the kit.\n"
-            "<scene_update>Dundas Square</scene_update>\n"
+            "<scene_update>Ashfall Crossing</scene_update>\n"
             "<present>Ren Carver</present>\n"
         ),
         diagnostics=diag,
     )
-    assert ctx["scene"] == "Dundas Square"
+    assert ctx["scene"] == "Ashfall Crossing"
     names = [c["name"] for c in ctx["characters"]]
     assert "Mira Ashford" in names
     assert "Ren Carver" in names
     assert "Toll Clerk" not in names
-    kim = next(c for c in ctx["characters"] if c["name"] == "Ren Carver")
-    assert (kim.get("location") or {}).get("current") == "Dundas Square"
+    ren = next(c for c in ctx["characters"] if c["name"] == "Ren Carver")
+    assert (ren.get("location") or {}).get("current") == "Ashfall Crossing"
     assert "_narrator_travel_company" not in ctx
     left = ((diag.get("scene_move") or {}).get("finalize") or {}).get(
         "cast_left_behind"
@@ -956,9 +956,9 @@ def test_narrator_move_present_list_keeps_only_who_was_named(monkeypatch):
     assert "Toll Clerk" in left
     assert "Ren Carver" not in left
     written = {(eid, key, value) for eid, key, value in calls}
-    assert (1, "location.current", "Dundas Square") in written
-    assert (2, "location.current", "Lee's Palace") in written
-    assert (2, "location.current", "Dundas Square") not in written
+    assert (1, "location.current", "Ashfall Crossing") in written
+    assert (2, "location.current", "Cinder Chapel") in written
+    assert (2, "location.current", "Ashfall Crossing") not in written
 
 
 def test_narrator_move_present_list_can_bring_the_whole_band(monkeypatch):
@@ -968,25 +968,25 @@ def test_narrator_move_present_list_can_bring_the_whole_band(monkeypatch):
         ctx,
         raw_response=(
             "The three of them step out together.\n"
-            "<scene_update>Dundas Square</scene_update>\n"
+            "<scene_update>Ashfall Crossing</scene_update>\n"
             "<present>Ren Carver</present>\n"
             "<present>Toll Clerk</present>\n"
         ),
         diagnostics={},
     )
-    assert ctx["scene"] == "Dundas Square"
+    assert ctx["scene"] == "Ashfall Crossing"
     by_name = {c["name"]: c for c in ctx["characters"]}
     assert "Mira Ashford" in by_name
-    assert (by_name["Ren Carver"].get("location") or {}).get("current") == "Dundas Square"
+    assert (by_name["Ren Carver"].get("location") or {}).get("current") == "Ashfall Crossing"
     assert (by_name["Toll Clerk"].get("location") or {}).get("current") == (
-        "Dundas Square"
+        "Ashfall Crossing"
     )
     assert "_narrator_travel_company" not in ctx
     written = {(eid, key, value) for eid, key, value in calls}
-    assert (1, "location.current", "Dundas Square") in written
-    assert (2, "location.current", "Dundas Square") in written
-    assert (1, "location.current", "Lee's Palace") not in written
-    assert (2, "location.current", "Lee's Palace") not in written
+    assert (1, "location.current", "Ashfall Crossing") in written
+    assert (2, "location.current", "Ashfall Crossing") in written
+    assert (1, "location.current", "Cinder Chapel") not in written
+    assert (2, "location.current", "Cinder Chapel") not in written
 
 
 def _gate_market_context(user_line: str) -> dict:

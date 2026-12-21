@@ -8,8 +8,8 @@ import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { normalizeCharacterSchemaRows, jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
 const SCHEMA_EXAMPLE_ROWS = [
-    { name: 'curse_grade', type: 'enum', values: ['Grade 4', 'Grade 2', 'Grade 1', 'Special Grade'] },
-    { name: 'clan', type: 'text', values: [] },
+    { name: 'guild_standing', type: 'enum', values: ['none', 'provisional', 'member', 'officer', 'exile'] },
+    { name: 'caravan_role', type: 'text', values: [] },
 ];
 
 export default function SchemaEditor({ rows, onChange, onJsonModeChange }) {

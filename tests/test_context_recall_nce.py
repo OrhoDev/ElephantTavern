@@ -80,7 +80,7 @@ def test_recall_context_injected_from_session_search(monkeypatch):
 def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
     state = _StubState()
     context = _base_context(state)
-    context["scene"] = "Jordan and Ren's apartment"
+    context["scene"] = "Ren's stall"
     context["characters"] = [
         {"name": "Jordan Reed", "state": {"stats": {"hp": 100, "energy": 100}}},
         {"name": "Ren Carver", "state": {"stats": {"hp": 100, "energy": 100}}},
@@ -103,7 +103,7 @@ def test_recall_query_is_the_player_line_not_scene_or_roster(monkeypatch):
     assert "You cold?" in query
     assert "Jordan Reed" not in query
     assert "Ren Carver" not in query
-    assert "apartment" not in query.lower()
+    assert "stall" not in query.lower()
 
 
 def test_recall_drops_hits_already_in_live_history(monkeypatch):
@@ -113,14 +113,14 @@ def test_recall_drops_hits_already_in_live_history(monkeypatch):
     context["max_his_size"] = 5
     context["history"] = [{"role": "user", "content": f"turn {n}"} for n in range(8, 13)]
     eid = normalize_memory_event_id("sess_123")
-    log_event(eid, 3, "turn", "They bought a used amp on Queen Street.", witnesses=["Mira"])
+    log_event(eid, 3, "turn", "They bought a spare mask at Ember Market.", witnesses=["Mira"])
     log_event(eid, 11, "turn", "Ren stops under the buzzing amber glow.", witnesses=["Mira"])
 
     monkeypatch.setattr(
         "engine.context.runtime.search_session_turns",
         lambda *_args, **_kwargs: [
             {"turn_no": 11, "snippet": "Ren stops under the buzzing amber glow."},
-            {"turn_no": 3, "snippet": "They bought a used amp on Queen Street."},
+            {"turn_no": 3, "snippet": "They bought a spare mask at Ember Market."},
         ],
     )
     monkeypatch.setattr(
@@ -133,7 +133,7 @@ def test_recall_drops_hits_already_in_live_history(monkeypatch):
     turns = [row.get("turn_number") for row in selected]
     assert 11 not in turns
     assert 3 in turns
-    assert "Queen Street" in prompt
+    assert "Ember Market" in prompt
     assert "buzzing amber glow" not in prompt
 
 

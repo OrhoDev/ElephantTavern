@@ -94,7 +94,7 @@ describe('buildPlayTurnProof', () => {
 
     it('keeps location moves in proof data (composer receipt reads the same source)', () => {
         const proof = buildPlayTurnProof({
-            explicit_location_move: { label: 'Burger joint', previous: "Jordan and Ren's apartment" },
+            explicit_location_move: { label: 'Burger joint', previous: "Ren's stall" },
         });
         expect(proof.changed).toEqual(['Now at Burger joint.']);
         expect(proof.remembered).toEqual([]);

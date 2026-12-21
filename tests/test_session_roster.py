@@ -21,18 +21,18 @@ def test_tag_session_roster_marks_player_and_persona():
 
 def test_finalize_character_dm_roster_splits_player_and_target():
     roster = [
-        {"character_id": "choso", "name": "Choso", "is_player": True},
-        {"character_id": "joh_persona", "name": "JOH PERSONA", "type": "persona"},
+        {"character_id": "jordan_reed", "name": "Jordan Reed", "is_player": True},
+        {"character_id": "jordan_persona", "name": "JORDAN PERSONA", "type": "persona"},
     ]
     out = finalize_character_dm_roster(
         roster,
-        user_character_id="joh_persona",
-        persona_id="joh_persona",
-        target_char_id="choso",
+        user_character_id="jordan_persona",
+        persona_id="jordan_persona",
+        target_char_id="jordan_reed",
     )
     by_id = {r["character_id"]: r for r in out}
-    assert by_id["choso"].get("is_player") is not True
-    assert by_id["joh_persona"]["is_player"] is True
+    assert by_id["jordan_reed"].get("is_player") is not True
+    assert by_id["jordan_persona"]["is_player"] is True
 
 
 def test_tag_session_roster_persona_id_only():

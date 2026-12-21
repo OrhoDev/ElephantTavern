@@ -15,7 +15,7 @@ def test_normalize_character_schema_object_map():
 
 
 def test_normalize_character_schema_list_passthrough():
-    raw = [{"name": "curse_grade", "type": "enum", "values": ["Grade 1"]}]
+    raw = [{"name": "guild_standing", "type": "enum", "values": ["officer"]}]
     assert normalize_character_schema(raw) == raw
 
 
@@ -28,7 +28,7 @@ def test_merge_world_lore_sections_writes_plain_prose(tmp_path, monkeypatch):
         "demo",
         {
             "factions": "1. Free Company - rim trains.\n2. Guild Wardens - gate ledger.",
-            "setting": "Mid-2000s Toronto.",
+            "setting": "Ashfall Crossing.",
         },
         intro_message="Snow falls on slushy streets.",
     )
@@ -37,4 +37,4 @@ def test_merge_world_lore_sections_writes_plain_prose(tmp_path, monkeypatch):
     data = json.loads((tmp_path / "demo" / "world.json").read_text(encoding="utf-8"))
     assert data["intro_message"].startswith("Snow falls")
     assert "Free Company" in data["factions"]
-    assert data["setting"] == "Mid-2000s Toronto."
+    assert data["setting"] == "Ashfall Crossing."

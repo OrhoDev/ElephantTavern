@@ -10,22 +10,22 @@ from engine.memory.campaign_facts import (
 )
 
 
-SCOTT = {
+MIRA = {
     "name": "Mira Ashford",
     "relationship_triples": [
         {
             "object": "Young Courier",
             "predicate": "Ex / Complicated",
-            "context": "High-schooler he dated poorly; still cares.",
+            "context": "Ash-season courier he dated poorly; still cares.",
         },
         {
             "object": "Sera Voss",
             "predicate": "Girlfriend / Obsession",
-            "context": "Moved for her; fighting her seven evil exes.",
+            "context": "Moved for her; running rim escort contracts.",
         },
         {
             "object": "Ren Carver",
-            "predicate": "Ex / Bandmate",
+            "predicate": "Ex / Stallmate",
             "context": "Shared history; low tolerance for Mira's nonsense.",
         },
     ],
@@ -56,7 +56,7 @@ def _packet(characters, subjects, scene, ledger_rows=None):
 
 def test_card_lines_and_ledger_replaces_the_same_pair():
     facts = _packet(
-        {"scott": SCOTT},
+        {"mira": MIRA},
         ["Mira Ashford"],
         ["Jordan Reed"],
         ledger_rows=[
@@ -69,20 +69,20 @@ def test_card_lines_and_ledger_replaces_the_same_pair():
             }
         ],
     )
-    knives = [row for row in facts if "Young Courier" in row["text"]]
-    assert len(knives) == 1
-    assert knives[0]["kind"] == "ledger"
-    assert "last winter" in knives[0]["text"]
-    assert "dated poorly" not in knives[0]["text"]
+    courier = [row for row in facts if "Young Courier" in row["text"]]
+    assert len(courier) == 1
+    assert courier[0]["kind"] == "ledger"
+    assert "last winter" in courier[0]["text"]
+    assert "dated poorly" not in courier[0]["text"]
     blob = " ".join(_texts(facts))
     assert "Sera Voss" in blob
     assert "Ren Carver" in blob
-    assert "seven evil exes" in blob
+    assert "rim escort contracts" in blob
 
 
 def test_secret_relation_is_omitted():
     facts = _packet(
-        {"scott": SCOTT},
+        {"mira": MIRA},
         ["Mira Ashford"],
         ["Jordan Reed"],
         ledger_rows=[
@@ -152,7 +152,7 @@ def test_continuation_soft_subjects_prefer_offstage_from_last_narration():
     assert offstage == ["Mira Ashford"]
 
 
-def test_wheel_wells_does_not_mean_wallace():
+def test_wheel_wells_does_not_mean_kesh():
     roster = ["Guild Officer Kesh", "Mira Ashford"]
     assert names_in_text(
         "Snow sloshed against the wheel wells every time the tires dropped.",
@@ -164,7 +164,7 @@ def test_pronoun_stays_on_the_person_just_asked_about():
     roster = ["Ren Carver", "Mira Ashford", "Jordan Reed", "Guild Officer Kesh"]
     subjects = resolve_fact_subjects(
         "He's got an ex?",
-        "He lives in Kesh's apartment and plays bass badly.",
+        "He lives above Kesh's stall and haggles badly.",
         roster,
         ["Ren Carver", "Jordan Reed"],
         previous_player_line="Ren, what's the deal with Mira?",
@@ -181,8 +181,8 @@ def test_pronoun_stays_on_the_person_just_asked_about():
     assert "truck" not in query
 
 
-def test_ramona_packet_keeps_her_relationships_and_drops_other_cards():
-    ramona = {
+def test_sera_packet_keeps_her_relationships_and_drops_other_cards():
+    sera = {
         "name": "Sera Voss",
         "appearance": "Dyed hair and a delivery jacket.",
         "personality": "Wry and guarded.",
@@ -191,38 +191,38 @@ def test_ramona_packet_keeps_her_relationships_and_drops_other_cards():
             {
                 "object": "Mira Ashford",
                 "predicate": "Boyfriend / Project",
-                "context": "Curious if he is worth the League gauntlet.",
+                "context": "Curious if he is worth the rim escort.",
             },
             {
                 "object": "Guild Warden",
                 "predicate": "Dangerous Ex",
-                "context": "Founded the League.",
+                "context": "Founded the wardens.",
             },
         ],
     }
-    gideon = {
+    warden = {
         "name": "Guild Warden",
-        "appearance": "Club owner in a sharp coat.",
+        "appearance": "Warden in a sharp coat.",
         "relationship_triples": [
             {
                 "object": "Sera Voss",
                 "predicate": "Ex",
-                "context": "GIDEON_CARD_SHOULD_STAY_OUT",
+                "context": "WARDEN_CARD_SHOULD_STAY_OUT",
             }
         ],
     }
-    jack = {
+    jordan = {
         "name": "Jordan Reed",
         "relationship_triples": [
             {
                 "object": "Sera Voss",
                 "predicate": "Curious",
-                "context": "JACK_KNOWS_HER_FROM_THE_HOSPITAL",
+                "context": "JORDAN_KNOWS_HER_FROM_THE_HOSPITAL",
             }
         ],
     }
     facts = _packet(
-        {"ramona": ramona, "gideon": gideon, "jack": jack},
+        {"sera": sera, "warden": warden, "jordan": jordan},
         ["Sera Voss"],
         ["Jordan Reed", "Ren Carver"],
     )
@@ -232,8 +232,8 @@ def test_ramona_packet_keeps_her_relationships_and_drops_other_cards():
     assert "outrun her exes" in blob
     assert "Sera Voss → Guild Warden" in blob
     assert "Sera Voss → Mira Ashford" in blob
-    assert "JACK_KNOWS_HER_FROM_THE_HOSPITAL" in blob
-    assert "GIDEON_CARD_SHOULD_STAY_OUT" not in blob
+    assert "JORDAN_KNOWS_HER_FROM_THE_HOSPITAL" in blob
+    assert "WARDEN_CARD_SHOULD_STAY_OUT" not in blob
     assert "Club owner" not in blob
 
 
@@ -245,7 +245,7 @@ def test_loader_asks_only_this_session(monkeypatch):
         if session_id != "save-a":
             return [{
                 "subject": "Mira Ashford",
-                "object": "Envy Ash",
+                "object": "Sable Quinn",
                 "predicate": "Ex",
                 "memo": "other save",
                 "visibility": "public",
@@ -279,14 +279,14 @@ def test_loader_asks_only_this_session(monkeypatch):
 class _RosterState:
     def __init__(self):
         self.world_name = "TestWorld"
-        self.world_rules = {"setting": "Toronto is cold."}
+        self.world_rules = {"setting": "Ashfall is cold."}
         self.config = {}
         self.techniques = {}
         self.nce = None
         self.characters = {
-            "scott": SCOTT,
-            "kim": {"name": "Ren Carver", "relationship_triples": []},
-            "jack": {"name": "Jordan Reed", "relationship_triples": []},
+            "mira": MIRA,
+            "ren": {"name": "Ren Carver", "relationship_triples": []},
+            "jordan": {"name": "Jordan Reed", "relationship_triples": []},
         }
 
     def retrieve_knowledge(self, *args, **kwargs):
@@ -302,7 +302,7 @@ class _RosterState:
         return {}
 
 
-def test_narrator_prompt_includes_scott_card_lines_for_a_pronoun():
+def test_narrator_prompt_includes_mira_card_lines_for_a_pronoun():
     prompt = build_prompt(
         {
             "state_manager": _RosterState(),
@@ -326,7 +326,7 @@ def test_narrator_prompt_includes_scott_card_lines_for_a_pronoun():
     assert "Do not invent extra named people" in prompt
     assert "Mira Ashford → Young Courier" in prompt
     assert "Mira Ashford → Sera Voss" in prompt
-    assert "seven evil exes" in prompt
+    assert "rim escort contracts" in prompt
     assert "wipers dragging" not in prompt.split("[FACTS]", 1)[1].split("[EPISODIC]", 1)[0]
 
 

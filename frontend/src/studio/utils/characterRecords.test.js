@@ -24,14 +24,14 @@ describe('characterRecords', () => {
         const saved = await saveCharacterRecord({
             apiBase: 'http://localhost:8000/',
             worldId: 'ashfall',
-            charKey: 'kim',
+            charKey: 'ren',
             character: { name: 'Ren' },
         });
         expect(saved).toEqual({ ok: true });
         expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:8000/api/studio/character/save');
         expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
             world_id: 'ashfall',
-            char_key: 'kim',
+            char_key: 'ren',
             character: { name: 'Ren' },
             is_override: false,
         });
@@ -39,7 +39,7 @@ describe('characterRecords', () => {
         const failed = await saveCharacterRecord({
             apiBase: 'http://localhost:8000',
             worldId: 'standalone',
-            charKey: 'kim',
+            charKey: 'ren',
             character: {},
         });
         expect(failed).toEqual({ ok: false, errorText: 'name required' });
@@ -52,12 +52,12 @@ describe('characterRecords', () => {
         const linked = await linkCharacter({
             apiBase: 'http://localhost:8000',
             worldId: 'ashfall',
-            charKey: 'kim',
+            charKey: 'ren',
         });
         expect(linked.ok).toBe(true);
         expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
             world_id: 'ashfall',
-            char_key: 'kim',
+            char_key: 'ren',
         });
         vi.unstubAllGlobals();
     });
@@ -68,7 +68,7 @@ describe('characterRecords', () => {
         const result = await saveStandaloneAndLink({
             apiBase: 'http://localhost:8000',
             worldId: 'ashfall',
-            charKey: 'kim',
+            charKey: 'ren',
             character: { name: 'Ren' },
         });
         expect(result).toEqual({ ok: false, errorText: 'nope' });
@@ -91,7 +91,7 @@ describe('characterRecords', () => {
         const result = await deleteStudioCharacter({
             apiBase: 'http://localhost:8000',
             worldId: 'standalone',
-            charKey: 'kim',
+            charKey: 'ren',
             label: 'Ren',
             confirm,
         });
@@ -107,7 +107,7 @@ describe('characterRecords', () => {
         const result = await deleteStudioCharacter({
             apiBase: 'http://localhost:8000',
             worldId: 'ashfall',
-            charKey: 'kim',
+            charKey: 'ren',
             label: 'Ren',
             confirm: async () => false,
         });

@@ -11,8 +11,8 @@ def test_message_reasoning_reads_the_compat_scratchpad():
     assert _message_reasoning(None) == ""
     assert _message_reasoning(SimpleNamespace(content="prose")) == ""
     assert _message_reasoning(
-        SimpleNamespace(content="prose", reasoning_content="  the sidewalk is still Lee's  ")
-    ).strip() == "the sidewalk is still Lee's"
+        SimpleNamespace(content="prose", reasoning_content="  the sidewalk is still the Chapel  ")
+    ).strip() == "the sidewalk is still the Chapel"
     assert _message_reasoning(
         SimpleNamespace(content="prose", model_extra={"reasoning": "kept the band"})
     ) == "kept the band"

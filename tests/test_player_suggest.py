@@ -51,7 +51,7 @@ def test_sanitize_rejects_slash_commands():
     assert sanitize_suggested_reply("[All providers failed for task 'narrator']") == ""
 
 
-KIM_THOUGHT_NARRATION = (
+REN_THOUGHT_NARRATION = (
     "Ren watches his back as he retreats into the small, cramped office. The doorway "
     "swallows him whole, leaving only the dull glow of his desk lamp to seep out. "
     "'Yeah, won't be long,' she thought, her internal monologue heavy with cynicism, "
@@ -60,7 +60,7 @@ KIM_THOUGHT_NARRATION = (
 
 
 def test_player_perceivable_narration_strips_npc_thoughts():
-    out = player_perceivable_narration(KIM_THOUGHT_NARRATION)
+    out = player_perceivable_narration(REN_THOUGHT_NARRATION)
     assert "Ren watches" in out
     assert "desk lamp" in out
     assert "won't be long" not in out
@@ -72,8 +72,8 @@ def test_player_perceivable_narration_strips_npc_thoughts():
 def test_snapshot_drops_pending_npc_thoughts():
     snap = snapshot_suggest_context({
         "user_character_label": "Jordan Reed",
-        "history": [{"role": "narrator", "content": KIM_THOUGHT_NARRATION}],
-        "_pending_turn": {"narration": KIM_THOUGHT_NARRATION},
+        "history": [{"role": "narrator", "content": REN_THOUGHT_NARRATION}],
+        "_pending_turn": {"narration": REN_THOUGHT_NARRATION},
         "characters": [{"name": "Jordan Reed", "is_player": True}, {"name": "Ren", "present": True}],
     })
     blob = snap["history"] + "\n" + snap["pending_narration"]

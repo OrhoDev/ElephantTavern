@@ -23,8 +23,8 @@ def _tc(
     combat_active: bool = False,
 ) -> TurnContextState:
     chars = characters or [
-        {"name": "Ren Carver", "id": "kim"},
-        {"name": "Kesh", "id": "maki"},
+        {"name": "Ren Carver", "id": "ren"},
+        {"name": "Kesh", "id": "guild_officer_kesh"},
     ]
     tc = TurnContextState(
         user_input=user_input,
@@ -105,7 +105,7 @@ def test_combat_active_skips_intent_with_single_npc():
     tc = _tc(
         "Ren swings.",
         combat_active=True,
-        characters=[{"name": "Ren Carver", "id": "kim"}],
+        characters=[{"name": "Ren Carver", "id": "ren"}],
     )
     skip_intent, reason = _should_skip_intent(tc)
     assert skip_intent is True
@@ -124,10 +124,10 @@ def test_defeated_npc_is_not_an_intent_actor():
         {"name": "Jordan", "is_player": True, "state": {"stats": {"hp": 10}}},
         {
             "name": "Ren Carver",
-            "id": "kim",
+            "id": "ren",
             "state": {"stats": {"hp": 0}, "conditions": ["Incapacitated"]},
         },
-        {"name": "Kesh", "id": "maki", "state": {"stats": {"hp": 10}}},
+        {"name": "Kesh", "id": "guild_officer_kesh", "state": {"stats": {"hp": 10}}},
     ]
     tc = _tc("I punch Kesh.", characters=chars, combat_active=True)
     assert tc.diagnostics["dpr"]["npc_count"] == 1

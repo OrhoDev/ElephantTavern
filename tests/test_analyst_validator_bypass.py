@@ -45,7 +45,7 @@ def test_pipeline_skips_validator_for_physical_only_extractions():
         "characters": [
             {
                 "name": "Ren Carver",
-                "character_id": "kim",
+                "character_id": "ren",
                 "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 100, "max_energy": 100}},
             }
         ],
@@ -112,7 +112,7 @@ def test_pipeline_skips_validator_for_mood_only():
 
     ctx = {
         "scene": "Apartment",
-        "characters": [{"name": "Ren Carver", "character_id": "kim", "state": {}}],
+        "characters": [{"name": "Ren Carver", "character_id": "ren", "state": {}}],
         "turn_count": 2,
         "memory_session_id": "1",
     }

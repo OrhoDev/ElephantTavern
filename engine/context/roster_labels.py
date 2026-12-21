@@ -70,8 +70,8 @@ def is_session_player(character: Optional[dict], context: Optional[dict] = None)
 def _normalize_user_display_name(raw: str) -> str:
     """
     Keep a readable player label for prompts.
-    - "joh_persona" -> "Joh Persona"
-    - "JOH PERSONA" -> "Joh Persona"
+    - "jordan_reed" -> "Jordan Reed"
+    - "JORDAN REED" -> "Jordan Reed"
     """
     s = str(raw or "").strip()
     if not s:

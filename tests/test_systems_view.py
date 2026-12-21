@@ -5,7 +5,7 @@ from __future__ import annotations
 from engine.systems_view import project_play_systems, snapshot_social_stage
 
 
-SECRET_BODY = "SYSTEMS_VIEW_MUST_NOT_LEAK_KIM_STASH"
+SECRET_BODY = "SYSTEMS_VIEW_MUST_NOT_LEAK_REN_STASH"
 
 
 def _ctx():

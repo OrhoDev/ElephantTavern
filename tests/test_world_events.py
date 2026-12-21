@@ -174,7 +174,7 @@ def _apart():
 def test_a_live_status_is_its_own_beat():
     people = _healthy()
     people[0]["status_effects"] = {"bleeding": 3, "poisoned": 2, "stunned": 1, "ash-lung": -1}
-    people[1]["conditions"] = ["Cursed Mark"]
+    people[1]["conditions"] = ["Ash Mark"]
     seeds = _seeds(people=people, relations=[])
     seed = seeds[0]
     assert seed["people"] == ["Mira", "Kesh"]
@@ -185,7 +185,7 @@ def test_a_live_status_is_its_own_beat():
     assert "Mira was Bleeding." in text
     assert "Mira was Poisoned." in text
     assert "Mira had Ash Lung." in text
-    assert "Kesh had Cursed Mark." in text
+    assert "Kesh had Ash Mark." in text
     assert "Mira and Kesh were at Ember Market." in text
     assert text.endswith("Mira was still down.")
 
@@ -720,7 +720,7 @@ def test_a_hot_rivalry_can_clash_and_a_cooler_number_cannot():
         seeds = find_event_seeds(
             people=people,
             relations=[row],
-            places={"Young Courier": "Second Cup", "Sera Voss": "Second Cup"},
+            places={"Young Courier": "Cinder Cup", "Sera Voss": "Cinder Cup"},
             scene_names=["Mira Ashford"],
             player_names=["Mira Ashford"],
             player_place="Mira and Kesh's Apartment",
@@ -735,7 +735,7 @@ def test_a_hot_rivalry_can_clash_and_a_cooler_number_cannot():
     cool = _pair(0.4)
     assert cool["tone"] == "cooled"
     assert "Heat: 0.40, cooled." in cool["guides"]
-    assert cool["result"] == "Young Courier and Sera Voss met at Second Cup."
+    assert cool["result"] == "Young Courier and Sera Voss met at Cinder Cup."
     assert fallback_sentence(cool).endswith("The heat had gone out of it.")
     warm = _pair(0.9, "positive")
     assert warm["tone"] == "warm"

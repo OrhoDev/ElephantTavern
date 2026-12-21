@@ -6,9 +6,9 @@ from engine.pipeline.dpr import _turn_has_material_state_signal, turn_cue_classe
 
 def _long_narration_travel():
     return (
-        "They grab their coats and head out into the cold night, leaving the venue "
+        "They grab their coats and head out into the cold night, leaving the Gate "
         "behind as the streetlights flicker on. Ren leads the way toward the diner "
-        "while Mira trails with the amp case rattling against his leg."
+        "while Mira trails with the crate rattling against his leg."
     )
 
 

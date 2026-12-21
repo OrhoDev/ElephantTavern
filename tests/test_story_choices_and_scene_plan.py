@@ -43,7 +43,7 @@ def test_scene_plan_is_in_the_prompt_and_not_in_history():
     ctx = create_context(
         state_manager=sm,
         characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )
@@ -81,7 +81,7 @@ def test_apply_scene_plan_rejects_a_table_from_quiet():
         "systems": {"scene_plan": True},
         "scene": "Kitchen",
         "user_character_label": "Jordan",
-        "characters": [{"name": "Gideon", "present": True}],
+        "characters": [{"name": "Warden", "present": True}],
         "history": [],
         "_turn_user_input": "Hello.",
         "_extension_quiet": lambda _i, _t: (
@@ -102,17 +102,17 @@ def test_scene_plan_source_names_the_live_scene():
     src = _plan_source({
         "scene": "Kitchen",
         "user_character_label": "Jordan",
-        "user_character": "jack",
+        "user_character": "jordan",
         "characters": [
             {"name": "Jordan", "is_player": True},
-            {"name": "Gideon", "present": True},
+            {"name": "Warden", "present": True},
             {"name": "Liora", "present": False},
         ],
-        "history": [{"role": "narrator", "content": "Gideon watches from the counter."}],
+        "history": [{"role": "narrator", "content": "Warden watches from the counter."}],
         "_turn_user_input": "Hello.",
     })
     assert "place: Kitchen" in src
-    assert "Gideon" in src
+    assert "Warden" in src
     assert "Liora" not in src
     assert "player this turn: Hello." in src
 
@@ -125,7 +125,7 @@ def test_sanitize_scene_plan_drops_markdown_tables():
         "| Town Guard (Garrick) | Keep order | Accuse the player |\n"
     )
     assert sanitize_scene_plan(table) == ""
-    assert sanitize_scene_plan("Gideon wants the kitchen to himself. Do not invent a guest.") == (
-        "Gideon wants the kitchen to himself. Do not invent a guest."
+    assert sanitize_scene_plan("Warden wants the kitchen to himself. Do not invent a guest.") == (
+        "Warden wants the kitchen to himself. Do not invent a guest."
     )
 

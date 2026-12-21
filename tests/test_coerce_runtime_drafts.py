@@ -42,14 +42,14 @@ def test_coerce_fallback_keeps_per_draft_characters(isolated_mem, monkeypatch):
     create_entity("Ren Carver", "character", world_id="test")
     create_entity("Guild Officer Kesh", "character", world_id="test")
 
-    wallace_chars = [
+    kesh_chars = [
         {"name": "Ren Carver", "character_id": "ren_carver", "state": {"stats": {}}},
-        {"name": "Guild Officer Kesh", "character_id": "wallace", "state": {"stats": {}}},
+        {"name": "Guild Officer Kesh", "character_id": "kesh", "state": {"stats": {}}},
     ]
-    kim_only = [copy.deepcopy(wallace_chars[0])]
+    ren_only = [copy.deepcopy(kesh_chars[0])]
 
     GAME_SESSION["context"] = copy.deepcopy(live)
-    GAME_SESSION["context"]["characters"] = kim_only
+    GAME_SESSION["context"]["characters"] = ren_only
     GAME_SESSION["session_id"] = "save-coerce"
     GAME_SESSION["latest_turn_runtime"] = None
     GAME_SESSION["turn_log"] = [
@@ -59,12 +59,12 @@ def test_coerce_fallback_keeps_per_draft_characters(isolated_mem, monkeypatch):
             "drafts": [
                 {
                     "panels": [],
-                    "characters": wallace_chars,
+                    "characters": kesh_chars,
                     "scene": "Kitchen",
                 },
                 {
                     "panels": [],
-                    "characters": kim_only,
+                    "characters": ren_only,
                     "scene": "Practice room",
                 },
             ],

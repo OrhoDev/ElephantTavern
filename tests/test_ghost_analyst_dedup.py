@@ -23,7 +23,7 @@ def _narrator_llm(text: str) -> tuple:
 def _opponent():
     return {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {
             "stats": {"hp": 100, "energy": 100, "max_hp": 100, "max_energy": 100},
             "cooldowns": {},
@@ -36,7 +36,7 @@ def _opponent():
 def _player():
     return {
         "name": "Jordan Reed",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {
@@ -50,12 +50,12 @@ def _player():
 @pytest.fixture()
 def ghost_scene():
     sm = StateManager(world_name="standalone")
-    maki = _opponent()
+    guild_officer_kesh = _opponent()
     player = _player()
     context = create_context(
         state_manager=sm,
-        characters=[player, maki],
-        user_character="jack",
+        characters=[player, guild_officer_kesh],
+        user_character="jordan",
         scene="Testing grounds",
         mode="api",
     )
@@ -66,25 +66,25 @@ def ghost_scene():
         "npc_intent": False,
         "techniques": True,
     }
-    return SimpleNamespace(sm=sm, maki=maki, player=player, context=context)
+    return SimpleNamespace(sm=sm, guild_officer_kesh=guild_officer_kesh, player=player, context=context)
 
 
 def test_sys_command_in_narration_does_not_change_hp(ghost_scene):
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = _narrator_llm(
-            "Hit! [SYS_COMMAND: /damage 20 maki]",
+            "Hit! [SYS_COMMAND: /damage 20 guild_officer_kesh]",
         )
-        initial_hp = ghost_scene.maki["state"]["stats"]["hp"]
+        initial_hp = ghost_scene.guild_officer_kesh["state"]["stats"]["hp"]
         process_turn("I look at Kesh.", ghost_scene.context)
-        assert ghost_scene.maki["state"]["stats"]["hp"] == initial_hp
+        assert ghost_scene.guild_officer_kesh["state"]["stats"]["hp"] == initial_hp
 
 
 def test_unnamed_punch_does_not_apply_python_vitals(ghost_scene):
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_llm_ask:
         mock_llm_ask.return_value = _narrator_llm("The punch connects.")
-        initial_hp = ghost_scene.maki["state"]["stats"]["hp"]
+        initial_hp = ghost_scene.guild_officer_kesh["state"]["stats"]["hp"]
         result = process_turn("I punch Kesh in the jaw.", ghost_scene.context)
-        assert ghost_scene.maki["state"]["stats"]["hp"] == initial_hp
+        assert ghost_scene.guild_officer_kesh["state"]["stats"]["hp"] == initial_hp
         diag = result.get("diagnostics") or {}
         py = diag.get("python_vitals") or {}
         assert "ghost_fallback_applied" not in diag
@@ -133,7 +133,7 @@ def scene_update():
     context = create_context(
         state_manager=sm,
         characters=[_player()],
-        user_character="jack",
+        user_character="jordan",
         scene="Testing grounds",
         mode="api",
     )

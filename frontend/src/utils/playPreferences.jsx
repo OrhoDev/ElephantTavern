@@ -43,7 +43,11 @@ export function loadFontMode() {
         const v = localStorage.getItem(LS_FONT_MODE);
         if (v === 'readable') return 'neutral';
         if (v === 'custom' && !loadCustomFont()) return 'neutral';
-        if (v === 'jjk' || v === 'themed') return 'themed';
+        if (v === 'jjk') {
+            persistFontMode('themed');
+            return 'themed';
+        }
+        if (v === 'themed') return 'themed';
         if (v && ['neutral', 'custom'].includes(v)) return v;
     } catch {
         /* ignore */

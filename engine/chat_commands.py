@@ -432,7 +432,7 @@ def normalize_sys_command(raw: str) -> str:
     if condition.lower() not in ("none", ""):
         return f'/condition "{condition}" 1 {target}'
 
-    if stat not in ("HP", "CE") or not delta:
+    if stat not in ("HP", "CE", "ENERGY", "STAMINA") or not delta:
         return raw
 
     try:
@@ -448,7 +448,7 @@ def normalize_sys_command(raw: str) -> str:
         return raw
 
     sign = "" if delta_val < 0 else "+"
-    return f"/stat ce {sign}{delta_val} {target}"
+    return f"/stat energy {sign}{delta_val} {target}"
 
 
 # Kept in sync with frontend/src/constants/slashCommands.js — only list what
@@ -459,7 +459,7 @@ _HELP_LINES = [
     "/encounter [hint] - force the occupancy check for this location (debug)",
     "/damage amount character - subtract HP",
     "/heal amount character - restore HP",
-    "/stat ce +5 character - adjust a secondary stat",
+    "/stat energy +5 character - adjust a secondary stat",
     "/condition \"effect\" duration character - apply a status effect",
     "/remove character - remove from scene",
     "/dead character - drop to 0 HP and remove from scene",

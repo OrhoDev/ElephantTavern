@@ -7,7 +7,7 @@ _ROSTER = [{"name": "Ren Carver"}, {"name": "Jordan Reed", "is_player": True}]
 
 def test_tagged_scorecard_ok():
     raw = (
-        "Ren taps the amp.\n"
+        "Ren taps the crate.\n"
         "<Ren Carver>You're late.</Ren Carver>\n"
         "She looks away."
     )
@@ -19,7 +19,7 @@ def test_tagged_scorecard_ok():
 
 
 def test_screenplay_scorecard_line():
-    raw = 'Ren taps the amp.\n\nRen Carver: "You\'re late."\n\nShe looks away.'
+    raw = 'Ren taps the crate.\n\nRen Carver: "You\'re late."\n\nShe looks away.'
     card = compute_format_scorecard("screenplay", raw, _ROSTER, expect_dialogue=True)
     assert card["adopt_ok"]
     assert card["format_ok"]

@@ -12,9 +12,9 @@ def test_portrait_stem_candidates_clone_suffix():
 
 
 def test_portrait_stem_candidates_standalone_slug():
-    stems = _portrait_stem_candidates("geto_jjk_standalone")
-    assert "geto_jjk_standalone" in stems
-    assert "geto" in stems
+    stems = _portrait_stem_candidates("guild_officer_kesh_standalone")
+    assert "guild_officer_kesh_standalone" in stems
+    assert "guild_officer_kesh" in stems
 
 
 def test_find_portrait_path_missing_returns_none():
@@ -58,9 +58,9 @@ def test_find_portrait_path_reads_hyphenated_world(tmp_path, monkeypatch):
 
 
 def test_library_key_already_listed_prefix():
-  listed = {"choso_standalone", "geto"}
-  assert _library_key_already_listed("choso", listed)
-  assert not _library_key_already_listed("megumi", listed)
+  listed = {"jordan_reed_standalone", "mira_ashford"}
+  assert _library_key_already_listed("jordan_reed", listed)
+  assert not _library_key_already_listed("ren_carver", listed)
 
 
 def test_build_home_catalog_includes_library_characters():

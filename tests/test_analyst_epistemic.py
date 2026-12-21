@@ -41,7 +41,7 @@ def test_authored_secret_catalog_is_token_only():
         build_secrets_prompt_block,
     )
 
-    body = "KIM_STASH_BODY_MUST_NOT_REACH_EXTRACTOR"
+    body = "REN_STASH_BODY_MUST_NOT_REACH_EXTRACTOR"
     ctx = {
         "state_manager": type(
             "SM",
@@ -94,8 +94,8 @@ def test_lore_invalidate_unknown_entry_id(monkeypatch):
     sm = type("SM", (), {"nce": nce, "secrets": [], "characters": {}, "world_name": "standalone"})()
     ctx = {
         "state_manager": sm,
-        "characters": [{"name": "Joh"}],
-        "user_character": "joh",
+        "characters": [{"name": "Jordan Reed"}],
+        "user_character": "jordan",
         "scene": "Road",
         "memory_session_id": "epistemic_lore",
         "_dpr_mode": "social",

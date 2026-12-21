@@ -1,4 +1,7 @@
-"""Draft GitHub release notes + a paste-ready launch post for the current version.
+"""Draft unpublished GitHub release notes + launch post paste material.
+
+The generated file is not current product status. Do not treat the launch
+copy or `/releases/tag/` URL as live until a GitHub Release exists.
 
   python scripts/draft_release_notes.py
   python scripts/draft_release_notes.py --version 0.9.0
@@ -37,9 +40,12 @@ def _build(version: str) -> str:
     tag = f"v{version}"
     base = "https://github.com/OrhoDev/ElephantTavern"
     notes = _existing_notes(version) or "(write the release notes)"
-    return f"""# ElephantTavern {tag}
+    return f"""# ElephantTavern {tag} (unpublished draft)
 
-## GitHub release body (paste into Releases)
+This file is maintainer paste material. It is not current product status.
+There is no GitHub Release for {tag} until a tag is published and assets are attached.
+
+## GitHub release body (paste into Releases after publish)
 
 **ElephantTavern {tag}** — first public desktop cut.
 
@@ -65,19 +71,19 @@ def _build(version: str) -> str:
 
 ---
 
-## Launch post (Reddit / Discord — edit before sending)
+## Launch post (Reddit / Discord — paste only after the GitHub Release exists)
 
 Title idea: Local AI roleplay that keeps score in a database (SillyTavern cards import)
 
 Body:
 
-ElephantTavern {tag} is up.
+ElephantTavern {tag} is ready to announce once the GitHub Release is published.
 
 It is a local AI roleplay app. You bring your own keys (or Ollama). The model writes the scene; Python keeps inventory, place, relations, and the rest in SQLite so long chats stop depending on the model vaguely remembering.
 
 You can Talk with one character, or Play in a world. SillyTavern PNG/JSON cards and folder import work if you already have a library.
 
-Windows Setup / portable zip: {base}/releases/tag/{tag}
+After publish, Windows Setup / portable zip: {base}/releases/tag/{tag}
 
 SmartScreen may complain on unsigned builds (More info → Run anyway). No story model is bundled — only a small local embedder for memory search.
 

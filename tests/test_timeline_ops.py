@@ -119,11 +119,11 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
         lambda *_a, **_k: None,
     )
 
-    jack = {"name": "Jordan Reed", "character_id": "jordan_reed"}
-    kim = {"name": "Ren Carver", "character_id": "ren_carver"}
+    jordan = {"name": "Jordan Reed", "character_id": "jordan_reed"}
+    ren = {"name": "Ren Carver", "character_id": "ren_carver"}
     slot = {
-        "scene": "Second Cup",
-        "characters": [jack, kim],
+        "scene": "Ember Market",
+        "characters": [jordan, ren],
         "chrono": {"phase": "afternoon"},
         "world_state": "Coffee paid.",
         "global_inventory": [],
@@ -136,7 +136,7 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
         "memory_session_id": "rewind-slot",
         "memory_mode": "event_sourced",
         "turn_count": 8,
-        "characters": [jack],
+        "characters": [jordan],
         "history": [],
         "event_log": [],
         "scene": "Sidewalk",
@@ -181,7 +181,7 @@ def test_event_sourced_rewind_installs_stored_draft_not_replay(mem, monkeypatch)
 
     names = [c.get("name") for c in payload["characters"]]
     assert "Ren Carver" in names
-    assert payload["scene"] == "Second Cup"
+    assert payload["scene"] == "Ember Market"
     assert payload["scene_display"]
     assert payload["world_state"] == "Coffee paid."
     assert payload["chrono"]["phase"] == "afternoon"

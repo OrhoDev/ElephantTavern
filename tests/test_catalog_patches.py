@@ -16,7 +16,7 @@ def test_technique_levels_from_attrs():
     attrs = {
         "technique.smoke-step.level": 3,
         "technique.air-juggle.level": "2",
-        "profile.clan": "Zenin",
+        "profile.guild_standing": "officer",
     }
     levels = technique_levels_from_attrs(attrs)
     assert levels["smoke-step"] == 3
@@ -25,21 +25,21 @@ def test_technique_levels_from_attrs():
 
 def test_format_technique_id_list_with_levels():
     text = format_technique_id_list(
-        ["smoke-step", "domain-expansion"],
+        ["smoke-step", "rite-of-unbinding"],
         {"technique.smoke-step.level": 5},
         catalog={
             "smoke-step": {"id": "smoke-step", "name": "Smoke Step"},
-            "domain-expansion": {"id": "domain-expansion", "name": "Domain Expansion"},
+            "rite-of-unbinding": {"id": "rite-of-unbinding", "name": "Rite of Unbinding"},
         },
     )
     assert "Smoke Step (Lv 5)" in text
-    assert "Domain Expansion" in text
+    assert "Rite of Unbinding" in text
     assert "smoke-step" not in text
 
 
 def test_format_technique_id_list_humanizes_without_catalog():
-    text = format_technique_id_list(["defensive-xiao-lee"])
-    assert text == "Defensive Xiao Lee"
+    text = format_technique_id_list(["defensive-ash-rite"])
+    assert text == "Defensive Ash Rite"
 
 
 def test_merge_technique_patch_applies_at_runtime(tmp_path, monkeypatch):

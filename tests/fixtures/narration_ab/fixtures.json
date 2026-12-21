@@ -2,128 +2,128 @@
   "version": 1,
   "tier": "tier3",
   "roster": [
-    {"name": "Julie Powers"},
-    {"name": "Kim Pine"},
-    {"name": "Jack Doyle", "is_player": true}
+    {"name": "Tollkeep Vane"},
+    {"name": "Ren Carver"},
+    {"name": "Jordan Reed", "is_player": true}
   ],
-  "user_character": "Jack Doyle",
+  "user_character": "Jordan Reed",
   "fixtures": [
     {
       "id": "apartment_ramen",
-      "label": "Scott apartment — fridge and futon",
-      "scene": "Scott and Wallace's Apartment",
-      "user_input": "*opens the fridge, then closes it without taking anything* \"Kim, we're out of milk again.\"",
+      "label": "Jordan stall — ledger and cot",
+      "scene": "Ren's Market Stall",
+      "user_input": "*opens the crate, then closes it without taking anything* \"Ren, we're out of ash-salt again.\"",
       "history": [
-        {"role": "narrator", "content": "The apartment smells like old takeout and amplifier dust. Kim Pine is on the futon with her sticks across her knees."},
-        {"role": "player", "content": "Jack Doyle: *drops his bag by the door* Long day."}
+        {"role": "narrator", "content": "The stall smells like wet wool and ember dust. Ren Carver is on the cot with the ledger across her knees."},
+        {"role": "player", "content": "Jordan Reed: *drops his satchel by the post* Long day."}
       ],
-      "turn_frame": "Jack just opened the fridge. Kim is on the futon; Julie is not present."
+      "turn_frame": "Jordan just opened the crate. Ren is on the cot; Vane is not present."
     },
     {
-      "id": "doorway_julie",
-      "label": "Julie at the door (spliced gold)",
-      "scene": "Scott and Wallace's Apartment",
-      "user_input": "I look up from the couch. \"What's going on?\"",
+      "id": "doorway_vane",
+      "label": "Vane at the stall (spliced gold)",
+      "scene": "Ren's Market Stall",
+      "user_input": "I look up from the crate. \"What's going on?\"",
       "history": [
-        {"role": "player", "content": "Jack Doyle: *flops on the couch*"}
+        {"role": "player", "content": "Jordan Reed: *sits on the crate*"}
       ],
-      "turn_frame": "Julie Powers has just arrived at the doorway with a clipboard. Kim Pine is on the couch behind Jack."
+      "turn_frame": "Tollkeep Vane has just arrived at the stall with a clipboard. Ren Carver is behind Jordan."
     },
     {
       "id": "amp_unimpressed",
-      "label": "Kim at the amp",
-      "scene": "Stephen Stills' Practice Space",
-      "user_input": "*tunes his bass without looking at her* \"You wanted to talk. Talk.\"",
+      "label": "Ren at the stall",
+      "scene": "Ren's Market Stall",
+      "user_input": "*counts chits without looking at her* \"You wanted to talk. Talk.\"",
       "history": [
-        {"role": "narrator", "content": "Kim Pine leans against the amp, arms folded, watching Jack fiddle with the tuning pegs."}
+        {"role": "narrator", "content": "Ren Carver leans against the stall post, arms folded, watching Jordan count the chits."}
       ],
-      "turn_frame": "Social beat. Kim initiated; Jack is playing it cool."
+      "turn_frame": "Social beat. Ren initiated; Jordan is playing it cool."
     },
     {
       "id": "receipt_dana_style",
-      "label": "Waiting-room tone (Dana-style cast)",
-      "scene": "Second Cup",
-      "user_input": "I check my phone, then put it away. \"How long have we been here?\"",
+      "label": "Waiting-room tone (market cast)",
+      "scene": "Ember Market",
+      "user_input": "I check the queue, then look away. \"How long have we been here?\"",
       "history": [],
-      "turn_frame": "Jack and Kim are in line or at a table. Mundane impatience, not banter ping-pong.",
+      "turn_frame": "Jordan and Ren are in line or at a table. Mundane impatience, not banter ping-pong.",
       "roster_override": [
-        {"name": "Kim Pine"},
-        {"name": "Jack Doyle", "is_player": true}
+        {"name": "Ren Carver"},
+        {"name": "Jordan Reed", "is_player": true}
       ]
     },
     {
       "id": "post_show_exhausted",
-      "label": "After show — tired, not quippy",
-      "scene": "The Rockit",
-      "user_input": "*sits on the edge of the stage, legs dangling* \"That was a mess.\"",
+      "label": "After the rush — tired, not quippy",
+      "scene": "Crossing Gate",
+      "user_input": "*sits on the edge of the step, legs dangling* \"That was a mess.\"",
       "history": [
-        {"role": "narrator", "content": "The house lights are half up. Kim Pine is coiling a cable without speaking."},
-        {"role": "player", "content": "Jack Doyle: *wipes sweat off his neck*"}
+        {"role": "narrator", "content": "The gate lanterns are half shuttered. Ren Carver is coiling a rope without speaking."},
+        {"role": "player", "content": "Jordan Reed: *wipes ash off his neck*"}
       ],
-      "turn_frame": "Exhaustion after a rough set. One grounding detail max."
+      "turn_frame": "Exhaustion after a rough queue. One grounding detail max."
     },
     {
       "id": "continuation_beat",
       "label": "Short follow-up line",
-      "scene": "Scott and Wallace's Apartment",
+      "scene": "Ren's Market Stall",
       "user_input": "\"Seriously though — are you staying over?\"",
       "history": [
-        {"role": "narrator", "content": "Kim Pine: \"Your couch smells like defeat.\" She doesn't move from the futon."},
-        {"role": "player", "content": "Jack Doyle: \"It's Wallace's couch.\""}
+        {"role": "narrator", "content": "Ren Carver: \"Your cot smells like wet ash.\" She doesn't move from the ledger."},
+        {"role": "player", "content": "Jordan Reed: \"It's Kesh's stall.\""}
       ],
-      "turn_frame": "Jack presses a practical question. Kim answers in character."
+      "turn_frame": "Jordan presses a practical question. Ren answers in character."
     },
     {
       "id": "truck_ex_question",
-      "label": "Truck — Kim pressed about Scott's ex",
-      "scene": "Kim's truck, driveway",
+      "label": "Wagon — Ren pressed about Mira's ex",
+      "scene": "Ren's wagon, rim road",
       "user_input": "\"He's got an ex?\"",
       "history": [
-        {"role": "narrator", "content": "Rain ticks the windshield. Kim Pine keeps both hands on the wheel and doesn't look over."},
-        {"role": "player", "content": "Jack Doyle: \"Kim, what's the deal with Scott?\""},
-        {"role": "narrator", "content": "Kim Pine rolls her jaw once. <Kim Pine>You mean besides the bass and the terrible hair?</> She checks the mirror."},
-        {"role": "player", "content": "Jack Doyle: \"He's got an ex?\""}
+        {"role": "narrator", "content": "Ash ticks the canvas. Ren Carver keeps both hands on the reins and doesn't look over."},
+        {"role": "player", "content": "Jordan Reed: \"Ren, what's the deal with Mira?\""},
+        {"role": "narrator", "content": "Ren Carver rolls her jaw once. <Ren Carver>You mean besides the stall and the terrible hair?</> She checks the road."},
+        {"role": "player", "content": "Jordan Reed: \"He's got an ex?\""}
       ],
-      "turn_frame": "Kim is driving. Jack is passenger. Answer in character; keep speech in roster tags.",
+      "turn_frame": "Ren is driving. Jordan is passenger. Answer in character; keep speech in roster tags.",
       "roster_override": [
-        {"name": "Kim Pine"},
-        {"name": "Jack Doyle", "is_player": true}
+        {"name": "Ren Carver"},
+        {"name": "Jordan Reed", "is_player": true}
       ]
     },
     {
       "id": "three_way_door",
-      "label": "Julie and Kim both answer Jack",
-      "scene": "Scott and Wallace's Apartment",
-      "user_input": "\"Okay — who is actually in charge of practice tonight?\"",
+      "label": "Vane and Ren both answer Jordan",
+      "scene": "Ren's Market Stall",
+      "user_input": "\"Okay — who is actually in charge of the stall tonight?\"",
       "history": [
-        {"role": "narrator", "content": "Julie Powers stands in the doorway with a clipboard. Kim Pine is on the couch, sticks across her knees."}
+        {"role": "narrator", "content": "Tollkeep Vane stands at the stall with a clipboard. Ren Carver is on the cot, ledger across her knees."}
       ],
-      "turn_frame": "Both Julie and Kim are present and should speak. Jack is the player — do not tag his speech."
+      "turn_frame": "Both Vane and Ren are present and should speak. Jordan is the player — do not tag his speech."
     },
     {
       "id": "history_already_tagged",
       "label": "Prior beat already used </> closes",
-      "scene": "The Rockit",
+      "scene": "Crossing Gate",
       "user_input": "\"So are we packing up or what?\"",
       "history": [
-        {"role": "narrator", "content": "Kim Pine kicks a cable loop under the monitor.\n<Kim Pine>If Scott shows, tell him the set list changed.</>\nShe doesn't wait for an answer."},
-        {"role": "player", "content": "Jack Doyle: *nods once*"}
+        {"role": "narrator", "content": "Ren Carver kicks a crate under the counter.\n<Ren Carver>If Mira shows, tell him the tally changed.</>\nShe doesn't wait for an answer."},
+        {"role": "player", "content": "Jordan Reed: *nods once*"}
       ],
-      "turn_frame": "Continue the same tagged speech shape. Kim answers Jack.",
+      "turn_frame": "Continue the same tagged speech shape. Ren answers Jordan.",
       "roster_override": [
-        {"name": "Kim Pine"},
-        {"name": "Jack Doyle", "is_player": true}
+        {"name": "Ren Carver"},
+        {"name": "Jordan Reed", "is_player": true}
       ]
     },
     {
       "id": "interrupt_overlap",
-      "label": "Kim cuts Julie off mid-beat",
-      "scene": "Scott and Wallace's Apartment",
+      "label": "Ren cuts Vane off mid-beat",
+      "scene": "Ren's Market Stall",
       "user_input": "I stay quiet and let them talk.",
       "history": [
-        {"role": "player", "content": "Jack Doyle: *leans on the fridge and listens*"}
+        {"role": "player", "content": "Jordan Reed: *leans on the crate and listens*"}
       ],
-      "turn_frame": "Julie starts explaining the schedule. Kim interrupts her. Both speak. Jack stays silent in prose, not tagged."
+      "turn_frame": "Vane starts explaining the schedule. Ren interrupts her. Both speak. Jordan stays silent in prose, not tagged."
     }
   ]
 }

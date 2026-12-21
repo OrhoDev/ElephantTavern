@@ -126,7 +126,7 @@ def _referee_pipeline(user_input: str, **ctx_overrides):
 
     context = {
         "systems": {"rules_validation": True, "npc_intent": True},
-        "characters": [{"name": "Ren Carver", "id": "kim"}],
+        "characters": [{"name": "Ren Carver", "id": "ren"}],
         "user_character": "you",
         "user_character_label": "Jordan",
         "scene": "cafe",
@@ -168,7 +168,7 @@ def test_prep_validation_skips_referee_nce_when_referee_skipped():
 
     context = {
         "systems": {"rules_validation": True, "npc_intent": True},
-        "characters": [{"name": "Ren Carver", "id": "kim"}],
+        "characters": [{"name": "Ren Carver", "id": "ren"}],
         "user_character": "you",
         "user_character_label": "Jordan",
         "scene": "cafe",

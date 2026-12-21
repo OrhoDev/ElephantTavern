@@ -135,7 +135,7 @@ def test_live_vault_code_paraphrase():
 
 def test_live_long_turn_still_embeds_768():
     body = (
-        "Ren Carver sets her drumsticks on the radiator and tells Jordan the "
+        "Ren Carver sets her tally sticks on the radiator and tells Jordan the "
         "necklace from her sister is in the left coat pocket. "
     ) * 20
     assert len(body) > 1200

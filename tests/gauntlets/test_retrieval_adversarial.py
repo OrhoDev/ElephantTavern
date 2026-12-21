@@ -218,7 +218,7 @@ def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
         "Ren whispered the watchword cinder-nine at the inner wicket. "
         "Mira was not in the kitchen."
     )
-    public = "Ren and Mira bought Ethiopian blend at the apartment table."
+    public = "Ren and Mira bought river-mint tea at the stall counter."
     private_id = int(log_event(session_id, 4, "turn", private, witnesses=["Ren"]))
     public_id = int(
         log_event(
@@ -244,7 +244,7 @@ def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
         witnesses_json=json.dumps(["Ren", "Mira Ashford", "Jordan Reed"]),
     )
     with offline_embeddings(), stub_semantic_ranks([poison, public_row]):
-        scott = retrieve_witnessed_episodic(
+        mira = retrieve_witnessed_episodic(
             "cinder-nine watchword wicket",
             session_id,
             "Mira Ashford",
@@ -260,7 +260,7 @@ def test_poisoned_semantic_pool_cannot_break_witness_firewall(fresh_db):
             current_turn=10,
         )
 
-    assert private_id not in hit_ids(scott, 20)
+    assert private_id not in hit_ids(mira, 20)
     assert private_id not in hit_ids(scene, 20)
 
 

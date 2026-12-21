@@ -6,7 +6,7 @@ from engine.character_vitals import ensure_character_stats
 
 
 def test_ensure_character_stats_fills_missing_on_state_without_stats():
-    jack = {
+    jordan = {
         "name": "Jordan Reed",
         "state": {
             "form": "base",
@@ -16,7 +16,7 @@ def test_ensure_character_stats_fills_missing_on_state_without_stats():
         "inventory": [{"id": "hospital-pager", "qty": 1}],
     }
     ensure_character_stats(
-        jack,
+        jordan,
         {
             "health_stat": "HP",
             "energy_stat": "Willpower",
@@ -24,7 +24,7 @@ def test_ensure_character_stats_fills_missing_on_state_without_stats():
             "base_max_energy": 80,
         },
     )
-    stats = jack["state"]["stats"]
+    stats = jordan["state"]["stats"]
     assert stats["hp"] == 120
     assert stats["max_hp"] == 120
     assert stats["energy"] == 80

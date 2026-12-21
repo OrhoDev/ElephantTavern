@@ -362,44 +362,44 @@ def test_non_destructive_empty_merge_helper():
 
 def test_bracket_description_fills_sheet_fields():
     description = """
-[Seraphina's Personality= "caring", "protective", "compassionate"]
-[Seraphina's body= "pink hair", "amber eyes", "black sundress"]
-[Seraphina's speech= "soft", "unhurried"]
+[Mira Ashford's Personality= "pragmatic", "dry", "guarded"]
+[Mira Ashford's body= "ash-stained coat", "gray-green eyes", "Guild-gray scarf"]
+[Mira Ashford's speech= "short", "dry"]
 <START>
 {{user}}: Describe your body.
-{{char}}: Long pink hair, amber eyes, a black sundress.
-[Genre: fantasy; Tags: adventure, Magic; Scenario: You were attacked by beasts in the forest and I found you]
+{{char}}: Ash-stained coat, gray-green eyes, a Guild-gray scarf.
+[Genre: fantasy; Tags: adventure, Magic; Scenario: You were jumped on the rim road and I pulled you behind the crates]
 """.strip()
     warnings = []
     char = map_card_to_engine_character(
         parse_card_source({
-            "name": "Seraphina",
+            "name": "Mira Ashford",
             "description": description,
             "personality": "",
             "scenario": "",
-            "first_mes": "You wake in a glade.",
+            "first_mes": "You're blocking the gate line.",
             "mes_example": "",
-            "tags": ["elf"],
+            "tags": ["scout"],
         }),
         warnings,
     )
-    assert "caring" in char["personality"].lower()
-    assert "protective" in char["personality"].lower()
-    assert "pink hair" in char["appearance"].lower()
-    assert "amber eyes" in char["appearance"].lower()
-    assert "black sundress" in char["appearance"].lower()
-    assert "[seraphina's personality" not in char["appearance"].lower()
-    assert "[seraphina's personality" not in char["background"].lower()
+    assert "pragmatic" in char["personality"].lower()
+    assert "dry" in char["personality"].lower()
+    assert "ash-stained coat" in char["appearance"].lower()
+    assert "gray-green eyes" in char["appearance"].lower()
+    assert "guild-gray scarf" in char["appearance"].lower()
+    assert "[mira ashford's personality" not in char["appearance"].lower()
+    assert "[mira ashford's personality" not in char["background"].lower()
     assert char["scenario"] == ""
-    assert "beasts" in char["background"].lower()
+    assert "rim road" in char["background"].lower()
     assert "{{char}}" in char["example_dialogue"]
-    assert "Long pink hair" in char["example_dialogue"]
+    assert "Ash-stained coat" in char["example_dialogue"]
     assert "Genre:" not in char["example_dialogue"]
-    assert char["speech_style"].lower().startswith("soft")
+    assert char["speech_style"].lower().startswith("short")
     assert "fantasy" in [t.casefold() for t in char["tags"]]
     assert "adventure" in [t.casefold() for t in char["tags"]]
     assert "magic" in [t.casefold() for t in char["tags"]]
-    assert "elf" in [t.casefold() for t in char["tags"]]
+    assert "scout" in [t.casefold() for t in char["tags"]]
     assert char["first_message"]
     assert not warnings
 
@@ -408,8 +408,8 @@ def test_dedicated_card_fields_win_over_description_sheet():
     warnings = []
     char = map_card_to_engine_character(
         parse_card_source({
-            "name": "Seraphina",
-            "description": '[Seraphina\'s Personality= "caring"]\n<START>\n{{char}}: From the sheet.',
+            "name": "Mira Ashford",
+            "description": '[Mira Ashford\'s Personality= "pragmatic"]\n<START>\n{{char}}: From the sheet.',
             "personality": "Already written.",
             "scenario": "Already a scene.",
             "mes_example": "{{char}}: Keep this.",

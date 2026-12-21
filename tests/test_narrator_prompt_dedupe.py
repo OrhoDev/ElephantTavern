@@ -76,7 +76,7 @@ def test_offscene_relations_capped_at_twelve_lines():
         )
     ctx = {
         "memory_session_id": sid,
-        "characters": [{"name": "Jordan", "character_id": "jack", "state": {}}],
+        "characters": [{"name": "Jordan", "character_id": "jordan", "state": {}}],
         "scene": "Elsewhere",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }

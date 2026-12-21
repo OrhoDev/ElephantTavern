@@ -25,12 +25,12 @@ def _god_writes():
         yield set_attribute, set_relation
 
 
-def _char(name="Guild Officer Kesh", char_id="maki"):
+def _char(name="Guild Officer Kesh", char_id="guild_officer_kesh"):
     return {
         "name": name,
         "character_id": char_id,
         "state": {
-            "stats": {"hp": 100, "max_hp": 100, "ce": 50, "max_energy": 100},
+            "stats": {"hp": 100, "max_hp": 100, "energy": 50, "max_energy": 100},
             "conditions": [],
             "cooldowns": {},
         },
@@ -40,15 +40,15 @@ def _char(name="Guild Officer Kesh", char_id="maki"):
 @pytest.fixture()
 def slash():
     sm = StateManager(world_name="standalone")
-    maki = _char()
+    guild_officer_kesh = _char()
     context = create_context(
         state_manager=sm,
-        characters=[maki],
-        user_character="maki",
+        characters=[guild_officer_kesh],
+        user_character="guild_officer_kesh",
         scene="Training hall",
         mode="api",
     )
-    return SimpleNamespace(sm=sm, maki=maki, context=context)
+    return SimpleNamespace(sm=sm, guild_officer_kesh=guild_officer_kesh, context=context)
 
 
 def test_help_lists_commands(slash):
@@ -63,22 +63,22 @@ def test_help_lists_commands(slash):
 def test_condition_dual_writes_status_and_conditions(slash):
     events = []
     handle_command('/condition "Stunned" 2 Kesh', slash.context, events)
-    state = slash.maki["state"]
+    state = slash.guild_officer_kesh["state"]
     assert state["status_effects"]["Stunned"] == 2
     assert "Stunned" in state["conditions"]
 
 
 def test_condition_does_not_duplicate_existing_condition(slash):
-    slash.maki["state"]["conditions"].append("stunned")
+    slash.guild_officer_kesh["state"]["conditions"].append("stunned")
     handle_command('/condition "Stunned" 2 Kesh', slash.context, [])
-    assert slash.maki["state"]["conditions"] == ["stunned"]
+    assert slash.guild_officer_kesh["state"]["conditions"] == ["stunned"]
 
 
 def test_location_reseeds_roster_locations(slash):
     with patch("engine.context.session_persist.seed_session_roster_locations") as mock_seed:
         handle_command("/location Market square", slash.context, [])
     assert slash.context["scene"] == "Market square"
-    assert slash.maki.get("location", {}).get("current") == "Market square"
+    assert slash.guild_officer_kesh.get("location", {}).get("current") == "Market square"
     mock_seed.assert_called_once_with(slash.context)
 
 
@@ -127,8 +127,8 @@ def test_encounter_forces_the_authored_local_into_the_scene(slash):
 
 
 def test_remove_quoted_name_with_extra_words(slash):
-    kim = _char(name="Ren Carver", char_id="ren_carver")
-    slash.context["characters"].append(kim)
+    ren = _char(name="Ren Carver", char_id="ren_carver")
+    slash.context["characters"].append(ren)
     events = []
     with patch("engine.ese_apply.apply_ese_ops") as apply_ops:
         handle_command('/remove Ren "Ren Carver"', slash.context, events)
@@ -202,7 +202,7 @@ def test_event_sourced_remove_drops_roster_after_despawn_commits(slash):
 def test_mood_command_does_not_store_a_stat(slash):
     events = []
     handle_command('/mood "Guild Officer Kesh" Annoyed', slash.context, events)
-    assert "mood" not in ((slash.maki.get("state") or {}).get("status") or {})
+    assert "mood" not in ((slash.guild_officer_kesh.get("state") or {}).get("status") or {})
     assert any("not stored" in e.get("text", "") for e in events)
 
 
@@ -216,8 +216,8 @@ def test_mood_rejects_someone_not_in_scene(slash):
 
 
 def test_rel_records_stance_on_the_live_card(slash):
-    kim = _char(name="Ren Carver", char_id="ren_carver")
-    slash.context["characters"].append(kim)
+    ren = _char(name="Ren Carver", char_id="ren_carver")
+    slash.context["characters"].append(ren)
     events = []
     with _god_writes() as (_set_attribute, set_relation):
         handle_command(
@@ -232,22 +232,22 @@ def test_rel_records_stance_on_the_live_card(slash):
     assert kwargs.get("valence") == "neutral"
     assert kwargs.get("memo") == "shared the stall"
     assert kwargs.get("source") == "god"
-    assert slash.maki["state"]["relationships"]["Ren Carver"] == "trusts"
+    assert slash.guild_officer_kesh["state"]["relationships"]["Ren Carver"] == "trusts"
     assert slash.context.get("_canon_override_applied")
     assert "shared the stall" in events[0]["text"]
 
 
 def test_place_sets_character_location_without_renaming_the_scene(slash):
-    kim = _char(name="Ren Carver", char_id="ren_carver")
-    slash.context["characters"].append(kim)
+    ren = _char(name="Ren Carver", char_id="ren_carver")
+    slash.context["characters"].append(ren)
     events = []
     with _god_writes() as (set_attribute, _set_relation):
         with patch("engine.presence.boundary.commit_scene_with_side_effects") as scene_writer:
             handle_command('/place "Guild Officer Kesh" back room', slash.context, events)
             scene_writer.assert_not_called()
     assert slash.context["scene"] == "Training hall"
-    assert slash.maki["location"]["current"] == "back room"
-    assert kim.get("location") is None
+    assert slash.guild_officer_kesh["location"]["current"] == "back room"
+    assert ren.get("location") is None
     loc_calls = [
         call for call in set_attribute.call_args_list
         if len(call.args) > 2 and call.args[1] == "location.current"
@@ -274,27 +274,36 @@ def test_damage_missing_target_names_them(slash):
     events = []
     handle_command('/damage 15 "Gate Rival"', slash.context, events)
     assert any("Gate Rival" in e.get("text", "") for e in events)
-    assert slash.maki["state"]["stats"]["hp"] == 100
+    assert slash.guild_officer_kesh["state"]["stats"]["hp"] == 100
+
+
+def test_stat_energy_adjusts_stamina_pool(slash):
+    events = []
+    handle_command('/stat energy +5 "Guild Officer Kesh"', slash.context, events)
+    assert slash.guild_officer_kesh["state"]["stats"]["energy"] == 55
+    handle_command('/stat ce -10 "Guild Officer Kesh"', slash.context, events)
+    assert slash.guild_officer_kesh["state"]["stats"]["energy"] == 45
+    assert "ce" not in slash.guild_officer_kesh["state"]["stats"]
 
 
 def test_heal_clears_incapacitated_beside_wounded(slash):
     """Recovery is an HP write. Incapacitated must not swallow /heal."""
-    slash.maki["state"]["stats"]["hp"] = 0
-    slash.maki["state"]["conditions"] = ["Incapacitated", "Wounded"]
+    slash.guild_officer_kesh["state"]["stats"]["hp"] = 0
+    slash.guild_officer_kesh["state"]["conditions"] = ["Incapacitated", "Wounded"]
     events = []
     handle_command('/heal 25 "Guild Officer Kesh"', slash.context, events)
-    assert slash.maki["state"]["stats"]["hp"] == 25
-    assert slash.maki["state"]["conditions"] == ["Wounded"]
+    assert slash.guild_officer_kesh["state"]["stats"]["hp"] == 25
+    assert slash.guild_officer_kesh["state"]["conditions"] == ["Wounded"]
     assert any("healed 25" in e.get("text", "") for e in events)
 
 
 def test_damage_to_zero_applies_incapacitated_beside_wounded(slash):
-    slash.maki["state"]["stats"]["hp"] = 12
-    slash.maki["state"]["conditions"] = ["Wounded"]
+    slash.guild_officer_kesh["state"]["stats"]["hp"] = 12
+    slash.guild_officer_kesh["state"]["conditions"] = ["Wounded"]
     events = []
     handle_command('/damage 12 "Guild Officer Kesh"', slash.context, events)
-    assert slash.maki["state"]["stats"]["hp"] == 0
-    assert slash.maki["state"]["conditions"] == ["Wounded", "Incapacitated"]
+    assert slash.guild_officer_kesh["state"]["stats"]["hp"] == 0
+    assert slash.guild_officer_kesh["state"]["conditions"] == ["Wounded", "Incapacitated"]
     assert any("is defeated" in e.get("text", "") for e in events)
 
 
@@ -366,12 +375,12 @@ def test_give_and_take_sync_story_card_holds():
 
 
 def test_damage_still_writes_hp_when_already_incapacitated(slash):
-    slash.maki["state"]["stats"]["hp"] = 4
-    slash.maki["state"]["conditions"] = ["Incapacitated", "Wounded"]
+    slash.guild_officer_kesh["state"]["stats"]["hp"] = 4
+    slash.guild_officer_kesh["state"]["conditions"] = ["Incapacitated", "Wounded"]
     events = []
     handle_command('/damage 4 "Guild Officer Kesh"', slash.context, events)
-    assert slash.maki["state"]["stats"]["hp"] == 0
-    assert slash.maki["state"]["conditions"] == ["Incapacitated", "Wounded"]
+    assert slash.guild_officer_kesh["state"]["stats"]["hp"] == 0
+    assert slash.guild_officer_kesh["state"]["conditions"] == ["Incapacitated", "Wounded"]
     assert any("took 4 damage" in e.get("text", "") for e in events)
 
 

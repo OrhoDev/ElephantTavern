@@ -43,7 +43,7 @@ library/
   tracks.json          # global track catalog
 ```
 
-**Slug rules:** lowercase `a-z`, `0-9`, `_`, `-`; must match folder name. Use `setting` (not `setting_toronto`) for always-on NCE premise.
+**Slug rules:** lowercase `a-z`, `0-9`, `_`, `-`; must match folder name. Use `setting` (not `setting_ashfall`) for always-on NCE premise.
 
 ---
 
@@ -160,21 +160,18 @@ Canonical **mind + template** for NPCs. Personas use `"type": "persona"`.
 {
   "name": "Guild Officer Kesh",
   "type": "character",
-  "portrait": "",
-  "appearance": "Athletic build, dark green hair tied up. CE-infused glasses. Polearm or cursed tool visible.",
-  "personality": "Fierce, blunt, pragmatic. Spite-driven toward the Zenin clan.",
-  "speech_style": "Aggressive, blunt. Drops honorifics.",
-  "combat_behavior": "Closes distance fast; weapon specialist; reads terrain.",
-  "base_techniques": ["heavenly-restriction-incomplete"],
-  "inventory": [
-    { "id": "ce_glasses", "name": "CE-infused glasses", "qty": 1, "tags": ["worn"] }
-  ],
-  "goals": ["Become head of the Zenin Clan"],
-  "enemies": ["Zenin Clan"],
+  "appearance": "Gray Guild sash, ledger board, ash-filter mask pushed up on forehead.",
+  "personality": "Procedural, unflappable. Believes toll law keeps the crossing alive.",
+  "speech_style": "Flat commands. No small talk.",
+  "combat_behavior": "Calls backup; does not duel alone.",
+  "goals": ["Zero contraband through the Gate this week"],
+  "enemies": ["Smugglers"],
+  "base_techniques": ["ash-veil"],
+  "inventory": [],
   "state": {
-    "stats": { "hp": 100, "max_hp": 100, "energy": 50, "max_energy": 50 },
+    "form": "base",
     "conditions": [],
-    "relationships": { "Yuta Okkotsu": "Classmate (Ally)" }
+    "relationships": {}
   }
 }
 ```
@@ -189,7 +186,7 @@ Linked NPC — engine merges library card + world file:
 
 ```json
 {
-  "_link": "maki"
+  "_link": "guild_officer_kesh"
 }
 ```
 
@@ -197,10 +194,10 @@ World-only override (delta), not a full re-author:
 
 ```json
 {
-  "_link": "maki",
+  "_link": "guild_officer_kesh",
   "_patch": {
-    "goals": ["Escort the caravan through the caldera"],
-    "state": { "stats": { "hp": 80, "max_hp": 100 } }
+    "location": "Crossing Gate",
+    "work_location": "Crossing Gate"
   }
 }
 ```

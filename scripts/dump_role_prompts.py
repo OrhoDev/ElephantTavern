@@ -3,8 +3,8 @@
 
 Usage:
   python scripts/dump_role_prompts.py
-  python scripts/dump_role_prompts.py --session-id scott_pilgrim_Hopefully_works_20260925_134928
-  python scripts/dump_role_prompts.py --world scott_pilgrim --user-input "We're not friends?"
+  python scripts/dump_role_prompts.py --session-id ashfall_crossing_demo_session
+  python scripts/dump_role_prompts.py --world ashfall_crossing --user-input "We're not friends?"
   python scripts/dump_role_prompts.py --write-dir ./prompt_dump
 """
 
@@ -359,11 +359,11 @@ def _print_role(name: str, system: str, user: str, extra: Optional[dict] = None)
 def main() -> None:
     ap = argparse.ArgumentParser(description="Dump LLM prompts per role")
     ap.add_argument("--session-id", help="Load context from saves/engine.db session")
-    ap.add_argument("--world", default="scott_pilgrim", help="World for fixture mode")
+    ap.add_argument("--world", default="ashfall_crossing", help="World for fixture mode")
     ap.add_argument("--user-input", default="We're not friends?", help="Player line to simulate")
     ap.add_argument(
         "--narration",
-        default="Kim stares out the cab window. The heater rattles.",
+        default="Ren stares out the cart window. The heater rattles.",
         help="Latest narration (for analyst message)",
     )
     ap.add_argument("--history-beats", type=int, default=8, help="Fixture history turns")

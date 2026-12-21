@@ -62,7 +62,7 @@ def test_purge_character_from_db_drops_entity_keeps_events():
         "purge_camp",
         {"setting": "Camp."},
         {
-            "jack": {
+            "jordan": {
                 "name": "Jordan",
                 "type": "character",
                 "state": {"stats": {"hp": 50}},
@@ -95,7 +95,7 @@ def isolated_char_world(tmp_path, monkeypatch):
         (wdir / "config.json").write_text(json.dumps({"world_name": wid}), encoding="utf-8")
 
     cs.save_library_character(
-        "jack",
+        "jordan",
         {"name": "Jordan", "personality": "Cool.", "world_fields": {}},
     )
     yield tmp_path
@@ -107,16 +107,16 @@ def test_world_unlink_purges_entity(isolated_char_world, monkeypatch):
         "engine.studio.world_authoring.mark_studio_dirty_if_active",
         lambda _gs, wid: marked.append(wid),
     )
-    library_manager.link_character_to_world("camp", "jack")
+    library_manager.link_character_to_world("camp", "jordan")
     bootstrap_world_to_db(
         "camp",
         {"setting": "Camp."},
-        {"jack": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
+        {"jordan": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
     )
     assert get_entity_id_by_name("Jordan", world_id="camp") is not None
     log_event(7, 1, "turn", "Camp night.", witnesses=["Jordan"])
 
-    out = library_manager.delete_studio_character("camp", "jack")
+    out = library_manager.delete_studio_character("camp", "jordan")
     assert out["status"] == "removed_from_world"
     assert get_entity_id_by_name("Jordan", world_id="camp") is None
     assert count_episodic_for_session("7") == 1
@@ -128,18 +128,18 @@ def test_library_purge_drops_world_entity_decouple_does_not(isolated_char_world,
         "engine.studio.world_authoring.mark_studio_dirty_if_active",
         lambda *_a, **_k: None,
     )
-    library_manager.link_character_to_world("camp", "jack")
+    library_manager.link_character_to_world("camp", "jordan")
     bootstrap_world_to_db(
         "camp",
         {"setting": "Camp."},
-        {"jack": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
+        {"jordan": {"name": "Jordan", "type": "character", "state": {"stats": {"hp": 40}}}},
     )
     eid = get_entity_id_by_name("Jordan", world_id="camp")
     assert eid is not None
 
-    library_manager.delete_studio_character("standalone", "jack", resolve="decouple")
+    library_manager.delete_studio_character("standalone", "jordan", resolve="decouple")
     assert get_entity_id_by_name("Jordan", world_id="camp") == eid
-    assert cs.load_library_character("jack") is None
+    assert cs.load_library_character("jordan") is None
 
     cs.save_library_character("mira", {"name": "Mira", "personality": "Sharp.", "world_fields": {}})
     library_manager.link_character_to_world("camp", "mira")

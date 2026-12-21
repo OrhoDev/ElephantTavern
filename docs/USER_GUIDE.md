@@ -78,7 +78,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 |---------|--------------|
 | **Look panel** (left strip) | Scene, clock, weather, chapters, narration length, bar colors, layout, and sound — things that change this chat as you edit them |
 | **Narration panels** | The narrator's output, broken into scene / dialogue / action panels |
-| **Vitals bar** | HP, energy (CE), and conditions for all characters in the scene |
+| **Vitals bar** | HP, Stamina, and conditions for all characters in the scene |
 | **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
 | **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat and the current scene mode (not narrator text). |
 | **Turn status strip** | Above the input: what the sheet recorded this beat (place, inventory, mood, relations) plus memories recalled. On the latest beat, **Undo** clears a fact the engine can reverse; it does not restore the previous value. |
@@ -117,7 +117,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/damage <amount> "<Character>"` | Subtract HP (amount first, then name) |
 | `/heal <amount> "<Character>"` | Restore HP |
-| `/stat ce <+/-amount> "<Character>"` | Adjust CE (`/stat ce +5 Kesh`) |
+| `/stat energy <+/-amount> "<Character>"` | Adjust Stamina (`/stat energy +5 Kesh`) |
 | `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Kesh`) |
 | `/dead "<Character>"` | Drop to 0 HP and remove from the scene |
 

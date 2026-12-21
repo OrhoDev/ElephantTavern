@@ -63,7 +63,7 @@ def test_character_load_ignores_world_play_state():
 
 def test_dead_does_not_write_world_play_state():
     sm = StateManager(world_name="standalone", enable_retriever=False)
-    kim = {
+    ren = {
         "name": "Ren Carver",
         "character_id": "ren_carver",
         "state": {
@@ -73,7 +73,7 @@ def test_dead_does_not_write_world_play_state():
     }
     context = create_context(
         state_manager=sm,
-        characters=[kim],
+        characters=[ren],
         user_character="someone_else",
         scene="The pit",
         mode="api",
@@ -81,8 +81,8 @@ def test_dead_does_not_write_world_play_state():
     before = _play_rows()
     events = []
     handle_command("/dead Ren Carver", context, events)
-    assert kim["state"]["stats"]["hp"] == 0
-    assert "Incapacitated" in kim["state"]["conditions"]
-    assert kim not in context["characters"]
+    assert ren["state"]["stats"]["hp"] == 0
+    assert "Incapacitated" in ren["state"]["conditions"]
+    assert ren not in context["characters"]
     assert events and "defeated" in events[0]["text"]
     assert _play_rows() == before

@@ -51,7 +51,7 @@ describe('annotateDialogueHeaders', () => {
         const oneToOne = [{ name: 'Ren Carver' }];
         const blocks = [
             { kind: 'dialogue', speaker: 'Ren Carver', text: 'Coffee line.' },
-            { kind: 'narration', text: 'She taps her drumsticks.' },
+            { kind: 'narration', text: 'She taps her tally sticks.' },
             { kind: 'dialogue', speaker: 'Ren Carver', text: 'Hotdog line.' },
         ];
         const out = annotateDialogueHeaders(blocks, oneToOne, { soleNpcName: 'Ren Carver' });

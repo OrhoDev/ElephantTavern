@@ -190,10 +190,10 @@ def test_assemble_injects_stage_and_rebuilds_stale():
     ctx = create_context(
         state_manager=sm,
         characters=[
-            {"name": "jack", "is_player": True},
+            {"name": "jordan", "is_player": True},
             {"name": "Ren Carver"},
         ],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )

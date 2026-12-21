@@ -152,7 +152,7 @@ def test_merge_glued_same_speaker_tags_and_empty_tag():
 
 def test_loose_quote_after_she_mutters_becomes_her_tag():
     raw = (
-        "She leans back on the couch, drumsticks clacking on the pad. She mutters,\n"
+        "She leans back on the couch, tally sticks clacking on the pad. She mutters,\n"
         '"Yeah, sure, that game\'s a great way to spend a Friday, man."'
     )
     fixed, diag = repair_tagged_narrator_raw(raw, _ROSTER)
@@ -415,10 +415,10 @@ def test_named_mutter_picks_the_matching_pronoun():
         },
         {
             "name": "Toll Clerk",
-            "speech_style": "He panics before a show. He talks through the whole set.",
+            "speech_style": "He panics before a rush. He talks through the whole shift.",
         },
     ]
-    raw = 'The amp hums. She mutters, "Turn it down, man."'
+    raw = 'The lantern hums. She mutters, "Turn it down, man."'
     fixed, _diag = repair_tagged_narrator_raw(raw, roster)
     segs, _ = tagged_prose_to_segments(fixed, active_roster=roster)
     dialogue = [s for s in segs if s.get("type") == "dialogue"]

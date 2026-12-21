@@ -78,7 +78,7 @@ def _ctx(sm, chars, scene="Hall"):
     ctx = create_context(
         state_manager=sm,
         characters=chars,
-        user_character="maki",
+        user_character="guild_officer_kesh",
         scene=scene,
         mode="api",
     )
@@ -92,12 +92,12 @@ def _ctx(sm, chars, scene="Hall"):
 def test_persist_rollback_leaves_zero_events_attrs_relations(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
-    maki = {
+    guild_officer_kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 80, "max_hp": 100}},
     }
-    ctx = _ctx(sm, [maki])
+    ctx = _ctx(sm, [guild_officer_kesh])
     sid = ensure_memory_event_id(ctx)
     create_entity("Guild Officer Kesh", "character", world_id="standalone")
     before = _counts(sid)
@@ -138,12 +138,12 @@ def test_persist_rollback_leaves_zero_events_attrs_relations(tmp_path, monkeypat
 def test_spawn_vitals_and_ledger_land_in_one_commit(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
-    maki = {
+    guild_officer_kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 80, "max_hp": 100, "ce": 10}},
     }
-    ctx = _ctx(sm, [maki])
+    ctx = _ctx(sm, [guild_officer_kesh])
     sid = ensure_memory_event_id(ctx)
     create_entity("Guild Officer Kesh", "character", world_id="standalone")
 
@@ -151,7 +151,7 @@ def test_spawn_vitals_and_ledger_land_in_one_commit(tmp_path, monkeypatch):
         "applied_ops": [
             {
                 "type": "spawn_entity",
-                "entity_id": "gojo",
+                "entity_id": "mira_ashford",
                 "spawned_name": "Guild Officer Kesh",
                 "committed": True,
             },
@@ -192,12 +192,12 @@ def test_spawn_vitals_and_ledger_land_in_one_commit(tmp_path, monkeypatch):
 def test_combat_location_mint_rolls_back_with_the_rest(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
     sm = StateManager(world_name="standalone")
-    maki = {
+    guild_officer_kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 80, "max_hp": 100}},
     }
-    ctx = _ctx(sm, [maki], scene="Unmapped Arena")
+    ctx = _ctx(sm, [guild_officer_kesh], scene="Unmapped Arena")
     sid = ensure_memory_event_id(ctx)
     create_entity("Guild Officer Kesh", "character", world_id="standalone")
     before = _counts(sid)
@@ -413,7 +413,7 @@ def test_same_turn_persist_still_supersedes_attribute_relation_and_vitals(tmp_pa
     sm = StateManager(world_name="standalone")
     kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 40, "max_hp": 100}},
     }
     ctx = _ctx(sm, [kesh])
@@ -488,7 +488,7 @@ def test_late_persist_does_not_supersede_newer_active_rows(tmp_path, monkeypatch
     sm = StateManager(world_name="standalone")
     kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 40, "max_hp": 100}},
     }
     ctx = _ctx(sm, [kesh])
@@ -512,7 +512,7 @@ def test_late_persist_does_not_supersede_newer_active_rows(tmp_path, monkeypatch
 
     late = _ctx(sm, [{
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 11, "max_hp": 100}},
     }])
     late["turn_count"] = 5
@@ -673,7 +673,7 @@ def test_retry_same_applied_ops_does_not_insert_again(tmp_path, monkeypatch):
     sm = StateManager(world_name="standalone")
     kesh = {
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 40, "max_hp": 100}},
     }
     ctx = _ctx(sm, [kesh])
@@ -696,7 +696,7 @@ def test_retry_same_applied_ops_does_not_insert_again(tmp_path, monkeypatch):
         },
         {
             "type": "spawn_entity",
-            "entity_id": "maki",
+            "entity_id": "guild_officer_kesh",
             "spawned_name": "Guild Officer Kesh",
             "committed": True,
         },
@@ -772,7 +772,7 @@ def test_retry_same_applied_ops_does_not_insert_again(tmp_path, monkeypatch):
 
     late = _ctx(sm, [{
         "name": "Guild Officer Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 11, "max_hp": 100}},
     }])
     late["turn_count"] = 5

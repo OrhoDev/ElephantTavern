@@ -265,7 +265,7 @@ The authoritative stage order is `TurnPipeline.run` in
 10. Parse, repair, validate, and splice narration/dialogue panels. A spoken
     line that copies a card sample verbatim is retried; digit-only ledger
     item ids are refused.
-11. Run post-turn synchronization: Python combat vitals (HP/CE from a named
+11. Run post-turn synchronization: Python combat vitals (HP/energy from a named
     technique or NPC intent) when techniques are on, incapacitation sync, then
     analyst setup. A narrated beat extracts (mood, inventory, card facts,
     location, itinerary, residual vitals) unless a slash command never narrated

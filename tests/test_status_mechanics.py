@@ -144,18 +144,18 @@ def test_until_cleared_does_not_expire(tmp_path, monkeypatch):
     status_dir.mkdir(parents=True, exist_ok=True)
 
     ops.create_status_effect({
-        "name": "Cursed Mark",
+        "name": "Ash Mark",
         "mechanics": {"auto_expire": False, "block_techniques": False},
     })
     char = {
         "name": "A",
         "state": {"stats": {"hp": 10, "max_hp": 10}, "status_effects": {}, "conditions": []},
     }
-    _, turns = apply_status_to_character(char, "Cursed Mark", duration=5)
+    _, turns = apply_status_to_character(char, "Ash Mark", duration=5)
     assert turns == -1
     tick_character_statuses(char)
     tick_character_statuses(char)
-    assert char["state"]["status_effects"]["Cursed Mark"] == -1
+    assert char["state"]["status_effects"]["Ash Mark"] == -1
 
 
 def test_bleeding_tick_to_zero_leaves_incapacitated_and_bleeding(monkeypatch):

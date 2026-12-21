@@ -109,7 +109,7 @@ export default function ItemLibrary({ apiBase, onOpenModal, onRefreshToken }) {
                     value={jsonText}
                     onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
                     error={jsonErr}
-                    placeholder={'{\n  "cursed-tool": {\n    "name": "Cursed Tool",\n    "slot": "weapon"\n  }\n}'}
+                    placeholder={'{\n  "ash-filter-mask": {\n    "name": "Ash-filter mask",\n    "slot": "face"\n  }\n}'}
                 />
             ) : (
                 <>

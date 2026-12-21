@@ -29,10 +29,10 @@ def test_compile_injects_narrator_brief_as_world_orders():
         "Ren",
         context={
             "_dpr_mode": "social",
-            "narrator_brief": "Bryan Lee O'Malley cadence. Deadpan punchlines.",
+            "narrator_brief": "Ashfall Crossing cadence. Deadpan punchlines.",
         },
     )
-    assert "Bryan Lee O'Malley cadence" in prompt
+    assert "Ashfall Crossing cadence" in prompt
     assert "<world_narrator_orders>" in prompt
     assert "storyteller" in prompt.lower()
     assert prompt.lower().index("storyteller") < prompt.index("</world_narrator_orders>")

@@ -1,4 +1,4 @@
-"""Deterministic HP/CE/condition application from analyst vitals_delta extractions."""
+"""Deterministic HP/energy/condition application from analyst vitals_delta extractions."""
 from __future__ import annotations
 
 import re
@@ -330,7 +330,7 @@ def ghost_command_kind(cmd: str) -> Optional[str]:
         return None
     if parts[0] in ("/damage", "/heal"):
         return "hp"
-    if parts[0] == "/stat" and len(parts) >= 2 and parts[1].lower() == "ce":
+    if parts[0] == "/stat" and len(parts) >= 2 and parts[1].lower() in {"ce", "energy", "stamina"}:
         return "ce"
     if parts[0] == "/condition":
         return "condition"

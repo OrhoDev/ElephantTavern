@@ -114,7 +114,7 @@ def test_build_prompt_uses_role_tagged_history():
     ctx = create_context(
         state_manager=sm,
         characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )
@@ -135,7 +135,7 @@ def test_build_prompt_injects_pacing_directive_on_repetition():
     ctx = create_context(
         state_manager=sm,
         characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )

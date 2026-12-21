@@ -103,7 +103,7 @@ def test_lane_r_no_embed_on_lexical_hit():
     from engine.referenced_entities import ReferencedEntityIndex, build_referenced_entities_block
 
     state = MagicMock()
-    state.characters = {"gojo": {"name": "Mira Ashford", "appearance": "White hair."}}
+    state.characters = {"mira_ashford": {"name": "Mira Ashford", "appearance": "Short dark hair."}}
     state.techniques = {}
     state.items_catalog = {}
     state.world_rules = {}

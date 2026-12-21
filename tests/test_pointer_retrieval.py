@@ -9,7 +9,7 @@ from engine.memory.retrieval import (
 from engine.memory_store import log_event, normalize_memory_event_id, replace_turn_episodic_event
 
 MILESTONE_TEXT = "Crossing Gate coffee betrayal oath sealed the pact"
-TURN_QUOTE = "Player: I bought the Ethiopian blend.\nNarrator: Ren took the cup without thanking him."
+TURN_QUOTE = "Player: I bought the river-mint tea.\nNarrator: Ren took the cup without thanking him."
 
 
 def test_milestone_expands_to_turn_quote_not_summary():
@@ -30,7 +30,7 @@ def test_milestone_expands_to_turn_quote_not_summary():
     injectable = filter_episodic_hits_for_prompt(hits)
     assert 4 in injectable
     body = injectable[4]["content"]
-    assert "Ethiopian blend" in body
+    assert "river-mint tea" in body
     assert "betrayal oath" not in body
     assert injectable[4]["type"] == "turn"
 
@@ -80,4 +80,4 @@ def test_witness_private_turn_stays_dropped():
     )
     injectable = filter_episodic_hits_for_prompt(hits)
     assert 3 not in injectable
-    assert not any("Ethiopian blend" in str(h.get("content") or "") for h in hits)
+    assert not any("river-mint tea" in str(h.get("content") or "") for h in hits)

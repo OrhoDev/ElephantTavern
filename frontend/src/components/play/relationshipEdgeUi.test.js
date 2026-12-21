@@ -9,8 +9,8 @@ import {
 
 describe('parseRelationshipLabel', () => {
     it('splits role and stance from parenthetical form', () => {
-        expect(parseRelationshipLabel('Ex-boyfriend/Bandmate (Aggressive annoyance)')).toEqual({
-            role: 'Ex-boyfriend / Bandmate',
+        expect(parseRelationshipLabel('Ex-boyfriend/Stallmate (Aggressive annoyance)')).toEqual({
+            role: 'Ex-boyfriend / Stallmate',
             stance: 'Aggressive annoyance',
         });
     });
@@ -29,14 +29,14 @@ describe('relationshipsFromCharacter', () => {
             name: 'Ren Carver',
             state: {
                 relationships: {
-                    'Mira Ashford': 'Ex-boyfriend/Bandmate (Aggressive annoyance)',
-                    'Toll Clerk': 'Bandmate (Sardonic solidarity)',
+                    'Mira Ashford': 'Ex-boyfriend/Stallmate (Aggressive annoyance)',
+                    'Toll Clerk': 'Stallmate (Sardonic solidarity)',
                 },
             },
         });
         expect(rows).toHaveLength(2);
         expect(rows[0].target).toBe('Mira Ashford');
-        expect(rows[0].role).toBe('Ex-boyfriend / Bandmate');
+        expect(rows[0].role).toBe('Ex-boyfriend / Stallmate');
         expect(rows[0].stance).toBe('Aggressive annoyance');
     });
 });
@@ -75,6 +75,6 @@ describe('incomingViewsForSubject', () => {
 
 describe('formatRoleLabel', () => {
     it('normalizes slash-separated roles', () => {
-        expect(formatRoleLabel('Ex-boyfriend/Bandmate')).toBe('Ex-boyfriend / Bandmate');
+        expect(formatRoleLabel('Ex-boyfriend/Stallmate')).toBe('Ex-boyfriend / Stallmate');
     });
 });

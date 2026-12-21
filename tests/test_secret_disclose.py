@@ -30,10 +30,10 @@ def _ctx():
     return {
         "state_manager": sm,
         "characters": [
-            {"name": "Joh", "character_id": "joh", "is_player": True, "state": {}},
-            {"name": "Ren Carver", "character_id": "kim", "state": {}},
+            {"name": "Jordan Reed", "character_id": "jordan", "is_player": True, "state": {}},
+            {"name": "Ren Carver", "character_id": "ren", "state": {}},
         ],
-        "user_character": "joh",
+        "user_character": "jordan",
         "scene": "Hallway",
         "systems": {"npc_intent": True},
     }
@@ -66,11 +66,11 @@ def test_disclose_token_unlocks_body_for_narrator():
             "environment_event": "",
             "actions": [
                 {
-                    "actor_id": "kim",
+                    "actor_id": "ren",
                     "actor_name": "Ren Carver",
-                    "action": "looks at Joh",
+                    "action": "looks at Jordan Reed",
                     "beat": "finally tells the truth",
-                    "target": "Joh",
+                    "target": "Jordan Reed",
                     "disclose": "s1",
                 }
             ],
@@ -85,13 +85,13 @@ def test_disclose_token_unlocks_body_for_narrator():
 
 def test_non_holder_cannot_disclose():
     ctx = _ctx()
-    ctx["characters"].append({"name": "Guild Officer Kesh", "character_id": "maki", "state": {}})
+    ctx["characters"].append({"name": "Guild Officer Kesh", "character_id": "guild_officer_kesh", "state": {}})
     unlocked = apply_intent_discloses(
         ctx,
         {
             "actions": [
                 {
-                    "actor_id": "maki",
+                    "actor_id": "guild_officer_kesh",
                     "actor_name": "Guild Officer Kesh",
                     "action": "shrugs",
                     "beat": "guessing",

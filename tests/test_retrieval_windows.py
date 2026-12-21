@@ -33,12 +33,12 @@ def test_recent_filler_drops_when_it_restates_a_kept_beat():
     current = [{
         "session_id": 1,
         "turn_number": 8,
-        "content": "Ren hides the rent money in the amp.",
+        "content": "Ren hides the rent money in the crate.",
     }]
     recent = [{
         "session_id": 1,
         "turn_number": 3,
-        "content": "Ren hides the rent money in the amp.",
+        "content": "Ren hides the rent money in the crate.",
     }]
     merged = merge_retrieval_windows(current, recent, total_limit=2)
     assert [row["turn_number"] for row in merged] == [8]

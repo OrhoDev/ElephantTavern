@@ -25,7 +25,7 @@ def test_location_current_dropped_after_explicit_move_turn():
         "characters": [
             {
                 "name": "Mira Ashford",
-                "character_id": "scott",
+                "character_id": "mira",
                 "state": {"location": {"current": "Gatehouse"}},
             }
         ],
@@ -58,7 +58,7 @@ def test_exit_prose_does_not_inject_despawn():
     )
     for msg in samples:
         ctx = {
-            "scene": "Second Cup",
+            "scene": "Ember Market",
             "turn_count": 3,
             "memory_session_id": "tier1-no-despawn",
             "characters": [

@@ -23,21 +23,21 @@ def _isolate_db(tmp_path, monkeypatch):
     ensure_schema()
 
 
-def _kim_jack_context():
+def _ren_jordan_context():
     sm = StateManager(world_name="standalone")
-    jack = {
+    jordan = {
         "name": "Jordan Reed",
         "character_id": "jordan_reed",
         "state": {"stats": {"hp": 40, "max_hp": 40}, "inventory": []},
     }
-    kim = {
+    ren = {
         "name": "Ren Carver",
         "character_id": "ren_carver",
         "state": {"stats": {"hp": 40, "max_hp": 40}, "inventory": []},
     }
     ctx = create_context(
         state_manager=sm,
-        characters=[jack, kim],
+        characters=[jordan, ren],
         user_character="jordan_reed",
         scene="Thrift shop",
         mode="api",
@@ -50,7 +50,7 @@ def _kim_jack_context():
 
 def test_gift_sweater_inventory_and_milestone_survive_sqlite(tmp_path, monkeypatch):
     _isolate_db(tmp_path, monkeypatch)
-    ctx = _kim_jack_context()
+    ctx = _ren_jordan_context()
     sid = ensure_memory_event_id(ctx)
     create_entity("Ren Carver", "character", world_id="standalone")
 
@@ -85,7 +85,7 @@ def test_gift_sweater_inventory_and_milestone_survive_sqlite(tmp_path, monkeypat
 
     conn = _connect()
     try:
-        kim_eid = conn.execute(
+        ren_eid = conn.execute(
             "SELECT id FROM entities WHERE name = ? AND type = 'character' LIMIT 1",
             ("Ren Carver",),
         ).fetchone()["id"]
@@ -99,7 +99,7 @@ def test_gift_sweater_inventory_and_milestone_survive_sqlite(tmp_path, monkeypat
             SELECT value FROM attributes
             WHERE session_id = ? AND entity_id = ? AND key = ? AND superseded_by IS NULL
             """,
-            (sid, kim_eid, KNOWLEDGE_KEY),
+            (sid, ren_eid, KNOWLEDGE_KEY),
         ).fetchone()
         assert attr and "sweater" in str(attr["value"]).lower()
     finally:

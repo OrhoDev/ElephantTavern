@@ -146,9 +146,9 @@ def test_narrator_hard_rules_filtered_to_scene():
     ]
     filtered = filter_hard_rules_for_narrator_scene(
         rules,
-        user_input="We grab coffee at Second Cup.",
+        user_input="We grab coffee at Ember Market.",
         roster_names=["Ren Carver", "Mira Ashford"],
-        scene="Second Cup",
+        scene="Ember Market",
     )
     out = format_hard_rules_narrator_block(filtered)
     assert "Vegan Hand" not in out

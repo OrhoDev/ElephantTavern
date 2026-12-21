@@ -376,12 +376,12 @@ def opening_from_turn_log(turn_log: Any) -> str:
 
 _SUGGEST_EXAMPLES = """<examples>
 <example>
-Someone just asked how long they have to practice.
-"Until it actually sounds like a song. I'll know when it clicks."
+Someone just asked how long the stall stays open.
+"Until the last chit is stamped. I'll know when the line thins."
 </example>
 <example>
-They just said they are heading home to practice, and the latest narration shows the empty street outside the shop.
-I head back to the apartment, dump my bag by the door, and run one slow pattern on the bed until my hands loosen up.
+They just said they are heading back to the stall, and the latest narration shows the empty street outside the Gate.
+I head back to Ren's stall, dump my bag by the counter, and run one slow count of the salt vials until my hands loosen up.
 </example>
 <example>
 She walks off after naming a night later this week.

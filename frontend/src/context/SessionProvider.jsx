@@ -15,7 +15,7 @@ export function SessionProvider({ children }) {
     const [startChapter, setStartChapter] = useState('');
     const [sessionLabel, setSessionLabel] = useState('');
     const [rosterNonce, setRosterNonce] = useState(0);
-    const [setupScene, setSetupScene] = useState('Shibuya Ruins');
+    const [setupScene, setSetupScene] = useState('Crossing Gate');
     const [playMode, setPlayMode] = useState('api');
     const [useInventory, setUseInventory] = useState(true);
     const [playProfile, setPlayProfile] = useState(() => loadPlayProfile());

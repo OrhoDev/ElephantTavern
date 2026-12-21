@@ -528,7 +528,7 @@ export default function ItemModal({ apiBase, existing, linkContext, allWorlds = 
                                 value={tags}
                                 onChange={setTags}
                                 suggestions={tagSuggestions}
-                                placeholder="cursed, weapon…"
+                                placeholder="ash-rite, worn…"
                             />
                         </div>
                         <div className="et-mech-flat__row">

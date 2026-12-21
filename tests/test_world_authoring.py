@@ -23,9 +23,9 @@ def test_normalize_character_schema_from_object():
 
 def test_normalize_character_schema_from_list():
     rows = normalize_character_schema([
-        {"name": "curse_grade", "type": "enum", "values": ["Grade 1"]},
+        {"name": "guild_standing", "type": "enum", "values": ["officer"]},
     ])
-    assert rows[0]["name"] == "curse_grade"
+    assert rows[0]["name"] == "guild_standing"
     assert rows[0]["type"] == "enum"
 
 
@@ -47,7 +47,7 @@ def test_merge_world_lore_sections_writes_keyed_prose(tmp_path, monkeypatch):
     merge_world_lore_sections(
         world_id,
         {
-            "setting": "Mid-2000s Toronto. Slushy winters.",
+            "setting": "Ashfall Crossing. Ash-season winters.",
             "factions": "1. Free Company\n2. Guild Wardens",
         },
         intro_message="Snow falls on the streets.",
@@ -56,4 +56,4 @@ def test_merge_world_lore_sections_writes_keyed_prose(tmp_path, monkeypatch):
     data = json.loads((world_dir / "world.json").read_text(encoding="utf-8"))
     assert data["intro_message"] == "Snow falls on the streets."
     assert "Free Company" in data["factions"]
-    assert data["setting"].startswith("Mid-2000s")
+    assert data["setting"].startswith("Ashfall")

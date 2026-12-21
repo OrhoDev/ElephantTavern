@@ -63,9 +63,9 @@ def test_merge_copies_inventory_and_scene():
 def test_merge_copies_companion_location_with_scene():
     live = {
         "turn_count": 3,
-        "scene": "Second Cup",
+        "scene": "Ember Market",
         "characters": [
-            {"name": "Ren Carver", "location": {"current": "Second Cup"}, "state": {}},
+            {"name": "Ren Carver", "location": {"current": "Ember Market"}, "state": {}},
         ],
     }
     snap = {

@@ -19,7 +19,7 @@ from tests.gauntlets.conftest import (
     ashfall_mini_context,
     char_by,
     mira_stunned,
-    player_jack,
+    player_jordan,
     present_names,
     rook,
     run_turn,
@@ -31,7 +31,7 @@ pytestmark = pytest.mark.gauntlet
 HARD_RULES = [
     {
         "id": 1,
-        "rule_text": "Named fire techniques are forbidden at Second Cup.",
+        "rule_text": "Named fire techniques are forbidden at Ember Market.",
         "trigger_terms_json": None,
         "bucket": "world",
         "bucket_label": "",
@@ -40,22 +40,22 @@ HARD_RULES = [
 
 
 def _fight_cast(*, with_mira=False):
-    kim = copy_kim()
-    cast = [player_jack(), kim, rook()]
+    ren = copy_ren()
+    cast = [player_jordan(), ren, rook()]
     if with_mira:
         cast.append(mira_stunned())
     return cast
 
 
-def copy_kim():
-    kim = copy.deepcopy(WORLD_ROSTER["ren_carver"])
-    kim["base_techniques"] = []
-    kim.setdefault("state", {}).setdefault("stats", {})
-    kim["state"]["stats"].update({"energy": 40, "max_energy": 40})
-    kim["state"].setdefault("cooldowns", {})
-    kim["state"].setdefault("status_effects", {})
-    kim["state"].setdefault("conditions", [])
-    return kim
+def copy_ren():
+    ren = copy.deepcopy(WORLD_ROSTER["ren_carver"])
+    ren["base_techniques"] = []
+    ren.setdefault("state", {}).setdefault("stats", {})
+    ren["state"]["stats"].update({"energy": 40, "max_energy": 40})
+    ren["state"].setdefault("cooldowns", {})
+    ren["state"].setdefault("status_effects", {})
+    ren["state"].setdefault("conditions", [])
+    return ren
 
 
 def _status_lookup(key):
@@ -76,7 +76,7 @@ async def _dual_charge_invalid(task, *args, **kwargs):
                     "actor_id": "rook",
                     "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
-                    "target_id": "jack",
+                    "target_id": "jordan",
                 }
             ],
         }
@@ -93,13 +93,13 @@ async def _multi_actor_llm(task, *args, **kwargs):
                     "actor_id": "ren_carver",
                     "action": "uses Crushing Fist",
                     "beat": "finisher",
-                    "target_id": "jack",
+                    "target_id": "jordan",
                 },
                 {
                     "actor_id": "rook",
                     "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
-                    "target_id": "jack",
+                    "target_id": "jordan",
                 },
                 {
                     "actor_id": "mira",
@@ -132,9 +132,9 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
         npc_intent=True,
         rules_validation=True,
     )
-    jack = char_by(ctx, "jack")
+    jordan = char_by(ctx, "jordan")
     rook_char = char_by(ctx, "rook")
-    jack_energy = int(jack["state"]["stats"]["energy"])
+    jordan_energy = int(jordan["state"]["stats"]["energy"])
     rook_energy = int(rook_char["state"]["stats"]["energy"])
     extras = {}
 
@@ -157,11 +157,11 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
 
     assert result.get("blocked") is True
     assert result.get("reason") == "rule_violation"
-    jack = char_by(ctx, "jack")
+    jordan = char_by(ctx, "jordan")
     rook_char = char_by(ctx, "rook")
-    assert int(jack["state"]["stats"]["energy"]) == jack_energy
+    assert int(jordan["state"]["stats"]["energy"]) == jordan_energy
     assert int(rook_char["state"]["stats"]["energy"]) == rook_energy
-    assert not (jack["state"].get("cooldowns") or {})
+    assert not (jordan["state"].get("cooldowns") or {})
     assert not (rook_char["state"].get("cooldowns") or {})
     mock_ask = extras["mock_ask"]
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]
@@ -173,7 +173,7 @@ def test_dual_charge_referee_invalid_restores_player_and_npc():
 
 def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
     ctx = ashfall_mini_context(
-        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
+        characters=[player_jordan(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
     )
     ctx["combat_active"] = True
     first = run_turn(
@@ -210,7 +210,7 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
 
 def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
     ctx = ashfall_mini_context(
-        characters=[player_jack(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
+        characters=[player_jordan(), copy.deepcopy(WORLD_ROSTER["ren_carver"])],
     )
     result = run_turn(
         ctx,
@@ -283,7 +283,7 @@ def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
 
 def test_hp_authority_analyst_wins_over_ghost_prose_does_not():
     ctx = ashfall_mini_context(
-        characters=[player_jack(), rook()],
+        characters=[player_jordan(), rook()],
         analyst=True,
         memory=True,
         encounters=False,
@@ -363,14 +363,14 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
         rules_validation=True,
         techniques=True,
     )
-    jack = char_by(ctx, "jack")
-    kim = char_by(ctx, "ren_carver")
+    jordan = char_by(ctx, "jordan")
+    ren = char_by(ctx, "ren_carver")
     rook_char = char_by(ctx, "rook")
     mira = char_by(ctx, "mira")
-    kim_energy = int(kim["state"]["stats"]["energy"])
+    ren_energy = int(ren["state"]["stats"]["energy"])
     mira_energy = int(mira["state"]["stats"]["energy"])
     rook_energy = int(rook_char["state"]["stats"]["energy"])
-    jack_energy = int(jack["state"]["stats"]["energy"])
+    jordan_energy = int(jordan["state"]["stats"]["energy"])
 
     extras = {}
     result = run_turn(
@@ -382,17 +382,17 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert "error" not in result
     assert result.get("blocked") is not True
 
-    jack = char_by(ctx, "jack")
-    kim = char_by(ctx, "ren_carver")
+    jordan = char_by(ctx, "jordan")
+    ren = char_by(ctx, "ren_carver")
     rook_char = char_by(ctx, "rook")
     mira = char_by(ctx, "mira")
-    assert int(jack["state"]["stats"]["energy"]) == jack_energy - 15
+    assert int(jordan["state"]["stats"]["energy"]) == jordan_energy - 15
     assert int(rook_char["state"]["stats"]["energy"]) == rook_energy - 15
-    assert int(kim["state"]["stats"]["energy"]) == kim_energy
+    assert int(ren["state"]["stats"]["energy"]) == ren_energy
     assert int(mira["state"]["stats"]["energy"]) == mira_energy
     assert int((rook_char["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
-    assert int((jack["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
-    assert "Ash Lung" in (jack["state"].get("status_effects") or {})
+    assert int((jordan["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
+    assert "Ash Lung" in (jordan["state"].get("status_effects") or {})
     rejections = (result.get("diagnostics") or {}).get("npc_technique_rejections") or []
     assert any(
         r.get("npc") == "Ren Carver" and r.get("reason") == "unknown_technique"
@@ -405,9 +405,9 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert mira_rej is not None, f"expected Mira status abort, got {rejections!r}"
     parsed = (result.get("diagnostics") or {}).get("npc_decisions_parsed") or {}
     actions = parsed.get("actions") or []
-    kim_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
-    assert kim_row is not None
-    assert "Crushing Fist" not in str(kim_row.get("action") or "")
+    ren_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
+    assert ren_row is not None
+    assert "Crushing Fist" not in str(ren_row.get("action") or "")
     tasks = [c.args[0] for c in extras["mock_ask"].await_args_list if c.args]
     assert "intent" in tasks
     assert "narrator" in tasks

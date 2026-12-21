@@ -112,11 +112,32 @@ def _cmd_stat(command: str, rest: str, context: dict, state) -> CommandResult | 
     except ValueError:
         return None
     target = get_active_character(context, stat_parts[2])
-    if not target or stat_name != "ce":
+    if not target or stat_name not in {"ce", "energy", "stamina"}:
         return None
     stats = target["state"].setdefault("stats", {})
-    stats["ce"] = max(0, int(stats.get("ce", 0)) + amt)
-    return CommandResult(events=[_sys(f"{target['name']} CE {amt:+d}.")])
+    if "energy" in stats:
+        key = "energy"
+    elif "ce" in stats:
+        key = "ce"
+    else:
+        return CommandResult(events=[_sys(f"{target['name']} has no energy pool.")])
+    stats[key] = max(0, int(stats.get(key, 0)) + amt)
+    ceiling_key = "max_energy" if key == "energy" else "max_ce"
+    ceiling = stats.get(ceiling_key)
+    if ceiling is None and key == "ce":
+        ceiling = stats.get("max_energy")
+    if ceiling is not None:
+        try:
+            stats[key] = min(int(ceiling), int(stats[key]))
+        except (TypeError, ValueError):
+            pass
+    label = "Energy"
+    sm = context.get("state_manager") if isinstance(context, dict) else None
+    cfg = getattr(sm, "config", None) if sm is not None else None
+    if isinstance(cfg, dict):
+        math = cfg.get("system_math") or {}
+        label = str(math.get("energy_stat") or label)
+    return CommandResult(events=[_sys(f"{target['name']} {label} {amt:+d}.")])
 
 
 def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult | None:

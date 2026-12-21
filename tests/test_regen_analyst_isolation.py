@@ -109,7 +109,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
 
     from engine.memory_store import get_entity_id_by_name
 
-    kim_eid = get_entity_id_by_name("Ren Carver", world_id="test")
+    ren_eid = get_entity_id_by_name("Ren Carver", world_id="test")
 
     def _analyst_a(*_a, **_k):
         return {
@@ -137,7 +137,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
                         "attribute": "status.mood",
                         "new_value": "annoyed",
                         "committed": True,
-                        "_entity_id": kim_eid,
+                        "_entity_id": ren_eid,
                     },
                     {
                         "type": "milestone",
@@ -170,7 +170,7 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
                         "attribute": "status.mood",
                         "new_value": "happy",
                         "committed": True,
-                        "_entity_id": kim_eid,
+                        "_entity_id": ren_eid,
                     },
                 ],
                 "vitals_applied": {},
@@ -290,7 +290,7 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
     enable_event_sourced_mode(live)
     sid = ensure_memory_event_id(live)
     create_entity("Ren Carver", "character", world_id="test")
-    kim_eid = get_entity_id_by_name("Ren Carver", world_id="test")
+    ren_eid = get_entity_id_by_name("Ren Carver", world_id="test")
 
     GAME_SESSION["context"] = live
     GAME_SESSION["session_id"] = "save-slot"
@@ -328,7 +328,7 @@ def test_switched_away_worker_fills_slot_not_live_sqlite(isolated_mem, monkeypat
                         "attribute": "status.mood",
                         "new_value": "annoyed",
                         "committed": True,
-                        "_entity_id": kim_eid,
+                        "_entity_id": ren_eid,
                     }
                 ],
                 "vitals_applied": {},
@@ -631,7 +631,7 @@ def test_draft_without_player_location_is_not_a_scene_commit():
         "scene": "Burger joint",
         "user_character": "Jordan Reed",
         "characters": [
-            {"name": "Jordan Reed", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan Reed", "is_player": True, "character_id": "jordan"},
         ],
     }
     assert not pr._draft_committed_player_location({"ese_ledger": {"applied_ops": []}}, live)
@@ -1171,12 +1171,12 @@ def test_finalize_regenerate_enriches_sync_vitals_for_hud(monkeypatch):
         regen_attempt=1,
     )
 
-    kim = next(c for c in (payload.get("characters") or []) if c.get("name") == "Ren Carver")
-    assert kim["state"]["stats"]["hp"] == 100
-    live_kim = next(
+    ren = next(c for c in (payload.get("characters") or []) if c.get("name") == "Ren Carver")
+    assert ren["state"]["stats"]["hp"] == 100
+    live_ren = next(
         c for c in (GAME_SESSION["context"].get("characters") or []) if c.get("name") == "Ren Carver"
     )
-    assert live_kim["state"]["stats"]["hp"] == 100
+    assert live_ren["state"]["stats"]["hp"] == 100
     assert GAME_SESSION["context"].get("combat_active") is False
     slots = (GAME_SESSION["turn_log"][0].get("_runtime") or {}).get("draft_contexts") or []
     assert len(slots) == 2

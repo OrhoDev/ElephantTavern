@@ -8,7 +8,7 @@ from engine.narration_panels.player_speech import (
     private_hearers,
 )
 
-JACK = (
+JORDAN = (
     "*I raise an eyebrow, lowering my voice so only Ren hears.*\n"
     '"Really? Does he do that?"\n'
     "*I ask, intrigued. She does know Mira the best, probably.*"
@@ -27,13 +27,13 @@ def test_no_dialogue_engagement_block_discourages_air_monologue():
     assert "keep their voice silent" in block
 
 
-def test_whisper_extracts_the_spoken_line_and_kim_as_hearer():
-    assert player_spoken_lines(JACK) == ["Really? Does he do that?"]
-    assert private_hearers(JACK, ROSTER) == ["Ren Carver"]
+def test_whisper_extracts_the_spoken_line_and_ren_as_hearer():
+    assert player_spoken_lines(JORDAN) == ["Really? Does he do that?"]
+    assert private_hearers(JORDAN, ROSTER) == ["Ren Carver"]
 
 
 def test_prompt_names_the_line_and_the_only_hearer():
-    block = player_speech_prompt_block(JACK, ROSTER, player_name="Jordan Reed")
+    block = player_speech_prompt_block(JORDAN, ROSTER, player_name="Jordan Reed")
     assert "Really? Does he do that?" in block
     assert "Only Ren Carver heard" in block
     assert "Jordan Reed already spoke" in block
@@ -51,7 +51,7 @@ def test_echo_and_outsider_reply_are_dropped():
         ],
     }
     out, dropped = enforce_player_speech(
-        doc, user_input=JACK, roster=ROSTER, player_name="Jordan Reed"
+        doc, user_input=JORDAN, roster=ROSTER, player_name="Jordan Reed"
     )
     assert [row["reason"] for row in dropped] == ["player_line_echo", "not_private_hearer"]
     assert out["dialogue"] == []
@@ -60,7 +60,7 @@ def test_echo_and_outsider_reply_are_dropped():
     assert "Mira glances up" in out["narration"]
 
 
-def test_kim_can_answer_a_whisper_in_her_own_words():
+def test_ren_can_answer_a_whisper_in_her_own_words():
     doc = {
         "narration": "Ren doesn't look up from the seam. [[D1:Ren Carver]]",
         "dialogue": [
@@ -68,7 +68,7 @@ def test_kim_can_answer_a_whisper_in_her_own_words():
         ],
     }
     out, dropped = enforce_player_speech(
-        doc, user_input=JACK, roster=ROSTER, player_name="Jordan Reed"
+        doc, user_input=JORDAN, roster=ROSTER, player_name="Jordan Reed"
     )
     assert dropped == []
     assert out["dialogue"][0]["text"].startswith("He tunes")

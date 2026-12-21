@@ -19,7 +19,7 @@ def _char_with_inventory():
         "name": "Ren Carver",
         "appearance": "Short red hair.",
         "state": {
-            "inventory": [{"id": "splintered-drumsticks", "qty": 2}],
+            "inventory": [{"id": "cracked-tally-sticks", "qty": 2}],
             "stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10},
         },
     }
@@ -37,7 +37,7 @@ def test_social_narrator_omits_inventory_from_character_block():
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
     assert "**Inventory:**" not in block
-    assert "splintered" not in block.lower()
+    assert "cracked" not in block.lower()
 
 
 def test_inventory_stays_off_the_character_card():
@@ -54,9 +54,9 @@ def test_inventory_stays_off_the_character_card():
             {
                 "world_name": "test",
                 "items_catalog": {
-                    "splintered-drumsticks": {
-                        "id": "splintered-drumsticks",
-                        "name": "Splintered drumsticks",
+                    "cracked-tally-sticks": {
+                        "id": "cracked-tally-sticks",
+                        "name": "Cracked tally sticks",
                     }
                 },
             },
@@ -87,9 +87,9 @@ def test_now_read_hides_stowed_bags_on_a_social_turn():
             {
                 "world_name": "test",
                 "items_catalog": {
-                    "splintered-drumsticks": {
-                        "id": "splintered-drumsticks",
-                        "name": "Splintered drumsticks",
+                    "cracked-tally-sticks": {
+                        "id": "cracked-tally-sticks",
+                        "name": "Cracked tally sticks",
                     }
                 },
             },
@@ -102,12 +102,12 @@ def test_now_read_hides_stowed_bags_on_a_social_turn():
     assert "Late Night" in text
     assert "do not name" not in text.lower()
     assert "Weather: Rain" in text
-    assert "splintered" not in text.lower()
+    assert "cracked" not in text.lower()
     assert "ember salt" not in text.lower()
     assert "Soaked" in text
-    ctx["_turn_user_input"] = "She reaches for the splintered drumsticks."
+    ctx["_turn_user_input"] = "She reaches for the cracked tally sticks."
     named = build_now_read(ctx, place_text="Place: The stall", characters=[char])
-    assert "splintered" in named.lower()
+    assert "cracked" in named.lower()
 
 
 def test_expand_st_placeholders():
@@ -147,7 +147,7 @@ def test_world_fields_in_narrator_when_lore_on():
     char = {
         "name": "Guild Officer Kesh",
         "appearance": "Tall, scarred.",
-        "world_fields": {"curse_grade": "Special Grade", "clan": "Zenin"},
+        "world_fields": {"guild_standing": "exile", "caravan_role": "gate officer"},
         "base_techniques": [],
         "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
     }
@@ -164,16 +164,16 @@ def test_world_fields_in_narrator_when_lore_on():
                 "config": {
                     "lore": True,
                     "character_schema": [
-                        {"name": "curse_grade", "type": "enum"},
-                        {"name": "clan", "type": "text"},
+                        {"name": "guild_standing", "type": "enum"},
+                        {"name": "caravan_role", "type": "text"},
                     ],
                 },
             },
         )(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
-    assert "**Curse Grade:** Special Grade" in block
-    assert "**Clan:** Zenin" in block
+    assert "**Guild Standing:** exile" in block
+    assert "**Caravan Role:** gate officer" in block
     assert '<character name="Guild Officer Kesh">' in block
 
 
@@ -182,7 +182,7 @@ def test_world_fields_inject_when_lore_flag_is_off():
     char = {
         "name": "Kesh",
         "appearance": "Tall.",
-        "world_fields": {"curse_grade": "Special Grade"},
+        "world_fields": {"guild_standing": "exile"},
         "base_techniques": [],
         "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
     }
@@ -197,20 +197,20 @@ def test_world_fields_inject_when_lore_flag_is_off():
                 "world_name": "ashfall_crossing",
                 "config": {
                     "lore": False,
-                    "character_schema": [{"name": "curse_grade", "type": "enum"}],
+                    "character_schema": [{"name": "guild_standing", "type": "enum"}],
                 },
             },
         )(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
-    assert "**Curse Grade:** Special Grade" in block
+    assert "**Guild Standing:** exile" in block
 
 
 def test_world_fields_omitted_when_empty():
     char = {
         "name": "Kesh",
         "appearance": "Tall.",
-        "world_fields": {"curse_grade": ""},
+        "world_fields": {"guild_standing": ""},
         "base_techniques": [],
         "state": {"stats": {"hp": 10, "max_hp": 10, "energy": 10, "max_energy": 10}},
     }
@@ -221,15 +221,15 @@ def test_world_fields_omitted_when_empty():
         "state_manager": type("SM", (), {"world_name": "ashfall_crossing", "config": {"lore": False, "mechanics": True}})(),
     }
     block = _char_to_narrator_block(char, turn_count=1, context=ctx)
-    assert "Special Grade" not in block
-    assert "Curse Grade" not in block
+    assert "exile" not in block
+    assert "Guild Standing" not in block
 
 
 def test_voice_sample_drops_scripted_interview_reply():
     raw = (
         'Jordan: "Describe your traits?"\n'
-        'Seraphina: "Traits, you say? I am a guardian of this forest."\n'
-        'Seraphina: "The tea is still warm."'
+        'Mira Ashford: "Traits, you say? I keep the rim contracts honest."\n'
+        'Mira Ashford: "The tea is still warm."'
     )
     out = voice_sample_without_player_lines(raw, "Jordan")
     assert "Describe your traits" not in out
@@ -238,17 +238,17 @@ def test_voice_sample_drops_scripted_interview_reply():
 
     cadence = (
         "[Jordan] Describe your traits?\n"
-        "[Seraphina] Traits, you say? I am a guardian of this forest.\n"
-        "[Seraphina] The tea is still warm."
+        "[Mira Ashford] Traits, you say? I keep the rim contracts honest.\n"
+        "[Mira Ashford] The tea is still warm."
     )
     cad_out = voice_sample_without_player_lines(cadence, "Jordan")
     assert "Traits, you say" not in cad_out
     assert "The tea is still warm." in cad_out
 
 
-def test_voice_reference_drops_seraphina_interview():
+def test_voice_reference_drops_mira_interview():
     char = {
-        "name": "Seraphina",
+        "name": "Mira Ashford",
         "example_dialogue": (
             '{{user}}: "Describe your traits?"\n'
             '{{char}}: "Traits, you say? Well, I suppose there are a few."\n'
@@ -468,29 +468,29 @@ def test_character_dm_always_includes_voice_reference():
     from engine.state_manager import StateManager
 
     player = {
-        "name": "Joh",
-        "character_id": "joh",
+        "name": "Jordan Reed",
+        "character_id": "jordan",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    kim_line = "The radiator just kicked the pipe. I'm not getting up."
-    kim = {
+    ren_line = "The radiator just kicked the pipe. I'm not getting up."
+    ren = {
         "name": "Ren Carver",
         "character_id": "ren_carver",
         "speech_style": "Monotone and dry.",
-        "mes_example": f'{{{{char}}}}: "{kim_line}"',
+        "mes_example": f'{{{{char}}}}: "{ren_line}"',
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
     sm = StateManager(world_name="standalone", enable_retriever=False)
     ctx = create_context(
         state_manager=sm,
-        characters=[player, kim],
-        user_character="joh",
+        characters=[player, ren],
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )
     ctx["chat_mode"] = "character_dm"
-    ctx["characters"] = [player, kim]
+    ctx["characters"] = [player, ren]
     ctx["_dpr_mode"] = "social"
     ctx["history"] = [
         {"role": "player", "content": "I toss my bag on the chair."},
@@ -502,17 +502,17 @@ def test_character_dm_always_includes_voice_reference():
     # No name in the player line — Play gating would drop a heard idle NPC.
     prompt = build_prompt(ctx, "I sit down without saying anything.")
     assert "<voice_reference>" in prompt
-    assert kim_line in prompt
+    assert ren_line in prompt
     assert "Example dialogue" not in prompt
 
 
 def test_tagged_prose_recent_speaker_stays_in_voice_reference():
     """Active NPCs speaking via live <Name>...</> tags stay in <voice_reference> on the next turn."""
-    kim = {
+    ren = {
         "name": "Ren Carver",
-        "mes_example": '{{char}}: "Pass the drumsticks. No, the taped pair."',
+        "mes_example": '{{char}}: "Pass the tally sticks. No, the taped pair."',
     }
-    ramona = {
+    sera = {
         "name": "Sera Voss",
         "mes_example": '{{char}}: "Yeah, sure. Whatever keeps the line moving."',
     }
@@ -527,7 +527,7 @@ def test_tagged_prose_recent_speaker_stays_in_voice_reference():
         },
     ]
     picked = select_npcs_for_voice_examples(
-        [kim, ramona],
+        [ren, sera],
         user_input="I shrug and pull out a chair.",
         history=history,
         max_npcs=1,
@@ -541,35 +541,35 @@ def test_voice_reference_keeps_multiline_sample_up_to_480_and_sits_after_resolve
     from engine.state_manager import StateManager
 
     long_sample = (
-        '{{char}}: "First line of dry banter with a very specific Toronto rhythm."\n'
+        '{{char}}: "First line of dry banter with a very specific Crossing rhythm."\n'
         '{{char}}: "Second line keeps going past the old two-hundred-forty character wall so the full cadence survives."\n'
         '{{char}}: "Third line finishes cleanly right here without getting chopped mid-sentence."'
     )
     assert 240 < len(long_sample) < 480
     player = {
         "name": "Mira Ashford",
-        "character_id": "scott",
+        "character_id": "mira",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    kim = {
+    ren = {
         "name": "Ren Carver",
-        "character_id": "kim",
+        "character_id": "ren",
         "mes_example": long_sample,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
-    voice = build_npc_voice_reference_block([kim], user="Mira Ashford", world="mira_ashford")
+    voice = build_npc_voice_reference_block([ren], user="Mira Ashford", world="mira_ashford")
     assert "Third line finishes cleanly right here without getting chopped mid-sentence." in voice
 
     sm = StateManager(world_name="standalone", enable_retriever=False)
     ctx = create_context(
         state_manager=sm,
-        characters=[player, kim],
-        user_character="scott",
-        scene="Second Cup",
+        characters=[player, ren],
+        user_character="mira",
+        scene="Ember Market",
         mode="api",
     )
-    ctx["characters"] = [player, kim]
+    ctx["characters"] = [player, ren]
     prompt = build_prompt(
         ctx,
         "I ask Ren about rehearsal.",

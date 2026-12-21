@@ -8,12 +8,12 @@ from engine.memory_store import create_entity, set_relation
 
 
 def _seed_chain():
-    kim = create_entity("Ren Carver", "character", world_id="test")
-    stephen = create_entity("Toll Clerk", "character", world_id="test")
-    scott = create_entity("Mira Ashford", "character", world_id="test")
-    set_relation(kim, "bandmate", stephen, strength=0.8, valence="positive")
-    set_relation(stephen, "knows", scott, strength=0.6, valence="neutral")
-    return kim, stephen, scott
+    ren = create_entity("Ren Carver", "character", world_id="test")
+    clerk = create_entity("Toll Clerk", "character", world_id="test")
+    mira = create_entity("Mira Ashford", "character", world_id="test")
+    set_relation(ren, "stallmate", clerk, strength=0.8, valence="positive")
+    set_relation(clerk, "knows", mira, strength=0.6, valence="neutral")
+    return ren, clerk, mira
 
 
 def test_recursive_cte_finds_multi_hop_chain():
@@ -25,9 +25,9 @@ def test_recursive_cte_finds_multi_hop_chain():
 
 
 def test_recursive_cte_excludes_superseded_edges():
-    kim = create_entity("Ren Carver", "character", world_id="test")
-    scott = create_entity("Mira Ashford", "character", world_id="test")
-    set_relation(kim, "rival", scott, strength=0.9, valence="negative")
+    ren = create_entity("Ren Carver", "character", world_id="test")
+    mira = create_entity("Mira Ashford", "character", world_id="test")
+    set_relation(ren, "rival", mira, strength=0.9, valence="negative")
     conn = ms._connect()
     try:
         conn.execute(
@@ -35,7 +35,7 @@ def test_recursive_cte_excludes_superseded_edges():
             UPDATE relations SET superseded_by = id
             WHERE subject_id = ? AND object_id = ?
             """,
-            (kim, scott),
+            (ren, mira),
         )
         conn.commit()
     finally:

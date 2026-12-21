@@ -72,7 +72,7 @@ def test_cross_world_vitals_do_not_supersede_each_other():
         world_id="ashfall_crossing",
     )
     push_state_to_db(
-        _character("Jordan Reed", hp=90, energy=40, location="Toronto", mood="annoyed"),
+        _character("Jordan Reed", hp=90, energy=40, location="Ashfall Crossing", mood="annoyed"),
         session_id=sid_b,
         turn_number=2,
         world_id="spet",

@@ -33,16 +33,16 @@ def test_panels_from_tagged_prose_hides_wire_tags():
 
 def test_basic_inline_tags():
     prose = (
-        "Ren stays on the futon.\n"
-        "<Ren Carver>You smell like disinfectant and radiator dust, man.</Ren Carver>\n"
-        "She nudges the mail away.\n"
-        "<Ren Carver>No milk. It went off two days ago.</Ren Carver>"
+        "Ren stays on the cot.\n"
+        "<Ren Carver>You smell like wet ash and lamp smoke, man.</Ren Carver>\n"
+        "She nudges the ledger away.\n"
+        "<Ren Carver>No salt. The last vial cracked two days ago.</Ren Carver>"
     )
     segments, diag = tagged_prose_to_segments(prose, active_roster=ROSTER)
     assert not diag.get("error")
     assert [s["type"] for s in segments] == ["narration", "dialogue", "narration", "dialogue"]
     assert segments[1]["speaker"] == "Ren Carver"
-    assert "disinfectant" in segments[1]["text"]
+    assert "wet ash" in segments[1]["text"]
 
 
 def test_multiline_tag_body():
@@ -68,14 +68,14 @@ def test_adjacent_tags():
 def test_unknown_bare_close_is_dropped_and_scene_update_is_not_shown():
     prose = (
         "The street is empty. <Guild Officer Kesh>The table's fine.</> "
-        "He stands up.\n<scene_update>Bloor Street</scene_update>"
+        "He stands up.\n<scene_update>Crossing Road</scene_update>"
     )
     segments, diag = tagged_prose_to_segments(prose, active_roster=ROSTER)
     blob = " ".join(str(s.get("text") or "") for s in segments)
     assert "<" not in blob
     assert "Kesh" not in blob
     assert "table" not in blob
-    assert "Bloor Street" not in blob
+    assert "Crossing Road" not in blob
     assert "street is empty" in blob
     assert "stands up" not in blob
     assert any(str(w).startswith("unknown_speaker:Guild Officer Kesh") for w in (diag.get("warnings") or []))
@@ -121,12 +121,12 @@ def test_escaped_history_angle_brackets_stay_in_narration():
 
 
 def test_bare_close_uses_the_opening_name():
-    prose = "Ren stays on the futon.\n<Ren Carver>You smell like disinfectant.</>\nShe nods."
+    prose = "Ren stays on the cot.\n<Ren Carver>You smell like wet ash.</>\nShe nods."
     segments, diag = tagged_prose_to_segments(prose, active_roster=ROSTER)
     assert not diag.get("warnings")
     assert segments[1]["type"] == "dialogue"
     assert segments[1]["speaker"] == "Ren Carver"
-    assert segments[1]["text"] == "You smell like disinfectant."
+    assert segments[1]["text"] == "You smell like wet ash."
 
 
 def test_output_contract_lists_roster_tags():

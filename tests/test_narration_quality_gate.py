@@ -42,10 +42,10 @@ def test_narrator_quality_gate_retries_before_fail():
 
     short = "Ren gives"
     long_ok = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     calls = {"n": 0}
 
@@ -106,10 +106,10 @@ def test_narrator_quality_gate_shows_prose_when_tags_cannot():
 
     tc = _tc()
     long_ok = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     calls = 0
 
@@ -135,4 +135,4 @@ def test_narrator_quality_gate_shows_prose_when_tags_cannot():
     assert calls == 1
     assert tc.diagnostics.get("narration_display_fallback") == "prose"
     assert tc.narration_segments and tc.narration_segments[0]["type"] == "narration"
-    assert "Ren finishes the riff" in tc.final_output
+    assert "Ren finishes the stall" in tc.final_output

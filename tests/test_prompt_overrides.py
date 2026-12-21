@@ -32,13 +32,13 @@ def _fingerprint() -> str:
 def _decision_context():
     player = {
         "name": "Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
     ctx = create_context(
         state_manager=StateManager(world_name="standalone"),
         characters=[player],
-        user_character="maki",
+        user_character="guild_officer_kesh",
         scene="Alley",
         mode="api",
     )

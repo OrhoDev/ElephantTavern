@@ -34,7 +34,7 @@ _LOCATIONS = [
 def _player():
     return {
         "name": "Jordan Reed",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {
@@ -47,7 +47,7 @@ def _player():
     }
 
 
-def _kim():
+def _ren():
     return {
         "character_id": "ren_carver",
         "name": "Ren Carver",
@@ -59,13 +59,13 @@ def _kim():
 def _memory_context():
     sm = StateManager(world_name="standalone")
     sm.locations = copy.deepcopy(_LOCATIONS)
-    sm.characters = {"ren_carver": copy.deepcopy(_kim())}
+    sm.characters = {"ren_carver": copy.deepcopy(_ren())}
     if not isinstance(sm.config, dict):
         sm.config = {}
     ctx = create_context(
         state_manager=sm,
-        characters=[_player(), copy.deepcopy(_kim())],
-        user_character="jack",
+        characters=[_player(), copy.deepcopy(_ren())],
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )

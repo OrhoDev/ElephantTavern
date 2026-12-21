@@ -51,8 +51,8 @@ def test_continuing_cast_stays_when_the_extract_omits_them():
     assert names == ["Jordan Reed", "Ren Carver", "Mira Ashford", "Toll Clerk"]
     assert ctx["scene"] == "The Gatehouse"
     assert out.get("cast_left_behind") in (None, [])
-    kim = next(c for c in ctx["characters"] if c["name"] == "Ren Carver")
-    assert kim["location"]["current"] == "The Gatehouse"
+    ren = next(c for c in ctx["characters"] if c["name"] == "Ren Carver")
+    assert ren["location"]["current"] == "The Gatehouse"
 
 
 def test_spawn_at_the_old_site_stays_behind():
@@ -200,11 +200,11 @@ def test_dropped_npc_location_restored_to_departed_site(monkeypatch):
             row["_presence_origin"] = "spawn"
     dropped = sync_cast_on_player_site_change(
         ctx,
-        previous="Second Cup",
+        previous="Cinder Cup",
         new_label="The Gatehouse",
     )
     assert dropped == ["Ren Carver"]
-    assert ("location.current", "Second Cup") in [(key, value) for _, key, value, _ in calls]
+    assert ("location.current", "Cinder Cup") in [(key, value) for _, key, value, _ in calls]
 
 
 def test_authored_room_restored_when_it_belongs_at_departed_site(monkeypatch):
@@ -241,31 +241,31 @@ def test_authored_room_restored_when_it_belongs_at_departed_site(monkeypatch):
     assert ("occupancy", "location.current", "Living Room") in calls
 
 
-def _lees_named_knives_context():
-    """Jordan + Ren enter Lee's Palace while the player line already names Young."""
-    ctx = _cafe_context(scene="Sonic & Knuckles")
+def _lees_named_courier_context():
+    """Jordan + Ren enter Cinder Chapel while the player line already names Young."""
+    ctx = _cafe_context(scene="Caldera Rim")
     ctx["systems"] = {"encounters": False}
     ctx["state_manager"].locations = list(ctx["state_manager"].locations) + [
-        {"id": "sonic-knuckles", "name": "Sonic & Knuckles", "parent": ""},
-        {"id": "lees-palace", "name": "Lee's Palace", "parent": ""},
+        {"id": "caldera-rim", "name": "Caldera Rim", "parent": ""},
+        {"id": "cinder-chapel", "name": "Cinder Chapel", "parent": ""},
     ]
     ctx["state_manager"].characters["young_courier"] = {
         "character_id": "young_courier",
         "name": "Young Courier",
-        "location": "Lee's Palace",
+        "location": "Cinder Chapel",
         "encounter_chance": 0.0,
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     }
     ctx["_turn_user_input"] = (
-        '*I walk into Lee\'s Palace.* "Young Courier — if you\'re at the door, we talk."'
+        '*I walk into Cinder Chapel.* "Young Courier — if you\'re at the door, we talk."'
     )
     return ctx
 
 
 def test_named_roster_attaches_same_beat_on_side_effects_commit():
     """Narrator/slash place commit: named destination person is cast this beat."""
-    ctx = _lees_named_knives_context()
-    info = commit_scene_move(ctx, "Lee's Palace")
+    ctx = _lees_named_courier_context()
+    info = commit_scene_move(ctx, "Cinder Chapel")
     assert info
     fin = apply_scene_side_effects(ctx, source="narrator", move_info=info)
     names = [c["name"] for c in ctx["characters"]]
@@ -283,14 +283,14 @@ def test_named_roster_attaches_same_beat_after_analyst_site_move():
     then deferred cast sync treated her as a left-behind spawn and dropped her
     before the turn payload was built.
     """
-    ctx = _lees_named_knives_context()
+    ctx = _lees_named_courier_context()
     apply_ese_ops(
         [
             {
                 "type": "attribute",
                 "entity": "Jordan Reed",
                 "attribute": "location.current",
-                "new_value": "Lee's Palace",
+                "new_value": "Cinder Chapel",
                 "_entity_id": 1,
                 "committed": True,
             },
@@ -298,7 +298,7 @@ def test_named_roster_attaches_same_beat_after_analyst_site_move():
                 "type": "attribute",
                 "entity": "Ren Carver",
                 "attribute": "location.current",
-                "new_value": "Lee's Palace",
+                "new_value": "Cinder Chapel",
                 "_entity_id": 2,
                 "committed": True,
             },
@@ -307,7 +307,7 @@ def test_named_roster_attaches_same_beat_after_analyst_site_move():
         persist_changes=False,
     )
     names = [c["name"] for c in ctx["characters"]]
-    assert ctx["scene"] == "Lee's Palace"
+    assert ctx["scene"] == "Cinder Chapel"
     assert "Jordan Reed" in names
     assert "Ren Carver" in names
     assert "Young Courier" in names, (

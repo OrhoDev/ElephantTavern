@@ -13,13 +13,13 @@ from engine.state_manager import StateManager
 def test_format_npc_decisions_includes_beat_not_dialogue():
     parsed = normalize_intent_plan({
         "environment_event": "Dust kicks up from the charge.",
-        "Megumi": {
+        "Ren Carver": {
             "action": "Summons Divine Dog",
             "beat": "Sharp warning — tells the curse to back off because allies are in danger",
             "target": "Curse",
             "dialogue": "Stay back!",
         },
-        "Mira": {"action": "Holds barrier", "beat": "Silent focus", "target": "Megumi"},
+        "Mira": {"action": "Holds barrier", "beat": "Silent focus", "target": "Ren Carver"},
     })
     text = format_npc_decisions_for_narrator(parsed)
     assert "ENV: Dust kicks up" in text
@@ -45,13 +45,13 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
     sm = StateManager(world_name="standalone")
     player = {
         "name": "Kesh",
-        "character_id": "maki",
+        "character_id": "guild_officer_kesh",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
     ctx = create_context(
         state_manager=sm,
         characters=[player],
-        user_character="maki",
+        user_character="guild_officer_kesh",
         scene="Alley fight",
         mode="api",
     )
@@ -61,7 +61,7 @@ def test_build_decision_prompt_schema_uses_beat_not_dialogue():
         "goals": ["escape"],
         "enemies": ["Kesh"],
         "combat_behavior": "Keeps distance until cornered.",
-        "base_techniques": ["cursed-energy"],
+        "base_techniques": ["ember-lance"],
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
     ctx["characters"] = [player, npc]
@@ -75,13 +75,13 @@ def test_build_decision_prompt_includes_bounded_history():
     sm = StateManager(world_name="standalone")
     player = {
         "name": "Mira",
-        "character_id": "scott",
+        "character_id": "mira",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
     ctx = create_context(
         state_manager=sm,
         characters=[player],
-        user_character="scott",
+        user_character="mira",
         scene="Alley fight",
         mode="api",
     )
@@ -111,7 +111,7 @@ def test_decision_history_does_not_label_a_player_row_as_scene():
     sm = StateManager(world_name="standalone")
     player = {
         "name": "Mira",
-        "character_id": "scott",
+        "character_id": "mira",
         "state": {"stats": {"hp": 50, "max_hp": 50, "energy": 20, "max_energy": 20}, "relationships": {}},
     }
     npc = {
@@ -124,7 +124,7 @@ def test_decision_history_does_not_label_a_player_row_as_scene():
     ctx = create_context(
         state_manager=sm,
         characters=[player, npc],
-        user_character="scott",
+        user_character="mira",
         scene="Alley",
         mode="api",
     )
@@ -145,11 +145,11 @@ def test_decision_history_does_not_label_a_player_row_as_scene():
 
 def test_build_prompt_gates_voice_sample_to_voice_reference():
     sm = StateManager(world_name="standalone")
-    player = {"name": "Joh", "character_id": "joh", "state": {"stats": {}, "relationships": {}}}
-    kim_line = "Great. Another one of Mira's historical anomalies has arrived to break our windows."
+    player = {"name": "Jordan Reed", "character_id": "jordan", "state": {"stats": {}, "relationships": {}}}
+    ren_line = "Great. Another one of Mira's historical anomalies has arrived to break our windows."
     npc = {
         "name": "Ren Carver",
-        "example_dialogue": kim_line,
+        "example_dialogue": ren_line,
         "speech_style": "Deadpan, sarcastic.",
         "personality": "Dry.",
         "goals": [],
@@ -159,20 +159,20 @@ def test_build_prompt_gates_voice_sample_to_voice_reference():
     ctx = create_context(
         state_manager=sm,
         characters=[player, npc],
-        user_character="joh",
+        user_character="jordan",
         scene="Garage",
         mode="api",
     )
     ctx["chat_mode"] = "character_dm"
     ctx["characters"] = [player, npc]
-    beat = "Dismissive sarcasm — needles Joh for showing up without a real reason"
+    beat = "Dismissive sarcasm — needles Jordan Reed for showing up without a real reason"
     prompt = build_prompt(
         ctx,
         "Hey Ren",
-        npc_decisions=f"- Ren Carver: DO nods | BEAT {beat} | AT Joh",
+        npc_decisions=f"- Ren Carver: DO nods | BEAT {beat} | AT Jordan Reed",
     )
     assert "<voice_reference>" in prompt
-    assert kim_line in prompt
+    assert ren_line in prompt
     assert "Example dialogue" not in prompt
     assert "Deadpan, sarcastic." in prompt
     assert "BEAT" in prompt.split("<resolved_npc_actions>")[-1]

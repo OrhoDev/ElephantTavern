@@ -21,13 +21,13 @@ def fixture_world():
     (wdir / "characters").mkdir(parents=True)
     (wdir / "world.json").write_text(
         json.dumps({
-            "setting": "Cursed-energy Tokyo.",
-            "physics": "Cursed energy flows from negative emotion.",
+            "setting": "Ashfall Crossing on a dead caldera.",
+            "physics": "Ash-rites draw heat from ember-salt.",
         }),
         encoding="utf-8",
     )
     (wdir / "config.json").write_text(json.dumps({"lore": True}), encoding="utf-8")
-    (wdir / "characters" / "maki.json").write_text(
+    (wdir / "characters" / "guild_officer_kesh.json").write_text(
         json.dumps({
             "name": "Guild Officer Kesh",
             "personality": "Blunt.",
@@ -49,9 +49,9 @@ def test_load_world_rules_from_world_json(fixture_world):
 
 def test_character_loading_from_per_file_storage(fixture_world):
     sm = StateManager(world_name=FIXTURE_WORLD, enable_retriever=False)
-    maki = sm.get_character("maki")
-    assert maki is not None
-    assert maki["name"] == "Guild Officer Kesh"
+    guild_officer_kesh = sm.get_character("guild_officer_kesh")
+    assert guild_officer_kesh is not None
+    assert guild_officer_kesh["name"] == "Guild Officer Kesh"
 
 
 def test_nonexistent_character(fixture_world):

@@ -112,7 +112,7 @@ def test_normalizes_state_change_alias_to_attribute():
       "changes": [
         {
           "type": "state change",
-          "entity": "Hajime Kashimo",
+          "entity": "Guild Officer Kesh",
           "attribute": "status.emotional_state",
           "new_value": "enraged",
           "confidence": 1.0
@@ -215,9 +215,9 @@ def test_normalizes_relationship_change_alias_to_relation():
       "changes": [
         {
           "type": "relationship change",
-          "subject": "Joh Persona",
+          "subject": "Jordan Reed Persona",
           "predicate": "rivalry_with",
-          "object": "Hajime Kashimo",
+          "object": "Guild Officer Kesh",
           "confidence": 1.0
         }
       ]
@@ -317,7 +317,7 @@ def test_skip_validator_llm_high_confidence_world():
 def test_player_owned_mood_skips_inner_state_keeps_inventory():
     ctx = {
         "characters": [
-            {"name": "Jordan", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan", "is_player": True, "character_id": "jordan"},
             {"name": "Ren Carver"},
         ],
         "user_character": "Jordan",
@@ -343,7 +343,7 @@ def test_restated_and_ungrounded_player_location_are_dropped():
     ctx = {
         "scene": "Burger joint",
         "characters": [
-            {"name": "Jordan", "is_player": True, "character_id": "jack"},
+            {"name": "Jordan", "is_player": True, "character_id": "jordan"},
         ],
         "user_character": "Jordan",
     }
@@ -563,7 +563,7 @@ def test_elapsed_skip_reads_spoken_clock_and_evening():
         ctx,
         user_input="They spend the week, until it's finally Thursday.",
         narration=(
-            "The Thursday evening air in Cabbagetown is sharp. "
+            "The Thursday evening air at Crossing Gate is sharp. "
             '"Seven-oh-two. You\'re losing your medical precision, Jordan."'
         ),
         apply_commit=True,
@@ -579,7 +579,7 @@ def test_extract_clock_minutes_spoken_seven_oh_two():
     from engine.analyst import _extract_clock_minutes
 
     blob = (
-        "The Thursday evening air in Cabbagetown is sharp. "
+        "The Thursday evening air at Crossing Gate is sharp. "
         '"Seven-oh-two. You\'re losing your medical precision, Jordan."'
     )
     assert _extract_clock_minutes(blob) == 19 * 60 + 2
@@ -723,7 +723,7 @@ def test_no_delta_analyst_prose_is_empty_skip():
         return '{"validations":[]}', 0, 0, ""
 
     ctx = {
-        "scene": "Lee's Palace",
+        "scene": "Crossing Gate",
         "characters": [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
         "turn_count": 20,
         "memory_session_id": "1",
@@ -744,11 +744,11 @@ def test_analyst_prose_paragraph_stays_invalid_json():
 
     def ask_fn(prompt, system="", **kw):
         if "Extract durable" in prompt:
-            return "No durable state changes. Ren took the parka and left for Cabbagetown.", 0, 0, ""
+            return "No durable state changes. Ren took the parka and left for Crossing Gate.", 0, 0, ""
         return '{"validations":[]}', 0, 0, ""
 
     ctx = {
-        "scene": "Lee's Palace",
+        "scene": "Crossing Gate",
         "characters": [{"name": "Ren Carver"}],
         "turn_count": 23,
         "memory_session_id": "1",

@@ -40,15 +40,15 @@ def isolated_worlds(tmp_path, monkeypatch):
     lib_path.write_text(
         json.dumps(
             {
-                "maki": {
+                "guild_officer_kesh": {
                     "name": "Guild Officer Kesh",
                     "personality": "Sharp, blunt, driven.",
                     "speech_style": "Curt and direct.",
-                    "base_techniques": ["Heavenly Restriction"],
+                    "base_techniques": ["ash-veil"],
                     "state": {
                         "form": "base",
-                        "unlocked_techniques": ["Cursed Tools"],
-                        "relationships": {"Mai": "twin sister"},
+                        "unlocked_techniques": ["ember-lance"],
+                        "relationships": {"Ren Carver": "owes a stall debt"},
                     },
                 }
             }
@@ -63,9 +63,9 @@ def isolated_worlds(tmp_path, monkeypatch):
     (ashfall_crossing / "techniques.json").write_text(
         json.dumps(
             {
-                "Heavenly Restriction": {"description": "No cursed energy, monstrous body."},
-                "Cursed Tools": {"description": "Fights with cursed weaponry."},
-                "Domain Expansion": {"description": "Not Kesh's - must not follow her."},
+                "ash-veil": {"description": "Defensive ash-rite shroud."},
+                "ember-lance": {"description": "Short-range ash-rite strike."},
+                "rite-of-unbinding": {"description": "Not Kesh's - must not follow him."},
             }
         ),
         encoding="utf-8",
@@ -81,17 +81,17 @@ def isolated_worlds(tmp_path, monkeypatch):
 
 
 def test_provision_creates_isolated_sandbox(isolated_worlds):
-    out = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
+    out = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")
 
     wid = out["world_id"]
     assert wid.startswith("dm_") and len(wid) > 3
-    assert out["char_key"] == "maki"
+    assert out["char_key"] == "guild_officer_kesh"
     assert out["target_name"] == "Guild Officer Kesh"
 
     root = isolated_worlds / wid
     assert (root / "config.json").is_file()
     assert (root / "world.json").is_file()
-    assert (root / "characters" / "maki.json").is_file()
+    assert (root / "characters" / "guild_officer_kesh.json").is_file()
     assert (root / "meta.json").is_file()
 
     cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
@@ -106,35 +106,35 @@ def test_provision_creates_isolated_sandbox(isolated_worlds):
     world = json.loads((root / "world.json").read_text(encoding="utf-8"))
     assert world == {"setting": "", "sections": {}}
 
-    forked = json.loads((root / "characters" / "maki.json").read_text(encoding="utf-8"))
+    forked = json.loads((root / "characters" / "guild_officer_kesh.json").read_text(encoding="utf-8"))
     assert forked.get("is_override") is True
     # The character's own kit travels with them into the sandbox.
-    assert forked["base_techniques"] == ["Heavenly Restriction"]
-    assert forked["state"]["unlocked_techniques"] == ["Cursed Tools"]
+    assert forked["base_techniques"] == ["ash-veil"]
+    assert forked["state"]["unlocked_techniques"] == ["ember-lance"]
     # Personality survives the fork so the character still feels right.
     assert forked["name"] == "Guild Officer Kesh"
 
     meta = json.loads((root / "meta.json").read_text(encoding="utf-8"))
     assert meta["chat_mode"] == "character_dm"
-    assert meta["forked_from"] == {"world_id": "ashfall_crossing", "char_key": "maki"}
+    assert meta["forked_from"] == {"world_id": "ashfall_crossing", "char_key": "guild_officer_kesh"}
 
 
 def test_sandbox_seeds_only_the_characters_own_techniques(isolated_worlds):
-    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
     root = isolated_worlds / wid
 
     techs = json.loads((root / "techniques.json").read_text(encoding="utf-8"))
-    assert set(techs) == {"Heavenly Restriction", "Cursed Tools"}
-    assert "monstrous body" in techs["Heavenly Restriction"]["description"]
+    assert set(techs) == {"ash-veil", "ember-lance"}
+    assert "ash-rite shroud" in techs["ash-veil"]["description"]
 
     cfg = json.loads((root / "config.json").read_text(encoding="utf-8"))
-    assert sorted(cfg["techniques"]) == ["Cursed Tools", "Heavenly Restriction"]
+    assert sorted(cfg["techniques"]) == ["ash-veil", "ember-lance"]
     assert cfg["items"] == []
 
 
 def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):
-    a = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
-    b = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    a = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
+    b = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
     assert a != b, "Each new chat must get its own sandbox; no lore sharing"
 
     # Adding lore to A must not show up in B.
@@ -147,7 +147,7 @@ def test_each_provision_gets_a_fresh_sandbox(isolated_worlds):
 
 
 def test_copy_dm_sandbox_is_independent(isolated_worlds):
-    parent = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    parent = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
     (isolated_worlds / parent / "world.json").write_text(
         json.dumps({"setting": "", "sections": {"t1_lore_0": "Parent fact"}}),
         encoding="utf-8",
@@ -178,7 +178,7 @@ def test_copy_dm_sandbox_is_independent(isolated_worlds):
 
 
 def test_delete_dm_sandbox_removes_folder(isolated_worlds):
-    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
     assert (isolated_worlds / wid).is_dir()
 
     assert dm_sandbox.delete_dm_sandbox(wid) is True
@@ -191,8 +191,8 @@ def test_delete_dm_sandbox_removes_folder(isolated_worlds):
 
 
 def test_list_world_ids_excludes_dm_sandboxes(isolated_worlds):
-    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
-    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
+    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")
+    dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")
 
     public = authoring_mod.list_world_ids()
     assert "ashfall_crossing" in public
@@ -218,7 +218,7 @@ def test_is_character_dm_session_helper():
 
 
 def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
-    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")["world_id"]
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
 
     # Skip NCE recompile in tests; it depends on the broader card_ingestor setup.
     import engine.card_ingestor as ci
@@ -272,8 +272,8 @@ def test_mint_sandbox_location_once_never_writes_source(isolated_worlds, tmp_pat
     from engine.studio.world_authoring import load_locations, save_locations
 
     ensure_schema()
-    save_locations("ashfall_crossing", [{"id": "tokyo", "name": "Tokyo"}])
-    info = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "maki")
+    save_locations("ashfall_crossing", [{"id": "caldera_rim", "name": "Caldera Rim"}])
+    info = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")
     wid = info["world_id"]
     ctx = {
         "chat_mode": "character_dm",
@@ -290,7 +290,7 @@ def test_mint_sandbox_location_once_never_writes_source(isolated_worlds, tmp_pat
     sandbox_locs = load_locations(wid)
     assert any(str(r.get("name") or "") == "The alley" for r in sandbox_locs)
     source_locs = load_locations("ashfall_crossing")
-    assert any(str(r.get("name") or "") == "Tokyo" for r in source_locs)
+    assert any(str(r.get("name") or "") == "Caldera Rim" for r in source_locs)
     assert all(str(r.get("name") or "") != "The alley" for r in source_locs)
 
 

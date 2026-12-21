@@ -220,7 +220,7 @@ Each turn clears the place receipt before play, so a quiet beat does not republi
 the last move. Prose alone does not move the HUD. A missing `<scene_update>` does
 not write the place from a leftover label.
 A bare kind (`cafe`, `road`) reuses the session's existing site of that kind on
-narrator `scene_update` (meal-site hints include cup/coffee so Second Cup counts as
+narrator `scene_update` (meal-site hints include cup/coffee so Cinder Cup counts as
 a cafe). Outdoor and weather prose is not a location. `<present>Name</present>`
 attaches world-roster characters only; unknown roles are dropped. Prompt
 placeholder names such as `Roster Name` are ignored. No `<present>`

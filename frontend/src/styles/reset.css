@@ -53,7 +53,6 @@
       --font-rp: var(--font-ui);
   }
 
-  body[data-font-mode="jjk"],
   body[data-font-mode="themed"] {
       --font-body-manga: var(--font-rp);
       --font-caption-manga: var(--font-rp);

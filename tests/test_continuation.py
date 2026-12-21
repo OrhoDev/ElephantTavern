@@ -130,19 +130,19 @@ def test_build_prompt_continuation_includes_engagement_and_time_cut():
         characters=[
             {
                 "name": "Ren Carver",
-                "character_id": "kim",
+                "character_id": "ren",
                 "is_player": False,
                 "state": {"stats": {}, "inventory": []},
             },
             {
                 "name": "Jordan Reed",
-                "character_id": "jack",
+                "character_id": "jordan",
                 "type": "persona",
                 "is_player": True,
                 "state": {"stats": {}, "inventory": []},
             },
         ],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )

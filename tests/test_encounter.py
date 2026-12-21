@@ -197,7 +197,7 @@ def test_arrival_reaches_the_narrator_prompt():
     ctx = create_context(
         state_manager=StateManager(world_name="standalone"),
         characters=[{"name": "Ren", "state": {"stats": {"hp": 50, "max_hp": 50}}}],
-        user_character="jack",
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )
@@ -260,8 +260,8 @@ class _HouseSM(_SM):
         vane = copy.deepcopy(_ROSTER["tollkeep_vane"])
         vane["encounter_chance"] = 0.0  # keep apartment tests from barge-injecting vane
         self.characters = {
-            "kim": {
-                "character_id": "kim",
+            "ren": {
+                "character_id": "ren",
                 "name": "Ren Carver",
                 "location": "Living Room",
                 "state": {"stats": {"hp": 50, "max_hp": 50}},
@@ -278,7 +278,7 @@ def _house_context(scene="Kitchen", **overrides):
 
 def test_child_room_occupant_counts_at_the_parent():
     ctx = _house_context(scene="The Apartment")
-    assert find_occupants(ctx) == [("kim", "Ren Carver")]
+    assert find_occupants(ctx) == [("ren", "Ren Carver")]
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
     assert outcome["names"] == ["Ren Carver"]
@@ -286,10 +286,10 @@ def test_child_room_occupant_counts_at_the_parent():
 
 def test_parent_occupant_counts_inside_a_child_room():
     sm = _HouseSM()
-    sm.characters["kim"]["location"] = "The Apartment"
+    sm.characters["ren"]["location"] = "The Apartment"
     ctx = _house_context(scene="Kitchen")
     ctx["state_manager"] = sm
-    assert find_occupants(ctx) == [("kim", "Ren Carver")]
+    assert find_occupants(ctx) == [("ren", "Ren Carver")]
 
 
 def test_sibling_room_move_is_not_an_arrival():
@@ -313,7 +313,7 @@ def test_leaving_the_building_is_a_new_site():
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
     ctx["characters"] = [{"name": "Jordan Reed", "type": "persona", "state": {}}]
-    ctx["state_manager"].characters["kim"]["encounter_chance"] = 0.0
+    ctx["state_manager"].characters["ren"]["encounter_chance"] = 0.0
     ctx["state_manager"].characters["vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
     assert outcome["applied"] is True
@@ -329,7 +329,7 @@ def test_trek_to_hospital_drops_apartment_local():
         {"name": "Jordan Reed", "type": "persona", "state": {}},
         {
             "name": "Ren Carver",
-            "character_id": "kim",
+            "character_id": "ren",
             "location": {"current": "Kitchen"},
         },
     ]
@@ -354,7 +354,7 @@ def test_trek_to_hospital_drops_apartment_local():
 def test_enter_unauthored_diner_is_not_same_site():
     from engine.location import commit_scene_move
 
-    ctx = _context(scene="Jordan and Ren's apartment")
+    ctx = _context(scene="Ren's stall")
     try_schedule_encounter(ctx)
     loc = commit_scene_move(ctx, "Burger joint")
     assert loc and loc["label"] == "Burger joint"
@@ -369,7 +369,7 @@ def test_bathroom_inside_session_diner_is_same_site():
     from engine.location import commit_scene_move
     from engine.location.narrator_scene import apply_narrator_scene_update
 
-    ctx = _context(scene="Jordan and Ren's apartment")
+    ctx = _context(scene="Ren's stall")
     try_schedule_encounter(ctx)
     commit_scene_move(ctx, "Burger joint")
     ctx["turn_count"] = 20
@@ -387,7 +387,7 @@ def test_site_change_drops_authored_locals_of_old_site():
 
     ctx = _cafe_context()
     try_schedule_encounter(ctx)
-    names = drop_old_site_occupants(ctx, "Second Cup")
+    names = drop_old_site_occupants(ctx, "Ember Market")
     assert "Cafe Clerk" in names
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
@@ -546,7 +546,7 @@ def test_depart_then_arrive_new_site_occupants():
     clear_pending_encounter(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
-    # Re-enable Gatehouse local after fixture zero (blocks Second Cup barge-in).
+    # Re-enable Gatehouse local after fixture zero (blocks Ember Market barge-in).
     ctx["state_manager"].characters["tollkeep_vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
     present = [c["name"] for c in ctx["characters"]]

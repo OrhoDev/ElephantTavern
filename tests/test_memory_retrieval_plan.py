@@ -11,7 +11,7 @@ def test_memory_query_anchors_on_last_narration_not_stale_scene():
         "scene": "Hardware store",
         "history": [
             ingest_player_turn("Where are we going?"),
-            ingest_narrator_turn("Ren mentions the second-hand shop on Bloor."),
+            ingest_narrator_turn("Ren mentions the second-hand stall at Ember Market."),
         ],
     }
     plan = _build_turn_retrieval_plan(
@@ -21,7 +21,7 @@ def test_memory_query_anchors_on_last_narration_not_stale_scene():
         [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     )
     mq = plan["memory_query"].lower()
-    assert "bloor" in mq or "second-hand" in mq
+    assert "market street" in mq or "second-hand" in mq
     assert not mq.startswith("hardware store")
     assert plan["recall_query"] != plan["memory_query"]
     assert "ren carver" in plan["recall_query"].lower()
@@ -74,6 +74,6 @@ def test_continuation_plan_keeps_memory_query_when_primary_empty():
         [{"name": "Ren Carver"}, {"name": "Jordan Reed"}],
     )
     assert plan["primary_query"] == ""
-    assert "third song" in plan["memory_query"].lower() or "kim" in plan["memory_query"].lower()
+    assert "third song" in plan["memory_query"].lower() or "ren" in plan["memory_query"].lower()
     assert "ren carver" in plan["recall_query"].lower()
     assert "ember" in plan["recall_query"].lower()

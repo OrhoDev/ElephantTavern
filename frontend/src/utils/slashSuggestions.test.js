@@ -89,7 +89,7 @@ describe('buildParameterSuggestions', () => {
             roster: ['Ren Carver', 'Mira Ashford'],
             characters: [],
         });
-        // "Pilgrim" contains "in" but must not match; only prefix
+        // "binding" contains "in" but must not match; only prefix
         expect(suggestions.map((s) => s.value)).toEqual([]);
     });
 

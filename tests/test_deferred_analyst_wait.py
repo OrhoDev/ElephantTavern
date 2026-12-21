@@ -241,7 +241,7 @@ def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     mark_analyst_idle()
-    jack = {
+    jordan = {
         "name": "Jordan Reed",
         "character_id": "jordan_reed",
         "is_player": True,
@@ -255,7 +255,7 @@ def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     live_ctx = {
         "turn_count": 8,
         "memory_session_id": "spawn-keep",
-        "characters": [jack, matthew],
+        "characters": [jordan, matthew],
         "scene": "Hot Dog Cart",
         "combat_active": False,
     }
@@ -277,7 +277,7 @@ def test_generation_bump_keeps_spawn_against_pre_spawn_snapshot(monkeypatch):
     snap = {
         "turn_count": 8,
         "memory_session_id": "spawn-keep",
-        "characters": [dict(jack)],
+        "characters": [dict(jordan)],
         "scene": "Hot Dog Cart",
         "combat_active": False,
     }
@@ -715,16 +715,16 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     mark_analyst_idle()
-    kim = {
+    ren = {
         "name": "Ren",
-        "character_id": "kim",
+        "character_id": "ren",
         "state": {"status": {"mood": "calm"}},
         "location": {"current": "Hall"},
     }
     live_ctx = {
         "turn_count": 5,
         "memory_session_id": "late-keep",
-        "characters": [kim],
+        "characters": [ren],
         "scene": "Hall",
         "combat_active": False,
     }
@@ -777,7 +777,7 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     snap = {
         "turn_count": 5,
         "memory_session_id": "late-keep",
-        "characters": [dict(kim)],
+        "characters": [dict(ren)],
         "scene": "Hall",
     }
     pr.launch_deferred_analyst(
@@ -787,13 +787,13 @@ def test_forward_send_keeps_prior_beat_mood_and_place(monkeypatch):
     )
     live_ctx["turn_count"] = 6
     threads[0]()
-    status = kim["state"]["status"]
+    status = ren["state"]["status"]
     assert status["mood"] == "calm"
     # Turn 6 already owns the live session, so turn 5's relation does not
     # write stance onto the current roster. Place still applies: the scene
     # was not moved by the newer turn.
     assert "stance" not in status
-    assert kim["location"]["current"] == "Kitchen"
+    assert ren["location"]["current"] == "Kitchen"
     assert live_ctx["scene"] == "Hall"
 
     GAME_SESSION.clear()
@@ -808,16 +808,16 @@ def test_forward_send_keeps_a_newer_scene(monkeypatch):
     saved = dict(GAME_SESSION)
     GAME_SESSION.clear()
     mark_analyst_idle()
-    kim = {
+    ren = {
         "name": "Ren",
-        "character_id": "kim",
+        "character_id": "ren",
         "state": {"status": {"mood": "calm"}},
         "location": {"current": "Hall"},
     }
     live_ctx = {
         "turn_count": 6,
         "memory_session_id": "late-scene",
-        "characters": [kim],
+        "characters": [ren],
         "scene": "Street",
         "_explicit_location_move_turn": 6,
     }
@@ -864,14 +864,14 @@ def test_forward_send_keeps_a_newer_scene(monkeypatch):
         context_snapshot={
             "turn_count": 5,
             "memory_session_id": "late-scene",
-            "characters": [dict(kim)],
+            "characters": [dict(ren)],
             "scene": "Hall",
         },
         turn_no=5,
     )
     threads[0]()
-    assert kim["state"]["status"]["mood"] == "calm"
-    assert kim["location"]["current"] == "Hall"
+    assert ren["state"]["status"]["mood"] == "calm"
+    assert ren["location"]["current"] == "Hall"
     assert live_ctx["scene"] == "Street"
 
     GAME_SESSION.clear()

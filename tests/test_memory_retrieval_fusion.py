@@ -251,7 +251,7 @@ def test_paraphrase_needle_survives_full_bm25_fill(fresh_db):
 
 def test_witnessed_rrf_always_calls_semantic():
     bm25_rows = [
-        {"id": 1, "content": "Mira bass rehearsal", "turn_number": 3, "type": "turn"}
+        {"id": 1, "content": "Mira mask fitting rehearsal", "turn_number": 3, "type": "turn"}
     ]
     sem_rows = [
         {"id": 2, "content": "paraphrased rehearsal", "turn_number": 4, "type": "turn"}

@@ -235,12 +235,12 @@ Each lore section is **plain prose** stored under a short id. Example shape (see
 - **Section text:** numbered rules and bullets - not nested JSON. Newlines (`\n`) are fine.
 
 ```text
-1. CURSED ENERGY (CE) DYNAMICS:
-- Generation & Flow: CE originates in the gut...
-- Output vs. Reserves: 'Capacity' is the total fuel tank...
+1. ASH-RITE DYNAMICS:
+- Ash-rites draw heat from ember-salt; illegal without a Guild license.
+- Overuse causes ash-lung: coughing, reduced Stamina recovery.
 ```
 
-On disk that becomes `"physics": "1. CURSED ENERGY...\n- Generation..."`. The engine does not want wiki markup or sub-objects inside a section - one string per topic.
+On disk that becomes `"physics": "1. ASH-RITE DYNAMICS...\n- Ash-rites draw..."`. The engine does not want wiki markup or sub-objects inside a section - one string per topic.
 
 `intro_message` is separate: one opening line for session start, edited in its own field (not mixed into lore sections).
 
@@ -627,7 +627,7 @@ If you have **prose**, not JSON:
 3. **Analyst results** panel - preview what was inferred; edit anything on the right.
 4. Click **Save world** (top right or **Save world to disk** in Analyst results).
 
-**Schema values** (e.g. `cursed_energy_capacity: 250`) are **not** set by Analyst - define fields in **Character schema** (left), then fill per character under **World fields** on each character card.
+**Schema values** (e.g. `ash_exposure: 3`) are **not** set by Analyst - define fields in **Character schema** (left), then fill per character under **World fields** on each character card.
 
 **Techniques** from Analyst are suggestions only - create in the library, link under **Techniques** on the left.
 

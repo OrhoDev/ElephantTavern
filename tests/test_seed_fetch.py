@@ -283,7 +283,7 @@ def test_fetch_url_text_html_fallback(monkeypatch):
     def fake_get(url, **_kwargs):
         if "api.php" in url:
             return _FakeResp(status=404, payload=b"missing")
-        prose = ("Indie band from Toronto. " * 30).encode("utf-8")
+        prose = ("Free Company from Ashfall. " * 30).encode("utf-8")
         html = (
             b"<html><head><title>Band</title>"
             b'<meta name="description" content="A short blurb."></head>'
@@ -294,10 +294,10 @@ def test_fetch_url_text_html_fallback(monkeypatch):
         return _FakeResp(status=200, payload=html, content_type="text/html")
 
     monkeypatch.setattr("engine.studio.seed_fetch.requests.get", fake_get)
-    row = fetch_url_text("https://example.com/wiki/Sex_Bob-omb")
+    row = fetch_url_text("https://example.com/wiki/Free_Company")
     assert row["ok"] is True
     assert row["source"] == "html"
-    assert "Indie band" in row["text"]
+    assert "Free Company" in row["text"]
     assert "Subscribe" not in row["text"]
     assert "Copyright" not in row["text"]
     assert "short blurb" not in row["text"].lower()

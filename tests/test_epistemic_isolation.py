@@ -83,20 +83,20 @@ def test_witnessed_bm25_hides_events_from_non_witnesses():
         "Ren secret kitchen betrayal argument",
         witnesses=["Ren Carver"],
     )
-    kim_hits = search_events_bm25_witnessed(
-        "kitchen betrayal kim secret",
+    ren_hits = search_events_bm25_witnessed(
+        "kitchen betrayal ren secret",
         7,
         "Ren Carver",
         limit=5,
     )
-    maki_hits = search_events_bm25_witnessed(
-        "kitchen betrayal kim secret",
+    guild_officer_kesh_hits = search_events_bm25_witnessed(
+        "kitchen betrayal ren secret",
         7,
         "Guild Officer Kesh",
         limit=5,
     )
-    assert len(kim_hits) >= 1
-    assert len(maki_hits) == 0
+    assert len(ren_hits) >= 1
+    assert len(guild_officer_kesh_hits) == 0
 
 
 def test_legacy_null_witnesses_visible_to_all():
@@ -177,23 +177,23 @@ def test_retrieve_witnessed_episodic_per_npc():
         9,
         3,
         "turn",
-        "Mira Ashford bass rehearsal noise",
+        "Mira Ashford mask fitting noise",
         witnesses=["Mira Ashford"],
     )
-    scott = retrieve_witnessed_episodic(
-        "bass rehearsal mira",
+    mira = retrieve_witnessed_episodic(
+        "mask fitting mira",
         9,
         "Mira Ashford",
         limit=3,
     )
-    kim = retrieve_witnessed_episodic(
-        "bass rehearsal mira",
+    ren = retrieve_witnessed_episodic(
+        "mask fitting mira",
         9,
         "Ren Carver",
         limit=3,
     )
-    assert len(scott) >= 1
-    assert len(kim) == 0
+    assert len(mira) >= 1
+    assert len(ren) == 0
 
 
 def test_build_decision_prompt_includes_witnessed_memory():
@@ -203,28 +203,28 @@ def test_build_decision_prompt_includes_witnessed_memory():
         11,
         4,
         "turn",
-        "Ren Carver sarcastic drumstick practice rehearsal garage",
+        "Ren Carver sarcastic tally count rehearsal stall",
         witnesses=["Ren Carver"],
     )
     ctx = {
         "scene": "Garage",
-        "user_character": "scott",
+        "user_character": "mira",
         "characters": [
-            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "state": {}},
             {
                 "name": "Ren Carver",
                 "goals": [],
                 "state": {},
-                "personality": "Sarcastic drummer.",
+                "personality": "Dry haggler.",
             },
         ],
         "history": [],
         "memory_session_id": "11",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Ren drumstick practice rehearsal in the garage?")
+    prompt = build_decision_prompt(ctx, "Ren tally count rehearsal at the stall?")
     assert "Ren Carver" in prompt
-    assert "Witnessed memory" in prompt or "drumstick" in prompt.lower()
+    assert "Witnessed memory" in prompt or "tally" in prompt.lower()
 
 
 def test_build_decision_prompt_omits_private_memory_with_two_npcs():
@@ -234,19 +234,19 @@ def test_build_decision_prompt_omits_private_memory_with_two_npcs():
         12,
         4,
         "turn",
-        "Ren Carver sarcastic drumstick practice rehearsal garage",
+        "Ren Carver sarcastic tally count rehearsal stall",
         witnesses=["Ren Carver"],
     )
     ctx = {
         "scene": "Garage",
-        "user_character": "scott",
+        "user_character": "mira",
         "characters": [
-            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "state": {}},
             {
                 "name": "Ren Carver",
                 "goals": [],
                 "state": {},
-                "personality": "Sarcastic drummer.",
+                "personality": "Dry haggler.",
             },
             {
                 "name": "Sera Voss",
@@ -259,7 +259,7 @@ def test_build_decision_prompt_omits_private_memory_with_two_npcs():
         "memory_session_id": "12",
         "state_manager": type("SM", (), {"world_name": "test", "config": {}})(),
     }
-    prompt = build_decision_prompt(ctx, "Ren drumstick practice rehearsal in the garage?")
+    prompt = build_decision_prompt(ctx, "Ren tally count rehearsal at the stall?")
     assert "Ren Carver" in prompt
     assert "Sera Voss" in prompt
     assert "Witnessed memory" not in prompt
@@ -270,17 +270,17 @@ def test_build_decision_prompt_omits_secrets_with_two_npcs():
 
     ctx = {
         "scene": "Garage",
-        "user_character": "scott",
+        "user_character": "mira",
         "characters": [
-            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "state": {}},
             {
                 "name": "Ren Carver",
                 "goals": [],
                 "state": {},
-                "personality": "Sarcastic drummer.",
+                "personality": "Dry haggler.",
                 "secrets": [
                     {
-                        "id": "kim-watchword",
+                        "id": "ren-watchword",
                         "body": "cinder-nine is Ren's private watchword",
                         "audiences": ["Ren Carver"],
                     }
@@ -308,17 +308,17 @@ def test_build_decision_prompt_includes_secret_for_one_npc():
 
     ctx = {
         "scene": "Garage",
-        "user_character": "scott",
+        "user_character": "mira",
         "characters": [
-            {"name": "Mira Ashford", "character_id": "scott", "state": {}},
+            {"name": "Mira Ashford", "character_id": "mira", "state": {}},
             {
                 "name": "Ren Carver",
                 "goals": [],
                 "state": {},
-                "personality": "Sarcastic drummer.",
+                "personality": "Dry haggler.",
                 "secrets": [
                     {
-                        "id": "kim-watchword",
+                        "id": "ren-watchword",
                         "body": "cinder-nine is Ren's private watchword",
                         "audiences": ["Ren Carver"],
                     }
@@ -524,20 +524,20 @@ def test_empty_array_witnesses_are_nobody(tmp_path, monkeypatch):
         "Ren secret kitchen betrayal argument empty witnesses",
         witnesses=[],
     )
-    kim_hits = search_events_bm25_witnessed(
-        "kitchen betrayal kim secret empty",
+    ren_hits = search_events_bm25_witnessed(
+        "kitchen betrayal ren secret empty",
         21,
         "Ren Carver",
         limit=5,
     )
-    maki_hits = search_events_bm25_witnessed(
-        "kitchen betrayal kim secret empty",
+    guild_officer_kesh_hits = search_events_bm25_witnessed(
+        "kitchen betrayal ren secret empty",
         21,
         "Guild Officer Kesh",
         limit=5,
     )
-    assert len(kim_hits) == 0
-    assert len(maki_hits) == 0
+    assert len(ren_hits) == 0
+    assert len(guild_officer_kesh_hits) == 0
 
 
 def test_legacy_null_witnesses_visible_on_temp_db(tmp_path, monkeypatch):

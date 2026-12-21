@@ -15,7 +15,7 @@ def resource_labels(context: Optional[dict]) -> Dict[str, str]:
             math = cfg.get("system_math") or {}
     return {
         "hp": str(math.get("health_stat") or "HP"),
-        "energy": str(math.get("energy_stat") or "CE"),
+        "energy": str(math.get("energy_stat") or "Energy"),
     }
 
 
@@ -58,7 +58,7 @@ def is_defeated(character: dict) -> bool:
 
 
 def format_vitals_line(character: dict, context: Optional[dict] = None) -> str:
-    """Compact HP/CE + conditions line for character narrator blocks."""
+    """Compact HP/energy + conditions line for character narrator blocks."""
     if not character:
         return ""
     st = character.get("state") or {}

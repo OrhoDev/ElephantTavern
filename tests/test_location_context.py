@@ -52,12 +52,12 @@ def test_session_snapshot_single_shared_room():
 
 def test_session_snapshot_multi_room_shared_parent():
     text = build_session_snapshot_text(
-        "Jordan and Ren's Apartment",
+        "Ren's Stall",
         [{"name": "Jordan Reed"}, {"name": "Ren Carver"}],
         {"Jordan Reed": "Kitchen", "Ren Carver": "Living Room"},
-        {"kitchen": "Jordan and Ren's Apartment", "living room": "Jordan and Ren's Apartment"},
+        {"kitchen": "Ren's Stall", "living room": "Ren's Stall"},
     )
-    assert "Active Location: Jordan and Ren's Apartment" in text
+    assert "Active Location: Ren's Stall" in text
     assert "- Jordan Reed is currently in the Kitchen." in text
     assert "- Ren Carver is currently in the Living Room." in text
 
@@ -117,11 +117,11 @@ def test_belongs_at_site_is_containment_not_exact_match():
 
 def test_format_location_display_joins_parent_and_room():
     index = build_location_index([
-        {"id": "apartment", "name": "Jordan and Ren's Apartment", "parent": ""},
-        {"id": "kitchen", "name": "Kitchen", "parent": "Jordan and Ren's Apartment"},
+        {"id": "stall", "name": "Ren's Stall", "parent": ""},
+        {"id": "kitchen", "name": "Kitchen", "parent": "Ren's Stall"},
         {"id": "gate", "name": "Crossing Gate", "parent": ""},
     ])
-    assert format_location_display("Kitchen", index) == "Jordan and Ren's Apartment, Kitchen"
+    assert format_location_display("Kitchen", index) == "Ren's Stall, Kitchen"
     assert format_location_display("Crossing Gate", index) == "Crossing Gate"
     assert format_location_display("Salt Pier", index) == "Salt Pier"
 
@@ -132,22 +132,22 @@ def test_get_location_parent_map_from_db(tmp_path, monkeypatch):
     monkeypatch.setattr("engine.memory_store._schema_ready", False)
     ensure_schema()
     kitchen_id = create_entity("Kitchen", "location", world_id="test")
-    set_attribute(kitchen_id, "location.parent", "Jordan and Ren's Apartment", "text", source="system")
+    set_attribute(kitchen_id, "location.parent", "Ren's Stall", "text", source="system")
     parent_map = get_location_parent_map(world_id="test")
-    assert parent_map.get("kitchen") == "Jordan and Ren's Apartment"
+    assert parent_map.get("kitchen") == "Ren's Stall"
 
 
 def test_lane_r_appends_off_scene_location():
     state = _mock_state(
         characters={
-            "jack": {"name": "Jordan Reed", "appearance": "Tall, loud."},
-            "kim": {"name": "Ren Carver", "appearance": "Bass player."},
+            "jordan": {"name": "Jordan Reed", "appearance": "Tall, loud."},
+            "ren": {"name": "Ren Carver", "appearance": "Ash-stained coat."},
         }
     )
     context = {
         "state_manager": state,
         "world": "test",
-        "characters": [{"name": "Jordan Reed", "character_id": "jack"}],
+        "characters": [{"name": "Jordan Reed", "character_id": "jordan"}],
         "systems": {"referenced_entities": True},
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
     }
@@ -167,24 +167,24 @@ def test_lane_r_appends_off_scene_location():
 def test_lane_r_skips_current_scene_location():
     state = _mock_state(
         characters={
-            "jack": {"name": "Jordan Reed", "appearance": "Tall."},
-            "kim": {"name": "Ren Carver", "appearance": "Drummer."},
+            "jordan": {"name": "Jordan Reed", "appearance": "Tall."},
+            "ren": {"name": "Ren Carver", "appearance": "Haggler."},
         },
     )
-    state.locations = [{"name": "Jordan and Ren's apartment", "description": "Their place."}]
+    state.locations = [{"name": "Ren's stall", "description": "Their place."}]
     state.referenced_entity_index = __import__(
         "engine.referenced_entities", fromlist=["ReferencedEntityIndex"]
     ).ReferencedEntityIndex.build(state)
     context = {
         "state_manager": state,
         "world": "test",
-        "scene": "Jordan and Ren's apartment",
-        "characters": [{"name": "Ren Carver", "character_id": "kim"}],
+        "scene": "Ren's stall",
+        "characters": [{"name": "Ren Carver", "character_id": "ren"}],
         "systems": {"referenced_entities": True},
         "token_economy": {"referenced_entities_max_hits": 5, "referenced_entities_max_chars": 900},
     }
-    block, debug = build_referenced_entities_block(context, "Jordan and Ren's apartment morning.")
-    assert "Jordan and Ren's apartment" not in block
+    block, debug = build_referenced_entities_block(context, "Ren's stall morning.")
+    assert "Ren's stall" not in block
     assert "[location]" not in block
 
 
@@ -193,11 +193,11 @@ def test_player_line_does_not_move_the_scene():
     from engine.presence.preflight import run_travel_occupancy_cycle
 
     context = {
-        "scene": "Lee's Palace",
+        "scene": "Cinder Chapel",
         "turn_count": 4,
         "user_character": "Mira Ashford",
         "characters": [
-            {"name": "Mira Ashford", "location": {"current": "Lee's Palace"}},
+            {"name": "Mira Ashford", "location": {"current": "Cinder Chapel"}},
             {"name": "Ren Carver", "character_id": "ren_carver"},
             {"name": "Toll Clerk", "character_id": "toll_clerk"},
         ],
@@ -206,14 +206,14 @@ def test_player_line_does_not_move_the_scene():
         "I watch until he's gone, then turn and head home.",
         "Up the stairs, case off my shoulder.",
         "I stop walking in the middle of the sidewalk.",
-        "Beat, mostly to himself as he heads for the streetcar.",
+        "Beat, mostly to himself as he heads for the wagon.",
         "Heads for the door, then stops with his hand on it.",
     ):
         cycle = run_travel_occupancy_cycle(context, user_input=line, run_tier_a=True)
         resolved = resolve_turn_scene_move(context, user_input=line)
         assert cycle.get("loc_info") is None
         assert resolved["winner"] is None
-        assert context["scene"] == "Lee's Palace"
+        assert context["scene"] == "Cinder Chapel"
         assert [c["name"] for c in context["characters"]] == [
             "Mira Ashford",
             "Ren Carver",
@@ -258,7 +258,7 @@ def test_bathroom_nests_under_current_scene():
 
 
 def test_diner_is_its_own_site():
-    context = {"scene": "Jordan and Ren's apartment", "session_locations": []}
+    context = {"scene": "Ren's stall", "session_locations": []}
     node = register_session_location(context, "burger joint")
     assert node is not None
     assert node["name"] == "Burger joint"
@@ -306,13 +306,13 @@ def test_glued_token_does_not_inherit_a_shorter_catalog_place():
     assert site_key("Ember Market - back stall", index) == site_key("Ember Market", index)
 
 
-def test_bedroom_tag_nests_under_the_apartment():
+def test_bedroom_tag_nests_under_the_stall():
     context = {
-        "scene": "Jordan and Ren's apartment",
-        "characters": [{"name": "Jordan", "location": {"current": "Jordan and Ren's apartment"}}],
+        "scene": "Ren's stall",
+        "characters": [{"name": "Jordan", "location": {"current": "Ren's stall"}}],
         "session_locations": [],
         "state_manager": SimpleNamespace(
-            locations=[{"id": "apartment", "name": "Jordan and Ren's apartment", "parent": ""}],
+            locations=[{"id": "stall", "name": "Ren's stall", "parent": ""}],
             characters={},
             get_character=lambda ref: None,
         ),
@@ -320,8 +320,8 @@ def test_bedroom_tag_nests_under_the_apartment():
     result = apply_narrator_scene_update(context, label="Bedroom", diagnostics={})
     assert result and not result.get("skipped")
     assert context["scene"] == "Bedroom"
-    assert scene_display_from_context(context) == "Jordan and Ren's apartment, Bedroom"
+    assert scene_display_from_context(context) == "Ren's stall, Bedroom"
     office = apply_narrator_scene_update(context, label="Office", diagnostics={})
     assert office and not office.get("skipped")
     assert context["scene"] == "Office"
-    assert scene_display_from_context(context) == "Jordan and Ren's apartment, Office"
+    assert scene_display_from_context(context) == "Ren's stall, Office"

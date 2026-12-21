@@ -109,7 +109,7 @@ export default function TechniqueLibrary({ apiBase, onOpenModal, onRefreshToken 
                     value={jsonText}
                     onChange={(e) => { setJsonText(e.target.value); setJsonErr(''); }}
                     error={jsonErr}
-                    placeholder={'{\n  "domain-expansion": {\n    "name": "Domain Expansion",\n    "description": "..."\n  }\n}'}
+                    placeholder={'{\n  "ember-lance": {\n    "name": "Ember Lance",\n    "description": "..."\n  }\n}'}
                 />
             ) : (
                 <>

@@ -27,7 +27,7 @@ def test_merge_world_lore_sections_writes_top_level_keys(tmp_path, monkeypatch):
     merge_world_lore_sections(
         wid,
         {
-            "setting": "Toronto in winter.",
+            "setting": "Ashfall in winter.",
             "factions": "1. Free Company\n2. Guild Wardens",
         },
         intro_message="Snow falls.",
@@ -35,7 +35,7 @@ def test_merge_world_lore_sections_writes_top_level_keys(tmp_path, monkeypatch):
 
     data = json.loads((tmp_path / wid / "world.json").read_text(encoding="utf-8"))
     assert data["intro_message"] == "Snow falls."
-    assert data["setting"] == "Toronto in winter."
+    assert data["setting"] == "Ashfall in winter."
     assert "factions" in data
     assert "sections" not in data
 

@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 from engine.referenced_entities import ReferencedEntityIndex
 
 
-def _ctx(characters, user_character="kim"):
+def _ctx(characters, user_character="ren"):
     return {
         "user_character": user_character,
         "characters": characters,
@@ -28,13 +28,13 @@ def test_social_map_includes_backstory_when_both_present():
             "relationship_triples": [
                 {
                     "object": "Mira Ashford",
-                    "predicate": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
-                    "context": "Mira left for Toronto without telling her.",
+                    "predicate": "Ex-boyfriend/Stallmate (Aggressive annoyance)",
+                    "context": "Mira left for Caldera Rim without telling her.",
                 },
             ],
             "state": {
                 "relationships": {
-                    "Mira Ashford": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
+                    "Mira Ashford": "Ex-boyfriend/Stallmate (Aggressive annoyance)",
                 },
             },
         },
@@ -44,7 +44,7 @@ def test_social_map_includes_backstory_when_both_present():
         },
     ]
     smap = _build_scene_social_map(_ctx(chars))
-    assert "Mira left for Toronto" in smap
+    assert "Mira left for Caldera Rim" in smap
     assert "Ren Carver" in smap
 
 
@@ -55,19 +55,19 @@ def test_social_map_omits_backstory_when_target_off_scene():
             "relationship_triples": [
                 {
                     "object": "Mira Ashford",
-                    "predicate": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
-                    "context": "Mira left for Toronto without telling her.",
+                    "predicate": "Ex-boyfriend/Stallmate (Aggressive annoyance)",
+                    "context": "Mira left for Caldera Rim without telling her.",
                 },
             ],
             "state": {
                 "relationships": {
-                    "Mira Ashford": "Ex-boyfriend/Bandmate (Aggressive annoyance)",
+                    "Mira Ashford": "Ex-boyfriend/Stallmate (Aggressive annoyance)",
                 },
             },
         },
     ]
     smap = _build_scene_social_map(_ctx(chars))
-    assert "Mira left for Toronto" not in smap
+    assert "Mira left for Caldera Rim" not in smap
     assert not str(smap or "").strip()
 
 
@@ -91,8 +91,8 @@ def test_condense_backstory_truncates():
 def test_lane_r_uses_backstory_for_off_scene_mention():
     state = MagicMock()
     state.characters = {
-        "kim": {"name": "Ren Carver", "appearance": "Red hair."},
-        "scott": {"name": "Mira Ashford", "appearance": "Bass player."},
+        "ren": {"name": "Ren Carver", "appearance": "Red hair."},
+        "mira": {"name": "Mira Ashford", "appearance": "Ash-stained coat."},
     }
     state.techniques = {}
     state.items_catalog = {}
@@ -105,7 +105,7 @@ def test_lane_r_uses_backstory_for_off_scene_mention():
         "characters": [
             {
                 "name": "Ren Carver",
-                "character_id": "kim",
+                "character_id": "ren",
                 "relationship_triples": [
                     {
                         "object": "Mira Ashford",

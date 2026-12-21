@@ -12,7 +12,7 @@ def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="comb
     ctx = create_context(
         state_manager=sm,
         characters=characters,
-        user_character="jack",
+        user_character="jordan",
         scene="Arena",
         mode="api",
     )
@@ -35,7 +35,7 @@ def _tc(user_input, characters, *, is_combat=False, tech_name="", dpr_mode="comb
 def test_named_technique_applies_damage_to_named_npc():
     player = {
         "name": "Jordan",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 50, "max_energy": 50}},
@@ -61,7 +61,7 @@ def test_sys_command_not_used_narrator_path_unchanged_hp_without_combat_signal()
     }
     player = {
         "name": "Jordan",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
@@ -98,7 +98,7 @@ def _living(name, cid, hp=40):
 def _player():
     return {
         "name": "Jordan",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100, "energy": 50, "max_energy": 50}},
@@ -197,14 +197,14 @@ def test_npc_catalog_technique_severity_is_not_always_medium():
 def test_a_named_punch_applies_no_python_hp():
     player = {
         "name": "Jordan",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "state": {"stats": {"hp": 100, "max_hp": 100}},
     }
     npc = {
         "name": "Ren Carver",
-        "character_id": "kim",
+        "character_id": "ren",
         "state": {"stats": {"hp": 40, "max_hp": 40}},
     }
     tc = _tc("I punch Ren Carver", [player, npc], dpr_mode="social")

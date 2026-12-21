@@ -107,9 +107,9 @@
       "auto_expire": true
     }
   },
-  "cursed-mark": {
-    "id": "cursed-mark",
-    "name": "Cursed Mark",
+  "ash-mark": {
+    "id": "ash-mark",
+    "name": "Ash Mark",
     "description": "",
     "tags": [],
     "mechanics": {

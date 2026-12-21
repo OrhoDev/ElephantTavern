@@ -395,10 +395,10 @@ def test_prose_fallback_rolls_back_a_ledger_peeled_from_the_failed_parse():
     from engine.pipeline.turn_narration_stage import NarrationStages
 
     long_ok = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while Mira adjusts his bass strap and checks the "
-        "set list taped to the amp. Amps hum; the crowd breathes; the night feels "
-        "wide open outside the venue doors."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while Kesh checks the toll ledger and stamps the last chit. "
+        "Ash drifts over the booths; the crowd breathes; the night feels "
+        "wide open beyond the wall."
     )
     raw = f"{long_ok}\n<ledger>\nrel Mara Jon trusts\n</ledger>"
     tc = TurnContextState(
@@ -436,7 +436,7 @@ def test_prose_fallback_rolls_back_a_ledger_peeled_from_the_failed_parse():
     assert accepted is True
     assert reason == ""
     assert tc.diagnostics.get("narration_display_fallback") == "prose"
-    assert "Ren finishes the riff" in tc.final_output
+    assert "Ren finishes the stall" in tc.final_output
     ledger = tc.context.get("_narrator_ledger") or {}
     assert ledger.get("rows") == []
     assert ledger.get("closed") is False
@@ -451,8 +451,8 @@ def test_prose_fallback_shows_the_stripped_beat_not_the_conflicting_tail():
     from engine.pipeline.turn_narration_stage import NarrationStages
 
     kept = (
-        "Ren finishes the riff and grins at the band. The room settles into a "
-        "warm hum of applause while the scale stays on the crate."
+        "Ren finishes the stall count and nods at Mira. The Crossing Gate settles into a "
+        "low murmur of traders while the scale stays on the crate."
     )
     raw = (
         "<scene_update>Ember Market</scene_update>\n"
@@ -493,7 +493,7 @@ def test_prose_fallback_shows_the_stripped_beat_not_the_conflicting_tail():
         )
     assert accepted is True
     assert reason == ""
-    assert "finishes the riff" in tc.final_output
+    assert "finishes the stall" in tc.final_output
     assert "came up the lane" not in tc.final_output
     assert "Guild Officer Kesh" not in tc.final_output
 

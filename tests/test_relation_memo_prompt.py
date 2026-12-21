@@ -8,10 +8,10 @@ from engine.memory_store import (
     set_relation,
 )
 
-MEMO = "A well-meaning prairie transplant who talks too much, but at least he bought the Ethiopian blend."
+MEMO = "A well-meaning prairie transplant who talks too much, but at least he bought the river-mint tea."
 
 
-def _ctx(session_id, characters, user_character="jack"):
+def _ctx(session_id, characters, user_character="jordan"):
     return {
         "user_character": user_character,
         "memory_session_id": session_id,
@@ -23,12 +23,12 @@ def _ctx(session_id, characters, user_character="jack"):
 
 def test_get_active_relations_includes_memo():
     sid = normalize_memory_event_id("memo-select")
-    kim = create_entity("Ren Carver", "character", world_id="test")
-    jack = create_entity("Jordan Reed", "character", world_id="test")
+    ren = create_entity("Ren Carver", "character", world_id="test")
+    jordan = create_entity("Jordan Reed", "character", world_id="test")
     set_relation(
-        kim,
+        ren,
         "tolerates",
-        jack,
+        jordan,
         strength=0.7,
         valence="complex",
         memo=MEMO,
@@ -41,12 +41,12 @@ def test_get_active_relations_includes_memo():
 
 def test_social_map_and_relations_block_render_memo():
     sid = normalize_memory_event_id("memo-prompt")
-    kim = create_entity("Ren Carver", "character", world_id="test")
-    jack = create_entity("Jordan Reed", "character", world_id="test")
+    ren = create_entity("Ren Carver", "character", world_id="test")
+    jordan = create_entity("Jordan Reed", "character", world_id="test")
     set_relation(
-        kim,
+        ren,
         "tolerates",
-        jack,
+        jordan,
         strength=0.7,
         valence="complex",
         memo=MEMO,
@@ -55,12 +55,12 @@ def test_social_map_and_relations_block_render_memo():
     chars = [
         {
             "name": "Jordan Reed",
-            "character_id": "jack",
+            "character_id": "jordan",
             "state": {"relationships": {"Ren Carver": "Roommate"}},
         },
         {
             "name": "Ren Carver",
-            "character_id": "kim",
+            "character_id": "ren",
             "state": {"relationships": {"Jordan Reed": "Roommate / Handler"}},
         },
     ]

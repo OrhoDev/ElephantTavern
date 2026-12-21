@@ -7,26 +7,26 @@ from engine.nce.compiler import _chunk_entry
 from engine.nce.engine import NceEngine
 from engine.nce.models import LoreEntry, NceConfig
 
-KIM_BODY = "KIM_GLOW_BODY she runs the downtown glow network."
-MAKI_BODY = "MAKI_PRACTICE_BODY she is late to the dojo."
+REN_BODY = "REN_GLOW_BODY she runs the crossing glow network."
+KESH_BODY = "KESH_PRACTICE_BODY he is late to the gate ledger."
 WORLD_BODY = "WORLD_WINTER_BODY a cold city."
 
 
 def _engine():
     entries = [
         LoreEntry(
-            id="kim-glow",
+            id="ren-glow",
             title="Glow",
             keys=["glow network"],
-            content=KIM_BODY,
-            source="lorebook:kim",
+            content=REN_BODY,
+            source="lorebook:ren",
         ),
         LoreEntry(
-            id="maki-practice",
+            id="guild_officer_kesh-practice",
             title="Practice",
-            keys=["dojo"],
-            content=MAKI_BODY,
-            source="lorebook:maki",
+            keys=["gate ledger"],
+            content=KESH_BODY,
+            source="lorebook:guild_officer_kesh",
             constant=True,
         ),
         LoreEntry(
@@ -73,22 +73,22 @@ def _injected(result) -> str:
     )
 
 
-def test_maki_present_does_not_open_kims_book():
-    text = _injected(_run(_engine(), present=["maki"], mention="hey"))
-    assert KIM_BODY not in text
-    assert MAKI_BODY in text
+def test_kesh_present_does_not_open_kims_book():
+    text = _injected(_run(_engine(), present=["guild_officer_kesh"], mention="hey"))
+    assert REN_BODY not in text
+    assert KESH_BODY in text
     assert WORLD_BODY in text
 
 
 def test_user_line_can_open_an_absent_book():
-    text = _injected(_run(_engine(), present=["maki"], mention="What is the glow network?"))
-    assert KIM_BODY in text
+    text = _injected(_run(_engine(), present=["guild_officer_kesh"], mention="What is the glow network?"))
+    assert REN_BODY in text
 
 
 def test_owner_on_roster_and_a_key_hit_includes_the_book():
-    text = _injected(_run(_engine(), present=["kim"], mention="Tell me about the glow network"))
-    assert KIM_BODY in text
-    assert MAKI_BODY not in text
+    text = _injected(_run(_engine(), present=["ren"], mention="Tell me about the glow network"))
+    assert REN_BODY in text
+    assert KESH_BODY not in text
 
 
 def test_nce_scan_extras_omit_roster_names():
@@ -96,9 +96,9 @@ def test_nce_scan_extras_omit_roster_names():
         {"scene": "Garage", "history": []},
         "hey",
         "",
-        [{"name": "Ren Carver", "character_id": "kim"}, {"name": "Guild Officer Kesh", "character_id": "maki"}],
+        [{"name": "Ren Carver", "character_id": "ren"}, {"name": "Guild Officer Kesh", "character_id": "guild_officer_kesh"}],
     )
     blob = " ".join(plan["nce_extras"]).lower()
     assert "ren carver" not in blob
-    assert "maki" not in blob
+    assert "guild_officer_kesh" not in blob
     assert "ren carver" in plan["recall_query"].lower()

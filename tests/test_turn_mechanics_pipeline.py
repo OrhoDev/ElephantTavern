@@ -23,7 +23,7 @@ def _narrator_llm(text: str) -> str:
 _NARRATION = _narrator_llm("The beat lands.")
 
 _LOCATIONS = [
-    {"id": "second-cup", "name": "Second Cup", "parent": ""},
+    {"id": "ember-market", "name": "Ember Market", "parent": ""},
     {"id": "apartment", "name": "Apartment", "parent": ""},
     {"id": "living-room", "name": "Living Room", "parent": "Apartment"},
     {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
@@ -34,7 +34,7 @@ _WORLD_ROSTER = {
     "clerk": {
         "character_id": "clerk",
         "name": "Cafe Clerk",
-        "location": "Second Cup",
+        "location": "Ember Market",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
     "ren_carver": {
@@ -65,7 +65,7 @@ _EMBER = {
 def _player():
     return {
         "name": "Jordan Reed",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "base_techniques": ["ember-lance"],
@@ -89,7 +89,7 @@ def _live_cafe_cast():
     ]
 
 
-def _play_context(*, scene="Second Cup", characters=None):
+def _play_context(*, scene="Ember Market", characters=None):
     sm = StateManager(world_name="standalone")
     sm.locations = copy.deepcopy(_LOCATIONS)
     sm.characters = copy.deepcopy(_WORLD_ROSTER)
@@ -100,7 +100,7 @@ def _play_context(*, scene="Second Cup", characters=None):
     ctx = create_context(
         state_manager=sm,
         characters=characters if characters is not None else _live_cafe_cast(),
-        user_character="jack",
+        user_character="jordan",
         scene=scene,
         mode="api",
     )
@@ -147,12 +147,12 @@ def _departed_npc_names(diag: dict) -> list:
     return list(raw) if isinstance(raw, list) else []
 
 
-def test_player_travel_turn_drops_cafe_staff_keeps_kim_injects_nothing_at_home():
+def test_player_travel_turn_drops_cafe_staff_keeps_ren_injects_nothing_at_home():
     ctx = _play_context()
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = (
             stub_narrator_body(
-                "You leave Second Cup and walk home.",
+                "You leave Ember Market and walk home.",
                 scene_update="Apartment",
                 present="Ren Carver",
             ),
@@ -191,7 +191,7 @@ def test_player_line_does_not_commit_a_catalog_place_without_the_tag():
 
     assert "error" not in result
     assert "<scene_update>" not in bare
-    assert ctx["scene"] == "Second Cup"
+    assert ctx["scene"] == "Ember Market"
     assert "Tollkeep Vane" not in _present(ctx)
     assert "Ren Carver" in _present(ctx)
 
@@ -205,13 +205,13 @@ def test_greeting_does_not_move_the_scene():
         result = process_turn("Hey, Ren.", ctx)
 
     assert "error" not in result
-    assert ctx["scene"] == "Second Cup"
+    assert ctx["scene"] == "Ember Market"
 
 
 def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
     ctx = _play_context()
     narration = stub_narrator_body(
-        "You leave Second Cup and walk to the Gatehouse. "
+        "You leave Ember Market and walk to the Gatehouse. "
         "The tollkeep is already at the door.",
         scene_update="The Gatehouse",
     )
@@ -230,9 +230,9 @@ def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
     assert "Tollkeep Vane" in (encounter.get("names") or [])
 
 
-def test_kitchen_to_living_room_turn_does_not_despawn_kim():
-    kim = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
-    ctx = _play_context(scene="Kitchen", characters=[_player(), kim])
+def test_kitchen_to_living_room_turn_does_not_despawn_ren():
+    ren = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
+    ctx = _play_context(scene="Kitchen", characters=[_player(), ren])
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = stub_narrator_return(
             "You step into the living room.",
@@ -264,10 +264,10 @@ def test_named_technique_turn_charges_energy_cooldown_and_applies_status(monkeyp
         },
     )
     ctx = _play_context(characters=[_player()])
-    jack = _char(ctx, "jack")
-    assert jack is not None
-    start_hp = int(jack["state"]["stats"]["hp"])
-    start_energy = int(jack["state"]["stats"]["energy"])
+    jordan = _char(ctx, "jordan")
+    assert jordan is not None
+    start_hp = int(jordan["state"]["stats"]["hp"])
+    start_energy = int(jordan["state"]["stats"]["energy"])
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.return_value = stub_narrator_return(
@@ -279,13 +279,13 @@ def test_named_technique_turn_charges_energy_cooldown_and_applies_status(monkeyp
 
     assert "error" not in result
     mock_ask.assert_awaited()
-    jack = _char(ctx, "jack")
-    stats = jack["state"]["stats"]
+    jordan = _char(ctx, "jordan")
+    stats = jordan["state"]["stats"]
     assert int(stats["energy"]) == start_energy - 15
     # Charge sets cooldown 2; post-sync decrements it on the same turn.
-    cds = jack["state"].get("cooldowns") or {}
+    cds = jordan["state"].get("cooldowns") or {}
     assert int(cds.get("ember-lance") or 0) == 1
-    statuses = jack["state"].get("status_effects") or {}
+    statuses = jordan["state"].get("status_effects") or {}
     assert "Ash Lung" in statuses
     # Same-turn status tick applies the DoT once.
     assert int(stats["hp"]) == start_hp - 4
@@ -310,8 +310,8 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
         },
     )
     ctx = _play_context(characters=[_player()])
-    jack = _char(ctx, "jack")
-    start_hp = int(jack["state"]["stats"]["hp"])
+    jordan = _char(ctx, "jordan")
+    start_hp = int(jordan["state"]["stats"]["hp"])
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.side_effect = [
@@ -331,12 +331,12 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
 
     assert "error" not in first
     assert "error" not in wait
-    jack = _char(ctx, "jack")
-    stats = jack["state"]["stats"]
-    statuses = jack["state"].get("status_effects") or {}
+    jordan = _char(ctx, "jordan")
+    stats = jordan["state"]["stats"]
+    statuses = jordan["state"].get("status_effects") or {}
     assert int(stats["hp"]) == start_hp - 8
     assert int(statuses["Ash Lung"]) == 1
-    assert "ember-lance" not in (jack["state"].get("cooldowns") or {})
+    assert "ember-lance" not in (jordan["state"].get("cooldowns") or {})
     assert mock_ask.await_count == 2
 
 
@@ -352,8 +352,8 @@ def test_second_technique_turn_blocked_until_cooldown_expires():
     rej = (blocked.get("diagnostics") or {}).get("player_technique_rejection") or {}
     assert "cooldown" in str(rej.get("reason") or "").lower()
     assert mock_ask.await_count == 2
-    jack = _char(ctx, "jack")
-    assert int(jack["state"]["stats"]["energy"]) == 40 - 15
+    jordan = _char(ctx, "jordan")
+    assert int(jordan["state"]["stats"]["energy"]) == 40 - 15
 
 
 def test_empty_energy_does_not_charge_or_narrate():
@@ -367,9 +367,9 @@ def test_empty_energy_does_not_charge_or_narrate():
     assert "error" not in result
     rej = (result.get("diagnostics") or {}).get("player_technique_rejection") or {}
     assert rej.get("reason")
-    jack = _char(ctx, "jack")
-    assert int(jack["state"]["stats"]["energy"]) == 4
-    assert not (jack["state"].get("cooldowns") or {})
+    jordan = _char(ctx, "jordan")
+    assert int(jordan["state"]["stats"]["energy"]) == 4
+    assert not (jordan["state"].get("cooldowns") or {})
 
 
 def test_unnamed_punch_does_not_apply_python_vitals():
@@ -431,14 +431,14 @@ def _rook():
 
 
 def _fight_cast():
-    kim = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
-    kim["base_techniques"] = []
-    kim.setdefault("state", {}).setdefault("stats", {})
-    kim["state"]["stats"].update({"energy": 40, "max_energy": 40})
-    kim["state"].setdefault("cooldowns", {})
-    kim["state"].setdefault("status_effects", {})
-    kim["state"].setdefault("conditions", [])
-    return [_player(), kim, _rook()]
+    ren = copy.deepcopy(_WORLD_ROSTER["ren_carver"])
+    ren["base_techniques"] = []
+    ren.setdefault("state", {}).setdefault("stats", {})
+    ren["state"]["stats"].update({"energy": 40, "max_energy": 40})
+    ren["state"].setdefault("cooldowns", {})
+    ren["state"].setdefault("status_effects", {})
+    ren["state"].setdefault("conditions", [])
+    return [_player(), ren, _rook()]
 
 
 async def _task_llm(task, *args, **kwargs):
@@ -450,13 +450,13 @@ async def _task_llm(task, *args, **kwargs):
                     "actor_id": "ren_carver",
                     "action": "uses Crushing Fist",
                     "beat": "finisher",
-                    "target_id": "jack",
+                    "target_id": "jordan",
                 },
                 {
                     "actor_id": "rook",
                     "action": "fires Ember Lance at Jordan",
                     "beat": "a column of fire",
-                    "target_id": "jack",
+                    "target_id": "jordan",
                 },
             ],
         }
@@ -479,9 +479,9 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     ctx["systems"]["rules_validation"] = True
     # Sticky combat required: kinetic-only false combat skips intent.
     ctx["combat_active"] = True
-    kim = _char(ctx, "ren_carver")
+    ren = _char(ctx, "ren_carver")
     rook = _char(ctx, "rook")
-    kim_energy = int(kim["state"]["stats"]["energy"])
+    ren_energy = int(ren["state"]["stats"]["energy"])
     rook_energy = int(rook["state"]["stats"]["energy"])
 
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
@@ -490,9 +490,9 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
 
     assert "error" not in result
     assert result.get("blocked") is not True
-    kim = _char(ctx, "ren_carver")
+    ren = _char(ctx, "ren_carver")
     rook = _char(ctx, "rook")
-    assert int(kim["state"]["stats"]["energy"]) == kim_energy
+    assert int(ren["state"]["stats"]["energy"]) == ren_energy
     assert int(rook["state"]["stats"]["energy"]) == rook_energy - 15
     # Charge 2, same-turn tick to 1.
     assert int((rook["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
@@ -503,9 +503,9 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     )
     parsed = (result.get("diagnostics") or {}).get("npc_decisions_parsed") or {}
     actions = parsed.get("actions") or []
-    kim_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
-    assert kim_row is not None
-    assert "Crushing Fist" not in str(kim_row.get("action") or "")
+    ren_row = next((a for a in actions if a.get("actor_id") == "ren_carver"), None)
+    assert ren_row is not None
+    assert "Crushing Fist" not in str(ren_row.get("action") or "")
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]
     assert "intent" in tasks
     assert "narrator" in tasks
@@ -515,13 +515,13 @@ def test_full_turn_hard_rule_block_restores_player_technique_charge():
     ctx = _play_context(characters=_fight_cast())
     ctx["systems"]["npc_intent"] = True
     ctx["systems"]["rules_validation"] = True
-    jack = _char(ctx, "jack")
-    start_energy = int(jack["state"]["stats"]["energy"])
+    jordan = _char(ctx, "jordan")
+    start_energy = int(jordan["state"]["stats"]["energy"])
 
     hard_rules = [
         {
             "id": 1,
-            "rule_text": "Named fire techniques are forbidden at Second Cup.",
+            "rule_text": "Named fire techniques are forbidden at Ember Market.",
             "trigger_terms_json": None,
             "bucket": "world",
             "bucket_label": "",
@@ -554,9 +554,9 @@ def test_full_turn_hard_rule_block_restores_player_technique_charge():
 
     assert result.get("blocked") is True
     assert result.get("reason") == "rule_violation"
-    jack = _char(ctx, "jack")
-    assert int(jack["state"]["stats"]["energy"]) == start_energy
-    assert not (jack["state"].get("cooldowns") or {})
+    jordan = _char(ctx, "jordan")
+    assert int(jordan["state"]["stats"]["energy"]) == start_energy
+    assert not (jordan["state"].get("cooldowns") or {})
     tasks = [c.args[0] for c in mock_ask.await_args_list if c.args]
     assert "referee" not in tasks
     assert "narrator" not in tasks

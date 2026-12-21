@@ -3,27 +3,27 @@
 from engine.context import _build_scene_social_map, build_decision_prompt
 
 
-def _ctx(characters, user_character="sukuna"):
+def _ctx(characters, user_character="gate_rival"):
     return {
         "user_character": user_character,
         "user_character_label": "Gate Rival",
         "characters": characters,
-        "scene": "Shibuya",
+        "scene": "Crossing Gate",
         "state_manager": type("SM", (), {"world_name": "ashfall_crossing", "config": {}})(),
     }
 
 
-def test_social_map_marks_yuta_hostile_to_sukuna_pc():
+def test_social_map_marks_mira_hostile_to_gate_rival_pc():
     chars = [
         {
             "name": "Gate Rival",
-            "character_id": "sukuna",
-            "enemies": ["Yuta Okkotsu"],
-            "state": {"relationships": {"Yuta Okkotsu": "Annoying modern sorcerer to crush (Enemy)"}},
+            "character_id": "gate_rival",
+            "enemies": ["Mira Ashford"],
+            "state": {"relationships": {"Mira Ashford": "Gate rival to watch (Enemy)"}},
         },
         {
-            "name": "Yuta Okkotsu",
-            "character_id": "yuta",
+            "name": "Mira Ashford",
+            "character_id": "mira_ashford",
             "enemies": ["Gate Rival"],
             "personality": "Treats Rival as existential threat.",
             "state": {"relationships": {"Gate Rival": "Existential threat (Enemy)"}},
@@ -31,21 +31,21 @@ def test_social_map_marks_yuta_hostile_to_sukuna_pc():
     ]
     smap = _build_scene_social_map(_ctx(chars))
     assert "Gate Rival" in smap
-    assert "Yuta Okkotsu" in smap
+    assert "Mira Ashford" in smap
     assert "Enemy" in smap or "enemy" in smap.lower()
 
 
 def test_decision_prompt_includes_social_map_block():
     chars = [
-        {"name": "Gate Rival", "character_id": "sukuna", "state": {}},
+        {"name": "Gate Rival", "character_id": "gate_rival", "state": {}},
         {
-            "name": "Yuta Okkotsu",
-            "character_id": "yuta",
+            "name": "Mira Ashford",
+            "character_id": "mira_ashford",
             "goals": ["Protect friends"],
             "state": {"relationships": {"Gate Rival": "Existential threat (Enemy)"}},
         },
     ]
-    prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")
+    prompt = build_decision_prompt(_ctx(chars), "Hello.")
     assert "<social_map>" in prompt
     assert "Gate Rival" in prompt
 
@@ -79,7 +79,7 @@ def test_scene_map_shows_a_second_live_predicate(monkeypatch):
             {"name": "Jordan Reed", "is_player": True, "type": "persona", "state": {}},
             {"name": "Ren Carver", "state": {}},
         ],
-        "user_character": "jack",
+        "user_character": "jordan",
         "memory_session_id": "map",
         "scene": "Apartment",
     }
@@ -90,10 +90,10 @@ def test_scene_map_shows_a_second_live_predicate(monkeypatch):
 
 def test_decision_prompt_omits_empty_social_map():
     chars = [
-        {"name": "Gate Rival", "character_id": "sukuna", "state": {}},
-        {"name": "Yuta Okkotsu", "character_id": "yuta", "state": {}},
+        {"name": "Gate Rival", "character_id": "gate_rival", "state": {}},
+        {"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}},
     ]
-    prompt = build_decision_prompt(_ctx(chars), "Hello, boy.")
+    prompt = build_decision_prompt(_ctx(chars), "Hello.")
     assert "<social_map>" not in prompt
     assert "Enemies / <social_map>" not in prompt
     assert "Obey <player_directive>" not in prompt

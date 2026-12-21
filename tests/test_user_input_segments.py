@@ -132,7 +132,7 @@ def test_analyst_turn_message_tags_prose_not_raw_asterisks():
     from engine.analyst.context import assemble_analyst_turn_message
 
     msg = assemble_analyst_turn_message(
-        "Joh",
+        "Jordan Reed",
         '*Is that Ren?* "Hey."',
         "Ren looks over.",
         context={},

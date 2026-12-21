@@ -11,13 +11,13 @@ from engine.memory_store import (
 from engine.relationship_context import resolve_relationship_backstory
 
 
-KIM = {
+REN = {
     "name": "Ren Carver",
     "relationship_triples": [
         {
             "object": "Mira Ashford",
             "predicate": "Ex",
-            "context": "Mira left for Toronto.",
+            "context": "Mira left for Caldera Rim.",
         }
     ],
 }
@@ -33,7 +33,7 @@ def test_studio_persist_does_not_write_live_session_or_legacy_memos():
         "world": "other-world",
     }
     try:
-        _persist_studio_relationship_semantics(KIM, world_id="camp")
+        _persist_studio_relationship_semantics(REN, world_id="camp")
         conn = _connect()
         try:
             live_sid = normalize_memory_event_id("99")
@@ -45,8 +45,8 @@ def test_studio_persist_does_not_write_live_session_or_legacy_memos():
         finally:
             conn.close()
         text = get_relationship_memo_text("Ren Carver", "Mira Ashford", world_id="camp")
-        assert text and "Toronto" in text
-        assert "Toronto" in resolve_relationship_backstory(
+        assert text and "Caldera Rim" in text
+        assert "Caldera Rim" in resolve_relationship_backstory(
             {"name": "Ren Carver"},
             "Mira Ashford",
             use_db=True,
@@ -61,7 +61,7 @@ def test_upsert_relationship_memo_writes_relations_not_legacy_table():
     upsert_relationship_memo(
         "Ren Carver",
         "Toll Clerk",
-        "Bandmates who still share a practice space.",
+        "Stallmates who still share a market stall.",
         session_id=7,
         world_id="camp",
     )
@@ -74,4 +74,4 @@ def test_upsert_relationship_memo_writes_relations_not_legacy_table():
     finally:
         conn.close()
     text = get_relationship_memo_text("Ren Carver", "Toll Clerk", world_id="camp")
-    assert text and "practice space" in text
+    assert text and "market stall" in text

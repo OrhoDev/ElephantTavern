@@ -24,7 +24,7 @@ from tests.narrator_stub import stub_narrator_body, stub_narrator_return
 NARRATION = stub_narrator_body("The beat lands.")
 
 LOCATIONS = [
-    {"id": "second-cup", "name": "Second Cup", "parent": ""},
+    {"id": "ember-market", "name": "Ember Market", "parent": ""},
     {"id": "apartment", "name": "Apartment", "parent": ""},
     {"id": "living-room", "name": "Living Room", "parent": "Apartment"},
     {"id": "kitchen", "name": "Kitchen", "parent": "Apartment"},
@@ -35,7 +35,7 @@ WORLD_ROSTER = {
     "clerk": {
         "character_id": "clerk",
         "name": "Cafe Clerk",
-        "location": "Second Cup",
+        "location": "Ember Market",
         "state": {"stats": {"hp": 30, "max_hp": 30}},
     },
     "ren_carver": {
@@ -96,10 +96,10 @@ def pytest_configure(config):
     )
 
 
-def player_jack():
+def player_jordan():
     return {
         "name": "Jordan Reed",
-        "character_id": "jack",
+        "character_id": "jordan",
         "type": "persona",
         "is_player": True,
         "base_techniques": ["ember-lance"],
@@ -154,15 +154,15 @@ def _base_sm():
     return sm
 
 
-def scott_mini_context():
+def mira_mini_context():
     """Jordan + Ren + Mira in the apartment. Memory on, combat off."""
     sm = _base_sm()
-    kim = copy.deepcopy(WORLD_ROSTER["ren_carver"])
-    scott = copy.deepcopy(WORLD_ROSTER["mira_ashford"])
+    ren = copy.deepcopy(WORLD_ROSTER["ren_carver"])
+    mira = copy.deepcopy(WORLD_ROSTER["mira_ashford"])
     ctx = create_context(
         state_manager=sm,
-        characters=[player_jack(), kim, scott],
-        user_character="jack",
+        characters=[player_jordan(), ren, mira],
+        user_character="jordan",
         scene="Apartment",
         mode="api",
     )
@@ -184,19 +184,19 @@ def scott_mini_context():
     return ctx
 
 
-def ashfall_mini_context(*, scene="Second Cup", characters=None, **system_overrides):
+def ashfall_mini_context(*, scene="Ember Market", characters=None, **system_overrides):
     """Cafe → gatehouse cast with Ember Lance. Mechanics on."""
     sm = _base_sm()
     if characters is None:
         characters = [
-            player_jack(),
+            player_jordan(),
             copy.deepcopy(WORLD_ROSTER["clerk"]),
             copy.deepcopy(WORLD_ROSTER["ren_carver"]),
         ]
     ctx = create_context(
         state_manager=sm,
         characters=characters,
-        user_character="jack",
+        user_character="jordan",
         scene=scene,
         mode="api",
     )
