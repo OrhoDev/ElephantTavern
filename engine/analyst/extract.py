@@ -460,6 +460,11 @@ def parse_analyst_extraction(
         ):
             _drop("placeholder_entity", norm)
             continue
+        if norm.get("type") in {"attribute", "vitals_delta"} and not str(
+            norm.get("entity") or ""
+        ).strip():
+            if len(known_display) == 1:
+                norm["entity"] = next(iter(known_display.values()))
         if norm.get("type") == "attribute":
             from engine.analyst.attributes import is_mood_attribute
 
@@ -580,8 +585,24 @@ def parse_analyst_extraction(
                 ca = str(row.get("condition_applied") or "none").strip().lower()
                 cr = str(row.get("condition_removed") or "none").strip().lower()
                 if ca in ("none", "", "null") and cr in ("none", "", "null"):
-                    _drop("vitals_noop", row)
-                    continue
+                    stated = None
+                    try:
+                        from engine.vitals_apply import stated_hp_delta
+
+                        stated_ctx = dict(context) if isinstance(context, dict) else {}
+                        stated = stated_hp_delta(
+                            stated_ctx, {"name": row.get("entity")}
+                        )
+                    except Exception:
+                        stated = None
+                    hp_delta = 0
+                    try:
+                        hp_delta = int(norm.get("hp_delta") or 0)
+                    except (TypeError, ValueError):
+                        hp_delta = 0
+                    if stated is None and hp_delta == 0:
+                        _drop("vitals_noop", row)
+                        continue
         parsed.append(row)
     if db_state:
         from engine.analyst.attributes import fill_attribute_baselines
@@ -1094,12 +1115,15 @@ def run_extractor(
         )
         overflow = []
         drop_reasons = []
+        parse_ctx = dict(extract_context) if isinstance(extract_context, dict) else {}
+        if not str(parse_ctx.get("_analyst_message") or "").strip():
+            parse_ctx["_analyst_message"] = str(message or "")
         parsed = parse_analyst_extraction(
             response,
             known_entities=known_entities,
             db_state=db_data if isinstance(db_data, dict) else None,
             social_mode=(mode == "social"),
-            context=extract_context if isinstance(extract_context, dict) else None,
+            context=parse_ctx,
             overflow_out=overflow,
             drop_reasons_out=drop_reasons,
         )

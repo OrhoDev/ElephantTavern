@@ -316,7 +316,7 @@ def execute_analyst_pipeline(
 
     extractions = maybe_inject_scene_arrival(message, extractions, context)
     extractions = maybe_inject_player_quoted_secret(extractions, context, chars)
-    if not extractions and str(extract_debug.get("parse") or "") == "empty":
+    if not extractions and str(extract_debug.get("parse") or "") in {"empty", "rejected"}:
         from engine.session_items import explicit_pickup_extraction
 
         pickup = explicit_pickup_extraction(str(message or ""), chars)

@@ -38,7 +38,7 @@ def explicit_pickup_extraction(
 ) -> Optional[Dict[str, Any]]:
     """One inventory gain when a sentence names who picks up a multi-word object.
 
-    Used only after the extractor returns no changes. A single bare word
+    Used only after the extractor returns no surviving changes. A single bare word
     (``key``, ``ring``, ``pay``) is not an object and returns nothing.
     """
     text = str(message or "").strip()

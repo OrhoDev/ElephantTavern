@@ -104,3 +104,29 @@ def test_empty_extract_still_records_a_named_pickup(fresh_db):
     eid = get_entity_id_by_name("Kaelen", world_id="pickup-world")
     attrs = get_active_attributes(eid)
     assert any("key" in k and "true" in str(v).lower() for k, v in attrs.items())
+
+
+def test_rejected_extract_still_records_a_named_pickup(fresh_db):
+    from engine.analyst import execute_analyst_pipeline
+    from engine.memory_store import create_entity, get_active_attributes, get_entity_id_by_name
+
+    create_entity("Kaelen", "character", world_id="pickup-world")
+    ctx = {
+        "memory_session_id": "pickup-rejected",
+        "characters": [{"name": "Kaelen", "state": {"inventory": []}}],
+        "scene": "A dark stone chamber.",
+        "world": "pickup-world",
+    }
+
+    def _ask(prompt, system, temperature=0.2, max_tokens=512, **kw):
+        return '{"changes":[{"type":"inventory","id":"ancient_iron_key","value":true}]}', 0, 0, None
+
+    res = execute_analyst_pipeline(
+        "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
+        ctx,
+        _ask,
+    )
+    assert res["status"] == "success"
+    eid = get_entity_id_by_name("Kaelen", world_id="pickup-world")
+    attrs = get_active_attributes(eid)
+    assert any("key" in k and "true" in str(v).lower() for k, v in attrs.items())

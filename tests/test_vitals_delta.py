@@ -240,3 +240,40 @@ def test_unconscious_action_and_overspend_are_contradictions():
         {"Kaelen": {"inventory.gold": 15}},
     )
     assert quiet == []
+
+
+def test_stated_damage_survives_alias_vitals_delta(fresh_db):
+    from engine.analyst import execute_analyst_pipeline
+    from engine.memory_store import (
+        create_entity,
+        get_active_attributes,
+        get_entity_id_by_name,
+        set_attribute,
+    )
+
+    create_entity("Kaelen", "character", world_id="vital-world")
+    eid = get_entity_id_by_name("Kaelen", world_id="vital-world")
+    set_attribute(eid, "vitals.hp", 100, "int", source="architect")
+    ctx = {
+        "memory_session_id": "vital-alias",
+        "characters": [{"name": "Kaelen"}],
+        "scene": "A dark stone chamber.",
+        "world": "vital-world",
+    }
+
+    def _ask(prompt, system, temperature=0.2, max_tokens=512, **kw):
+        return (
+            '{"changes":[{"type":"vitals_delta","target":"Kaelen","vitals":{"hp":-25}}]}',
+            0,
+            0,
+            None,
+        )
+
+    res = execute_analyst_pipeline(
+        "The blade catches Kaelen across the ribs. He takes 25 damage.",
+        ctx,
+        _ask,
+    )
+    assert res["status"] == "success"
+    attrs = get_active_attributes(eid)
+    assert int(float(attrs.get("vitals.hp"))) == 75

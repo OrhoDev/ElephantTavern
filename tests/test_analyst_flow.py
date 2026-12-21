@@ -18,7 +18,8 @@ from engine.memory_store import (
     set_attribute,
     _connect,
 )
-from engine.chat import get_engine
+from tests.helpers.live_host import host_has_narrator as _host_has_narrator
+from tests.helpers.live_host import live_analyst_ask_fns as _live_analyst_ask_fns
 
 pytestmark = [
     pytest.mark.live,
@@ -26,7 +27,18 @@ pytestmark = [
         os.environ.get("RUN_LIVE_LLM") != "1",
         reason="live LLM; set RUN_LIVE_LLM=1",
     ),
+    pytest.mark.skipif(not _host_has_narrator(), reason="no narrator key or Ollama"),
 ]
+
+
+def _run_analyst(message, ctx):
+    ask_fn, classifier_ask_fn = _live_analyst_ask_fns()
+    return execute_analyst_pipeline(
+        message,
+        ctx,
+        ask_fn,
+        classifier_ask_fn=classifier_ask_fn,
+    )
 
 
 def reset_db():
@@ -68,11 +80,10 @@ class TestInventoryGain:
 
     def test_item_pickup(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen picks up the ancient iron key from the floor and slips it into his satchel.",
-            ctx, ask_fn
+            ctx,
         )
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         attrs = get_active_attributes(eid)
@@ -94,14 +105,13 @@ class TestInventoryLoss:
 
     def test_item_drop(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "inventory.golden_artifact", True, "bool", source="architect")
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen grimaces and drops the golden artifact - the curse is too strong.",
-            ctx, ask_fn
+            ctx,
         )
         attrs = get_active_attributes(eid)
         dump("Kaelen attrs after drop", attrs)
@@ -121,11 +131,10 @@ class TestLocation:
 
     def test_character_enters_room(self):
         ctx = setup_ctx("Elara", locations=["The Vault"])
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Elara walks into The Vault and seals the heavy door behind her.",
-            ctx, ask_fn
+            ctx,
         )
         eid = get_entity_id_by_name("Elara", world_id="test")
         attrs = get_active_attributes(eid)
@@ -146,11 +155,10 @@ class TestLocation:
         """The door sealing is a secondary effect on the Vault entity.
         This tests whether the analyst extracts state changes on non-character entities."""
         ctx = setup_ctx("Elara", locations=["The Vault"])
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Elara seals the heavy vault door with the iron key. It locks with a definitive clunk.",
-            ctx, ask_fn
+            ctx,
         )
         vault_id = get_entity_id_by_name("The Vault", world_id="test")
         vault_attrs = get_active_attributes(vault_id)
@@ -170,11 +178,10 @@ class TestRelationships:
 
     def test_hostility_established(self):
         ctx = setup_ctx("Kaelen", "Elara")
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen slams his fist on the table. 'You betrayed me, Elara. I will never trust you again.' His hatred is open and absolute.",
-            ctx, ask_fn
+            ctx,
         )
         rels = get_active_relations("test_gauntlet")
         print("\nRelations:", json.dumps(rels, indent=2))
@@ -192,11 +199,10 @@ class TestRelationships:
 
     def test_trust_established(self):
         ctx = setup_ctx("Kaelen", "Elara")
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen takes Elara's hand. 'You saved my life. I trust you completely now.' He means every word.",
-            ctx, ask_fn
+            ctx,
         )
         rels = get_active_relations("test_gauntlet")
         print("\nRelations:", json.dumps(rels, indent=2))
@@ -218,11 +224,10 @@ class TestEmotionalState:
 
     def test_rage_state(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen's vision goes red. Rage consumes him entirely - he is beyond reason.",
-            ctx, ask_fn
+            ctx,
         )
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         attrs = get_active_attributes(eid)
@@ -244,15 +249,14 @@ class TestLogicChecks:
 
     def test_unconscious_cannot_act(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "vitals.hp", 0, "int", source="architect")
         set_attribute(eid, "status.condition", "unconscious", "text", source="architect")
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen leaps to his feet and sprints across the room, landing a flying kick on the guard.",
-            ctx, ask_fn
+            ctx,
         )
         print("\nExtractions:", json.dumps(res.get("extractions", []), indent=2))
         print("Classification:", res.get("classification"))
@@ -265,14 +269,13 @@ class TestLogicChecks:
 
     def test_impossible_gold_amount(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "inventory.gold", 15, "int", source="architect")
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "Kaelen reaches into his pouch and counts out 1000 gold coins for the merchant.",
-            ctx, ask_fn
+            ctx,
         )
         attrs = get_active_attributes(eid)
         dump("Kaelen attrs after gold contradiction", attrs)
@@ -293,11 +296,10 @@ class TestClassifierGate:
 
     def test_flavor_text_skipped(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "The wind howls through the cracks in the ancient stone. Somewhere, a raven calls.",
-            ctx, ask_fn
+            ctx,
         )
         print("\nClassifier result:", res)
         # Both 'skipped' (classifier gate) and 'no_extractions' (extractor found nothing)
@@ -311,14 +313,13 @@ class TestVitals:
 
     def test_explicit_damage(self):
         ctx = setup_ctx("Kaelen")
-        ask_fn, _ = get_engine(ctx)
 
         eid = get_entity_id_by_name("Kaelen", world_id="test")
         set_attribute(eid, "vitals.hp", 100, "int", source="architect")
 
-        res = execute_analyst_pipeline(
+        res = _run_analyst(
             "The blade catches Kaelen across the ribs. He takes 25 damage.",
-            ctx, ask_fn
+            ctx,
         )
         attrs = get_active_attributes(eid)
         dump("Kaelen vitals after damage", attrs)
@@ -371,7 +372,7 @@ def test_live_consistency_inventory_key_spent():
         ],
         "db_state": {"player": {"inventory.strange_key": False}},
     }
-    ask_fn, _ = get_engine({"mode": "api"})
+    ask_fn, _ = _live_analyst_ask_fns()
     assert len(_check_story_consistency(session, ask_fn)) == 0
 
 
@@ -388,7 +389,7 @@ def test_live_consistency_hostile_guard_not_contradiction():
             "guard": {"relationship.player.valence": "hostile", "vitals.health": 90}
         },
     }
-    ask_fn, _ = get_engine({"mode": "api"})
+    ask_fn, _ = _live_analyst_ask_fns()
     assert len(_check_story_consistency(session, ask_fn)) == 0
 
 
@@ -401,5 +402,5 @@ def test_live_consistency_broken_idol_flagged():
         ],
         "db_state": {"player": {"inventory.golden_idol": False}},
     }
-    ask_fn, _ = get_engine({"mode": "api"})
+    ask_fn, _ = _live_analyst_ask_fns()
     assert len(_check_story_consistency(session, ask_fn)) > 0

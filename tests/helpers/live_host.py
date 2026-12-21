@@ -81,6 +81,16 @@ def import_host_routing() -> str:
     return f"host routing ({len(rows)} tasks from {disk})"
 
 
+def live_analyst_ask_fns():
+    """Analyst + classifier ask fns on the same router path as Play."""
+    from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
+    from engine.model_config import get_routing_config
+
+    import_host_routing()
+    routing = get_routing_config()
+    return make_analyst_ask_fns(routing), make_classifier_ask_fns(routing)
+
+
 def talk_ctx():
     sm = StateManager(world_name="standalone")
     ctx = create_context(

@@ -60,6 +60,13 @@ def _milestone_uses_template_names(content: str) -> bool:
 
 _TYPE_ALIASES = {
     "attribute": "attribute",
+    "inventory": "attribute",
+    "item": "attribute",
+    "item_gain": "attribute",
+    "item gain": "attribute",
+    "pickup": "attribute",
+    "item_loss": "attribute",
+    "item loss": "attribute",
     "state": "attribute",
     "state change": "attribute",
     "state_change": "attribute",
@@ -198,15 +205,41 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
     norm["type"] = canonical
 
     if canonical == "attribute":
+        raw_type = str(item.get("type") or "").strip().lower()
         norm["entity"] = (
             norm.get("entity")
             or norm.get("entity_name")
             or norm.get("name")
             or norm.get("subject")
+            or norm.get("holder")
+            or norm.get("who")
         )
         norm["attribute"] = norm.get("attribute") or norm.get("key") or norm.get("field")
+        if not norm.get("attribute") and raw_type in {
+            "inventory",
+            "item",
+            "item_gain",
+            "item gain",
+            "pickup",
+            "item_loss",
+            "item loss",
+        }:
+            item_id = (
+                norm.get("id")
+                or norm.get("item")
+                or norm.get("item_id")
+                or norm.get("object")
+            )
+            slug = re.sub(r"[^a-z0-9]+", "_", str(item_id or "").strip().lower()).strip("_")
+            if slug:
+                norm["attribute"] = f"inventory.{slug}"
         if norm.get("new_value") is None and "value" in norm:
             norm["new_value"] = norm.get("value")
+        if (
+            norm.get("new_value") is None
+            and raw_type in {"item_loss", "item loss"}
+        ):
+            norm["new_value"] = False
         if norm.get("old_value") is None and "previous_value" in norm:
             norm["old_value"] = norm.get("previous_value")
     elif canonical == "relation":
@@ -286,7 +319,33 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             if content:
                 norm["mentions"] = [str(content)]
     elif canonical == "vitals_delta":
-        norm["entity"] = norm.get("entity") or norm.get("entity_name") or norm.get("name")
+        norm["entity"] = (
+            norm.get("entity")
+            or norm.get("entity_name")
+            or norm.get("name")
+            or norm.get("target")
+        )
+        vitals = norm.get("vitals") if isinstance(norm.get("vitals"), dict) else {}
+        if norm.get("hp_delta") is None:
+            for key in ("hp", "hp_delta", "damage"):
+                raw_hp = vitals.get(key) if key in vitals else norm.get(key)
+                if raw_hp is None or key == "damage" and raw_hp is True:
+                    continue
+                try:
+                    hp_delta = int(raw_hp)
+                except (TypeError, ValueError):
+                    continue
+                if key == "damage" and hp_delta > 0:
+                    hp_delta = -hp_delta
+                norm["hp_delta"] = hp_delta
+                break
+        if not norm.get("ce_delta"):
+            raw_ce = vitals.get("ce") if "ce" in vitals else vitals.get("energy")
+            if raw_ce is not None:
+                try:
+                    norm["ce_delta"] = int(raw_ce)
+                except (TypeError, ValueError):
+                    pass
         if norm.get("impact_severity") is None:
             norm["impact_severity"] = "none"
         try:

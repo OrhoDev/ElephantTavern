@@ -143,6 +143,29 @@ def test_is_valid_attribute_key():
     assert is_valid_attribute_key("") is False
 
 
+def test_inventory_and_vitals_aliases_survive_parse():
+    pickup = parse_analyst_extraction(
+        '{"changes":[{"type":"inventory","id":"ancient_iron_key","value":true}]}',
+        known_entities=["Kaelen"],
+    )
+    assert len(pickup) == 1
+    assert pickup[0]["type"] == "attribute"
+    assert pickup[0]["entity"] == "Kaelen"
+    assert pickup[0]["attribute"] == "inventory.ancient_iron_key"
+    assert pickup[0]["new_value"] is True
+
+    damage = parse_analyst_extraction(
+        '{"changes":[{"type":"vitals_delta","target":"Kaelen","vitals":{"hp":-25}}]}',
+        known_entities=["Kaelen"],
+        context={
+            "_analyst_message": "The blade catches Kaelen across the ribs. He takes 25 damage.",
+        },
+    )
+    assert len(damage) == 1
+    assert damage[0]["type"] == "vitals_delta"
+    assert damage[0]["entity"] == "Kaelen"
+
+
 def test_get_confidence_tier():
     assert get_confidence_tier(0.95) == "auto_commit"
     assert get_confidence_tier(0.85) == "auto_commit"

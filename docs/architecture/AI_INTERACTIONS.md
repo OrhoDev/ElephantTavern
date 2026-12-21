@@ -913,7 +913,7 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   with no regex. An unknown concrete id is registered as a `session-*` row when
   emergent inventory is on, then the card is created. `pay`, `take`, `key`,
   `ring`, and `this` alone do not mint (`item_not_material`). When the
-  extractor returns no changes, a sentence that names who picks up a
+  extractor returns no surviving changes, a sentence that names who picks up a
   multi-word object ("picks up the ancient iron key") becomes one inventory
   gain and follows this same apply path. A bare word still does not. A **loss** uses the same
   `inventory.<item_id>` with `new_value` false/0 when the id resolves; no mint
@@ -925,6 +925,8 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
 - `resources.<id>` sets an attached bar. The value is clamped into that bar's
   minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
   non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.
+  A `vitals_delta` with no severity still applies when the line states a damage
+  or healing number for that character.
   Attaching a bar on a world mid-session fills missing current/max on the live
   roster and refreshes the HUD config on the next live sync; a new Deploy is not
   required.
