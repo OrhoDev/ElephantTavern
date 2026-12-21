@@ -19,10 +19,24 @@ _LEDGER_OPEN_RE = re.compile(
     re.DOTALL | re.IGNORECASE,
 )
 _TOKEN_RE = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
-_KEYWORDS = frozenset({"rel", "relation", "item", "secret", "agenda", "none"})
+_KEYWORDS = frozenset(
+    {"rel", "relation", "item", "promise", "fact", "secret", "agenda", "none"}
+)
 _PREDICATE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _DIGIT_ID_RE = re.compile(r"^[0-9]+$")
+_CURLY_QUOTES = str.maketrans({"\u201c": '"', "\u201d": '"', "\u00ab": '"', "\u00bb": '"'})
+_QUOTED = r'"([^"]{1,160})"'
+_QUOTED_ITEM_RE = re.compile(rf"^\s*{_QUOTED}\s+(take|drop)\s*$", re.IGNORECASE)
+_PROMISE_TAIL_RE = re.compile(rf"^\s*{_QUOTED}(?:\s+(open|kept|broken))?\s*$", re.IGNORECASE)
+_FACT_TAIL_RE = re.compile(
+    rf'^\s*([A-Za-z][A-Za-z0-9_-]{{0,40}})\s+(?:{_QUOTED}|([^\s"]{{1,60}}))\s*$'
+)
+
+
+def item_slug(name: str) -> str:
+    """``silver compass`` -> ``silver_compass``, the id shape the Analyst emits."""
+    return re.sub(r"[^a-z0-9]+", "_", str(name or "").strip().lower()).strip("_")[:60]
 
 
 def _repair_line(line: str) -> str:
@@ -153,9 +167,87 @@ def _parse_named_fact(
     return matched[0], parsed[0], parsed[1]
 
 
+def _parse_quoted_item(repaired: str, names: List[str]) -> Optional[Dict[str, Any]]:
+    """``item Ren "silver compass" take``. Only a quoted name may be a new prop."""
+    rest = re.sub(r"^item\b", "", repaired, count=1, flags=re.IGNORECASE).strip()
+    matched = _match_roster_name(rest, names)
+    if not matched:
+        return None
+    tail = _QUOTED_ITEM_RE.match(matched[1])
+    if not tail:
+        return None
+    label = " ".join(tail.group(1).split())
+    slug = item_slug(label)
+    if not slug or _DIGIT_ID_RE.match(slug):
+        return None
+    return {
+        "kind": "item",
+        "entity": matched[0],
+        "item_id": slug,
+        "name": label,
+        "op": tail.group(2).lower(),
+    }
+
+
+def _parse_promise(repaired: str, names: List[str]) -> Optional[Dict[str, Any]]:
+    """``promise Jordan Ren "bring back the lantern" [kept|broken]``."""
+    rest = re.sub(r"^promise\b", "", repaired, count=1, flags=re.IGNORECASE).strip()
+    who = _match_roster_name(rest, names)
+    if not who:
+        return None
+    # Live models also write ``Jordan to Ren`` and ``Jordan ToRen``.
+    other = _match_roster_name(who[1], names) or _match_roster_name(
+        re.sub(r"^\s*(?:->|to)\s*", "", who[1], flags=re.IGNORECASE), names
+    )
+    if not other or other[0].lower() == who[0].lower():
+        return None
+    tail = _PROMISE_TAIL_RE.match(other[1])
+    if not tail:
+        return None
+    what = " ".join(tail.group(1).split())
+    if not what:
+        return None
+    return {
+        "kind": "promise",
+        "who": who[0],
+        "to": other[0],
+        "what": what,
+        "status": (tail.group(2) or "open").lower(),
+    }
+
+
+def _parse_fact(repaired: str, names: List[str]) -> Optional[Dict[str, Any]]:
+    """``fact "spare key" material "bone"``. The subject is a person or a thing."""
+    rest = re.sub(r"^fact\b", "", repaired, count=1, flags=re.IGNORECASE).strip()
+    is_character = False
+    matched = _match_roster_name(rest, names)
+    if matched:
+        subject, tail_text = matched
+        is_character = True
+    else:
+        head = re.match(rf'^(?:{_QUOTED}|([^\s"]{{1,40}}))(\s.*)$', rest)
+        if not head:
+            return None
+        subject, tail_text = (head.group(1) or head.group(2)), head.group(3)
+    tail = _FACT_TAIL_RE.match(tail_text)
+    if not tail:
+        return None
+    subject = " ".join(str(subject).split())
+    value = " ".join(str(tail.group(2) or tail.group(3) or "").split())
+    if not subject or not value:
+        return None
+    return {
+        "kind": "fact",
+        "subject": subject,
+        "topic": tail.group(1).lower(),
+        "value": value,
+        "character": is_character,
+    }
+
+
 def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
     """Return a grammar row, or None when the line is not the grammar."""
-    repaired = _repair_line(raw)
+    repaired = _repair_line(str(raw or "").translate(_CURLY_QUOTES))
     if not repaired:
         return None
     parts = _tokens(repaired)
@@ -180,9 +272,16 @@ def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[st
             "object": parts[2],
             "predicate": parts[3],
         }
+    if key == "promise":
+        return _parse_promise(repaired, list(names or []))
+    if key == "fact":
+        return _parse_fact(repaired, list(names or []))
     if key == "item":
         roster_names = list(names or [])
         if roster_names:
+            quoted = _parse_quoted_item(repaired, roster_names)
+            if quoted:
+                return quoted
             parsed = _parse_named_fact(
                 repaired, roster_names, "item", ops=frozenset({"take", "drop"})
             )
@@ -293,7 +392,7 @@ def ledger_analyst_gate(ledger: Optional[Dict[str, Any]], analyst_reason: str = 
     """How a peeled tail changes the Analyst callback.
 
     ``suppress`` — a closed block was present. Commit it, then
-    ``ledger_needs_analyst`` may still call for a cue the lines did not cover.
+    ``ledger_coverage`` may still call for a change no line accounts for.
     ``force`` — the tag was missing a close, or every line failed the grammar.
     ``keep`` — no tag, or the ledger is frozen / this was a command.
     """
@@ -304,63 +403,6 @@ def ledger_analyst_gate(ledger: Optional[Dict[str, Any]], analyst_reason: str = 
     if block.get("force_callback") and reason not in {"ledger_frozen", "command_mode"}:
         return "force"
     return "keep"
-
-
-def _cue_stem(token: str) -> str:
-    word = str(token or "").strip().lower()
-    if word == "afraid" or word.startswith("fear"):
-        return "fear"
-    if word.startswith("trust"):
-        return "trust"
-    if word.startswith("owe") or word.startswith("debt") or word == "indebted":
-        return "owe"
-    return ""
-
-
-def committed_cue_covers(rows: Optional[List[Dict[str, Any]]]) -> set:
-    """Cue classes a committed ledger actually accounted for.
-
-    ``wary`` covers nothing. A trust line covers ``trust``. An inventory
-    line covers ``item``. ``knowledge.fear`` covers ``fear``.
-    """
-    covered: set = set()
-    for row in rows or []:
-        if not isinstance(row, dict):
-            continue
-        kind = str(row.get("type") or "")
-        if kind == "relation":
-            stem = _cue_stem(str(row.get("predicate") or ""))
-            if stem:
-                covered.add(stem)
-            continue
-        attr = str(row.get("attribute") or "")
-        if kind == "attribute" and attr.startswith("inventory."):
-            covered.add("item")
-        elif kind == "attribute" and attr.startswith("knowledge."):
-            stem = _cue_stem(attr.split(".", 1)[1] if "." in attr else "")
-            if stem:
-                covered.add(stem)
-    return covered
-
-
-def ledger_needs_analyst(
-    ledger: Optional[Dict[str, Any]],
-    summary: Optional[Dict[str, Any]],
-    cues: Optional[set] = None,
-) -> bool:
-    """True when a closed ledger left a real cue unrecorded.
-
-    ``none`` and an all-refused block cover nothing. With no cue, the
-    Analyst stays off. A repeated bond does not cover a different cue.
-    """
-    block = ledger if isinstance(ledger, dict) else {}
-    if not block.get("closed"):
-        return False
-    report = summary if isinstance(summary, dict) else {}
-    if report.get("error") and cues:
-        return True
-    uncovered = set(cues or []) - committed_cue_covers(report.get("committed"))
-    return bool(uncovered)
 
 
 def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -378,6 +420,7 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "strength": 0.5,
                     "valence": "neutral",
                     "confidence": 1.0,
+                    "_ledger_asserted": True,
                 }
             )
         elif kind == "item":
@@ -388,6 +431,27 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "attribute": f"inventory.{row['item_id']}",
                     "new_value": row.get("op") != "drop",
                     "confidence": 1.0,
+                    "_ledger_asserted": True,
+                    "_grounded_fact": True,
+                }
+            )
+        elif kind == "fact":
+            topic = item_slug(row["topic"])
+            if row.get("character"):
+                attribute = f"knowledge.{topic}"
+            elif topic == "material":
+                attribute = "material"
+            else:
+                attribute = f"detail.{topic}"
+            changes.append(
+                {
+                    "type": "attribute",
+                    "entity": row["subject"],
+                    "attribute": attribute,
+                    "new_value": row["value"],
+                    "confidence": 1.0,
+                    "_grounded_fact": True,
+                    "_ledger_asserted": True,
                 }
             )
         elif kind == "secret":
@@ -397,6 +461,7 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "entity": row["entity"],
                     "secret_id": row["secret_id"],
                     "confidence": 1.0,
+                    "_ledger_asserted": True,
                 }
             )
         elif kind == "agenda":
@@ -406,6 +471,7 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "entity": row["entity"],
                     "agenda_key": row["agenda_key"],
                     "confidence": 1.0,
+                    "_ledger_asserted": True,
                 }
             )
     return changes

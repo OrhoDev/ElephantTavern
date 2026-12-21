@@ -181,11 +181,20 @@ def assemble_directives_and_state(
         format_social_stage_block,
         social_stage_enabled,
     )
+    from engine.director.promises import (
+        restore_commitment_snapshot,
+        snapshot_commitments,
+    )
 
     regen = bool(str(regen_nonce or "").strip())
     if not regen:
         # A leftover stage/snapshot from the previous beat must not lock this one.
         context.pop("_social_commitments_snapshot", None)
+    # A discarded take's ledger promises go away even with the social stage off.
+    if regen:
+        restore_commitment_snapshot(context)
+    else:
+        snapshot_commitments(context)
     if social_stage_enabled(context):
         social_stage = build_social_stage(context, user_input, regen=regen)
         context["_social_stage"] = social_stage

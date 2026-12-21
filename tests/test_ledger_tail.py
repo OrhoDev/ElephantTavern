@@ -1,9 +1,13 @@
 """Narrator <ledger> tail: peel, apply, and Analyst callback gate."""
 
 from engine.narration_panels.ledger_commit import commit_narrator_ledger
+from engine.narration_panels.ledger_coverage import (
+    ledger_needs_analyst,
+    line_clues,
+    unrecorded_sentences,
+)
 from engine.narration_panels.ledger_tail import (
     ledger_analyst_gate,
-    ledger_needs_analyst,
     peel_ledger_tail,
 )
 from engine.pipeline.narration import _strip_auxiliary_narrator_tags
@@ -188,7 +192,8 @@ def test_legal_rel_applies_and_does_not_ask_for_analyst(monkeypatch):
     assert ledger_analyst_gate(ledger, "") == "suppress"
 
 
-def test_unearned_rel_is_dropped(monkeypatch):
+def test_ledger_rel_commits_without_prose_echo(monkeypatch):
+    """A narrator <ledger> bond is asserted; it does not need the prose to say trusts."""
     _quiet_memory(monkeypatch)
     called = {"n": 0}
 
@@ -201,8 +206,8 @@ def test_unearned_rel_is_dropped(monkeypatch):
     ctx = _cast()
     ctx["_turn_narration"] = "She nods."
     summary = commit_narrator_ledger(ctx, ledger)
-    assert summary["status"] == "dropped"
-    assert called["n"] == 0
+    assert summary["status"] == "applied"
+    assert called["n"] == 1
     assert ledger_analyst_gate(ledger, "") == "suppress"
 
 
@@ -256,8 +261,9 @@ def test_ledger_does_not_auto_clean_a_low_confidence_relation(monkeypatch):
     ctx = _cast()
     ctx["_turn_narration"] = "Mara trusts Jon."
     summary = commit_narrator_ledger(ctx, ledger)
-    assert summary["status"] == "dropped"
-    assert called["n"] == 0
+    # Ledger-asserted relations stay clean even if confidence is patched down.
+    assert summary["status"] == "applied"
+    assert called["n"] == 1
 
 
 def test_unknown_item_is_dropped_without_analyst(monkeypatch):
@@ -304,18 +310,22 @@ def test_regen_take_replaces_the_previous_tail(monkeypatch):
 
 
 def test_repeated_bond_plus_a_trust_cue_calls_the_analyst():
-    ledger = {"closed": True, "rows": [{"kind": "rel", "predicate": "wary"}]}
-    summary = {
-        "status": "applied",
-        "committed": [{"type": "relation", "predicate": "wary"}],
-    }
-    assert ledger_needs_analyst(ledger, summary, {"trust"}) is True
+    ledger = {"closed": True}
+    clues = line_clues([{"type": "relation", "predicate": "wary"}], [], ["Mara", "Jon"])
+    missed = unrecorded_sentences("Mara trusts Jon.", "Rain falls.", clues)
+    assert missed == ["Mara trusts Jon."]
+    assert ledger_needs_analyst(ledger, signal="material_cue", missed=missed) is True
 
 
 def test_none_without_a_cue_does_not_call_the_analyst():
     ledger = {"closed": True, "explicit_none": True, "rows": []}
-    summary = {"status": "none", "committed": []}
-    assert ledger_needs_analyst(ledger, summary, set()) is False
+    missed = unrecorded_sentences("I wait.", "Rain ticks on the glass.", [])
+    assert ledger_needs_analyst(ledger, signal="stable_turn", missed=missed) is False
+
+
+def test_combat_calls_the_analyst_even_with_every_sentence_recorded():
+    ledger = {"closed": True}
+    assert ledger_needs_analyst(ledger, signal="combat_mode", missed=[]) is True
 
 
 def test_unresolved_fear_becomes_knowledge_and_a_retarget_is_refused():
@@ -499,10 +509,6 @@ def test_prose_fallback_shows_the_stripped_beat_not_the_conflicting_tail():
 
 
 def test_committed_trust_covers_a_trust_cue_and_not_an_item():
-    ledger = {"closed": True}
-    summary = {
-        "status": "applied",
-        "committed": [{"type": "relation", "predicate": "trusts"}],
-    }
-    assert ledger_needs_analyst(ledger, summary, {"trust"}) is False
-    assert ledger_needs_analyst(ledger, summary, {"trust", "item"}) is True
+    clues = line_clues([{"type": "relation", "predicate": "trusts"}], [], ["Mara", "Jon"])
+    said = "<Mara>I trust you, Jon.</> \"She handed him the lantern.\""
+    assert unrecorded_sentences("", said, clues) == ["She handed him the lantern."]

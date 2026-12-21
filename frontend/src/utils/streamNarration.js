@@ -1,6 +1,18 @@
+/**
+ * The narrator closes every reply with a <ledger> block for the engine.
+ * Cut it, including a tag that is still arriving, so it never types out on screen.
+ */
+export function stripStreamingLedger(raw) {
+    const s = String(raw || '').replace(/<\s*ledger\b[\s\S]*$/i, '');
+    const open = s.lastIndexOf('<');
+    if (open < 0) return s;
+    const tail = s.slice(open + 1).trim().toLowerCase();
+    return 'ledger'.startsWith(tail) ? s.slice(0, open) : s;
+}
+
 // Visible prose from a partial streamed narrator response
 export function extractStreamingNarration(raw) {
-    const s = String(raw || '');
+    const s = stripStreamingLedger(raw);
     if (!s.trim()) return '';
 
     // Server chunk NDJSON is already narration prose; skip legacy XML extraction for JSON.

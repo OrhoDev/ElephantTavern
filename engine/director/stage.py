@@ -47,13 +47,15 @@ def build_social_stage(
     legal: List[str] = ["none"]
     open_rows = open_commitments(context)
     if open_rows:
-        row = open_rows[0]
-        who = row.get("who") or "They"
-        other = str(row.get("with") or "").strip()
-        if other:
-            facts.append(f"{who} and {other} have an open promise: {row['what']}.")
-        else:
-            facts.append(f"{who} has an open promise: {row['what']}.")
+        # The first row is the one a social take acts on. The newer ones stay
+        # visible so a later promise does not disappear behind it.
+        for row in [open_rows[0], *open_rows[1:][-2:]]:
+            who = row.get("who") or "They"
+            other = str(row.get("with") or "").strip()
+            if other:
+                facts.append(f"{who} has an open promise to {other}: {row['what']}.")
+            else:
+                facts.append(f"{who} has an open promise: {row['what']}.")
         legal.extend(["remind", "let_slide"])
         if player_line_hedges(user_input):
             legal.append("break")

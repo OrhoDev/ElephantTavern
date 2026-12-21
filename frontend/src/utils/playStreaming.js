@@ -1,3 +1,5 @@
+import { stripStreamingLedger } from './streamNarration';
+
 const LS_STREAM_NARRATION = 'et_stream_narration';
 
 /** Default on — fastest perceived response; disable in play settings if your provider lacks streaming. */
@@ -72,9 +74,11 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     let deliveredTerminal = false;
 
     const publishText = () => {
+        // Plain prose has no <narration> wrapper, so the fallback needs the cut too.
+        const fallback = stripStreamingLedger(rawStreamText).trim();
         const visible = extractStreamingNarration
-            ? (extractStreamingNarration(rawStreamText) || rawStreamText.trim())
-            : rawStreamText.trim();
+            ? (extractStreamingNarration(rawStreamText) || fallback)
+            : fallback;
         if (onStreamText) {
             onStreamText(visible);
             return;

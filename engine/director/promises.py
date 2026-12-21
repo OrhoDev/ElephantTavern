@@ -204,6 +204,66 @@ def open_commitments(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+def _what_words(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) > 2}
+
+
+def _same_promise(row: Dict[str, Any], who: str, other: str, what: str) -> bool:
+    if str(row.get("who") or "").lower() != who.lower():
+        return False
+    if str(row.get("with") or "").lower() != other.lower():
+        return False
+    have, new = _what_words(row.get("what")), _what_words(what)
+    if not have or not new:
+        return False
+    # A bare day from the social take is the same promise as its fuller wording.
+    return have <= new or new <= have or len(have & new) * 2 > min(len(have), len(new))
+
+
+def record_ledger_promise(
+    context: Dict[str, Any],
+    *,
+    who: str,
+    other: str,
+    what: str,
+    status: str = "open",
+) -> bool:
+    """Open, keep, or break a promise the narrator wrote down with its words."""
+    what = str(what or "").strip()[:160]
+    if not who or not other or not what:
+        return False
+    rows = session_commitments_list(context)
+    live = [r for r in rows if r["status"] not in {"broken", "kept"}]
+    match = next((r for r in live if _same_promise(r, who, other, what)), None)
+    if status in {"kept", "broken"}:
+        if not match:
+            return False
+        match["status"] = status
+        context["session_commitments"] = rows
+        _note_promise_relation(context, who, other, match["what"], open_=False)
+        for row in live:
+            if row is not match and row["who"] == who and row["with"] == other:
+                _note_promise_relation(context, who, other, row["what"], open_=True)
+        return True
+    if match:
+        if len(_what_words(what)) <= len(_what_words(match["what"])):
+            return False
+        match["what"] = what
+    else:
+        base = _slug(what)[:70]
+        cid, n = base, 1
+        while any(r["id"] == cid for r in rows):
+            n += 1
+            cid = f"{base}_{n}"
+        rows.append({"id": cid, "who": who, "with": other, "what": what, "status": "open"})
+        while len(rows) > _MAX_PROMISES:
+            closed = next((r for r in rows if r["status"] in {"broken", "kept"}), rows[0])
+            rows.remove(closed)
+    context["session_commitments"] = rows
+    _note_promise_relation(context, who, other, what, open_=True)
+    return True
+
+
 def apply_social_take(
     context: Dict[str, Any],
     take: str,

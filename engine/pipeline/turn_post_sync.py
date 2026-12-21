@@ -373,6 +373,16 @@ class PostSyncStages:
             social_speech_only=social_speech_only,
             deferred=bool(self.defer_analyst),
         )
+        # No ledger block: the same sentence check, with nothing recorded.
+        if (
+            analyst_reason == "stable_turn"
+            and material_reason == "stable_turn"
+            and not (tc.context.get("_narrator_ledger") or {}).get("closed")
+        ):
+            from engine.narration_panels.ledger_coverage import unrecorded_sentences
+
+            if unrecorded_sentences(tc.user_input, tc.final_output, []):
+                skip_analyst, analyst_reason = False, "missed_change"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         if analyst_reason == "ledger_frozen":
             tc.context["_ledger_frozen"] = True
@@ -424,7 +434,7 @@ class PostSyncStages:
         ledger = tc.context.get("_narrator_ledger")
         if not isinstance(ledger, dict):
             ledger = {}
-        from engine.narration_panels.ledger_tail import ledger_analyst_gate, ledger_needs_analyst
+        from engine.narration_panels.ledger_tail import ledger_analyst_gate
 
         gate = ledger_analyst_gate(ledger, analyst_reason)
         if gate == "force":
@@ -434,9 +444,14 @@ class PostSyncStages:
         elif gate != "suppress":
             tc.context["_ledger_callback"] = "absent"
         if gate == "suppress":
+            from engine.location.resolve import scene_committed_this_turn
             from engine.narration_panels.ledger_commit import commit_narrator_ledger
-            from engine.pipeline.dpr import turn_cue_classes
+            from engine.narration_panels.ledger_coverage import (
+                ledger_needs_analyst,
+                unrecorded_sentences,
+            )
 
+            line_count = len(ledger.get("rows") or []) + int(ledger.get("rejected_form") or 0)
             try:
                 ledger_summary = commit_narrator_ledger(tc.context, ledger)
             except Exception as ex:
@@ -447,19 +462,22 @@ class PostSyncStages:
                     "rejected_form": int(ledger.get("rejected_form") or 0),
                     "error": type(ex).__name__,
                     "committed": [],
+                    "lost": line_count,
                 }
-            cues = turn_cue_classes(
-                user_input=tc.user_input,
-                narration=tc.final_output,
-                context=tc.context,
-                diagnostics=tc.diagnostics,
+            ledger_summary = dict(ledger_summary)
+            missed = unrecorded_sentences(
+                tc.user_input, tc.final_output, ledger_summary.pop("clues", [])
             )
             hold_analyst = analyst_reason in {"ledger_frozen", "command_mode"}
             needs_analyst = (not hold_analyst) and ledger_needs_analyst(
-                ledger, ledger_summary, cues
+                ledger,
+                signal=material_reason,
+                missed=missed,
+                moved=scene_committed_this_turn(tc.context),
+                lost=int(ledger_summary.get("lost") or 0),
             )
-            ledger_summary = dict(ledger_summary)
-            ledger_summary["cues"] = sorted(cues)
+            ledger_summary["signal"] = material_reason
+            ledger_summary["missed"] = len(missed)
             ledger_summary["callback"] = needs_analyst
             tc.diagnostics["ledger_tail"] = ledger_summary
             if needs_analyst:
@@ -484,19 +502,74 @@ class PostSyncStages:
                     "status": ledger_summary.get("status"),
                 }
                 tc.diagnostics["llm_stages"]["analyst"] = False
-        elif gate == "force":
-            tc.diagnostics["ledger_tail"] = {
-                "status": "absent",
+                tc.diagnostics["analyst_skip"] = {
+                    "skipped": True,
+                    "reason": "ledger_tail",
+                }
+        elif analyst_reason not in {"ledger_frozen", "command_mode"}:
+            # No usable narrator block: still apply clear player-line rows.
+            from engine.narration_panels.ledger_commit import commit_narrator_ledger
+            from engine.narration_panels.ledger_coverage import unrecorded_sentences
+
+            empty = {
+                "closed": True,
+                "rows": [],
                 "rejected_form": int(ledger.get("rejected_form") or 0),
+                "explicit_none": False,
             }
-            analyst_runnable = bool(
-                execute_analyst_pipeline
-                and memory_enabled
-                and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
+            try:
+                ledger_summary = commit_narrator_ledger(tc.context, empty)
+            except Exception as ex:
+                ledger_summary = {
+                    "status": "dropped",
+                    "applied": 0,
+                    "refused": 0,
+                    "rejected_form": int(ledger.get("rejected_form") or 0),
+                    "error": type(ex).__name__,
+                    "committed": [],
+                    "lost": 0,
+                    "clues": [],
+                }
+            ledger_summary = dict(ledger_summary)
+            missed = unrecorded_sentences(
+                tc.user_input, tc.final_output, ledger_summary.pop("clues", [])
             )
-            tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
-            if analyst_runnable:
-                tc.diagnostics["analyst_skip"] = {"skipped": False, "reason": "ledger_callback"}
+            ledger_summary["signal"] = material_reason
+            ledger_summary["missed"] = len(missed)
+            # Cut tag, or a spoken change the player line did not cover. If the
+            # player line already saved it, do not pay for a second model.
+            needs_analyst = bool(missed) or gate == "force"
+            ledger_summary["callback"] = needs_analyst
+            ledger_summary["status"] = (
+                ledger_summary.get("status")
+                if ledger_summary.get("applied")
+                else ("absent" if gate == "force" or not ledger.get("closed") else "dropped")
+            )
+            tc.diagnostics["ledger_tail"] = ledger_summary
+            if needs_analyst:
+                analyst_runnable = bool(
+                    execute_analyst_pipeline
+                    and memory_enabled
+                    and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
+                )
+                tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
+                if analyst_runnable:
+                    tc.diagnostics["analyst_skip"] = {
+                        "skipped": False,
+                        "reason": "ledger_callback" if gate == "force" else "missed_change",
+                    }
+            else:
+                analyst_runnable = False
+                tc.diagnostics["llm_stages"]["analyst"] = False
+                tc.diagnostics["analyst_skip"] = {
+                    "skipped": True,
+                    "reason": "player_line" if ledger_summary.get("applied") else analyst_reason,
+                }
+                tc.diagnostics["analyst_pipeline"] = {
+                    "deferred": False,
+                    "reason": "player_line",
+                    "status": ledger_summary.get("status"),
+                }
         else:
             tc.diagnostics["ledger_tail"] = {
                 "status": "dropped" if ledger.get("closed") else "absent",

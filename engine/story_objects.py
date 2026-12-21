@@ -26,13 +26,16 @@ MAX_CARDS = 6
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _ALIAS_KEY_RE = re.compile(r"^alias\.[a-z0-9][a-z0-9_-]{0,40}$")
+DETAIL_PREFIX = "detail."
+MAX_DETAILS = 3
+_DETAIL_KEY_RE = re.compile(r"^detail\.[a-z0-9][a-z0-9_-]{0,40}$")
 
 
 def is_story_object_attribute(key: str) -> bool:
     k = str(key or "").strip()
     if k in PLAIN_KEYS:
         return True
-    return bool(_ALIAS_KEY_RE.match(k))
+    return bool(_ALIAS_KEY_RE.match(k) or _DETAIL_KEY_RE.match(k))
 
 
 def _slug(token: str) -> str:
@@ -535,6 +538,7 @@ def _visible_material(
     entity_id: int,
     session_id: int,
     scene_names: Sequence[str],
+    key: str = "material",
 ) -> tuple[str, Optional[int], str]:
     conn = _connect()
     try:
@@ -542,10 +546,10 @@ def _visible_material(
             """
             SELECT value, turn_number, superseded_by
             FROM attributes
-            WHERE entity_id = ? AND session_id = ? AND key = 'material'
+            WHERE entity_id = ? AND session_id = ? AND key = ?
             ORDER BY id DESC
             """,
-            (int(entity_id), int(session_id)),
+            (int(entity_id), int(session_id), str(key)),
         ).fetchall()
     finally:
         conn.close()
@@ -693,18 +697,41 @@ def render_story_objects_block(
     except (TypeError, ValueError):
         turn = 0
     text = str(query or "")
-    lines: List[str] = []
+    present = {str(n).strip().lower() for n in scene_names if str(n).strip()}
+    ranked: List[tuple[int, Dict[str, Any]]] = []
     for card in load_cards(context):
         named = any(_phrase_in(text, phrase) for phrase in [card["label"], *card["aliases"]])
         recent = turn <= 0 or int(card["latest_turn"] or 0) >= max(1, turn - RECENT_TURNS)
-        if not named and not recent:
+        # A prop in the pocket of someone in the room, or an open promise, stays
+        # in view even when nobody has touched it for a while.
+        carried_here = str(card["holder"] or "").strip().lower() in present
+        open_promise = str(card["type"] or "").lower() == "concept"
+        if named:
+            rank = 0
+        elif recent:
+            rank = 1
+        elif carried_here:
+            rank = 2
+        elif open_promise:
+            rank = 3
+        else:
             continue
+        ranked.append((rank, card))
+    ranked.sort(key=lambda pair: (pair[0], -int(pair[1]["latest_turn"] or 0)))
+    lines: List[str] = []
+    for _rank, card in ranked:
         material, mat_turn, previous = _visible_material(card["id"], sid, scene_names)
         bits = [card["label"]]
         if material:
             when = f" since turn {int(mat_turn)}" if mat_turn else ""
             was = f" ({previous} before that)" if previous and previous != material else ""
             bits.append(f"{material}{when}{was}")
+        details = sorted(k for k in card["attrs"] if k.startswith(DETAIL_PREFIX))
+        for key in details[:MAX_DETAILS]:
+            value, _turn, _previous = _visible_material(card["id"], sid, scene_names, key)
+            if value:
+                topic = key[len(DETAIL_PREFIX):].replace("_", " ")
+                bits.append(f"{topic}: {value}")
         if card["holder"]:
             bits.append(f"carried by {card['holder']}")
         lines.append("- " + ", ".join(bits))

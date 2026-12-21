@@ -1080,14 +1080,17 @@ Write the scene in reading order as plain prose, wrapping each NPC's spoken line
 The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
 {example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
 {scene_example}{scene_line}{player_rule}
-At the very end, append one <ledger> block of at most four lines only for durable changes created in this beat (omit the block otherwise, and skip bonds already on the scene map).
-Use exact names and ids already in this prompt, with no commentary around the block. A spoken bond takes rel, the two roster names, and one predicate word; item, secret, and agenda take an id token already in this prompt (omit any line without a matching id):
+End every reply with exactly one <ledger> block after the prose, listing what this beat changed for good: at most six lines, or the single word none when nothing changed.
+Each Name is a roster name written exactly, with no commentary around the block. Words in quotes must be words the player's line or your prose used in this beat.
+- A thing changes hands: item Name "thing" take (a hand-over also gets item Name "thing" drop for the giver).
+- A promise: promise Name Name "what was promised". The first Name is whoever has to do it, the second is who it is owed to. Add kept or broken only when an earlier promise is settled.
+- A detail learned or corrected, whether the player states it or your prose does: fact, then the thing or person in quotes, one word for the kind of detail (material, colour, origin, condition, job, home), and a few words of value in quotes, as in the example below.
+- A bond changes and the scene map does not show it yet: rel Name Name word, where word is one unquoted word such as trusts, fears or owes.
+- secret Name secretId and agenda Name agendaKey use only ids already in this prompt.
 <ledger>
-rel Subject Object predicate
-item Entity catalogId take
-item Entity catalogId drop
-secret Entity secretId
-agenda Entity agendaKey
+item Name "rope" take
+promise Name Name "mend the sail"
+fact "rope" colour "red"
 </ledger>
 </output_contract>"""
 

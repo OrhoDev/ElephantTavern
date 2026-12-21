@@ -153,67 +153,6 @@ def _turn_has_material_state_signal(
     return False, "stable_turn"
 
 
-_CUE_CLASS_RES = (
-    ("trust", re.compile(r"(?i)\btrust(?:s|ed|ing)?\b")),
-    ("fear", re.compile(r"(?i)\bfear(?:s|ed|ing)?\b|\bafraid\b")),
-    ("owe", re.compile(r"(?i)\b(?:owe(?:s|d|ing)?|debts?|indebted)\b")),
-    (
-        "item",
-        re.compile(
-            r"(?i:\bhanded\b|"
-            r"\bpicked\s+up\b|\bgrabbed\b|"
-            r"\btook\s+(?:out|the|his|her|their|my)\b|"
-            r"(?:give|gave)\s+(?:him|her|them|me|you|(?-i:[A-Z][\w'’-]+))\s+(?:the|his|her|their|my|a|an)\s+(?!look\b|glance\b))"
-            r"|\bhand(?:s|ing)?\s+(?:him|her|them|me|you|(?-i:[A-Z][\w'’-]+))"
-        ),
-    ),
-)
-
-
-def turn_cue_classes(
-    *,
-    user_input: str = "",
-    narration: str = "",
-    context: Optional[Dict[str, Any]] = None,
-    diagnostics: Optional[Dict[str, Any]] = None,
-) -> set:
-    """Cue classes on a beat the Analyst is allowed to treat as material.
-
-    ``trust``, ``fear``, ``owe``, and ``item`` can be covered by a ledger
-    line. Anything else material is ``other`` and is never covered by a
-    bond or an item line. An uncorroborated player-only cue returns empty.
-    """
-    hit, _reason = _turn_has_material_state_signal(
-        user_input=user_input,
-        narration=narration,
-        context=context,
-        diagnostics=diagnostics,
-    )
-    if not hit:
-        return set()
-    blob = f"{user_input or ''}\n{narration or ''}"
-    found = {name for name, pattern in _CUE_CLASS_RES if pattern.search(blob)}
-    if _material_has_unclassified_cue(blob):
-        found.add("other")
-    if not found:
-        found.add("other")
-    return found
-
-
-def _material_has_unclassified_cue(blob: str) -> bool:
-    """True when a material cue is not a trust, fear, debt, or item beat."""
-    text = str(blob or "")
-    for match in _MATERIAL_STATE_RE.finditer(text):
-        token = match.group(0).strip()
-        if _BARE_DEPARTURE_RE.match(token):
-            before = text[max(0, match.start() - 48): match.start()]
-            if _NEGATED_BEFORE_RE.search(before):
-                continue
-        if not any(pattern.search(token) for _name, pattern in _CUE_CLASS_RES):
-            return True
-    return False
-
-
 def _active_npc_roster(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     from engine.combat_state import is_defeated
     from engine.context import is_session_player

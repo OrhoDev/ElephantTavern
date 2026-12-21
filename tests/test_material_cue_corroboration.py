@@ -1,7 +1,8 @@
 """Material cue corroboration and analyst message shape."""
 
 from engine.analyst.context import assemble_analyst_turn_message
-from engine.pipeline.dpr import _turn_has_material_state_signal, turn_cue_classes
+from engine.narration_panels.ledger_coverage import unrecorded_sentences
+from engine.pipeline.dpr import _turn_has_material_state_signal
 
 
 def _long_narration_travel():
@@ -63,9 +64,7 @@ def test_spoken_debt_and_cipher_are_material_when_narration_is_long_enough():
     )
     assert hit is True
     assert reason == "material_cue"
-    classes = turn_cue_classes(user_input=plant, narration=narration, context={})
-    assert "owe" in classes
-    assert "other" in classes
+    assert unrecorded_sentences(plant, narration, [])
     short_hit, short_reason = _turn_has_material_state_signal(
         user_input=plant,
         narration="Mira nods.",
@@ -88,29 +87,8 @@ def test_hand_and_afraid_are_cues():
     )
     assert hand_hit is True
     assert hand_reason == "material_cue"
-    assert "item" in turn_cue_classes(
-        user_input="I hand Ren the brass lantern I was carrying.",
-        narration=narration,
-        context={},
-    )
-    fear_classes = turn_cue_classes(
-        user_input="I admit that I am afraid of the landlord, not of her.",
-        narration=narration,
-        context={},
-    )
-    assert "fear" in fear_classes
-    aside = turn_cue_classes(
-        user_input="On the other hand, the rain is loud.",
-        narration=narration,
-        context={},
-    )
-    assert "item" not in aside
-    pocket = turn_cue_classes(
-        user_input="I pull one hand from my pocket.",
-        narration=narration,
-        context={},
-    )
-    assert "item" not in pocket
+    assert unrecorded_sentences("I admit that I am afraid of the landlord.", narration, [])
+    assert not unrecorded_sentences("On the other hand, the rain is loud.", narration, [])
 
 
 def test_material_cue_when_player_and_adequate_narration():
