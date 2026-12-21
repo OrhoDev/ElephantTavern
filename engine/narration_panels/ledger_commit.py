@@ -1,15 +1,13 @@
 """Apply a peeled narrator ledger through the existing Analyst validators.
 
-The narrator proposes. Python still refuses bare junk (a character name as an
-item, a one-word token like ``key`` alone). It does not demand that every quoted
-word already appear in the prose — that choked good lines. Clear player lines
-(promise, gift, correction, trust) are merged in before apply. Diagnostics count
-refusals and do not keep the source line.
+The narrator proposes. Python refuses bare junk (a character name as an item, a
+one-word token like ``key`` alone) and applies tagged lines. It does not mint
+memory from player-line phrase patterns — prose is too free for that. Diagnostics
+count refusals and do not keep the source line.
 """
 
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List
 
 from engine.analyst.attributes import cap_extractions
@@ -18,16 +16,10 @@ from engine.analyst.validate import _build_dm_firewall
 from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
 from engine.narration_panels.ledger_coverage import line_clues, words as _words
 from engine.narration_panels.ledger_tail import ledger_changes
-from engine.narration_panels.player_ledger import merge_player_rows
 
 MAX_PROMISE_LINES = 2
 # The contract allows six lines. A hand-over alone takes two of them.
 MAX_ATTRIBUTE_LINES = 6
-
-_IMPERATIVE_DOER = re.compile(
-    r"(?i)\b(?:keep|lock|hold|watch|stay|guard|protect|wait)\b"
-)
-_PLAYER_OWES = re.compile(r"(?i)\bi\s+(?:promise|will|'ll)\b")
 
 
 def _named_in_turn(phrase: str, turn_text: str) -> bool:
@@ -54,7 +46,7 @@ def _resolved_item_id(context: Dict[str, Any], token: str) -> str:
 
 
 def _new_item_allowed(context: Dict[str, Any], row: Dict[str, Any], turn_text: str) -> bool:
-    """A quoted name becomes a prop when this turn named it. No hand-over regex."""
+    """A quoted name becomes a prop when this turn named it."""
     from engine.session_items import inventory_emergent_enabled
     from engine.story_objects import bare_mint_token
 
@@ -82,11 +74,7 @@ def _is_character_name(context: Dict[str, Any], name: str) -> bool:
 
 
 def _fact_allowed(context: Dict[str, Any], row: Dict[str, Any], turn_text: str) -> bool:
-    """Narrator-tagged facts: the subject has to belong to this turn or the cards.
-
-    The value is not word-matched. That check was rejecting real corrections the
-    narrator slightly rephrased.
-    """
+    """Narrator-tagged facts: the subject belongs to this turn or the cards."""
     from engine.story_objects import bare_mint_token, resolve_story_object_target
 
     if row.get("character"):
@@ -134,33 +122,6 @@ def _prepare_rows(
     return kept, refused_takes, untracked_drops, refused_other
 
 
-def _fix_promise_parties(
-    context: Dict[str, Any], row: Dict[str, Any], user_input: str
-) -> Dict[str, Any]:
-    """Flip a backwards promise when the player's line makes the doer clear."""
-    from engine.director.promises import _face_name
-    from engine.secrets import session_player_character
-
-    player = str((session_player_character(context) or {}).get("name") or "").strip()
-    face = str(_face_name(context, user_input) or "").strip()
-    if not player or not face:
-        return row
-    who = str(row.get("who") or "").strip()
-    other = str(row.get("to") or "").strip()
-    what = str(row.get("what") or "")
-    # "Keep the door locked while I am gone" — addressee must do it.
-    if (
-        _IMPERATIVE_DOER.search(what)
-        and not _PLAYER_OWES.search(user_input)
-        and who.casefold() == player.casefold()
-    ):
-        return {**row, "who": face, "to": player}
-    # "I promise Ren I will…" — player must do it.
-    if _PLAYER_OWES.search(user_input) and who.casefold() == face.casefold():
-        return {**row, "who": player, "to": face if other.casefold() == player.casefold() else other}
-    return row
-
-
 def _record_promises(
     context: Dict[str, Any],
     rows: List[Dict[str, Any]],
@@ -173,13 +134,11 @@ def _record_promises(
     """
     from engine.director.promises import record_ledger_promise
 
-    user_input = str(context.get("_turn_user_input") or "")
     heard = set(_words(turn_text))
     recorded: List[Dict[str, Any]] = []
     known: List[str] = []
     refused = 0
     for index, row in enumerate(rows):
-        row = _fix_promise_parties(context, row, user_input)
         status = str(row.get("status") or "open")
         wanted = set(_words(row["what"]))
         grounded = bool(wanted & heard) if wanted else False
@@ -204,7 +163,7 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
     narration = str(context.get("_turn_narration") or "")
     user_input = str(context.get("_turn_user_input") or "")
     turn_text = f"{user_input}\n{narration}"
-    all_rows = merge_player_rows(context, list(ledger.get("rows") or []), user_input)
+    all_rows = list(ledger.get("rows") or [])
     promise_rows = [r for r in all_rows if r.get("kind") == "promise"]
     rows, refused_takes, untracked_drops, refused_other = _prepare_rows(
         context, [r for r in all_rows if r.get("kind") != "promise"], turn_text

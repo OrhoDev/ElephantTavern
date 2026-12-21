@@ -506,75 +506,25 @@ class PostSyncStages:
                     "skipped": True,
                     "reason": "ledger_tail",
                 }
-        elif analyst_reason not in {"ledger_frozen", "command_mode"}:
-            # No usable narrator block: still apply clear player-line rows.
-            from engine.narration_panels.ledger_commit import commit_narrator_ledger
-            from engine.narration_panels.ledger_coverage import unrecorded_sentences
-
-            empty = {
-                "closed": True,
-                "rows": [],
+        elif gate == "force":
+            tc.diagnostics["ledger_tail"] = {
+                "status": "absent",
                 "rejected_form": int(ledger.get("rejected_form") or 0),
-                "explicit_none": False,
             }
-            try:
-                ledger_summary = commit_narrator_ledger(tc.context, empty)
-            except Exception as ex:
-                ledger_summary = {
-                    "status": "dropped",
-                    "applied": 0,
-                    "refused": 0,
-                    "rejected_form": int(ledger.get("rejected_form") or 0),
-                    "error": type(ex).__name__,
-                    "committed": [],
-                    "lost": 0,
-                    "clues": [],
-                }
-            ledger_summary = dict(ledger_summary)
-            missed = unrecorded_sentences(
-                tc.user_input, tc.final_output, ledger_summary.pop("clues", [])
+            analyst_runnable = bool(
+                execute_analyst_pipeline
+                and memory_enabled
+                and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
             )
-            ledger_summary["signal"] = material_reason
-            ledger_summary["missed"] = len(missed)
-            # Cut tag, or a spoken change the player line did not cover. If the
-            # player line already saved it, do not pay for a second model.
-            needs_analyst = bool(missed) or gate == "force"
-            ledger_summary["callback"] = needs_analyst
-            ledger_summary["status"] = (
-                ledger_summary.get("status")
-                if ledger_summary.get("applied")
-                else ("absent" if gate == "force" or not ledger.get("closed") else "dropped")
-            )
-            tc.diagnostics["ledger_tail"] = ledger_summary
-            if needs_analyst:
-                analyst_runnable = bool(
-                    execute_analyst_pipeline
-                    and memory_enabled
-                    and ((_mem_sid and not mem_isolated) or run_sandbox_only_analyst)
-                )
-                tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
-                if analyst_runnable:
-                    tc.diagnostics["analyst_skip"] = {
-                        "skipped": False,
-                        "reason": "ledger_callback" if gate == "force" else "missed_change",
-                    }
-            else:
-                analyst_runnable = False
-                tc.diagnostics["llm_stages"]["analyst"] = False
-                tc.diagnostics["analyst_skip"] = {
-                    "skipped": True,
-                    "reason": "player_line" if ledger_summary.get("applied") else analyst_reason,
-                }
-                tc.diagnostics["analyst_pipeline"] = {
-                    "deferred": False,
-                    "reason": "player_line",
-                    "status": ledger_summary.get("status"),
-                }
+            tc.diagnostics["llm_stages"]["analyst"] = analyst_runnable
+            if analyst_runnable:
+                tc.diagnostics["analyst_skip"] = {"skipped": False, "reason": "ledger_callback"}
         else:
             tc.diagnostics["ledger_tail"] = {
                 "status": "dropped" if ledger.get("closed") else "absent",
                 "rejected_form": int(ledger.get("rejected_form") or 0),
             }
+            # No block: early missed_change already opened the analyst when needed.
         try:
             launch_turn = int(tc.context.get("turn_count") or 0)
         except (TypeError, ValueError):

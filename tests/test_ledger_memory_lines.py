@@ -125,21 +125,19 @@ def test_each_change_needs_its_own_line(fresh_db):
     compass = 'item Ren Carver "silver compass" take'
     key = 'fact "spare key" material "bone"'
     assert _missed(_ctx(), said, compass, key) == []
-    # Player-line closed form covers the correction even without a narrator fact.
-    assert _missed(_ctx(turn=4), said, compass) == []
+    # Without a narrator fact line, the correction stays uncovered → analyst.
+    assert _missed(_ctx(turn=4), said, compass) == ["Turns out the spare key is bone."]
 
 
-def test_player_line_covers_a_correction_the_narrator_skipped(fresh_db):
+def test_one_shared_promise_does_not_cover_a_correction(fresh_db):
     said = (
         "I promise to bring back the brass lantern. "
         "Turns out the spare key is brass."
     )
-    # Promise line alone used to leave the key uncovered; the player-line
-    # closed form now writes the material fact itself.
     assert _missed(
         _ctx(), said,
         'promise Jordan Reed Ren Carver "bring back the brass lantern"',
-    ) == []
+    ) == ["Turns out the spare key is brass."]
 
 
 def test_promise_repeated_from_earlier_counts_as_recorded(fresh_db):
@@ -256,21 +254,7 @@ def test_embellished_fact_value_is_kept(fresh_db):
     ), load_cards(ctx)
 
 
-def test_backwards_promise_is_flipped_from_the_player_line(fresh_db):
-    ctx = _ctx()
-    summary = _commit(
-        ctx,
-        "I trust you with this. Keep the door locked while I am gone.",
-        "Ren Carver nods.",
-        'promise Jordan Reed Ren Carver "keep the door locked while Jordan is gone"',
-    )
-    assert summary["applied"] >= 1, summary
-    rows = session_commitments_list(ctx)
-    assert rows[0]["who"] == "Ren Carver", rows
-    assert rows[0]["with"] == "Jordan Reed", rows
-
-
-def test_player_line_saves_without_a_narrator_block(fresh_db):
+def test_empty_ledger_does_not_mint_from_the_player_line(fresh_db):
     ctx = _ctx()
     ctx["_turn_user_input"] = (
         "Wait. Turns out the spare key is bone, not brass. The locksmith lied."
@@ -279,9 +263,8 @@ def test_player_line_saves_without_a_narrator_block(fresh_db):
     summary = commit_narrator_ledger(
         ctx, {"rows": [], "rejected_form": 0, "explicit_none": False}
     )
-    assert summary["applied"] >= 1, summary
-    cards = load_cards(ctx)
-    assert any("key" in str(c.get("label") or "").lower() for c in cards), cards
+    assert summary["applied"] == 0, summary
+    assert load_cards(ctx) == []
 
 
 def test_ledger_trust_bond_commits(fresh_db):
