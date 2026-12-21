@@ -19,6 +19,12 @@ npm run setup
 npm start
 ```
 
+`requirements.txt` includes pytest. Default contributor check:
+
+```bash
+python -m pytest tests -m "not live"
+```
+
 Vite UI: http://localhost:5173. API: http://127.0.0.1:8000. Keys can be entered in Setup or written to `.env`.
 
 After a frontend change, rebuild the shipped UI and keep `frontend/dist` with that change:

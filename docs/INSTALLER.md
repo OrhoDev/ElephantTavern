@@ -163,8 +163,8 @@ python desktop/build_desktop.py --platform mac --sign
 | Runner | Artifact |
 |--------|----------|
 | `windows-latest` | `ElephantTavern-Setup-x64.exe` + portable zip |
-| `macos-13` | `ElephantTavern-*-x64.dmg` |
-| `macos-14` | `ElephantTavern-*-arm64.dmg` |
+| `macos-15-intel` | `ElephantTavern-*-x64.dmg` |
+| `macos-15` | `ElephantTavern-*-arm64.dmg` |
 
 Repo secrets used for signing:
 

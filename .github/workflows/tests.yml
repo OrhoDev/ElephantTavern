@@ -21,4 +21,4 @@ jobs:
           pip install -r requirements.txt
 
       - name: Pytest (skip live providers)
-        run: pytest tests -m "not live" -q
+        run: python -m pytest tests -m "not live" -q
