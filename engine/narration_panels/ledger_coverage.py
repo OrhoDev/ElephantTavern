@@ -319,6 +319,30 @@ def unrecorded_sentences(
     return missed
 
 
+_PROP_BIND_RE = re.compile(
+    r"(?i)\b(?:gift(?:s|ed|ing)?|turn(?:s|ed)?\s+out|"
+    r"actually\s+(?:gold|silver|brass|iron|bone|wooden|glass|copper|steel)|"
+    r"(?:made|crafted)\s+of\s+\w+)\b"
+)
+
+
+def prop_bind_cue(user_input: str = "", narration: str = "") -> bool:
+    """True when this beat may have named, handed over, or corrected a prop."""
+    blob = f"{user_input or ''}\n{narration or ''}"
+    return bool(_PROP_BIND_RE.search(blob) or _HANDOVER_RE.search(blob))
+
+
+def ledger_bound_prop(committed: Optional[List[Dict[str, Any]]]) -> bool:
+    """True when the closed ledger already wrote a card alias or material."""
+    for row in committed or []:
+        if not isinstance(row, dict):
+            continue
+        attr = str(row.get("attribute") or "").strip().lower()
+        if attr == "material" or attr.startswith("alias."):
+            return True
+    return False
+
+
 def ledger_needs_analyst(
     ledger: Optional[Dict[str, Any]],
     *,
@@ -326,6 +350,7 @@ def ledger_needs_analyst(
     missed: List[str],
     moved: bool = False,
     lost: int = 0,
+    prop_unbound: bool = False,
 ) -> bool:
     """True when a closed ledger still needs the Analyst.
 
@@ -334,13 +359,14 @@ def ledger_needs_analyst(
 
     ``signal`` is the material-state reason for the turn. Combat, spawns, and a
     place change (``moved``) are not things a ledger line records, so they still
-    call.
+    call. ``prop_unbound`` reopens extract when a gift, handover, or material
+    correction left the card without an alias or material write.
     """
     if not (ledger or {}).get("closed"):
         return False
     if signal == "material_cue_uncorroborated":
         return False
     _ = missed
-    if lost or moved or signal not in {"stable_turn", "material_cue"}:
+    if lost or moved or prop_unbound or signal not in {"stable_turn", "material_cue"}:
         return True
     return False

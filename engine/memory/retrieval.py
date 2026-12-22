@@ -1,13 +1,15 @@
 """
 Retrieve typed memory for narrator prompt injection.
 
-Default episodic ranking is reciprocal rank fusion of BM25 (FTS5) and semantic
-(sqlite-vec) candidates. Optional graph relation chains may append leftover slots.
+Default episodic ranking is reciprocal rank fusion of BM25 (FTS5), semantic
+(sqlite-vec) candidates, and entity-mention hits. Optional graph relation chains
+may append leftover slots.
 Set ``memory_retrieval_mode: legacy_fill`` to restore BM25-first fill.
 
 This module is the public barrel. Implementation lives in sibling modules:
 ``retrieval_fuse``, ``retrieval_bm25``, ``retrieval_semantic``,
-``retrieval_witness``, ``retrieval_graph``, ``retrieval_prompt``.
+``retrieval_witness``, ``retrieval_graph``, ``retrieval_prompt``,
+``mentions``.
 Tests monkeypatch names here.
 """
 

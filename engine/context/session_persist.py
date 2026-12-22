@@ -356,6 +356,7 @@ def _seed_episodic_turns(context: dict, turn_log, conn) -> int:
                 content,
                 witnesses=witnesses,
                 conn=conn,
+                context=context,
             )
             conn.execute("RELEASE SAVEPOINT import_seed_turn")
         except Exception:

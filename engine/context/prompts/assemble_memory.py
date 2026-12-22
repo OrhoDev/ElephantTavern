@@ -183,6 +183,7 @@ def assemble_memory_recall(
                 exclude_turn_nos=_hist_exclude,
                 allow_embed=allow_embed,
                 semantic_query=semantic_query,
+                context=context,
             )
 
         _current_dbg: dict = {}

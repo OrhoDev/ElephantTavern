@@ -101,8 +101,9 @@ item {receiver} "silver compass" take
 item {giver} "silver compass" drop
 Promise — first name does it, second is owed:
 promise {giver} {receiver} "bring back the brass lantern"
-Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home):
+Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home, alias):
 fact "spare key" material "bone"
+fact "spare key" alias "the bone key"
 A spoken job or home uses the roster name, then job or home, then the words this beat used.
 Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
 rel {receiver} {giver} trusts
@@ -133,6 +134,14 @@ def _fact_attr_key(row: Dict[str, Any]) -> str:
         return f"knowledge.{topic}"
     if topic == "material":
         return "material"
+    if topic == "colour":
+        from engine.story_objects import material_from_colour
+
+        return "material" if material_from_colour(row.get("value")) else "detail.colour"
+    if topic == "alias":
+        from engine.story_objects import alias_attribute_key
+
+        return alias_attribute_key(row.get("value") or "") or "alias.unknown"
     return f"detail.{topic}"
 
 

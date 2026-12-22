@@ -40,7 +40,7 @@ def test_format_analyst_turn_message_uses_display_label():
 def test_commit_episodic_for_pending_turn_uses_display_label(monkeypatch):
     stored = {}
 
-    def fake_replace(mem_sid, turn_no, content, witnesses=None):
+    def fake_replace(mem_sid, turn_no, content, witnesses=None, context=None):
         stored["content"] = content
         return 1
 

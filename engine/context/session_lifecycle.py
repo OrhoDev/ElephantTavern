@@ -248,6 +248,7 @@ def seed_episodic_turns_from_turn_log(context, turn_log) -> int:
                 turn_no,
                 content,
                 witnesses=witnesses,
+                context=context,
             )
         except Exception:
             continue
@@ -324,6 +325,7 @@ def commit_episodic_for_pending_turn(context) -> bool:
             turn_no,
             content,
             witnesses=witnesses,
+            context=context,
         )
         enqueue_event_embedding(context, event_id, content)
         return bool(event_id)

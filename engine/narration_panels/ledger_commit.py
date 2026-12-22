@@ -1,15 +1,15 @@
 """Apply a peeled narrator ledger through the existing Analyst validators.
 
 The narrator proposes. Python refuses bare junk (a character name as an item, a
-one-word token like ``key`` alone) and applies tagged lines. It does not mint
-memory from player-line phrase patterns — prose is too free for that. Diagnostics
-count refusals and do not keep the source line.
+one-word token like ``key`` alone) and applies tagged lines. A player-named
+metal prop such as ``silver necklace`` still binds a card when the ledger
+closes empty. Diagnostics count refusals and do not keep the source line.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from engine.analyst.attributes import cap_extractions
 from engine.analyst.op_dispatch import DEFAULT_OP_TYPE
@@ -132,16 +132,37 @@ def _is_character_name(context: Dict[str, Any], name: str) -> bool:
     return bool(eid) and _entity_type(eid) == "character"
 
 
-def _fact_allowed(context: Dict[str, Any], row: Dict[str, Any], turn_text: str) -> bool:
-    """Object facts apply only when this turn named that subject. Character facts stay tagged."""
-    from engine.story_objects import bare_mint_token
+def _fact_allowed(
+    context: Dict[str, Any],
+    row: Dict[str, Any],
+    turn_text: str,
+    *,
+    take_labels: Optional[set] = None,
+) -> bool:
+    """Object facts apply when this turn named that subject.
+
+    Alias lines do not mint a new card. They bind to a card already in this
+    save when this beat named the subject or the alias phrase, or to a prop
+    this same ledger is taking under that name.
+    """
+    from engine.story_objects import bare_mint_token, resolve_story_object_target
 
     if row.get("character"):
         return True
     subject = str(row.get("subject") or "")
     if bare_mint_token(subject) or _is_character_name(context, subject):
         return False
-    return _fully_named_in_turn(subject, turn_text, _player_name(context))
+    topic = str(row.get("topic") or "").strip().lower()
+    player = _player_name(context)
+    named = _fully_named_in_turn(subject, turn_text, player)
+    if topic == "alias":
+        card_id, _flag = resolve_story_object_target(subject, context)
+        alias_named = _fully_named_in_turn(str(row.get("value") or ""), turn_text, player)
+        if card_id:
+            return bool(named or alias_named)
+        labels = {str(x or "").strip().lower() for x in (take_labels or set())}
+        return bool(named and subject.strip().lower() in labels)
+    return named
 
 
 def _take_allowed(
@@ -182,10 +203,16 @@ def _prepare_rows(
     refused_takes = 0
     refused_other = 0
     untracked_drops = 0
+    take_labels = {
+        _item_label(row).strip().lower()
+        for row in (rows or [])
+        if row.get("kind") == "item" and str(row.get("op") or "take") == "take"
+    }
+    take_labels.discard("")
     for row in rows or []:
         kind = row.get("kind")
         if kind == "fact":
-            if _fact_allowed(context, row, turn_text):
+            if _fact_allowed(context, row, turn_text, take_labels=take_labels):
                 kept.append(row)
             else:
                 refused_other += 1
@@ -473,6 +500,9 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         status = "applied"
     else:
         status = "dropped"
+    from engine.story_objects import bind_beat_props
+
+    bind_beat_props(context, turn_number=turn_number)
     return {
         "status": status,
         "applied": len(written),

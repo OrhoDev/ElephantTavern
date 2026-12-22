@@ -29,6 +29,7 @@ def log_event(
     witnesses: Optional[List[str]] = None,
     conn: Optional[sqlite3.Connection] = None,
     world_clock: Optional[int] = None,
+    context: Optional[Dict] = None,
 ):
     from engine.witness_utils import normalize_witness_names
 
@@ -74,6 +75,15 @@ def log_event(
                 "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
                 (content,)
             )
+        if str(event_type or "").strip().lower() == "turn" and content:
+            try:
+                from engine.memory.mentions import index_event_mentions
+
+                index_event_mentions(
+                    db, int(event_id), int(session_id), int(turn_number), content, context
+                )
+            except Exception:
+                logger.debug("event mention index skipped for event %s", event_id, exc_info=True)
 
         return event_id
 
@@ -101,6 +111,12 @@ def _delete_turn_episodic_rows(conn, session_id: int, turn_number: int) -> None:
         except Exception:
             pass
         _delete_event_vec_rows(conn, [eid])
+        try:
+            from engine.memory.mentions import delete_mentions_for_events
+
+            delete_mentions_for_events(conn, [eid])
+        except Exception:
+            pass
         conn.execute("DELETE FROM events WHERE id = ?", (eid,))
 
 
@@ -117,13 +133,20 @@ def replace_turn_episodic_event(
     content: str,
     *,
     witnesses: Optional[List[str]] = None,
+    context: Optional[Dict] = None,
 ) -> int:
     """Replace canonical turn episodic rows for one turn (commit-on-advance / regen-safe)."""
     ensure_schema()
     with memory_transaction() as conn:
         _delete_turn_episodic_rows(conn, session_id, turn_number)
         return log_event(
-            session_id, int(turn_number), "turn", content, witnesses=witnesses, conn=conn
+            session_id,
+            int(turn_number),
+            "turn",
+            content,
+            witnesses=witnesses,
+            conn=conn,
+            context=context,
         )
 
 def _memory_tier_for_event(
@@ -317,6 +340,12 @@ def delete_session_memory(session_id: str, context: Optional[dict] = None) -> No
                 conn.executemany("DELETE FROM event_embeddings WHERE event_id = ?", params)
             except Exception as exc:
                 logger.warning("Could not drop embeddings for deleted session %s: %s", sid, exc)
+            try:
+                from engine.memory.mentions import delete_mentions_for_events
+
+                delete_mentions_for_events(conn, event_ids)
+            except Exception:
+                pass
             conn.executemany("UPDATE agendas SET triggered_by = NULL WHERE triggered_by = ?", params)
         conn.execute("DELETE FROM events WHERE session_id = ?", (sid,))
         conn.execute("DELETE FROM attributes WHERE session_id = ?", (sid,))
@@ -511,6 +540,13 @@ def clone_session_memory_upto(
             """,
             (dst, max_turn, max_turn, max_turn, src),
         )
+
+        try:
+            from engine.memory.mentions import rebuild_session_mentions
+
+            rebuild_session_mentions(dst, dst_context, conn=conn)
+        except Exception:
+            logger.debug("branch mention rebuild skipped for session %s", dst, exc_info=True)
 
         conn.commit()
     except Exception:

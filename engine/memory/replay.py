@@ -409,6 +409,12 @@ def _delete_event_side_tables(conn, doomed_ids: list[int]) -> None:
     placeholders = ",".join("?" * len(doomed_ids))
     conn.execute(f"DELETE FROM events_fts WHERE rowid IN ({placeholders})", doomed_ids)
     try:
+        from engine.memory.mentions import delete_mentions_for_events
+
+        delete_mentions_for_events(conn, doomed_ids)
+    except Exception:
+        pass
+    try:
         conn.execute(
             f"DELETE FROM event_embeddings WHERE event_id IN ({placeholders})",
             doomed_ids,

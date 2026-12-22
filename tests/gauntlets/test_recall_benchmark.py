@@ -203,9 +203,12 @@ def test_repair_ledger_on_the_second_ask_commits_the_gift(fresh_db):
     assert "error" not in result, result.get("error")
     repair = (result.get("diagnostics") or {}).get("ledger_repair") or {}
     assert repair.get("accepted") is True, repair
-    assert analyst.called is False, result["diagnostics"].get("analyst_skip")
     tail = (result.get("diagnostics") or {}).get("ledger_tail") or {}
     assert tail.get("status") == "applied", tail
+    # The take saved the pocket. Alias and material were not bound, so the
+    # gift beat still calls the Analyst.
+    assert analyst.called is True, result["diagnostics"].get("analyst_skip")
+    assert tail.get("callback") is True, tail
     story = render_story_objects_block(ctx, "silver compass")
     assert "Silver Compass" in story or "silver compass" in story.lower()
 

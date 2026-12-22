@@ -357,6 +357,7 @@ def _retrieve_memory_context_legacy_fill(
     exclude_turn_nos: Sequence[Any] | None = None,
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
+    context: Optional[dict] = None,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
@@ -465,6 +466,7 @@ def retrieve_memory_context(
     exclude_turn_nos: Sequence[Any] | None = None,
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
+    context: Optional[dict] = None,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -508,6 +510,7 @@ def retrieve_memory_context(
             exclude_turn_nos=exclude_turn_nos,
             allow_embed=allow_embed,
             semantic_query=semantic_query,
+            context=context,
         )
 
     semantic_text = str(semantic_query or "").strip() or str(query or "")
@@ -539,6 +542,23 @@ def retrieve_memory_context(
         )
         semantic_pre = len(semantic_raw or [])
         semantic = _filter_scene_public_rows(semantic_raw, scene_names)
+        entity_raw: list[dict] = []
+        try:
+            from engine.memory.mentions import search_events_by_mentions
+
+            entity_raw = prepare_episodic_lane(
+                search_events_by_mentions(
+                    query,
+                    session_id,
+                    limit=pool,
+                    session_scope=session_scope,
+                    current_turn=current_turn,
+                    context=context,
+                )
+            )
+        except Exception:
+            entity_raw = []
+        entity = _filter_scene_public_rows(entity_raw, scene_names)
         # Cap stays 1 (distractor flood guard); shortlist over-fetch + rerank
         # reorder paraphrase needles without admitting extra semantic-only wrongs.
         results = fuse_episodic_hits(
@@ -546,6 +566,8 @@ def retrieve_memory_context(
             semantic,
             total_limit=shortlist_limit(total_limit),
             semantic_only_cap=1,
+            entity_rows=entity,
+            entity_only_cap=1,
         )
         results = cap_hits_to_current_turn(results, current_turn)
         results = rerank_episodic_shortlist(query, results, total_limit=total_limit)

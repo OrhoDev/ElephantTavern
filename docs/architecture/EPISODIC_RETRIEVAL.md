@@ -12,7 +12,7 @@ This is the thinking map. Store and lane contract:
 Live code: `engine/memory/` (barrel `engine/memory_store.py`),
 `engine/memory/retrieval.py` (barrel over `retrieval_bm25`,
 `retrieval_semantic`, `retrieval_fuse`, `retrieval_witness`,
-`retrieval_graph`, `retrieval_prompt`), `engine/embedding.py`,
+`retrieval_graph`, `retrieval_prompt`, `mentions`), `engine/embedding.py`,
 `engine/embedding_bundled.py`, `engine/ese/`, `engine/analyst/`,
 `engine/inventory.py`, `engine/context/prompts/assemble.py`.
 
@@ -46,7 +46,7 @@ search hits them, and then as the original words.
 | Live turn | `GAME_SESSION["context"]` | Immediate inventory, scene, cooldowns during a turn. |
 | Canonical session | `save_sessions` + integer memory session | Durable playthrough. Load / rewind / branch restore this. |
 | Canonical events | `events`, ESE ops, versioned attributes and relations | Ordered memory and applied facts. |
-| Derived search | `events_fts`, `event_vec`, `turns_fts` | Rebuildable. Never authoritative. |
+| Derived search | `events_fts`, `event_vec`, `event_mentions`, `turns_fts` | Rebuildable. Never authoritative. |
 
 Two ids: `memory_session_id` (string, saves and API) and `memory_event_id`
 (integer, event tables). `engine/memory/identity.py` converts. Character DM
@@ -59,7 +59,7 @@ One process, one live session (`api/state.py`). Not multi-user safe.
 
 ```mermaid
 flowchart TD
-  ACC["Narration accepted"] --> EV["events type=turn<br/>plus FTS row"]
+  ACC["Narration accepted"] --> EV["events type=turn<br/>plus FTS and mention rows"]
   EV --> Q["Daemon thread after commit:<br/>embed into event_vec"]
   ACC --> AN["Deferred Analyst<br/>on a snapshot"]
   AN --> ESE["Python validates<br/>and applies ESE"]
@@ -235,15 +235,16 @@ Live scores for T18 (“Here, take this, it is a gift.”):
 | T4, “actually gold” | 0.49 |
 | The radiator | 0.50 |
 
-T18 does not retrieve T1 or T4. Keyword search also misses them: `gift` is
-not in T1 or T4, and `necklace` / `gold` are not in T18. Nothing in the
-handoff looks like the earlier beats. The model is not “this character’s
-gift.” It is “which stored string looks like this string.”
+On embeddings and raw keyword search alone, T18 does not retrieve T1 or
+T4. `gift` is not in T1 or T4, and `necklace` / `gold` are not in T18.
+Nothing in the handoff looks like the earlier beats. The embedder is
+matching stored strings. After the card stores `alias.gift` and the
+visible material, Python expands “it's a gift” with the catalog name and
+gold, and Lane B can return the T1 and T4 quotes.
 
 If T1 had been “this gift for my sister is a silver necklace,” T18 would
-have a chance, because the stored quote contains `gift`. The gold
-correction would still be a second fact. Search will not join three turns
-into one object.
+have a chance on keywords alone, because the stored quote contains `gift`.
+The gold correction would still be a second fact.
 
 ## Where that object has to live
 
@@ -312,18 +313,57 @@ item or concept in **this** session. Other keys, other sessions, and
 confidence under 0.60 are rejected. Those keys are not character keys, and
 character keys are not written onto the card.
 
-Before episodic recall, a stored alias is an exact phrase match. “the gift”
-appends that card’s label and the material the current scene is allowed to
-know. “this” alone adds nothing. The prompt gets a short `<story_objects>`
-block rendered by Python: cards the line named, or cards touched in the
-last few beats, at most six lines. A fact is shown only when the turn that
-wrote it is scene-public (`events.witnesses_json`). A private “it’s gold”
-does not replace a public “it’s silver.” No event row means the fact came
-from the pocket sync and is shown.
+The narrator ledger can write the bind: `fact "sister gift" alias "the gift"`
+commits as `alias.gift`, and `fact "sister gift" material "gold"` still
+writes material. A colour fact whose value is a metal, such as `gold`,
+also writes `material`. A gift handover writes `alias.gift` on the card
+that changed hands. A take reuses a card already labeled with that prop.
+When the subject is a shorter phrase of exactly one card, such as
+`necklace` for `silver necklace`, Python reuses that card. The metal is
+material, so `gold necklace` reuses that same card. If the player names
+a metal prop, the narration repeats that phrase, and the ledger closes
+as `none`, Python still writes the card and the material. A later player
+correction that names the card and the new metal updates that material.
+An alias line does not mint a new card. The card has to exist already,
+and this beat has to name the subject or the alias phrase, unless the
+same ledger is taking that subject. Bare tokens such as `this` still mint
+nothing.
+
+A closed ledger may skip the Analyst on an ordinary `stable_turn` or
+`material_cue`. Gift, handover, “turns out”, and a material correction
+are prop-bind cues. If that beat closed without writing `alias.*` or
+`material` for the prop, the Analyst still runs. Slash commands, a frozen
+ledger, and a closed ledger that already saved the bind still skip.
+
+Before episodic recall, a stored alias matches its exact phrase or every
+content word of that alias. “the gift” and “it's a gift” both append that
+card’s label, catalog name, other aliases, and the material the current
+scene is allowed to know. A shorter phrase names the card when exactly
+one label or alias contains it, so “the necklace” wakes `silver necklace`.
+“this” alone adds nothing. The prompt
+gets a short `<story_objects>` block rendered by Python: cards the line
+named, or cards touched in the last few beats, at most six lines. A fact
+is shown only when the turn that wrote it is scene-public
+(`events.witnesses_json`). A private “it’s gold” does not replace a public
+“it’s silver.” No event row means the fact came from the pocket sync and
+is shown.
+
+Lane B also searches a derived mention index, `event_mentions`. When a
+`type=turn` quote is written, Python scans it for known phrases only:
+roster and world character names, places, catalog and session items, and
+card `label`, `alias.*`, and `catalog_id`. A later alias or label write
+backfills that phrase onto this save’s existing quotes. Search collects
+those phrases from the query, fetches the matching turn rows, then applies
+the same session scope, turn cap, history exclude, and scene-public filter
+as BM25. Injection is the canonical turn quote. Entity-only hits are
+capped so they cannot flood the BM25 list. The index is omitted from
+export and rebuilt on import, clone, and a first search of a save that
+still has turns.
 
 The embedder still does not decide identity. Search will not walk three
-turns by itself. The card is what joins them, and only after the Analyst
-or the inventory apply wrote the alias and the material.
+turns by itself. The card and the mention index join them, and only after
+the ledger, the Analyst, or the inventory apply wrote the alias and the
+material.
 
 ## Open, for thinking
 
@@ -331,18 +371,16 @@ The architecture already separates “what was said” from “what is true.”
 The card above is the object that can change across turns. What is still
 open:
 
-1. **The Analyst has to name it.** Classified material beats extract
-   (`stable_turn` skips the hop). An
+1. **The card has to be bound.** A gift or material beat that closed
+   without `alias.*` or `material` still extracts. An
    `inventory.<id>` the Analyst names becomes the pocket and the card in
    one apply. `label`, `material`, and `alias.<word>` update that card.
-   A skipped extract is no longer the path that leaves T18 with only
-   unmatched words. A successful empty extract still leaves the ledger
-   unchanged.
+   A successful empty extract still leaves the ledger unchanged.
 2. **Pocket cutover is later.** `/inv` and the JSON list stay. The card
    is written beside them, not instead of them.
-3. **Multi-hop quotes.** Even a perfect embedder returns neighbors of
-   *this* line. Alias expansion adds the label and the visible material
-   to the query. It does not walk a second hop. RRF does not either.
+3. **Temporal re-rank.** Entity recall returns older quotes that named
+   the same known object. It does not prefer first or last mention, and
+   it does not collapse near-duplicate quotes.
 4. **Query vectors are live.** Narrator recall embeds both windows on the
    local CPU model. A missing embedder leaves that lane empty. Keyword
    still runs.
@@ -351,5 +389,5 @@ open:
    not share its index with a different 768-wide model.
 
 None of those are a reason to move ONNX onto a GPU. Width 768 is enough
-for paraphrase of one quote. The three-turn necklace is a fact the ledger
-did not hold.
+for paraphrase of one quote. The three-turn necklace is a bind the ledger
+and the mention index now have to keep.

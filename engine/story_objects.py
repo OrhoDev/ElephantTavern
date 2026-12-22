@@ -88,6 +88,92 @@ def _phrase_in(haystack: str, phrase: str) -> bool:
     ) is not None
 
 
+def _alias_content_words(phrase: str) -> List[str]:
+    """Alias words that can wake the card. Articles drop; short tokens stay out."""
+    return [
+        word
+        for word in re.findall(r"[^\W_]+", str(phrase or "").casefold())
+        if word not in _ALIAS_ARTICLES and len(word) >= 3
+    ]
+
+
+def _alias_in(haystack: str, phrase: str) -> bool:
+    """True when the line uses the alias, or every content word of that alias.
+
+    ``the gift`` matches ``it's a gift``. A bare pronoun still matches nothing.
+    """
+    if _phrase_in(haystack, phrase):
+        return True
+    words = _alias_content_words(phrase)
+    return bool(words) and all(_phrase_in(haystack, word) for word in words)
+
+
+def _card_named_in(text: str, card: Dict[str, Any]) -> bool:
+    if _phrase_in(text, str(card.get("label") or "")):
+        return True
+    return any(_alias_in(text, alias) for alias in (card.get("aliases") or []))
+
+
+def _card_match_phrases(card: Dict[str, Any]) -> List[str]:
+    phrases = [str(card.get("label") or "").strip()]
+    phrases.extend(str(alias or "").strip() for alias in (card.get("aliases") or []))
+    return [phrase for phrase in phrases if phrase]
+
+
+def _identity_phrase(name: str) -> str:
+    """Drop metal and cloth words so ``gold necklace`` still names the necklace."""
+    words = [
+        word
+        for word in re.findall(r"[^\W_]+", str(name or "").casefold())
+        if word not in _ALIAS_ARTICLES and word not in _MATERIAL_WORDS
+    ]
+    return " ".join(words)
+
+
+def _unique_card_for_phrase(
+    name: str,
+    cards: List[Dict[str, Any]],
+    *,
+    identity: bool = True,
+) -> Optional[Dict[str, Any]]:
+    """``necklace`` names ``silver necklace`` when that is the only matching card."""
+    needle = str(name or "").strip()
+    if len(needle) < 3:
+        return None
+    hits = [
+        card for card in cards
+        if any(
+            _phrase_in(phrase, needle) or _phrase_in(needle, phrase)
+            for phrase in _card_match_phrases(card)
+        )
+    ]
+    if len(hits) == 1:
+        return hits[0]
+    if hits or not identity:
+        return None
+    ident = _identity_phrase(needle)
+    if ident and ident != needle.casefold():
+        return _unique_card_for_phrase(ident, cards, identity=False)
+    return None
+
+
+def _named_card_ids(text: str, cards: List[Dict[str, Any]]) -> set:
+    """Cards this line named, including a unique shorter phrase of one label."""
+    named = {
+        int(card["id"])
+        for card in cards
+        if _card_named_in(text, card)
+    }
+    unique = _unique_card_for_phrase(text, cards)
+    if unique:
+        named.add(int(unique["id"]))
+    for word in _alias_content_words(text):
+        unique = _unique_card_for_phrase(word, cards)
+        if unique:
+            named.add(int(unique["id"]))
+    return named
+
+
 def _connect():
     from engine.memory.schema import _connect as connect
 
@@ -188,6 +274,18 @@ def ensure_item_card(
         existing = find_card_by_catalog(context, catalog_id)
         if existing:
             return existing
+    shown_label = str(label or slug or catalog_id).strip()
+    if shown_label:
+        found, flag = resolve_story_object_target(shown_label, context)
+        if found and flag == "":
+            if catalog_id and not _current_attrs(found, sid).get("catalog_id"):
+                from engine.memory.attributes import set_attribute
+
+                set_attribute(
+                    found, "catalog_id", str(catalog_id).strip(), "text",
+                    source="system", session_id=sid, turn_number=int(turn_number or 0),
+                )
+            return int(found)
     from engine.memory.attributes import set_attribute
     from engine.memory.identity import create_entity, get_entity_id_by_name
 
@@ -203,6 +301,15 @@ def ensure_item_card(
             eid, "label", shown, "text", source="system",
             session_id=sid, turn_number=int(turn_number or 0),
         )
+    try:
+        from engine.memory.mentions import backfill_phrase_mentions
+
+        if shown:
+            backfill_phrase_mentions(sid, shown, context=context)
+        if catalog_id:
+            backfill_phrase_mentions(sid, str(catalog_id), context=context)
+    except Exception:
+        pass
     cat = str(catalog_id or "").strip()
     if cat and not _current_attrs(eid, sid).get("catalog_id"):
         set_attribute(
@@ -241,7 +348,129 @@ def set_card_fact(
         session_id=sid,
         turn_number=int(turn_number or 0),
     )
+    if str(key).strip() in {"label", "catalog_id"} or str(key).startswith(ALIAS_PREFIX):
+        try:
+            from engine.memory.mentions import backfill_phrase_mentions
+
+            backfill_phrase_mentions(sid, str(value or ""), context=context)
+        except Exception:
+            pass
     return True
+
+
+_MATERIAL_WORDS = frozenset({
+    "gold", "silver", "brass", "iron", "bone", "wooden", "wood", "glass",
+    "copper", "steel", "bronze", "leather", "cloth", "stone", "ivory",
+})
+_GIFT_ALIAS_RE = re.compile(r"(?i)\bgift(?:s|ed|ing)?\b")
+_MATERIAL_PROP_RE = re.compile(
+    r"(?i)\b(" + "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
+    + r")\s+([^\W\d_]{3,})\b"
+)
+_MATERIAL_CORRECTION_RE = re.compile(
+    r"(?i)\b(?:turn(?:s|ed)?\s+out|actually|isn['\u2019]?t|is\s+not)\b"
+)
+
+
+def material_from_colour(value: Any) -> str:
+    """``gold`` from a colour fact that is naming the prop's metal."""
+    words = re.findall(r"[a-z0-9]+", str(value or "").strip().lower())
+    if words and words[0] in _MATERIAL_WORDS:
+        return words[0]
+    return ""
+
+
+def _turn_blob(context: dict) -> str:
+    pending = context.get("_pending_turn") if isinstance(context.get("_pending_turn"), dict) else {}
+    return " ".join(
+        str(part or "")
+        for part in (
+            context.get("_turn_user_input"),
+            context.get("_turn_narration"),
+            pending.get("user_input"),
+            pending.get("narration"),
+        )
+    )
+
+
+def _material_prop_labels(text: str) -> List[tuple[str, str]]:
+    """``silver necklace`` in the player line is a named prop, not a colour."""
+    found: List[tuple[str, str]] = []
+    seen = set()
+    for match in _MATERIAL_PROP_RE.finditer(str(text or "")):
+        material = match.group(1).lower()
+        noun = match.group(2).lower()
+        if noun in _MATERIAL_WORDS or noun in _ALIAS_ARTICLES or bare_mint_token(noun):
+            continue
+        label = f"{material} {noun}"
+        if label in seen or bare_mint_token(label):
+            continue
+        seen.add(label)
+        found.append((label, material))
+    return found
+
+
+def bind_beat_props(context: dict, *, turn_number: int = 0) -> bool:
+    """Bind a player-named metal prop, and a later metal correction, onto one card.
+
+    The narrator ledger can close as ``none`` on the beat that first shows the
+    prop. Python still records the card from the player line. A later
+    ``gold necklace`` reuses ``silver necklace`` because the metal is material.
+    """
+    if not isinstance(context, dict) or not _session_id(context):
+        return False
+    user = str(context.get("_turn_user_input") or "")
+    narration = str(context.get("_turn_narration") or "")
+    wrote = False
+    sid = _session_id(context)
+    for label, material in _material_prop_labels(user):
+        if not _phrase_in(narration, label):
+            continue
+        eid = ensure_item_card(
+            context, slug=label, label=label, turn_number=turn_number,
+        )
+        current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
+        if eid and current.casefold() != material and set_card_fact(
+            context, int(eid), "material", material,
+            turn_number=turn_number, source="system",
+        ):
+            wrote = True
+    materials = [
+        word for word in re.findall(r"[^\W\d_]+", user.casefold())
+        if word in _MATERIAL_WORDS
+    ]
+    if not materials or not _MATERIAL_CORRECTION_RE.search(user):
+        return wrote
+    cards = load_cards(context)
+    named = _named_card_ids(f"{user}\n{narration}", cards)
+    if len(named) != 1:
+        return wrote
+    eid = next(iter(named))
+    current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
+    if current.casefold() == materials[-1]:
+        return wrote
+    if set_card_fact(
+        context, int(eid), "material", materials[-1],
+        turn_number=turn_number, source="system",
+    ):
+        wrote = True
+    return wrote
+
+
+def _bind_gift_alias(context: dict, entity_id: int, *, turn_number: int = 0) -> None:
+    """A gift handover names the card that just changed hands ``the gift``."""
+    if not _GIFT_ALIAS_RE.search(_turn_blob(context)):
+        return
+    sid = _session_id(context)
+    if not sid:
+        return
+    current = _current_attrs(int(entity_id), sid)
+    if str((current.get("alias.gift") or {}).get("value") or "").strip():
+        return
+    set_card_fact(
+        context, int(entity_id), "alias.gift", "the gift",
+        turn_number=turn_number, source="system",
+    )
 
 
 def resolve_story_object_target(entity_name: str, context: dict) -> tuple[Optional[int], str]:
@@ -277,9 +506,12 @@ def resolve_story_object_target(entity_name: str, context: dict) -> tuple[Option
         ).fetchone()
     finally:
         conn.close()
-    if not row:
-        return None, "entity_not_in_session"
-    return int(row["id"]), ""
+    if row:
+        return int(row["id"]), ""
+    unique = _unique_card_for_phrase(name, load_cards(context))
+    if unique:
+        return int(unique["id"]), ""
+    return None, "entity_not_in_session"
 
 
 def _holder_entity(context: dict, char: dict) -> Optional[int]:
@@ -296,6 +528,7 @@ def _holder_entity(context: dict, char: dict) -> Optional[int]:
 
 
 _BARE_MINT = frozenset({"pay", "take", "key", "ring", "item", "this"})
+_ALIAS_ARTICLES = frozenset({"a", "an", "the"})
 
 
 def bare_mint_token(token: str) -> bool:
@@ -303,6 +536,19 @@ def bare_mint_token(token: str) -> bool:
     raw = str(token or "").strip().lower().replace("_", " ").replace("-", " ")
     raw = " ".join(raw.split())
     return raw in _BARE_MINT
+
+
+def alias_attribute_key(phrase: str) -> str:
+    """``the gift`` -> ``alias.gift``. Empty when the phrase is not a usable alias."""
+    words = [
+        w for w in re.findall(r"[a-z0-9]+", str(phrase or "").strip().lower())
+        if w not in _ALIAS_ARTICLES
+    ]
+    slug = "-".join(words)[:40]
+    key = f"{ALIAS_PREFIX}{slug}" if slug else ""
+    if not key or not _ALIAS_KEY_RE.match(key) or bare_mint_token(slug.replace("-", " ")):
+        return ""
+    return key
 
 
 def retarget_knowledge_to_card(
@@ -337,7 +583,7 @@ def retarget_knowledge_to_card(
             cat = str(card.get("catalog_id") or "").strip().lower()
             if cat and needle == cat:
                 return card
-        return None
+        return _unique_card_for_phrase(needle, cards)
 
     by_topic = _match(topic.replace("_", " "))
     by_value = _match(value)
@@ -472,6 +718,7 @@ def sync_pocket_card(
                 session_id=sid,
             )
             _close_holds(sid, eid, keep_subject=subject)
+            _bind_gift_alias(context, eid, turn_number=turn_number)
         else:
             _close_holds(sid, eid, subject_id=subject)
     except Exception as ex:
@@ -647,8 +894,11 @@ def visible_material_for_item(context: Optional[dict], item_id: str = "", item_n
 
 
 def expand_query_with_aliases(query: str, context: Optional[dict]) -> str:
-    """Append a card's label and visible material when the line uses its alias.
+    """Append a card's label, catalog name, aliases, and visible material.
 
+    A stored alias matches its exact phrase or every content word, so
+    ``it's a gift`` wakes ``the gift``. A shorter phrase such as
+    ``necklace`` wakes ``silver necklace`` when that is the only match.
     Unmatched pronouns add nothing.
     """
     text = str(query or "").strip()
@@ -661,11 +911,20 @@ def expand_query_with_aliases(query: str, context: Optional[dict]) -> str:
     ]
     sid = _session_id(context)
     extras: List[str] = []
-    for card in load_cards(context):
-        phrases = [card["label"], *card["aliases"]]
-        if not any(_phrase_in(text, phrase) for phrase in phrases):
+    cards = load_cards(context)
+    named_ids = _named_card_ids(text, cards)
+    for card in cards:
+        if int(card["id"]) not in named_ids:
             continue
         extras.append(card["label"])
+        catalog = str(card.get("catalog_id") or "").strip()
+        if catalog:
+            extras.append(catalog.replace("_", " "))
+            extras.append(catalog)
+        for alias in card.get("aliases") or []:
+            alias_text = str(alias or "").strip()
+            if alias_text:
+                extras.append(alias_text)
         if sid:
             material, _, _ = _visible_material(card["id"], sid, scene)
             if material:
@@ -698,9 +957,11 @@ def render_story_objects_block(
         turn = 0
     text = str(query or "")
     present = {str(n).strip().lower() for n in scene_names if str(n).strip()}
+    cards = load_cards(context)
+    named_ids = _named_card_ids(text, cards)
     ranked: List[tuple[int, Dict[str, Any]]] = []
-    for card in load_cards(context):
-        named = any(_phrase_in(text, phrase) for phrase in [card["label"], *card["aliases"]])
+    for card in cards:
+        named = int(card["id"]) in named_ids
         recent = turn <= 0 or int(card["latest_turn"] or 0) >= max(1, turn - RECENT_TURNS)
         # A prop in the pocket of someone in the room, or an open promise, stays
         # in view even when nobody has touched it for a while.
@@ -754,5 +1015,6 @@ def analyst_card_hint(context: Optional[dict]) -> str:
     shown = ", ".join(labels[:MAX_CARDS])
     return (
         "\nSTORY OBJECTS: label, material, alias.<word> on the prop. "
+        "A gift handover writes alias.gift. A metal colour is material. "
         f"Not knowledge.*. Cards: {shown}.\n"
     )

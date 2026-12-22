@@ -78,6 +78,25 @@ def test_digit_only_item_id_is_rejected():
     assert ledger["rejected_form"] == 1
 
 
+def test_fact_alias_line_parses():
+    raw = '<ledger>\nfact "sister gift" alias "the gift"\n</ledger>'
+    _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert ledger["closed"] is True
+    assert ledger["rejected_form"] == 0
+    assert ledger["rows"] == [{
+        "kind": "fact",
+        "subject": "sister gift",
+        "topic": "alias",
+        "value": "the gift",
+        "character": False,
+    }]
+    from engine.narration_panels.ledger_tail import ledger_changes
+
+    changes = ledger_changes(ledger["rows"])
+    assert changes[0]["attribute"] == "alias.gift"
+    assert changes[0]["new_value"] == "the gift"
+
+
 def test_item_phrase_is_not_a_catalog_id():
     raw = "<ledger>\nitem Ren Carver apartment key take\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
@@ -318,6 +337,21 @@ def test_closed_ledger_does_not_call_the_analyst_for_an_uncovered_cue():
     missed = unrecorded_sentences("Mara trusts Jon.", "Rain falls.", clues)
     assert missed == ["Mara trusts Jon."]
     assert ledger_needs_analyst(ledger, signal="material_cue", missed=missed) is False
+
+
+def test_closed_ledger_reopens_when_a_prop_was_not_bound():
+    from engine.narration_panels.ledger_coverage import ledger_bound_prop, prop_bind_cue
+
+    ledger = {"closed": True}
+    assert prop_bind_cue("Ren, take this. This silver compass is a gift from my sister.", "")
+    assert ledger_needs_analyst(
+        ledger, signal="material_cue", missed=[], prop_unbound=True
+    ) is True
+    assert ledger_bound_prop([{"attribute": "alias.gift"}]) is True
+    assert ledger_bound_prop([{"attribute": "inventory.sister_gift"}]) is False
+    assert ledger_needs_analyst(
+        ledger, signal="material_cue", missed=[], prop_unbound=False
+    ) is False
 
 
 def test_none_without_a_cue_does_not_call_the_analyst():

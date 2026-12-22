@@ -143,6 +143,8 @@ def fuse_episodic_hits(
     total_limit: int,
     k: int = DEFAULT_RRF_K,
     semantic_only_cap: Optional[int] = None,
+    entity_rows: Sequence[Dict[str, Any]] | None = None,
+    entity_only_cap: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """
     Merge BM25 and semantic rows on ``(session_id, turn_number)``.
@@ -151,7 +153,8 @@ def fuse_episodic_hits(
     turn hit are the same document. ``source`` is ``fused`` when both lanes
     listed that beat. Semantic-only rows are capped when BM25 already has
     candidates (paraphrase rescue without distractor flood). Default cap is 1;
-    callers may override via ``semantic_only_cap``.
+    callers may override via ``semantic_only_cap``. ``entity_rows`` are a third
+    mention list; entity-only hits use the same one-slot cap.
     """
     cap = max(0, int(total_limit or 0))
     if cap <= 0:
@@ -190,7 +193,23 @@ def fuse_episodic_hits(
             semantic_rank[key] = rank
             semantic_ids.append(key)
 
-    fused = reciprocal_rank_fusion([bm25_ids, semantic_ids], k=k)
+    entity_ids: List[str] = []
+    entity_rank: Dict[str, int] = {}
+    for rank, row in enumerate(entity_rows or [], start=1):
+        if not isinstance(row, dict):
+            continue
+        key = _episodic_fuse_id(row)
+        if key is None:
+            continue
+        if key not in by_key:
+            by_key[key] = dict(row)
+        else:
+            by_key[key] = _prefer_episodic_row(by_key[key], row)
+        if key not in entity_rank:
+            entity_rank[key] = rank
+            entity_ids.append(key)
+
+    fused = reciprocal_rank_fusion([bm25_ids, semantic_ids, entity_ids], k=k)
     # Semantic-only slots are paraphrase rescue. Extra rows that tie BM25 chatter
     # would otherwise flood top-k with distractors; shortlist rerank truncates later.
     if semantic_only_cap is None:
@@ -200,25 +219,41 @@ def fuse_episodic_hits(
         if not bm25_ids:
             only_cap = cap
     semantic_only_kept = 0
+    entity_only_kept = 0
     out: List[Dict[str, Any]] = []
     for key, score in fused:
         row = dict(by_key[str(key)])
         br = bm25_rank.get(str(key))
         sr = semantic_rank.get(str(key))
         row["fusion_score"] = score
+        er = entity_rank.get(str(key))
         row["bm25_rank"] = br
         row["semantic_rank"] = sr
+        row["entity_rank"] = er
         row["fusion_key"] = str(key)
-        if br is not None and sr is not None:
+        lanes = sum(1 for rank in (br, sr, er) if rank is not None)
+        if lanes >= 2:
             row["source"] = "fused"
         elif br is not None:
             row["source"] = "bm25"
-        else:
+        elif sr is not None:
             row["source"] = "semantic"
+        else:
+            row["source"] = "entity"
         if row["source"] == "semantic":
             if semantic_only_kept >= only_cap:
                 continue
             semantic_only_kept += 1
+        if row["source"] == "entity":
+            if entity_only_cap is None:
+                ent_cap = 1 if (bm25_ids or semantic_ids) else cap
+            else:
+                ent_cap = max(0, int(entity_only_cap))
+                if not bm25_ids and not semantic_ids:
+                    ent_cap = cap
+            if entity_only_kept >= ent_cap:
+                continue
+            entity_only_kept += 1
         out.append(row)
         if len(out) >= cap:
             break

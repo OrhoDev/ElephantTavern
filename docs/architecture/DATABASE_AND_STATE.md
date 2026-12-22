@@ -50,7 +50,7 @@ Five kinds of data. Only the first three are simulation truth.
 | Live turn | `GAME_SESSION["context"]` character dicts | Immediate HP, inventory, scene, cooldowns during a turn. |
 | Canonical session | `save_sessions` + integer memory session rows | Durable playthrough. Load/rewind/branch restore this. |
 | Canonical events | `events`, ESE ops, versioned attrs/relations | Ordered memory and analyst-applied facts. |
-| Derived | `events_fts`, `event_vec`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
+| Derived | `events_fts`, `event_vec`, `event_mentions`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
 
 **World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. World-scoped hard rules are authored in `worlds/<id>/hard_rules.json` (Studio → Hard rules) and synced into SQLite `rules` for compile/trigger gating; character-scoped rules stay on character cards via the Rules API. Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
@@ -432,8 +432,8 @@ events and active state physically. Branch invariants:
 - Child events are isolated after the fork.
 - Character DM branches copy their sandbox.
 - Rewind and deletion must clean canonical and derived rows together. Event FTS,
-  embedding metadata, and `event_vec` rows are deleted with the event (try/except if
-  `vec0` is absent).
+  mention rows, embedding metadata, and `event_vec` rows are deleted with the
+  event (try/except if `vec0` is absent).
 
 The runtime snapshot helper used by timeline operations should restore the selected
 active draft, not always draft zero.
@@ -445,9 +445,11 @@ re-exported from the barrel):
 
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
-3. Drops semantic hits below `rag_min_score` (token budget), then fuses both
-   lists with reciprocal rank fusion and keeps the top `total_limit`.
-4. Optionally appends relation chains into leftover slots.
+3. Fetches turn quotes whose `event_mentions` keys appear in the query.
+4. Drops semantic hits below `rag_min_score` (token budget), then fuses the
+   three lists with reciprocal rank fusion and keeps the top `total_limit`.
+   Entity-only hits are capped when another lane already has candidates.
+5. Optionally appends relation chains into leftover slots.
 
 `memory_retrieval_mode: legacy_fill` restores BM25-first fill. Both indexes live in
 the same SQLite file; there is no external vector database.

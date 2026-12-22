@@ -702,6 +702,7 @@ def persist_applied_ese_ops(
             from engine.memory_store import chrono_absolute_minutes
 
             kwargs["world_clock"] = chrono_absolute_minutes(context)
+        kwargs.setdefault("context", context)
         return _raw_log_event(*args, **kwargs)
     world_id_from_context = ese.world_id_from_context
 
@@ -925,6 +926,21 @@ def persist_applied_ese_ops(
                 )
         if attr_batch:
             bulk_set_attributes(attr_batch, conn=db)
+            try:
+                from engine.memory.mentions import backfill_phrase_on_conn
+                from engine.story_objects import is_story_object_attribute
+
+                for item in attr_batch:
+                    key = str((item or {}).get("key") or "")
+                    scoped = coerce_scoped_session_id(session_id)
+                    if scoped and (key in {"label", "catalog_id"} or key.startswith("alias.")):
+                        backfill_phrase_on_conn(
+                            db, int(scoped), str((item or {}).get("value") or "")
+                        )
+                    elif is_story_object_attribute(key):
+                        continue
+            except Exception:
+                pass
         if rel_batch:
             bulk_set_relations(rel_batch, conn=db)
         for subj_id, obj_id, predicate in deferred_pair_retire:

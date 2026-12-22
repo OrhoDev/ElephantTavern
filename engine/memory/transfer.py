@@ -114,6 +114,12 @@ def clear_session_memory_on_conn(conn: sqlite3.Connection, session_id: int) -> N
     if event_ids:
         params = [(eid,) for eid in event_ids]
         conn.executemany("DELETE FROM events_fts WHERE rowid = ?", params)
+        try:
+            from engine.memory.mentions import delete_mentions_for_events
+
+            delete_mentions_for_events(conn, event_ids)
+        except Exception:
+            pass
         conn.execute("SAVEPOINT import_drop_embeddings")
         try:
             conn.executemany("DELETE FROM event_embeddings WHERE event_id = ?", params)
@@ -179,6 +185,12 @@ def _apply_graph_rows(context: dict, graph: dict, conn: sqlite3.Connection) -> i
         if not isinstance(row, dict):
             continue
         _insert_checkpoint(sid, row, conn)
+    try:
+        from engine.memory.mentions import rebuild_session_mentions
+
+        rebuild_session_mentions(sid, context, conn=conn)
+    except Exception:
+        logger.debug("import mention rebuild skipped for session %s", sid, exc_info=True)
     return written
 
 

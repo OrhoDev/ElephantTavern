@@ -1090,8 +1090,9 @@ item {receiver} "silver compass" take
 item {giver} "silver compass" drop
 Promise — first name does it, second is owed:
 promise {giver} {receiver} "bring back the brass lantern"
-Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home):
+Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home, alias):
 fact "spare key" material "bone"
+fact "spare key" alias "the bone key"
 Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
 rel {receiver} {giver} trusts
 secret and agenda lines use only ids already in this prompt.
@@ -1099,6 +1100,7 @@ secret and agenda lines use only ids already in this prompt.
 item {receiver} "silver compass" take
 item {giver} "silver compass" drop
 fact "spare key" material "bone"
+fact "spare key" alias "the bone key"
 </ledger>
 A beat with nothing lasting to record:
 <ledger>

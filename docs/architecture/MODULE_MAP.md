@@ -114,7 +114,8 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Implementation package | `engine/memory/` | `schema`, `identity`, `attributes`, `events`, … |
 | Off-screen beats | `engine/world_events/` | Relation, place, stat, and live status blocks; witnessed sentence. Own `world_event` model (default temperature 1.1). No lore block. The beat does not write the relation. |
 | Relation label steps | `engine/relation_steps.py` | Analyst proposes the next word. A live row retires the old predicate and sits above the card triple. The hostile-to-neutral line is `session_prefs.relation_neutral_below` (default 0.35). |
-| Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/… |
+| Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/mentions/… |
+| Entity mentions | `engine/memory/mentions.py` | Derived `event_mentions` index. Known phrases only. Injection still uses the turn quote. |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
 | Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |
 | Replay | `engine/memory/replay.py` | |

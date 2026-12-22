@@ -36,11 +36,12 @@ Live code: `engine/memory/`, `engine/secrets.py`, `engine/session_store.py`,
    `authored_secret_catalog` is token-only (`s1`) so extractors cannot quote a
    chatty id or a body they were never shown.
 4. **Lane contract.** RRF keys on `(session_id, turn_number)` so BM25 (after
-   pointer expand) and sqlite-vec fuse as one quote. Witnessed retrieval expands
-   then re-filters on the **turn** row. Session recall FTS snippets are replaced
-   with that same `events` turn quote. `recall_hits_for_prompt` is the sole
-   session-recall gap-fill helper (witness + injectable skip + history-window skip).
-   Lane B episodic retrieval passes the same history-window `exclude_turn_nos`.
+   pointer expand), sqlite-vec, and entity-mention hits fuse as one quote.
+   Witnessed retrieval expands then re-filters on the **turn** row. Session
+   recall FTS snippets are replaced with that same `events` turn quote.
+   `recall_hits_for_prompt` is the sole session-recall gap-fill helper
+   (witness + injectable skip + history-window skip). Lane B episodic
+   retrieval passes the same history-window `exclude_turn_nos`.
 5. **`sessions` stub.** Persist inserts a parent row for legacy FKs. The JSON
    blobs stay in `save_sessions` only.
 6. **Save-scoped play.** Deaths, unlocks, and other play facts stay on the save.
@@ -99,7 +100,8 @@ same witness rule:
 |---|---|---|---|
 | B BM25 | `events_fts` (milestone or turn) | `events` `type=turn` after pointer expand | Turn row after expand (scene-public for narrator) |
 | B semantic | `event_vec` joined to `type=turn` | That turn row | Same |
-| B RRF | Both lists | One row per `(session_id, turn_number)` | Same |
+| B entity | `event_mentions` of known phrases | That turn row | Same |
+| B RRF | BM25, semantic, and entity lists | One row per `(session_id, turn_number)` | Same |
 | Witnessed (intent) | BM25 + vec, NPC in witnesses | Expanded turn | Turn row lists the NPC (`[]` nobody, NULL public) |
 | Session recall | `turns_fts` / `session_turns` | Same `events` turn quote when present | `scene_public_turn_numbers` on the turn row |
 | Analyst extract | Same RRF as B | Canonical `type=turn` quote | Scene-public witness on turn row (same as narrator episodic) |
@@ -107,7 +109,9 @@ same witness rule:
 | Relations memo | `relations.memo` | Social map / active relations | Live session edges |
 
 `fuse_episodic_hits` keys on `(session_id, turn_number)`, not `events.id`, so a
-milestone BM25 hit and a sqlite-vec turn hit collapse to `source=fused`.
+milestone BM25 hit, a sqlite-vec turn hit, and an entity-mention hit collapse
+to `source=fused`. Entity-only rows keep a one-slot cap when another lane
+already filled the shortlist.
 `retrieve_witnessed_episodic` expands then re-filters on the turn row, so a
 milestone that lists Ren cannot leak a Mira-only turn. `search_session_turns`
 replaces FTS snippets with that same turn quote. Turns with no `events` row are

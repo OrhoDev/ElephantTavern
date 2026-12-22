@@ -662,12 +662,26 @@ the stripped closed block that was committed.
 A closed block commits on the request path. Python applies a line only when
 this beat named that change: a take needs the whole object name and a
 hand-over, an object fact needs that subject named this turn, and opening a
-promise needs every content word of its quote. Keeping or breaking a promise
+promise needs every content word of its quote. An alias line is
+`fact "sister gift" alias "the gift"` and commits as `alias.gift` when the
+card already exists and this beat named the subject or the alias phrase.
+It does not mint a new card from a bare `this` or from an unbound alias.
+A colour fact that names a metal writes `material`. A gift handover writes
+`alias.gift` on the card that changed hands, and a take reuses a card
+already labeled with that prop. A shorter subject reuses the card when
+exactly one label or alias contains that phrase. The metal is material, so
+`gold necklace` reuses `silver necklace`. If the player names a metal prop,
+the narration repeats that phrase, and the ledger closes as `none`, Python
+still writes the card and the material. A later player correction that
+names the card and the new metal updates that material. Keeping or breaking a promise
 already on file may close that same line when this beat shows the fulfillment.
-The player's name may stand in for `I`, `me`, or `my`. Python does not mint a promise, gift, or fact from the
-player line. Cue sentences do not reopen the Analyst after a closed ledger.
+The player's name may stand in for `I`, `me`, or `my`. Python does not mint
+a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
+unless this beat had a gift, handover, or material-correction cue and the
+committed ledger wrote neither `alias.*` nor `material` for that prop.
 Combat, spawns, a place change, and a refused take, promise, or fact still can.
-A clean closed block with nothing refused still skips the Analyst.
+A clean closed block that already saved the bind, and a closed block with
+nothing refused on an ordinary beat, still skip the Analyst.
 A missing tag, an unclosed tail, or a closed block whose every line failed
 the grammar is a miss. After a failed repair, no partial line is applied, and
 the deferred Analyst runs as before (unless the ledger is frozen or the turn
@@ -686,7 +700,8 @@ named someone else.
 A spoken trust, fear, or debt is a material cue, so a missing ledger still
 calls the Analyst when the narration is long enough to ground the beat.
 A planted secret, cipher, or password is also material, and a debt line does
-not cover that extra cue.
+not cover that extra cue. A gift, “turns out”, or material correction is
+also a material cue, so a missing ledger still extracts.
 `item`, `secret`, and `agenda` bind the entity to a roster display name, which
 may be several words. The id after that name is one token already in the prompt.
 A phrase is not an id. When the callback instead emits an attribute whose key

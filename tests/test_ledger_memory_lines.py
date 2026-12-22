@@ -571,6 +571,7 @@ def test_narrator_is_told_to_close_every_reply_with_the_block():
     assert "Every reply ends with one <ledger>" in contract
     assert 'item Ren Carver "silver compass" take' in contract
     assert 'fact "spare key" material "bone"' in contract
+    assert 'fact "spare key" alias "the bone key"' in contract
     assert "<ledger>\nnone\n</ledger>" in contract
     assert 'item Name "rope"' not in contract
 
@@ -627,4 +628,166 @@ def test_analyst_item_has_to_reach_the_one_who_gets_it(fresh_db, user, narration
         "attribute",
     )
     assert bool(results[0].get("committed")) is committed, results[0]
+
+
+def test_player_named_metal_prop_binds_when_the_ledger_is_none(fresh_db):
+    from engine.story_objects import load_cards
+
+    ctx = _ctx(turn=1)
+    summary = _commit(
+        ctx,
+        "I show Ren the silver necklace I brought for my sister.",
+        "Jordan lifts the silver necklace from the small box.",
+        "none",
+    )
+    assert summary["status"] == "none", summary
+    cards = load_cards(ctx)
+    assert len(cards) == 1, cards
+    assert cards[0]["label"].lower() == "silver necklace"
+    assert str((cards[0].get("attrs") or {}).get("material", {}).get("value") or "") == "silver"
+
+    later = _ctx(turn=4)
+    later["memory_session_id"] = ctx["memory_session_id"]
+    later["characters"] = ctx["characters"]
+    correction = _commit(
+        later,
+        "Wait. Turns out the necklace is actually gold.",
+        "Ren says the necklace isn't silver after all, it's gold.",
+        "none",
+    )
+    assert correction["status"] == "none", correction
+    cards = load_cards(later)
+    assert len(cards) == 1, cards
+    assert str((cards[0].get("attrs") or {}).get("material", {}).get("value") or "") == "gold"
+
+
+def test_short_subject_updates_the_longer_card(fresh_db):
+    from engine.story_objects import ensure_item_card
+
+    ctx = _ctx(turn=4)
+    ensure_item_card(ctx, slug="silver-necklace", label="silver necklace")
+    summary = _commit(
+        ctx,
+        "Wait. Turns out the necklace is actually gold.",
+        "Ren Carver looks at the necklace.",
+        'fact "necklace" colour "gold"',
+    )
+    assert summary["applied"] >= 1, summary
+    cards = load_cards(ctx)
+    assert len(cards) == 1, cards
+    assert cards[0]["label"].lower() == "silver necklace"
+    assert str((cards[0].get("attrs") or {}).get("material", {}).get("value") or "") == "gold"
+
+
+def test_metal_colour_writes_card_material(fresh_db):
+    from engine.story_objects import ensure_item_card
+
+    ctx = _ctx(turn=4)
+    ensure_item_card(ctx, slug="necklace", label="necklace")
+    summary = _commit(
+        ctx,
+        "Wait. Turns out the necklace is actually gold.",
+        "Ren Carver looks at the necklace.",
+        'fact "necklace" colour "gold"',
+    )
+    assert summary["applied"] >= 1, summary
+    card = _card(ctx, "necklace")
+    assert str((card.get("attrs") or {}).get("material", {}).get("value") or "") == "gold"
+
+
+def test_gift_take_binds_alias_and_reuses_the_card(fresh_db):
+    from engine.story_objects import ensure_item_card, expand_query_with_aliases
+
+    ctx = _ctx(turn=18)
+    ensure_item_card(ctx, slug="necklace", label="necklace")
+    summary = _commit(
+        ctx,
+        "Ren, here, take this, it's a gift.",
+        "Ren Carver takes the necklace.",
+        'item Ren Carver "necklace" take',
+        'item Jordan Reed "necklace" drop',
+    )
+    assert summary["applied"] >= 1, summary
+    cards = load_cards(ctx)
+    assert len(cards) == 1, cards
+    assert "the gift" in cards[0]["aliases"]
+    expanded = expand_query_with_aliases("Here, take this, it's a gift.", ctx)
+    assert "necklace" in expanded.lower()
+
+
+def test_alias_fact_binds_an_existing_card(fresh_db):
+    from engine.story_objects import ensure_item_card
+
+    ctx = _ctx(turn=18)
+    ensure_item_card(ctx, slug="necklace", label="sister gift", catalog_id="necklace")
+    summary = _commit(
+        ctx,
+        "Here, take this, the gift.",
+        "Ren Carver holds out the gift.",
+        'fact "sister gift" alias "the gift"',
+    )
+    assert summary["status"] == "applied", summary
+    card = _card(ctx, "sister gift")
+    assert "the gift" in card["aliases"]
+    assert any(
+        str(row.get("attribute") or "").startswith("alias.")
+        for row in summary.get("committed") or []
+    )
+
+
+def test_alias_fact_does_not_mint_from_take_this(fresh_db):
+    ctx = _ctx()
+    summary = _commit(
+        ctx,
+        "take this",
+        "Ren Carver waits.",
+        'fact "this" alias "the gift"',
+    )
+    assert summary["applied"] == 0, summary
+    assert load_cards(ctx) == []
+
+
+def test_closed_gift_ledger_without_a_bind_needs_analyst(fresh_db):
+    from engine.narration_panels.ledger_coverage import ledger_bound_prop, prop_bind_cue
+
+    ctx = _ctx()
+    said = "Ren, take this. This silver compass is a gift from my sister."
+    summary = _commit(
+        ctx,
+        said,
+        "Ren Carver takes the silver compass.",
+        'item Ren Carver "silver compass" take',
+    )
+    assert summary["applied"] >= 1, summary
+    assert prop_bind_cue(said, "Ren Carver takes the silver compass.")
+    assert ledger_bound_prop(summary.get("committed") or []) is False
+    assert ledger_needs_analyst(
+        {"closed": True},
+        signal="material_cue",
+        missed=[],
+        lost=summary["lost"],
+        prop_unbound=True,
+    )
+
+
+def test_closed_ledger_that_wrote_the_alias_skips_analyst(fresh_db):
+    from engine.narration_panels.ledger_coverage import ledger_bound_prop
+    from engine.story_objects import ensure_item_card
+
+    ctx = _ctx(turn=18)
+    ensure_item_card(ctx, slug="necklace", label="sister gift", catalog_id="necklace")
+    summary = _commit(
+        ctx,
+        "Here, take this, the gift.",
+        "Ren Carver holds out the gift.",
+        'fact "sister gift" alias "the gift"',
+    )
+    assert ledger_bound_prop(summary.get("committed") or []) is True
+    assert ledger_needs_analyst(
+        {"closed": True},
+        signal="material_cue",
+        missed=[],
+        lost=summary["lost"],
+        prop_unbound=False,
+    ) is False
 

@@ -516,7 +516,9 @@ class PostSyncStages:
             from engine.location.resolve import scene_committed_this_turn
             from engine.narration_panels.ledger_commit import commit_narrator_ledger
             from engine.narration_panels.ledger_coverage import (
+                ledger_bound_prop,
                 ledger_needs_analyst,
+                prop_bind_cue,
                 unrecorded_sentences,
             )
 
@@ -541,12 +543,16 @@ class PostSyncStages:
                 saved=ledger_summary.get("committed") or [],
             )
             hold_analyst = analyst_reason in {"ledger_frozen", "command_mode"}
+            prop_unbound = prop_bind_cue(tc.user_input, tc.final_output) and not ledger_bound_prop(
+                ledger_summary.get("committed") or []
+            )
             needs_analyst = (not hold_analyst) and ledger_needs_analyst(
                 ledger,
                 signal=material_reason,
                 missed=missed,
                 moved=scene_committed_this_turn(tc.context),
                 lost=int(ledger_summary.get("lost") or 0),
+                prop_unbound=prop_unbound,
             )
             ledger_summary["signal"] = material_reason
             ledger_summary["missed"] = len(missed)

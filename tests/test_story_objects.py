@@ -80,8 +80,43 @@ def test_alias_expands_recall_tokens(fresh_db):
     expanded = expand_query_with_aliases("Here, take this, the gift.", ctx)
     assert "Sister gift" in expanded
     assert "gold" in expanded
+    assert "necklace" in expanded
+    spoken = expand_query_with_aliases("Here, take this, it's a gift.", ctx)
+    assert "Sister gift" in spoken
+    assert "necklace" in spoken
+    assert "gold" in spoken
     untouched = expand_query_with_aliases("Here, take this.", ctx)
     assert untouched == "Here, take this."
+    block = render_story_objects_block(ctx, "Here, take this, it's a gift.", current_turn=4)
+    assert "Sister gift" in block
+    assert "gold" in block
+
+
+def test_short_name_reuses_the_longer_card(fresh_db):
+    ctx = _ctx("save-short")
+    eid = ensure_item_card(ctx, slug="silver-necklace", label="silver necklace")
+    set_card_fact(ctx, eid, "material", "silver", turn_number=1)
+    found, flag = resolve_story_object_target("necklace", ctx)
+    assert found == eid
+    assert flag == ""
+    reused = ensure_item_card(ctx, slug="necklace", label="necklace")
+    assert reused == eid
+    assert len(load_cards(ctx)) == 1
+    set_card_fact(ctx, eid, "material", "gold", turn_number=4)
+    expanded = expand_query_with_aliases("Turns out the necklace is gold.", ctx)
+    assert "silver necklace" in expanded
+    assert "gold" in expanded
+    block = render_story_objects_block(ctx, "the necklace", current_turn=4)
+    assert "silver necklace" in block
+    assert "gold" in block
+    reused_gold, gold_flag = resolve_story_object_target("gold necklace", ctx)
+    assert reused_gold == eid
+    assert gold_flag == ""
+    other = ensure_item_card(ctx, slug="gold-ring", label="gold ring")
+    assert other != eid
+    ambiguous, amb_flag = resolve_story_object_target("necklace", ctx)
+    assert ambiguous == eid
+    assert amb_flag == ""
 
 
 def test_second_save_does_not_see_the_necklace(fresh_db):
@@ -461,6 +496,7 @@ def test_apply_joins_gift_and_rewind_restores_silver(fresh_db):
     expanded = expand_query_with_aliases("Here, take this, the gift.", ctx)
     assert label in expanded
     assert "gold" in expanded
+    assert "the gift" in expanded
     purge_session_memory_after_turn(sid, 1)
     load_checkpoint_into_context(snap, ctx)
     block = render_story_objects_block(ctx, "the gift", current_turn=1)

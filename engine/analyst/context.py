@@ -315,6 +315,7 @@ def build_analyst_episodic_slice(
             scene_names=scene_names or None,
             session_scope=mem_scope or None,
             exclude_turn_nos=exclude,
+            context=ctx,
         )
         lane["lineage_segments"] = len(mem_scope)
         return rows, lane

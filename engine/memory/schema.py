@@ -339,6 +339,17 @@ def ensure_schema() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_event_embeddings_event_id
                 ON event_embeddings(event_id);
+
+            -- Derived mention index: known entity phrases on turn quotes.
+            CREATE TABLE IF NOT EXISTS event_mentions (
+                event_id INTEGER NOT NULL,
+                session_id INTEGER NOT NULL,
+                turn_number INTEGER NOT NULL,
+                entity_key TEXT NOT NULL,
+                PRIMARY KEY (event_id, entity_key)
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_mentions_session_key
+                ON event_mentions(session_id, entity_key);
         """)
         conn.commit()
 
