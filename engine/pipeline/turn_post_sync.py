@@ -286,10 +286,21 @@ class PostSyncStages:
 
         turn_witnesses = live_roster_witnesses(tc.context)
         tc.context["_turn_witnesses"] = turn_witnesses
+        # UI prose stays ledger-free. History keeps a closed ledger so the next
+        # narrator turn can copy a real close (same idea as speech tags).
+        history_narration = str(tc.final_output or "")
+        try:
+            from engine.narration_panels.ledger_tail import format_closed_ledger
+
+            ledger_tail = format_closed_ledger(tc.context.get("_narrator_ledger"))
+        except Exception:
+            ledger_tail = ""
+        if ledger_tail:
+            history_narration = f"{history_narration.rstrip()}\n{ledger_tail}"
         set_pending_turn(
             tc.context,
             "" if is_continuation_turn(tc.context) else tc.user_input,
-            tc.final_output,
+            history_narration,
             turn_number=tc.context.get("turn_count", 0),
             witnesses=turn_witnesses,
         )

@@ -25,7 +25,8 @@ come back through memory search if the next line needs them.
 
 - No extra summary hop.
 - No rolling session brief in the narrator prompt.
-- The ledger, analyst, and Play UI stay on their own paths.
+- Play UI and streaming still hide the ledger. A closed ledger is kept on the
+  stored narrator history row so the next turn can copy the format.
 - Anthropic and Gemini cache only the world head, so the byte-prefix win
   is mainly DeepSeek / OpenAI-compat. Continuity still improves for every
   provider.

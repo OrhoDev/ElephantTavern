@@ -7,6 +7,7 @@ from engine.narration_panels.ledger_coverage import (
     unrecorded_sentences,
 )
 from engine.narration_panels.ledger_tail import (
+    format_closed_ledger,
     ledger_analyst_gate,
     peel_ledger_tail,
 )
@@ -171,6 +172,8 @@ def test_empty_and_none_are_closed():
     _, none = peel_ledger_tail("<ledger>\nnone\n</ledger>")
     assert none["explicit_none"] is True
     assert ledger_analyst_gate(none, "") == "suppress"
+    assert format_closed_ledger(none) == "<ledger>\nnone\n</ledger>"
+    assert format_closed_ledger({"closed": False, "rows": []}) == ""
 
 
 def test_legal_rel_applies_and_does_not_ask_for_analyst(monkeypatch):

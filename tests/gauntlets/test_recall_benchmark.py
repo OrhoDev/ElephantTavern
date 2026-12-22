@@ -142,8 +142,11 @@ def test_ledger_lines_commit_through_a_play_turn(fresh_db):
     assert "Every reply ends with one <ledger>" in system
     assert 'item Ren Carver "silver compass" take' in system
     assert "<ledger>\nnone\n</ledger>" in system
+    # Play UI stays ledger-free; pending history keeps the closed block.
     assert "<ledger" not in str(result.get("narration_text") or "")
-    assert "<ledger" not in str(ctx.get("history") or "")
+    pending = ctx.get("_pending_turn") or {}
+    assert "<ledger>" in str(pending.get("narration") or "")
+    assert 'item Ren Carver "silver compass" take' in str(pending.get("narration") or "")
     tail = (result.get("diagnostics") or {}).get("ledger_tail") or {}
     assert tail.get("status") == "applied", tail
     assert tail.get("applied") == 3, tail

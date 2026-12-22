@@ -133,19 +133,38 @@ _SPEECH_SPAN_RE = re.compile(
 _SPEECH_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-zÀ-ÿ0-9'’.\- ]{0,78}$")
 
 
+# Wire tags the narrator must copy. Park them before speech reveal so they are
+# not escaped like hostile prompt markup.
+_WIRE_HISTORY_RE = re.compile(
+    r"<\s*(ledger|scene_update|present)\b[^>]*>(.*?)</\s*\1\s*>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def reveal_speech_tags_for_prompt(text: str) -> str:
-    """Show roster speech tags, and escape every other angle bracket.
+    """Show roster speech tags and wire tags; escape every other angle bracket.
 
     Stored beats often close with ``</>``. The prompt shows ``</Display Name>``
     so the next reply copies the same close as scene, present, and ledger tags.
-    Inner text is escaped, so a speech tag cannot carry a forged prompt tag.
+    Inner text is escaped, so a speech or ledger tag cannot carry a forged
+    prompt tag. Closed ``<ledger>`` / ``<scene_update>`` / ``<present>`` blocks
+    stay real tags so the model can imitate them.
     """
     raw = str(text or "")
     if "<" not in raw and ">" not in raw:
         return neutralize_prompt_markup(raw)
+    held: List[str] = []
+
+    def _park_wire(match: re.Match) -> str:
+        tag = str(match.group(1) or "").strip().lower()
+        inner = neutralize_prompt_markup(match.group(2))
+        held.append(f"<{tag}>{inner}</{tag}>")
+        return f"\0WIRE{len(held) - 1}\0"
+
+    parked = _WIRE_HISTORY_RE.sub(_park_wire, raw)
     pieces: List[str] = []
     pos = 0
-    for match in _SPEECH_SPAN_RE.finditer(raw):
+    for match in _SPEECH_SPAN_RE.finditer(parked):
         label = match.group(1).strip()
         if (
             not label
@@ -153,12 +172,15 @@ def reveal_speech_tags_for_prompt(text: str) -> str:
             or not _SPEECH_LABEL_RE.match(label)
         ):
             continue
-        pieces.append(neutralize_prompt_markup(raw[pos : match.start()]))
+        pieces.append(neutralize_prompt_markup(parked[pos : match.start()]))
         inner = neutralize_prompt_markup(match.group(2))
         pieces.append(f"<{label}>{inner}</{label}>")
         pos = match.end()
-    pieces.append(neutralize_prompt_markup(raw[pos:]))
-    return "".join(pieces)
+    pieces.append(neutralize_prompt_markup(parked[pos:]))
+    shown = "".join(pieces)
+    for index, block in enumerate(held):
+        shown = shown.replace(f"\0WIRE{index}\0", block)
+    return shown
 
 
 def _player_history_for_prompt(content: str, label: str) -> str:

@@ -157,7 +157,8 @@ def join_and_cap_prompt(
     # World head stays in front so a prefix cache can reuse it. History is
     # append-only. Live vitals/combat sit after history so HP ticks do not
     # bust that prefix. Retrieval, the clock, and the turn frame follow.
-    # Ledger shape lives only in <output_contract> (system); not restated here.
+    # Ledger shape lives in <output_contract> (system). Closed ledgers also
+    # stay on prior <narrator_response> rows so the model can copy them.
     assembled_prompt = f"""{canon_block}{offscene_block}{known_secrets_block}{private_knowledge_block}
 <active_entities>
 {char_text}

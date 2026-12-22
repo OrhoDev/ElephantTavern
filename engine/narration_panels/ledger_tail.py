@@ -1,8 +1,9 @@
 """Closed <ledger> tail on a narrator completion.
 
-The block is a proposal. It is peeled before history is stored so a bad
-example cannot teach the next reply. Repair is mechanical. A line that is
-still not the grammar is wiped and is not quoted back.
+The block is a proposal. It is peeled for commit and for the play UI. A closed
+grammar block is put back on the history row so the next reply can copy it.
+Repair is mechanical. A line that is still not the grammar is wiped and is not
+quoted back.
 """
 
 from __future__ import annotations
@@ -386,6 +387,50 @@ def peel_ledger_tail(
         "rows": rows,
         "rejected_form": rejected_form,
     }
+
+
+def _format_ledger_row(row: Dict[str, Any]) -> str:
+    """Rebuild one grammar line from a peeled row."""
+    kind = str((row or {}).get("kind") or "")
+    if kind == "rel":
+        return f"rel {row['subject']} {row['object']} {row['predicate']}"
+    if kind == "item":
+        if row.get("name"):
+            return f"item {row['entity']} \"{row['name']}\" {row.get('op') or 'take'}"
+        return f"item {row['entity']} {row.get('item_id') or ''} {row.get('op') or 'take'}"
+    if kind == "promise":
+        status = str(row.get("status") or "open")
+        tail = f" {status}" if status in {"kept", "broken"} else ""
+        return f"promise {row['who']} {row['to']} \"{row['what']}\"{tail}"
+    if kind == "fact":
+        subject = row.get("subject") or ""
+        head = str(subject) if row.get("character") else f"\"{subject}\""
+        return f"fact {head} {row.get('topic') or 'detail'} \"{row.get('value') or ''}\""
+    if kind == "secret":
+        return f"secret {row['entity']} {row['secret_id']}"
+    if kind == "agenda":
+        return f"agenda {row['entity']} {row['agenda_key']}"
+    return ""
+
+
+def format_closed_ledger(ledger: Optional[Dict[str, Any]]) -> str:
+    """Canonical <ledger> for history so the next turn can copy a real close.
+
+    Only a closed block is replayed. Bad or cut tags stay out of history.
+    """
+    block = ledger if isinstance(ledger, dict) else {}
+    if not block.get("closed"):
+        return ""
+    lines: List[str] = []
+    for row in block.get("rows") or []:
+        line = _format_ledger_row(row)
+        if line:
+            lines.append(line)
+    if not lines and block.get("explicit_none"):
+        lines.append("none")
+    if not lines:
+        return ""
+    return "<ledger>\n" + "\n".join(lines) + "\n</ledger>"
 
 
 def ledger_analyst_gate(ledger: Optional[Dict[str, Any]], analyst_reason: str = "") -> str:

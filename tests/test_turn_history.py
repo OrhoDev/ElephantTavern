@@ -84,6 +84,20 @@ def test_history_lifts_attributed_quotes_into_speech_tags():
     assert '"The gate is shut for the night."' not in out
 
 
+def test_history_keeps_a_closed_ledger_as_real_tags():
+    hist = [
+        ingest_narrator_turn(
+            'Ren takes it.\n<Ren Carver>Thanks.</>\n'
+            '<ledger>\nitem Ren Carver "silver compass" take\n</ledger>'
+        ),
+    ]
+    out = format_role_tagged_history(hist, active_roster=[{"name": "Ren Carver"}])
+    assert "<ledger>" in out and "</ledger>" in out
+    assert 'item Ren Carver "silver compass" take' in out
+    assert "&lt;ledger&gt;" not in out
+    assert "<Ren Carver>Thanks.</Ren Carver>" in out
+
+
 def test_format_role_tagged_history_legacy_strings():
     hist = ["I run.", "You sprint."]
     out = format_role_tagged_history(hist, player_label="Jordan Reed")
