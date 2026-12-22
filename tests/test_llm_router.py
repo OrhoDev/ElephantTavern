@@ -752,6 +752,8 @@ def test_key_status_names_a_refused_provider(monkeypatch, tmp_path):
 
 
 def test_openai_stream_yields_deltas_and_forwards_schema():
+    import sys
+    import types
     from types import SimpleNamespace
 
     from engine.llm_router import _call_provider_stream, get_last_stream_usage
@@ -785,9 +787,13 @@ def test_openai_stream_yields_deltas_and_forwards_schema():
     fake_client.chat.completions.create = _fake_create
     schema = {"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]}
 
+    fake_openai = types.ModuleType("openai")
+    fake_openai.AsyncOpenAI = lambda api_key: fake_client
+
     async def _run():
-        with patch("engine.engine_openai.get_key", return_value="sk-test"), \
-                patch("openai.AsyncOpenAI", return_value=fake_client):
+        with patch.dict(sys.modules, {"openai": fake_openai}), patch(
+            "engine.engine_openai.get_key", return_value="sk-test"
+        ):
             stream = await _call_provider_stream(
                 assignment, "hi", "sys", json_schema=schema, json_schema_name="t"
             )
