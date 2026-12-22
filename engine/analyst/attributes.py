@@ -111,6 +111,7 @@ MAX_VITALS_DELTAS_PER_TURN = 2
 MAX_SPAWN_ENTITIES_PER_TURN = 3
 MAX_DESPAWN_ENTITIES_PER_TURN = 3
 MAX_TIME_SKIP_CHANGES_PER_TURN = 1
+MAX_PROMISE_CHANGES_PER_TURN = 2
 
 _LOCATION_REJECT_PHRASES = (
     "same location as",
@@ -475,6 +476,7 @@ def split_capped_extractions(
         ([c for c in changes if c.get("type") == "lore_invalidate"], MAX_MILESTONE_CHANGES_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "vitals_delta"]), MAX_VITALS_DELTAS_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "relation"]), MAX_RELATION_CHANGES_PER_TURN),
+        (_by_confidence([c for c in changes if c.get("type") == "promise"]), MAX_PROMISE_CHANGES_PER_TURN),
         (_by_confidence([c for c in changes if c.get("type") == "attribute"]), MAX_ATTRIBUTE_CHANGES_PER_TURN),
     ]
     kept: List[Dict[str, Any]] = []

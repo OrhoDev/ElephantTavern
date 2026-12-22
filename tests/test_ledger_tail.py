@@ -312,12 +312,12 @@ def test_regen_take_replaces_the_previous_tail(monkeypatch):
     assert calls[0][0]["predicate"] == "trusts"
 
 
-def test_repeated_bond_plus_a_trust_cue_calls_the_analyst():
+def test_closed_ledger_does_not_call_the_analyst_for_an_uncovered_cue():
     ledger = {"closed": True}
     clues = line_clues([{"type": "relation", "predicate": "wary"}], [], ["Mara", "Jon"])
     missed = unrecorded_sentences("Mara trusts Jon.", "Rain falls.", clues)
     assert missed == ["Mara trusts Jon."]
-    assert ledger_needs_analyst(ledger, signal="material_cue", missed=missed) is True
+    assert ledger_needs_analyst(ledger, signal="material_cue", missed=missed) is False
 
 
 def test_none_without_a_cue_does_not_call_the_analyst():

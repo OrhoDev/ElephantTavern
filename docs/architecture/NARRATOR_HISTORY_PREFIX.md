@@ -26,7 +26,11 @@ come back through memory search if the next line needs them.
 - No extra summary hop.
 - No rolling session brief in the narrator prompt.
 - Play UI and streaming still hide the ledger. A closed ledger is kept on the
-  stored narrator history row so the next turn can copy the format.
+  stored narrator history row so the next turn can copy the format. When the
+  first reply missed that close, a ledger-only repair may supply the block
+  before it is stored. Restated on-file rows are stripped first, and a
+  repaired character fact stays only when this beat used its value words, so history
+  keeps the closed block that was actually committed, including a quiet `none`.
 - Anthropic and Gemini cache only the world head, so the byte-prefix win
   is mainly DeepSeek / OpenAI-compat. Continuity still improves for every
   provider.

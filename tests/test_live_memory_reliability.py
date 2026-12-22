@@ -74,8 +74,8 @@ def test_live_narrator_ledger_emission(monkeypatch):
 
     find_missed = ledger_coverage.unrecorded_sentences
 
-    def show_missed(user_input, narration, clues):
-        missed = find_missed(user_input, narration, clues)
+    def show_missed(user_input, narration, clues, **kwargs):
+        missed = find_missed(user_input, narration, clues, **kwargs)
         for sentence in missed:
             print("  MISSED:", sentence[:200])
         return missed
@@ -96,6 +96,7 @@ def test_live_narrator_ledger_emission(monkeypatch):
         print(f"{label}: {line}")
         print("  narration:", str(result.get("narration_text") or "").replace("\n", " ")[:400])
         print("  block:", raw_blocks[-1].replace("\n", " | ") if raw_blocks else "(none sent)")
+        print("  ledger_repair:", diag.get("ledger_repair"))
         print("  ledger_tail:", diag.get("ledger_tail"))
         print("  analyst_skip:", diag.get("analyst_skip"))
 

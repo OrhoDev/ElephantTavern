@@ -234,7 +234,12 @@ def test_scarf_gift_pipeline_keeps_milestone_and_inventory_row(isolated_memory):
     assert inv
     # Catalog miss uncommits at ESE apply; the row must still be visible for autopsy.
     if not inv[0].get("committed"):
-        assert inv[0].get("flag") in ("item_not_in_catalog", "item_not_material", "sandbox_only")
+        assert inv[0].get("flag") in (
+            "item_not_in_catalog",
+            "item_not_material",
+            "item_not_handed",
+            "sandbox_only",
+        )
 
 
 def test_minor_harm_vitals_commit(isolated_memory):

@@ -18,6 +18,7 @@ def test_social_schema_excludes_vitals():
     assert "vitals_delta" not in consts
     assert "itinerary" in consts
     assert "attribute" in consts
+    assert "promise" in consts
 
 
 def test_combat_schema_includes_vitals():
@@ -36,6 +37,7 @@ def test_social_and_combat_schemas_include_time_skip():
         schema = build_extraction_schema(mode)
         consts = _anyof_consts(schema)
         assert "time_skip" in consts
+        assert "promise" in consts
 
 
 def test_time_skip_schema_includes_band_enum():

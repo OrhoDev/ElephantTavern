@@ -384,16 +384,6 @@ class PostSyncStages:
             social_speech_only=social_speech_only,
             deferred=bool(self.defer_analyst),
         )
-        # No ledger block: the same sentence check, with nothing recorded.
-        if (
-            analyst_reason == "stable_turn"
-            and material_reason == "stable_turn"
-            and not (tc.context.get("_narrator_ledger") or {}).get("closed")
-        ):
-            from engine.narration_panels.ledger_coverage import unrecorded_sentences
-
-            if unrecorded_sentences(tc.user_input, tc.final_output, []):
-                skip_analyst, analyst_reason = False, "missed_change"
         tc.diagnostics["analyst_skip"] = {"skipped": skip_analyst, "reason": analyst_reason}
         if analyst_reason == "ledger_frozen":
             tc.context["_ledger_frozen"] = True
@@ -445,6 +435,74 @@ class PostSyncStages:
         ledger = tc.context.get("_narrator_ledger")
         if not isinstance(ledger, dict):
             ledger = {}
+        from engine.narration_panels.ledger_repair import (
+            REPAIR_MAX_TOKENS,
+            REPAIR_TEMPERATURE,
+            ledger_repair_reason,
+            peel_repair_reply,
+            prepare_repaired_ledger,
+            repair_prompt,
+        )
+        from engine.pipeline import llm_ask
+        from engine.pipeline.narration import _is_provider_error_text
+
+        repair_reason = ledger_repair_reason(
+            ledger,
+            tc.user_input,
+            roster=tc.context.get("characters"),
+            memory_enabled=memory_enabled,
+            command_mode=bool(tc.diagnostics.get("command_mode")),
+            ledger_frozen=(systems.get("analyst") is False),
+            display_rollback=bool(tc.diagnostics.get("ledger_display_rollback")),
+        )
+        repair_diag = {"attempted": False, "accepted": False, "reason": repair_reason}
+        if repair_reason:
+            repair_diag["attempted"] = True
+            system, prompt = repair_prompt(
+                user_input=tc.user_input,
+                narration=tc.final_output,
+                roster=tc.context.get("characters"),
+                ledger=ledger,
+            )
+            try:
+                raw, p_tok, c_tok, status = await llm_ask(
+                    "narrator",
+                    prompt,
+                    system=system,
+                    routing_config=tc.routing_config,
+                    temperature=REPAIR_TEMPERATURE,
+                    max_tokens=REPAIR_MAX_TOKENS,
+                )
+            except Exception as ex:
+                raw, p_tok, c_tok, status = "", 0, 0, type(ex).__name__
+            tc.turn_p_tokens += int(p_tok or 0)
+            tc.turn_c_tokens += int(c_tok or 0)
+            repaired = peel_repair_reply(raw, tc.context.get("characters"))
+            prepared = None
+            # Live narrator status is provider telemetry, not the word "ok".
+            if str(raw or "").strip() and not _is_provider_error_text(str(raw or "")):
+                prepared = prepare_repaired_ledger(ledger, repaired, tc.context)
+            if prepared is not None:
+                tc.context["_narrator_ledger"] = prepared
+                ledger = prepared
+                repair_diag["accepted"] = True
+                try:
+                    from engine.context.session_lifecycle import (
+                        commit_episodic_for_pending_turn,
+                    )
+                    from engine.narration_panels.ledger_tail import format_closed_ledger
+
+                    pending = tc.context.get("_pending_turn")
+                    if isinstance(pending, dict):
+                        prose = str(tc.final_output or "").rstrip()
+                        tail = format_closed_ledger(prepared)
+                        pending["narration"] = f"{prose}\n{tail}" if tail else prose
+                        commit_episodic_for_pending_turn(tc.context)
+                except Exception:
+                    pass
+            else:
+                repair_diag["reason"] = repair_reason or "rejected"
+        tc.diagnostics["ledger_repair"] = repair_diag
         from engine.narration_panels.ledger_tail import ledger_analyst_gate
 
         gate = ledger_analyst_gate(ledger, analyst_reason)
@@ -477,7 +535,10 @@ class PostSyncStages:
                 }
             ledger_summary = dict(ledger_summary)
             missed = unrecorded_sentences(
-                tc.user_input, tc.final_output, ledger_summary.pop("clues", [])
+                tc.user_input,
+                tc.final_output,
+                ledger_summary.pop("clues", []),
+                saved=ledger_summary.get("committed") or [],
             )
             hold_analyst = analyst_reason in {"ledger_frozen", "command_mode"}
             needs_analyst = (not hold_analyst) and ledger_needs_analyst(
@@ -584,6 +645,7 @@ class PostSyncStages:
                 "user_input": tc.user_input,
                 "narration": tc.final_output,
                 "is_combat_move": bool(tc.is_combat),
+                "ledger_callback": str(tc.context.get("_ledger_callback") or ""),
             }
             tc.diagnostics.setdefault("vitals_applied", dict(tc.context.get("_turn_vitals_committed") or {}))
             # Named soft cues must close on the request path when the narrator

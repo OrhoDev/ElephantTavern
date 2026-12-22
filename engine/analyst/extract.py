@@ -489,6 +489,16 @@ def parse_analyst_extraction(
         ):
             _drop("placeholder_entity", norm)
             continue
+        if norm.get("type") == "promise":
+            if not (
+                isinstance(context, dict)
+                and str(context.get("_ledger_callback") or "").strip()
+            ):
+                _drop("promise_without_callback", norm)
+                continue
+            if _contains_placeholder_entity(norm.get("who"), norm.get("with"), known=known):
+                _drop("placeholder_entity", norm)
+                continue
         if norm.get("type") == "secret_discover" and _contains_placeholder_entity(
             norm.get("entity"), known=known
         ):
@@ -535,7 +545,7 @@ def parse_analyst_extraction(
         if validated is None:
             _drop("validate_failed", norm)
             continue
-        row = validated.model_dump()
+        row = validated.model_dump(by_alias=True)
         if row.get("type") == "attribute":
             attr_key = str(row.get("attribute") or "").strip()
             if attr_key.startswith("location.") and attr_key not in (
@@ -958,6 +968,8 @@ def build_extractor_prompt(
     if isinstance(extract_context, dict) and str(extract_context.get("_ledger_callback") or "").strip():
         ledger_hint = (
             "\nNARRATOR LEDGER missed part of this turn. "
+            "Record this beat's durable facts, including a spoken job or home on the roster person. "
+            "A spoken promise the ledger missed may be proposed as a promise. "
             "For a spoken bond involving someone off the roster, emit knowledge.<predicate> on the "
             "subject with that party as the value rather than redirecting the bond onto a scene character.\n"
         )

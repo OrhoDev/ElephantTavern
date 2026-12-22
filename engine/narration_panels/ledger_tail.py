@@ -436,8 +436,8 @@ def format_closed_ledger(ledger: Optional[Dict[str, Any]]) -> str:
 def ledger_analyst_gate(ledger: Optional[Dict[str, Any]], analyst_reason: str = "") -> str:
     """How a peeled tail changes the Analyst callback.
 
-    ``suppress`` — a closed block was present. Commit it, then
-    ``ledger_coverage`` may still call for a change no line accounts for.
+    ``suppress`` — a closed block was present. Commit it. Cue sentences do
+    not reopen the Analyst after that close.
     ``force`` — the tag was missing a close, or every line failed the grammar.
     ``keep`` — no tag, or the ledger is frozen / this was a command.
     """

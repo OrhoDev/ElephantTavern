@@ -8,24 +8,74 @@ count refusals and do not keep the source line.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List
 
 from engine.analyst.attributes import cap_extractions
 from engine.analyst.op_dispatch import DEFAULT_OP_TYPE
 from engine.analyst.validate import _build_dm_firewall
 from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
-from engine.narration_panels.ledger_coverage import line_clues, words as _words
+from engine.narration_panels.ledger_coverage import changes_hands, line_clues, words as _words
 from engine.narration_panels.ledger_tail import ledger_changes
 
 MAX_PROMISE_LINES = 2
 # The contract allows six lines. A hand-over alone takes two of them.
 MAX_ATTRIBUTE_LINES = 6
+_PLAYER_PRONOUN_RE = re.compile(r"(?i)\b(?:i|me|my)\b")
 
 
-def _named_in_turn(phrase: str, turn_text: str) -> bool:
-    """At least one content word of the phrase appears in this turn."""
+def _player_name(context: Dict[str, Any]) -> str:
+    from engine.secrets import session_player_character
+
+    return str((session_player_character(context) or {}).get("name") or "").strip()
+
+
+def _heard_words(turn_text: str, player_name: str = "") -> set:
+    """Content words this beat used. The player's name may stand in for I, me, or my."""
+    heard = set(_words(turn_text))
+    if player_name and _PLAYER_PRONOUN_RE.search(str(turn_text or "")):
+        heard.update(_words(player_name))
+    return heard
+
+
+def _fully_named_in_turn(phrase: str, turn_text: str, player_name: str = "") -> bool:
+    """Every content word of the phrase appears in this turn."""
     wanted = set(_words(phrase))
-    return bool(wanted) and bool(wanted & set(_words(turn_text)))
+    return bool(wanted) and wanted <= _heard_words(turn_text, player_name)
+
+
+def _item_label(row: Dict[str, Any]) -> str:
+    name = str(row.get("name") or "").strip()
+    if name:
+        return name
+    token = str(row.get("item_id") or "").strip()
+    if token.startswith("session-"):
+        token = token[len("session-"):]
+    return re.sub(r"[-_]+", " ", token).strip()
+
+
+def _holder_has_item(context: Dict[str, Any], holder: str, row: Dict[str, Any]) -> bool:
+    wanted = {
+        str(row.get("item_id") or "").strip().lower(),
+        _item_label(row).lower(),
+    }
+    wanted.discard("")
+    for char in context.get("characters") or []:
+        if not isinstance(char, dict):
+            continue
+        if str(char.get("name") or "").strip().lower() != str(holder or "").strip().lower():
+            continue
+        for item in (char.get("state") or {}).get("inventory") or []:
+            if not isinstance(item, dict):
+                continue
+            ids = {
+                str(item.get("id") or "").strip().lower(),
+                str(item.get("library_id") or "").strip().lower(),
+                str(item.get("name") or "").strip().lower(),
+            }
+            if wanted & ids:
+                return True
+    return False
 
 
 def _resolved_item_id(context: Dict[str, Any], token: str) -> str:
@@ -45,17 +95,26 @@ def _resolved_item_id(context: Dict[str, Any], token: str) -> str:
     return ""
 
 
-def _new_item_allowed(context: Dict[str, Any], row: Dict[str, Any], turn_text: str) -> bool:
-    """A quoted name becomes a prop when this turn named it."""
+def _new_item_allowed(
+    context: Dict[str, Any],
+    row: Dict[str, Any],
+    turn_text: str,
+    *,
+    user_input: str,
+    narration: str,
+) -> bool:
+    """A quoted name becomes a prop when this turn named it and it changed hands."""
     from engine.session_items import inventory_emergent_enabled
     from engine.story_objects import bare_mint_token
 
-    name = str(row.get("name") or "")
+    name = _item_label(row)
     if not name or row.get("op") != "take" or bare_mint_token(name):
         return False
     if _is_character_name(context, name) or not inventory_emergent_enabled(context):
         return False
-    return _named_in_turn(name, turn_text)
+    if not _fully_named_in_turn(name, turn_text, _player_name(context)):
+        return False
+    return changes_hands(name, user_input, narration)
 
 
 def _is_character_name(context: Dict[str, Any], name: str) -> bool:
@@ -74,23 +133,49 @@ def _is_character_name(context: Dict[str, Any], name: str) -> bool:
 
 
 def _fact_allowed(context: Dict[str, Any], row: Dict[str, Any], turn_text: str) -> bool:
-    """Narrator-tagged facts: the subject belongs to this turn or the cards."""
-    from engine.story_objects import bare_mint_token, resolve_story_object_target
+    """Object facts apply only when this turn named that subject. Character facts stay tagged."""
+    from engine.story_objects import bare_mint_token
 
     if row.get("character"):
         return True
     subject = str(row.get("subject") or "")
     if bare_mint_token(subject) or _is_character_name(context, subject):
         return False
-    if resolve_story_object_target(subject, context)[0]:
+    return _fully_named_in_turn(subject, turn_text, _player_name(context))
+
+
+def _take_allowed(
+    context: Dict[str, Any],
+    row: Dict[str, Any],
+    turn_text: str,
+    *,
+    user_input: str,
+    narration: str,
+    resolved: str,
+) -> bool:
+    """A take needs this turn's whole object name, and a hand-over unless already held."""
+    holder = str(row.get("entity") or "")
+    if _holder_has_item(context, holder, row):
         return True
-    return _named_in_turn(subject, turn_text)
+    label = _item_label(row)
+    if not label or not _fully_named_in_turn(label, turn_text, _player_name(context)):
+        return False
+    if not changes_hands(label, user_input, narration):
+        return False
+    if resolved:
+        return True
+    return _new_item_allowed(
+        context, row, turn_text, user_input=user_input, narration=narration
+    )
 
 
 def _prepare_rows(
     context: Dict[str, Any],
     rows: List[Dict[str, Any]],
     turn_text: str,
+    *,
+    user_input: str,
+    narration: str,
 ) -> tuple[List[Dict[str, Any]], int, int, int]:
     """Returns kept, refused_takes, untracked_drops, refused_other."""
     kept: List[Dict[str, Any]] = []
@@ -109,14 +194,26 @@ def _prepare_rows(
             kept.append(row)
             continue
         copied = dict(row)
-        resolved = _resolved_item_id(context, str(row.get("item_id") or ""))
+        resolved = _resolved_item_id(
+            context, str(row.get("item_id") or row.get("name") or "")
+        )
         if resolved:
             copied["item_id"] = resolved
-        elif not _new_item_allowed(context, row, turn_text):
-            if row.get("op") == "drop":
-                untracked_drops += 1
+        if row.get("op") == "drop":
+            if resolved or _holder_has_item(context, str(row.get("entity") or ""), copied):
+                kept.append(copied)
             else:
-                refused_takes += 1
+                untracked_drops += 1
+            continue
+        if not _take_allowed(
+            context,
+            copied,
+            turn_text,
+            user_input=user_input,
+            narration=narration,
+            resolved=resolved,
+        ):
+            refused_takes += 1
             continue
         kept.append(copied)
     return kept, refused_takes, untracked_drops, refused_other
@@ -130,18 +227,22 @@ def _record_promises(
     """Open, keep, or break promises. These are director state, not ESE ops.
 
     The third value is the wording of every promise now on file, including one
-    repeated from earlier. Wording only needs one shared content word.
+    repeated from earlier. Opening a promise needs every content word of the
+    quote in this beat. The player's name may stand in for I, me, or my.
+    Keeping or breaking one already on file uses that same open line.
     """
-    from engine.director.promises import record_ledger_promise
+    from engine.director.promises import record_ledger_promise, session_commitments_list
 
-    heard = set(_words(turn_text))
+    heard = _heard_words(turn_text, _player_name(context))
     recorded: List[Dict[str, Any]] = []
     known: List[str] = []
     refused = 0
     for index, row in enumerate(rows):
         status = str(row.get("status") or "open")
         wanted = set(_words(row["what"]))
-        grounded = bool(wanted & heard) if wanted else False
+        grounded = bool(wanted) and wanted <= heard
+        if not grounded and status in {"kept", "broken"}:
+            grounded = _open_promise_on_file(context, row, session_commitments_list)
         written = (
             index < MAX_PROMISE_LINES
             and grounded
@@ -158,6 +259,25 @@ def _record_promises(
     return recorded, refused, known
 
 
+def _open_promise_on_file(context: Dict[str, Any], row: Dict[str, Any], listed) -> bool:
+    """True when this kept or broken line names a promise already open."""
+    who = str(row.get("who") or "").strip().lower()
+    other = str(row.get("to") or "").strip().lower()
+    what = str(row.get("what") or "").strip().lower()
+    if not who or not other or not what:
+        return False
+    for existing in listed(context):
+        if str(existing.get("status") or "") in {"broken", "kept"}:
+            continue
+        if (
+            str(existing.get("who") or "").strip().lower() == who
+            and str(existing.get("with") or "").strip().lower() == other
+            and str(existing.get("what") or "").strip().lower() == what
+        ):
+            return True
+    return False
+
+
 def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> Dict[str, Any]:
     """Validate and apply a closed ledger. Never calls the Analyst model."""
     narration = str(context.get("_turn_narration") or "")
@@ -166,7 +286,11 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
     all_rows = list(ledger.get("rows") or [])
     promise_rows = [r for r in all_rows if r.get("kind") == "promise"]
     rows, refused_takes, untracked_drops, refused_other = _prepare_rows(
-        context, [r for r in all_rows if r.get("kind") != "promise"], turn_text
+        context,
+        [r for r in all_rows if r.get("kind") != "promise"],
+        turn_text,
+        user_input=user_input,
+        narration=narration,
     )
     changes = ledger_changes(rows)
     # The Analyst's cap of four attributes guards against a model inventing
@@ -324,12 +448,23 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         + overflow
         + sum(1 for row in results if row not in committed)
     )
-    # Analyst callback: only when a take or a promise failed, or the grammar did.
-    # An embellished fact the engine passed on does not pay for a second model.
+    # A restated fact is already on file. Any other fact Python did not save is a miss.
+    lost_facts = refused_other + sum(
+        1
+        for row in results
+        if row not in committed
+        and not str(row.get("flag") or "").endswith("restated")
+        and str(row.get("type") or "") == "attribute"
+        and not str(row.get("attribute") or "").startswith("inventory.")
+    )
+    # Analyst callback: a take, promise, or fact the narrator wrote and Python
+    # refused, or the grammar did. An embellished fact the engine kept does not
+    # pay for a second model. A clean closed block with nothing refused skips it.
     lost = (
         refused_takes
         + refused_promises
         - (len(known_promises) - len(promises))
+        + lost_facts
         + int(ledger.get("rejected_form") or 0)
     )
     if ledger.get("explicit_none") and not written:

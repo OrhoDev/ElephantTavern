@@ -639,27 +639,46 @@ Legacy prose/XML/beats parsing remains as compatibility fallback.
 
 ### 7. Post-turn and analyst
 
-The narrator emits `<ledger>` only when this beat changes a bond, an item, a
-secret, or an agenda. An unchanged beat omits the block. A closed `none` is
-still accepted. After valid narration, the pipeline peels a closed `<ledger>`
-tail from the narrator reply and applies lines that already pass the Analyst
-validators.
-The player, history, and the next narrator prompt see the prose only. A bad
-line is wiped: it is not applied, stored, or quoted back. Repair is mechanical
-(case, repeated spaces, wrapping quotes). Place, clock, techniques, and combat
-stay on `<scene_update>`, slash commands, and technique commit.
+Every narrator reply ends with one `<ledger>`. An unchanged beat writes
+`none`. After valid narration, the pipeline peels a closed `<ledger>` tail
+from the narrator reply and applies lines that already pass the Analyst
+validators. The Play UI stays ledger-free. A closed grammar block is kept on
+the stored history row so the next reply can copy it. A bad line is wiped: it
+is not applied, stored, or quoted back. Mechanical line repair (case, repeated
+spaces, wrapping quotes) still runs on peel. Place, clock, techniques, and
+combat stay on `<scene_update>`, slash commands, and technique commit.
 
-A closed block commits on the request path. The Analyst still runs when a
-cue in the beat is not covered by a committed line. A `rel` covers a trust,
-fear, or debt cue only when its predicate is that cue. An `item` line covers
-a handoff. `none`, or a block whose lines were all refused, covers nothing:
-with no cue the Analyst stays off, and with a cue it runs. An unknown but
-well-formed item id is a refusal and does not by itself cover a handoff.
+When the close is missing or cut, the request path asks the narrator for the
+ledger alone. The prose already shown is not rewritten. Python peels that
+reply and keeps it only when it closed and did not drop a draft row. Rows
+already on file that the first reply did not write are stripped. A repaired
+character fact stays only when this beat used its value words. New rows
+that remain are committed. When nothing new remains, a quiet beat closes as
+`none`. A written `none` and a closed grammatical block are trusted,
+including a partial block. Repair output is never shown. Cue sentences in
+the player line do not reopen a trusted close. The stored history row keeps
+the stripped closed block that was committed.
+
+A closed block commits on the request path. Python applies a line only when
+this beat named that change: a take needs the whole object name and a
+hand-over, an object fact needs that subject named this turn, and opening a
+promise needs every content word of its quote. Keeping or breaking a promise
+already on file may close that same line when this beat shows the fulfillment.
+The player's name may stand in for `I`, `me`, or `my`. Python does not mint a promise, gift, or fact from the
+player line. Cue sentences do not reopen the Analyst after a closed ledger.
+Combat, spawns, a place change, and a refused take, promise, or fact still can.
+A clean closed block with nothing refused still skips the Analyst.
 A missing tag, an unclosed tail, or a closed block whose every line failed
-the grammar is a miss. No partial line is applied, and the deferred Analyst
-runs as before (unless the ledger is frozen or the turn was a command).
-The callback is told the ledger missed the uncovered part. It is not shown
-the wiped line. A trust, fear, or debt aimed at someone who is not in the
+the grammar is a miss. After a failed repair, no partial line is applied, and
+the deferred Analyst runs as before (unless the ledger is frozen or the turn
+was a command).
+The callback is told the ledger missed this beat, and it is asked for this
+beat's durable facts, including a spoken job or home on the roster person
+and a spoken promise the ledger missed. It is not shown
+the wiped line. On that callback only, Python may record a proposed promise
+through `record_ledger_promise` when the oath wording is grounded in this
+beat the same way a ledger promise is. An ordinary analyst turn drops
+promise proposals. A trust, fear, or debt aimed at someone who is not in the
 scene is stored as `knowledge.<predicate>` on the subject. When the player
 names that party and the extraction does not, Python still writes the note.
 A bond aimed at the other person in the room is refused when the player

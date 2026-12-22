@@ -1,10 +1,11 @@
 """Did the narrator's ledger leave a change out of this turn?
 
 Each sentence the player wrote, or a character said aloud, that sounds like a
-change has to be matched by a saved line. One unmatched sentence, or one line
-the engine could not save, calls the Analyst, once for the whole turn. Description is left to the ledger: figurative
-prose ("the old wood took the weight") reads like a change. This is plain word
-matching; no model is involved.
+change has to be matched by a saved line. A restatement of a change already
+saved this turn is covered. One unmatched sentence, or one line the engine
+could not save, calls the Analyst, once for the whole turn. Description is
+left to the ledger: figurative prose ("the old wood took the weight") reads
+like a change. This is plain word matching; no model is involved.
 """
 
 from __future__ import annotations
@@ -140,7 +141,11 @@ def changes_hands(
     With ``player`` set, the hand-over also has to involve them: "I" or "me" in
     their own line, "you" or their name in the narration.
     """
-    head = [w for w in words(name) if not w.isdigit()][-1:]
+    # A minted id is ``session-silver-compass``. The beat names the compass.
+    # The last content word is the thing handed over: ``scarf`` for
+    # ``red_wool_scarf``. A ledger take still has to name the whole object.
+    spoken = re.sub(r"(?i)^session[\s_\-]+", "", str(name or "").strip())
+    head = [w for w in words(spoken) if not w.isdigit()][-1:]
     if not head:
         return False
     sentences = [
@@ -164,15 +169,153 @@ def changes_hands(
     )
 
 
-def unrecorded_sentences(user_input: str, narration: str, clues: List[Clue]) -> List[str]:
+_PROMISE_CUE_RE = re.compile(
+    r"(?i)\b(?:promis(?:e|es|ed|ing)|swears?|swore|sworn|vows?|vowed)\b"
+)
+_FACT_ECHO_RE = re.compile(r"(?i)\bturn(?:s|ed)?\s+out\b|\blied\b")
+_ITEM_ECHO_RE = re.compile(
+    r"(?i)\bgift(?:s|ed)?\b|\b(?:give|gives|gave|hands?|handed|handing)\b"
+    r"|\btake[sn]?\b|\btook\b|\baccept(?:s|ed|ing)?\b"
+)
+_STATE_CUE_RE = re.compile(
+    r"(?i)\b(?:left|leaves|leaving|arrived|arrives|arrive|entered|enters|enter|"
+    r"exited|exits|walked\s+away|combat|spawn)\b"
+)
+
+
+def saved_kinds(saved: Optional[Iterable[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Kinds this turn already recorded, for restatement covering."""
+    kinds = {"promise": False, "fact": False, "item": False, "bonds": set()}
+    for row in saved or []:
+        if not isinstance(row, dict):
+            continue
+        kind = str(row.get("type") or row.get("kind") or "")
+        attribute = str(row.get("attribute") or "")
+        if kind == "promise" or row.get("kind") == "promise":
+            kinds["promise"] = True
+        elif kind == "relation" or row.get("kind") == "rel":
+            pred = str(row.get("predicate") or "").strip().lower()
+            if pred:
+                kinds["bonds"].add(pred)
+        elif attribute.startswith("inventory.") or row.get("kind") == "item":
+            kinds["item"] = True
+        elif attribute or row.get("kind") == "fact":
+            kinds["fact"] = True
+    return kinds
+
+
+def _sentence_cues(sentence: str) -> set:
+    cues = set()
+    if _PROMISE_CUE_RE.search(sentence):
+        cues.add("promise")
+    if _FACT_ECHO_RE.search(sentence):
+        cues.add("fact")
+    if _ITEM_ECHO_RE.search(sentence) or _HANDOVER_RE.search(sentence):
+        cues.add("item")
+    for stem, forms in _BOND_WORDS.items():
+        if any(re.search(rf"(?i)\b{re.escape(form)}\b", sentence) for form in forms):
+            cues.add(stem)
+    if _STATE_CUE_RE.search(sentence):
+        cues.add("state")
+    return cues
+
+
+def restatement_covered(sentence: str, saved: Optional[Iterable[Dict[str, Any]]] = None) -> bool:
+    """True when every change cue in the sentence restates a row saved this turn."""
+    cues = _sentence_cues(sentence)
+    if not cues or "state" in cues:
+        return False
+    kinds = saved_kinds(saved)
+    for cue in cues:
+        if cue == "promise" and kinds["promise"]:
+            continue
+        if cue == "fact" and kinds["fact"]:
+            continue
+        if cue == "item" and kinds["item"]:
+            continue
+        if cue in {"trust", "fear", "owe"} and any(
+            cue in bond or bond.startswith(cue) for bond in kinds["bonds"]
+        ):
+            continue
+        return False
+    return True
+
+
+def draft_saved_rows(ledger: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Committed-shaped rows from a peeled draft, before Python applies them."""
+    rows: List[Dict[str, Any]] = []
+    for row in (ledger or {}).get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("kind")
+        if kind == "promise":
+            rows.append({"type": "promise", "kind": "promise"})
+        elif kind == "rel":
+            rows.append({"type": "relation", "kind": "rel", "predicate": row.get("predicate")})
+        elif kind == "item":
+            rows.append({
+                "type": "attribute",
+                "kind": "item",
+                "attribute": f"inventory.{row.get('item_id') or ''}",
+            })
+        elif kind == "fact":
+            rows.append({"type": "attribute", "kind": "fact", "attribute": "detail.fact"})
+        elif kind in {"secret", "agenda"}:
+            rows.append({"type": kind, "kind": kind})
+    return rows
+
+
+def clues_from_draft(ledger: Optional[Dict[str, Any]], roster: Iterable[str]) -> List[Clue]:
+    """Clues a draft ledger would account for, before commit."""
+    promises = [
+        str(row.get("what") or "")
+        for row in (ledger or {}).get("rows") or []
+        if isinstance(row, dict) and row.get("kind") == "promise"
+    ]
+    saved = []
+    for row in (ledger or {}).get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        kind = row.get("kind")
+        if kind == "rel":
+            saved.append({"type": "relation", "predicate": row.get("predicate")})
+        elif kind == "item":
+            saved.append({
+                "type": "attribute",
+                "attribute": f"inventory.{row.get('item_id') or row.get('name') or ''}",
+                "new_value": row.get("op") != "drop",
+            })
+        elif kind == "fact":
+            saved.append({
+                "type": "attribute",
+                "attribute": str(row.get("topic") or "detail"),
+                "entity": row.get("subject"),
+                "new_value": row.get("value"),
+            })
+    return line_clues(saved, promises, roster)
+
+
+def unrecorded_sentences(
+    user_input: str,
+    narration: str,
+    clues: List[Clue],
+    *,
+    player_only: bool = False,
+    saved: Optional[Iterable[Dict[str, Any]]] = None,
+) -> List[str]:
     """Said or typed sentences about a change that no saved line accounts for."""
     missed: List[str] = []
-    for sentence in _SENTENCE_RE.split(f"{user_input or ''}\n{_spoken(narration)}"):
+    spoken = "" if player_only else _spoken(narration)
+    blob = str(user_input or "") if player_only else f"{user_input or ''}\n{spoken}"
+    for sentence in _SENTENCE_RE.split(blob):
         if not (_material_state_hit(sentence) or _CHANGE_WORDS_RE.search(sentence)):
             continue
         said = set(words(sentence))
-        if not any(len(said & found) >= needed for found, needed in clues):
-            missed.append(sentence.strip())
+        if any(len(said & found) >= needed for found, needed in clues):
+            continue
+        if restatement_covered(sentence, saved):
+            continue
+        missed.append(sentence.strip())
     return missed
 
 
@@ -184,9 +327,10 @@ def ledger_needs_analyst(
     moved: bool = False,
     lost: int = 0,
 ) -> bool:
-    """True when a closed ledger left a change unrecorded.
+    """True when a closed ledger still needs the Analyst.
 
-    ``lost`` counts lines that were written but not saved.
+    ``lost`` counts lines that were written but not saved. Uncovered cue
+    sentences do not reopen the Analyst after a closed block.
 
     ``signal`` is the material-state reason for the turn. Combat, spawns, and a
     place change (``moved``) are not things a ledger line records, so they still
@@ -196,6 +340,7 @@ def ledger_needs_analyst(
         return False
     if signal == "material_cue_uncorroborated":
         return False
+    _ = missed
     if lost or moved or signal not in {"stable_turn", "material_cue"}:
         return True
-    return bool(missed)
+    return False

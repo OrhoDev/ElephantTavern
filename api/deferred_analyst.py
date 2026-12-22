@@ -1,6 +1,7 @@
 """Deferred analyst worker: off-request-path extract, persist, and draft-slot write."""
 from __future__ import annotations
 
+import copy
 import threading
 from typing import Any, Dict, Optional
 
@@ -14,6 +15,31 @@ from api.state import (
     refresh_pins_frozen_on_context,
     release_session_mutation,
 )
+
+
+def _apply_callback_promises_to_live(
+    live_ctx: Dict[str, Any],
+    analyst_out: Dict[str, Any],
+) -> None:
+    """Land callback promises from a late beat without replacing later notes."""
+    if not isinstance(live_ctx, dict) or not isinstance(analyst_out, dict):
+        return
+    blob = analyst_out.get("callback_promises")
+    rows = (blob or {}).get("rows") if isinstance(blob, dict) else None
+    if not isinstance(rows, list):
+        return
+    from engine.director.promises import record_ledger_promise
+
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("committed"):
+            continue
+        record_ledger_promise(
+            live_ctx,
+            who=str(row.get("who") or ""),
+            other=str(row.get("with") or row.get("to") or ""),
+            what=str(row.get("what") or ""),
+            status=str(row.get("status") or "open"),
+        )
 
 
 def _draft_committed_player_location(analyst_out: Dict[str, Any], live_ctx: Dict[str, Any]) -> bool:
@@ -379,6 +405,10 @@ def launch_deferred_analyst(
                         context_snapshot["_turn_narration"] = str(
                             deferred_payload.get("narration") or ""
                         )
+                    if not str(context_snapshot.get("_ledger_callback") or "").strip():
+                        callback = str(deferred_payload.get("ledger_callback") or "").strip()
+                        if callback:
+                            context_snapshot["_ledger_callback"] = callback
                     return execute_analyst_pipeline(
                         message,
                         context_snapshot,
@@ -516,7 +546,12 @@ def launch_deferred_analyst(
                                 turn_no=int(turn_no),
                                 started_scene=pipeline_scene,
                             )
+                            _apply_callback_promises_to_live(live_ctx, analyst_out)
                         else:
+                            if isinstance(context_snapshot.get("session_commitments"), list):
+                                live_ctx["session_commitments"] = copy.deepcopy(
+                                    context_snapshot.get("session_commitments")
+                                )
                             _roster_merge.merge_character_roster_from_snapshot(
                                 live_ctx,
                                 context_snapshot,

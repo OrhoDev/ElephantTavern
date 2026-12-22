@@ -156,13 +156,13 @@ def test_ledger_lines_commit_through_a_play_turn(fresh_db):
 
 
 @pytest.mark.parametrize(
-    ("line", "called"),
+    "line",
     [
-        ("Ren, take this. This silver compass is a gift from my sister.", True),
-        ("I look around the apartment.", False),
+        "Ren, take this. This silver compass is a gift from my sister.",
+        "I look around the apartment.",
     ],
 )
-def test_turn_with_no_ledger_block_gets_the_sentence_check(fresh_db, line, called):
+def test_turn_with_no_ledger_block_asks_for_the_ledger(fresh_db, line):
     ctx = mira_mini_context()
     ctx["systems"]["analyst"] = True
     seed_session_roster_locations(ctx)
@@ -170,10 +170,44 @@ def test_turn_with_no_ledger_block_gets_the_sentence_check(fresh_db, line, calle
     body = wrap_narration("Ren Carver turns toward the window and waits for a while.")
     with offline_embeddings(), patch(
         "engine.pipeline.execute_analyst_pipeline", return_value=empty
-    ) as analyst:
+    ):
         result = run_turn(ctx, line, body, play=True)
     assert "error" not in result, result.get("error")
-    assert analyst.called is called, result["diagnostics"].get("analyst_skip")
+    assert (result.get("diagnostics") or {}).get("ledger_repair", {}).get("attempted") is True
+
+
+def test_repair_ledger_on_the_second_ask_commits_the_gift(fresh_db):
+    ctx = mira_mini_context()
+    ctx["systems"]["analyst"] = True
+    ctx["systems"]["inventory"] = True
+    seed_session_roster_locations(ctx)
+    empty = {"extractions": [], "ese_ledger": {"applied_ops": []}, "vitals_applied": {}}
+    body = wrap_narration("Ren Carver takes the silver compass and turns it over.")
+    gift = "Ren, take this. This silver compass is a gift from my sister."
+
+    async def _asks(task, prompt, *args, **kwargs):
+        if "Record this beat's lasting changes" in str(prompt or ""):
+            return (
+                '<ledger>\nitem Ren Carver "silver compass" take\n'
+                'item Jordan Reed "silver compass" drop\n</ledger>',
+                12,
+                8,
+                "ok",
+            )
+        return (body, 24, 10, "ok")
+
+    with offline_embeddings(), patch(
+        "engine.pipeline.execute_analyst_pipeline", return_value=empty
+    ) as analyst:
+        result = run_turn(ctx, gift, play=True, side_effect=_asks)
+    assert "error" not in result, result.get("error")
+    repair = (result.get("diagnostics") or {}).get("ledger_repair") or {}
+    assert repair.get("accepted") is True, repair
+    assert analyst.called is False, result["diagnostics"].get("analyst_skip")
+    tail = (result.get("diagnostics") or {}).get("ledger_tail") or {}
+    assert tail.get("status") == "applied", tail
+    story = render_story_objects_block(ctx, "silver compass")
+    assert "Silver Compass" in story or "silver compass" in story.lower()
 
 
 def _card_ctx(scene: list[str]) -> dict:

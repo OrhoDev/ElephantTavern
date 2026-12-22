@@ -322,6 +322,17 @@ def execute_analyst_pipeline(
         pickup = explicit_pickup_extraction(str(message or ""), chars)
         if pickup:
             extractions = [pickup]
+    from engine.analyst.callback_promises import (
+        peel_promise_rows,
+        record_callback_promises,
+    )
+
+    extractions, promise_rows = peel_promise_rows(list(extractions or []))
+    callback_promises = record_callback_promises(context, promise_rows)
+    extract_debug["callback_promises"] = {
+        "recorded": int(callback_promises.get("recorded") or 0),
+        "refused": int(callback_promises.get("refused") or 0),
+    }
     context["_last_analyst_extractions"] = list(extractions or [])
     # Keep at most one combat_state; prefer highest confidence.
     combat_states = [e for e in extractions if e.get("type") == OP_COMBAT_STATE]
@@ -338,6 +349,7 @@ def execute_analyst_pipeline(
         "source": "extractor",
     }
 
+    recorded_promises = list(callback_promises.get("rows") or [])
     if not extractions:
         parse_kind = str(extract_debug.get("parse") or "")
         if parse_kind in {"invalid_json", "error"}:
@@ -346,6 +358,23 @@ def execute_analyst_pipeline(
                 "reason": parse_kind,
                 "classification": classification,
                 "extract_debug": extract_debug,
+                "callback_promises": extract_debug.get("callback_promises"),
+            }
+        if recorded_promises:
+            return {
+                "status": "success",
+                "extractions": recorded_promises,
+                "persist_changes": bool(persist_changes),
+                "classification": {
+                    "state_relevant": True,
+                    "confidence": 1.0,
+                    "categories": [],
+                    "source": "extractor",
+                },
+                "ese_ledger": {"applied_ops": [], "archive_overflow": []},
+                "vitals_applied": {},
+                "extract_debug": extract_debug,
+                "callback_promises": callback_promises,
             }
         claimed = extract_debug.get("claimed")
         if parse_kind == "rejected":
@@ -359,6 +388,7 @@ def execute_analyst_pipeline(
                 "reason": reason,
                 "classification": classification,
                 "extract_debug": extract_debug,
+                "callback_promises": extract_debug.get("callback_promises"),
             }
         from engine.analyst.validate_ops import sheet_contradiction_notes
 
@@ -370,12 +400,14 @@ def execute_analyst_pipeline(
                 "persist_changes": bool(persist_changes),
                 "classification": classification,
                 "extract_debug": extract_debug,
+                "callback_promises": extract_debug.get("callback_promises"),
             }
         return {
             "status": "skipped",
             "reason": "Extractor returned no durable changes.",
             "classification": classification,
             "extract_debug": extract_debug,
+            "callback_promises": extract_debug.get("callback_promises"),
         }
 
     results = []
@@ -568,12 +600,15 @@ def execute_analyst_pipeline(
     for ent, kinds in (ese_out.get("vitals_applied") or {}).items():
         vitals_applied.setdefault(str(ent).strip().lower(), set()).update(kinds)
 
+    if recorded_promises:
+        results = list(results) + recorded_promises
     return {
         "status": "success",
         "extractions": results,
         "persist_changes": bool(persist_changes),
         "classification": classification,
         "ese_ledger": ese_out,
+        "callback_promises": callback_promises,
         "vitals_applied": {k: sorted(v) for k, v in vitals_applied.items()},
         "validation_bypass": {
             "physical_count": len(bypassed_indices),

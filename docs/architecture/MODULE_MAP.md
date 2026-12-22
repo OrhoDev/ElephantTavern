@@ -1,6 +1,6 @@
 # Module map
 
-Last verified: 2026-12-21.
+Last verified: 2026-12-22.
 
 Navigability index for ElephantTavern. For invariants and turn-stage detail, read
 [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md). For a one-page agent landing,
@@ -34,7 +34,7 @@ In tables below, **SHIM** / **BARREL** / **AGGREGATOR** label those roles.
 | Combat stage mixin | `engine/pipeline/turn_combat.py` | |
 | Referee / intent | `engine/pipeline/turn_referee_intent.py` | |
 | Narration stage | `engine/pipeline/turn_narration_stage.py` | |
-| Post-sync | `engine/pipeline/turn_post_sync.py` | |
+| Post-sync | `engine/pipeline/turn_post_sync.py` | Ledger commit, optional ledger-only repair, analyst gate |
 | DPR / social-combat stations | `engine/pipeline/dpr.py` | |
 | Narration station | `engine/pipeline/narration.py` | |
 | Turn rail | `engine/pipeline/turn_rail.py` | |
@@ -94,7 +94,7 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 |--------|------|--------|
 | Analyst package | `engine/analyst/` | Extract / validate / pipeline |
 | Public import | `engine.analyst` | |
-| Extraction | `engine/analyst/extract.py` | |
+| Extraction | `engine/analyst/extract.py` | A ledger callback asks for this beat's durable facts. Callback promise rows are recorded in `callback_promises.py` |
 | Validation | `engine/analyst/validate.py` | |
 | Analyst pipeline | `engine/analyst/pipeline.py` | |
 | ESE apply package | `engine/ese/` | Deterministic apply |
@@ -165,6 +165,7 @@ Do not merge these casually.
 | Concern | Path | Notes |
 |--------|------|--------|
 | Panels / stream / schemas / repair | `engine/narration_panels/` | Parse and structure |
+| Ledger peel / commit / coverage / repair | `engine/narration_panels/ledger_tail.py`, `ledger_commit.py`, `ledger_coverage.py`, `ledger_repair.py` | Narrator proposes; Python applies a named change. A missing or cut close may ask the narrator for the ledger alone. Restated on-file repair rows are stripped; a repaired character fact stays only when this beat used its value words; an empty remainder closes as `none` |
 | Pacing / quality / checks | `engine/narration_panels/pacing.py`, `quality.py`, `checks.py` | Canonical |
 | Same-turn regen beat | `engine/narration_panels/regen_variety.py` | Experiment: alternate beat after repeated regens; hotter temperature and a new seed |
 | **SHIM** pacing / quality / checks | `engine/narration_pacing.py`, etc. | Kept import paths |

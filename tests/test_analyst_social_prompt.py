@@ -76,6 +76,9 @@ def test_ledger_miss_hint_is_after_the_message():
         extract_context={"_ledger_callback": "rejected"},
     )
     assert prompt.find("Message:") < prompt.find("NARRATOR LEDGER missed")
+    assert "durable facts" in prompt
+    assert "job or home" in prompt
+    assert "spoken promise" in prompt
     assert "single-word predicate" in prompt
     assert "off the roster" in prompt
     assert "apartment" not in prompt

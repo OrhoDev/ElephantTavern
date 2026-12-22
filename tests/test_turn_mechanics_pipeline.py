@@ -20,7 +20,7 @@ def _narrator_llm(text: str) -> str:
     return stub_narrator_body(text)
 
 
-_NARRATION = _narrator_llm("The beat lands.")
+_NARRATION = _narrator_llm("The beat lands.") + "\n<ledger>\nnone\n</ledger>"
 
 _LOCATIONS = [
     {"id": "ember-market", "name": "Ember Market", "parent": ""},
@@ -316,12 +316,12 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
     with patch("engine.pipeline.llm_ask", new_callable=AsyncMock) as mock_ask:
         mock_ask.side_effect = [
             stub_narrator_return(
-                "Jordan fires Ember Lance. Ash hangs in the air.",
+                "Jordan fires Ember Lance. Ash hangs in the air.\n<ledger>\nnone\n</ledger>",
                 prompt_tokens=50,
                 completion_tokens=12,
             ),
             stub_narrator_return(
-                "Jordan waits it out. The burn still sits in his chest.",
+                "Jordan waits it out. The burn still sits in his chest.\n<ledger>\nnone\n</ledger>",
                 prompt_tokens=20,
                 completion_tokens=8,
             ),

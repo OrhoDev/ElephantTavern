@@ -13,6 +13,7 @@ def stub_narrator_body(
     *,
     scene_update: Optional[str] = None,
     present: Optional[str] = None,
+    ledger: Optional[str] = None,
 ) -> str:
     """Wire-format narrator stub (tagged prose). Optional place/cast tags."""
     text = str(prose or "").strip()
@@ -25,6 +26,12 @@ def stub_narrator_body(
     cast = str(present or "").strip()
     if cast and cast.lower() != "none":
         text = f"{text}\n<present>{cast}</present>"
+    if ledger is not None:
+        tail = str(ledger).strip()
+        if tail.lower() == "none":
+            text = f"{text}\n<ledger>\nnone\n</ledger>"
+        elif tail:
+            text = f"{text}\n<ledger>\n{tail}\n</ledger>"
     return text
 
 
@@ -36,9 +43,12 @@ def stub_narrator_return(
     status: str = "ok",
     scene_update: Optional[str] = None,
     present: Optional[str] = None,
+    ledger: Optional[str] = "none",
 ) -> Tuple[str, int, int, str]:
     return (
-        stub_narrator_body(prose, scene_update=scene_update, present=present),
+        stub_narrator_body(
+            prose, scene_update=scene_update, present=present, ledger=ledger
+        ),
         prompt_tokens,
         completion_tokens,
         status,

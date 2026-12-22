@@ -118,6 +118,9 @@ _TYPE_ALIASES = {
     "itinerary": "itinerary",
     "travel plan": "itinerary",
     "set_stops": "itinerary",
+    "promise": "promise",
+    "commitment": "promise",
+    "oath": "promise",
 }
 
 
@@ -145,6 +148,10 @@ def _infer_change_type(item: dict) -> Optional[str]:
     raw_type = str(item.get("type") or "").strip().lower()
     if raw_type in _TYPE_ALIASES:
         return _TYPE_ALIASES[raw_type]
+    if item.get("what") and (item.get("who") or item.get("from")) and (
+        item.get("with") or item.get("other") or item.get("to")
+    ):
+        return "promise"
     if item.get("secret_id") and (item.get("entity") or item.get("entity_name")):
         return "secret_discover"
     secret_body = _secret_payload_body(item)
@@ -375,6 +382,16 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             return None
         norm.clear()
         norm.update(normalized)
+    elif canonical == "promise":
+        norm["who"] = str(
+            norm.get("who") or norm.get("from") or norm.get("subject") or ""
+        ).strip()
+        norm["with"] = str(
+            norm.get("with") or norm.get("other") or norm.get("to") or ""
+        ).strip()
+        norm["what"] = " ".join(str(norm.get("what") or norm.get("content") or "").split())
+        status = str(norm.get("status") or "open").strip().lower()
+        norm["status"] = status if status in {"open", "kept", "broken"} else "open"
     elif canonical == "itinerary":
         norm["action"] = str(norm.get("action") or "").strip().lower()
         stops = norm.get("stops")
@@ -502,6 +519,17 @@ class ItineraryChange(BaseModel):
     evidence: Optional[str] = None
 
 
+class PromiseChange(BaseModel):
+    type: Literal['promise']
+    who: str
+    with_: str = Field(..., alias="with")
+    what: str
+    status: str = "open"
+    confidence: float
+
+    model_config = {"populate_by_name": True}
+
+
 ExtractionChange = Union[
     AttributeChange,
     RelationChange,
@@ -516,6 +544,7 @@ ExtractionChange = Union[
     DespawnEntityChange,
     TimeSkipChange,
     ItineraryChange,
+    PromiseChange,
 ]
 
 class AnalystExtraction(BaseModel):
@@ -544,6 +573,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return TimeSkipChange.model_validate(norm)
         if norm.get("type") == "itinerary":
             return ItineraryChange.model_validate(norm)
+        if norm.get("type") == "promise":
+            return PromiseChange.model_validate(norm)
         if norm.get("type") == "lore_invalidate":
             return LoreInvalidateChange.model_validate(norm)
         if norm.get("type") == "secret_discover":

@@ -267,9 +267,16 @@ The authoritative stage order is `TurnPipeline.run` in
     item ids are refused.
 11. Run post-turn synchronization: Python combat vitals (HP/energy from a named
     technique or NPC intent) when techniques are on, incapacitation sync, then
-    analyst setup. A narrated beat extracts (mood, inventory, card facts,
-    location, itinerary, residual vitals) unless a slash command never narrated
-    or the ledger is frozen. Speech-gear (`social_take_speech`) is opt-in via
+    ledger repair when the close is missing or cut. A written `none` or a
+    closed grammatical block is trusted. A successful repair is peeled and
+    committed like a first-reply ledger. Restated on-file rows that the
+    draft did not write are stripped; a repaired character fact stays only
+    when this beat used its value words; a remainder of new rows is kept,
+    and an empty remainder closes as `none`. Then analyst setup. A narrated beat
+    extracts (mood, inventory, card facts, location, itinerary, residual
+    vitals) unless a closed ledger already stands for the beat, a slash
+    command never narrated, or the ledger is frozen. Uncovered cue sentences on
+    a closed block do not reopen the Analyst. Speech-gear (`social_take_speech`) is opt-in via
     `systems.analyst_fast_path` and is not a default gate.
 12. Return a provisional turn to the API.
 13. Append and autosave the turn. Inline analyst (if any) may persist immediately;

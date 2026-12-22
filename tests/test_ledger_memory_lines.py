@@ -117,7 +117,9 @@ def test_six_changes_in_one_beat_all_land(fresh_db):
 
 def _missed(fresh_ctx: dict, user: str, *lines: str) -> list:
     summary = _commit(fresh_ctx, user, "Ren Carver listens.", *lines)
-    return unrecorded_sentences(user, "Ren Carver listens.", summary["clues"])
+    return unrecorded_sentences(
+        user, "Ren Carver listens.", summary["clues"], saved=summary.get("committed")
+    )
 
 
 def test_each_change_needs_its_own_line(fresh_db):
@@ -125,7 +127,8 @@ def test_each_change_needs_its_own_line(fresh_db):
     compass = 'item Ren Carver "silver compass" take'
     key = 'fact "spare key" material "bone"'
     assert _missed(_ctx(), said, compass, key) == []
-    # Without a narrator fact line, the correction stays uncovered → analyst.
+    # Coverage can still see the unrecorded correction. A closed ledger does
+    # not reopen the Analyst for that sentence.
     assert _missed(_ctx(turn=4), said, compass) == ["Turns out the spare key is bone."]
 
 
@@ -146,6 +149,57 @@ def test_promise_repeated_from_earlier_counts_as_recorded(fresh_db):
     line = 'promise Jordan Reed Ren Carver "bring back the brass lantern"'
     assert _missed(ctx, said, line) == []
     assert _missed(ctx, said, line) == []
+
+
+def test_promise_echo_is_covered_once_the_oath_is_saved(fresh_db):
+    ctx = _ctx()
+    said = "I promise to bring back the brass lantern."
+    line = 'promise Jordan Reed Ren Carver "bring back the brass lantern"'
+    summary = _commit(ctx, said, "Ren Carver nods.", line)
+    missed = unrecorded_sentences(
+        said,
+        '<Ren Carver>That\'s a promise with a clock on it.</>',
+        summary["clues"],
+        saved=summary["committed"],
+    )
+    assert missed == []
+
+
+def test_lied_echo_is_covered_once_the_fact_is_saved(fresh_db):
+    ctx = _ctx()
+    said = "Wait. Turns out the spare key is bone, not brass. The locksmith lied."
+    summary = _commit(ctx, said, "Ren Carver frowns.", 'fact "spare key" material "bone"')
+    missed = unrecorded_sentences(
+        said,
+        "<Ren Carver>So the locksmith lied to your face.</>",
+        summary["clues"],
+        saved=summary["committed"],
+    )
+    assert missed == []
+
+
+def test_handing_echo_is_covered_once_the_take_is_saved(fresh_db):
+    ctx = _ctx()
+    said = "Ren, take this. This silver compass is a gift from my sister."
+    summary = _commit(
+        ctx, said, "Ren Carver takes it.", 'item Ren Carver "silver compass" take'
+    )
+    missed = unrecorded_sentences(
+        said,
+        "<Ren Carver>You're handing me something that's hers.</>",
+        summary["clues"],
+        saved=summary["committed"],
+    )
+    assert missed == []
+
+
+def test_gift_player_line_without_a_take_still_misses():
+    missed = unrecorded_sentences(
+        "Ren, take this. This silver compass is a gift from my sister.",
+        "Ren Carver waits.",
+        [],
+    )
+    assert missed
 
 
 def test_description_alone_does_not_call_the_analyst():
@@ -225,6 +279,16 @@ def test_only_lines_that_lose_something_count_as_lost(fresh_db):
     assert crown["lost"] == 1, crown
     assert ledger_needs_analyst({"closed": True}, signal="stable_turn", missed=[], lost=1)
 
+    # A closed none with nothing refused still skips the analyst.
+    quiet = _commit(ctx, "I sit down and listen to the rain.", "Rain ticks on the glass.", "none")
+    assert quiet["lost"] == 0, quiet
+    assert ledger_needs_analyst(
+        {"closed": True, "explicit_none": True},
+        signal="stable_turn",
+        missed=[],
+        lost=quiet["lost"],
+    ) is False
+
 
 def test_a_name_may_stand_in_for_i_or_my(fresh_db):
     ctx = _ctx()
@@ -277,6 +341,76 @@ def test_ledger_trust_bond_commits(fresh_db):
     )
     assert summary["applied"] >= 1, summary
     assert summary["lost"] == 0, summary
+
+
+def test_one_shared_word_does_not_mint_a_different_key(fresh_db):
+    ctx = _ctx()
+    summary = _commit(
+        ctx,
+        "I promise Ren I will bring back the brass lantern.",
+        "The key hangs by the door. Ren Carver nods.",
+        'item Ren Carver "storeroom key" take',
+    )
+    assert summary["lost"] == 1, summary
+    assert _pocket(ctx, "Ren Carver") == []
+    assert load_cards(ctx) == []
+
+
+def test_fact_on_a_card_this_turn_did_not_name_is_refused(fresh_db):
+    ctx = _ctx()
+    planted = _commit(
+        ctx,
+        "Ren, take this storeroom key.",
+        "Ren Carver takes the storeroom key.",
+        'item Ren Carver "storeroom key" take',
+    )
+    assert planted["applied"] == 1, planted
+    ctx["turn_count"] = 4
+    summary = _commit(
+        ctx,
+        "Wait. Turns out the spare key is bone, not brass. The locksmith lied.",
+        "Ren Carver frowns at the spare key.",
+        'fact "storeroom key" material "bone"',
+    )
+    assert summary["applied"] == 0, summary
+    assert summary["lost"] == 1, summary
+    assert ledger_needs_analyst(
+        {"closed": True}, signal="stable_turn", missed=[], lost=summary["lost"]
+    )
+    spare = _commit(
+        ctx,
+        "Wait. Turns out the spare key is bone, not brass. The locksmith lied.",
+        "Ren Carver frowns at the spare key.",
+        'fact "spare key" material "bone"',
+    )
+    assert spare["applied"] == 1, spare
+
+
+def test_refused_fact_counts_as_lost_and_can_call_analyst(fresh_db):
+    ctx = _ctx()
+    summary = _commit(
+        ctx,
+        "Ren, what did you do before this? Tell me one true thing about yourself.",
+        "Ren Carver says he was a lamp-maker's apprentice.",
+        'fact "lamp-maker\'s apprenticeship" job "apprentice"',
+    )
+    assert summary["applied"] == 0, summary
+    assert summary["lost"] == 1, summary
+    assert ledger_needs_analyst(
+        {"closed": True}, signal="material_cue", missed=[], lost=summary["lost"]
+    )
+
+
+def test_promise_needs_the_words_this_beat_used(fresh_db):
+    ctx = _ctx()
+    summary = _commit(
+        ctx,
+        "I promise Ren I will bring back the brass lantern.",
+        "Ren Carver nods.",
+        'promise Jordan Reed Ren Carver "burn the brass hall"',
+    )
+    assert summary["status"] == "dropped"
+    assert session_commitments_list(ctx) == []
 
 
 def test_item_nobody_named_this_turn_is_refused(fresh_db):

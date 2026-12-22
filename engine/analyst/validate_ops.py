@@ -502,10 +502,9 @@ def _new_item_was_received(ctx: ValidateCtx, attribute: str, holder: str, new_va
     Mentioning a towel someone else picked up does not give it to anyone.
     """
     from engine.ese.attributes import _possession_target_qty
-    from engine.inventory import resolve_catalog_item_key
     from engine.narration_panels.ledger_coverage import changes_hands
     from engine.secrets import session_player_character
-    from engine.session_items import effective_items_catalog, inventory_emergent_enabled
+    from engine.session_items import inventory_emergent_enabled
     from engine.story_objects import bare_mint_token
 
     context = ctx.context if isinstance(ctx.context, dict) else {}
@@ -514,7 +513,6 @@ def _new_item_was_received(ctx: ValidateCtx, attribute: str, holder: str, new_va
         _possession_target_qty(new_value, 0) <= 0
         or bare_mint_token(token)
         or not inventory_emergent_enabled(context)
-        or resolve_catalog_item_key(effective_items_catalog(context), token)
         or attribute in ((ctx.db_state or {}).get(holder) or {})
     ):
         return True
@@ -524,8 +522,11 @@ def _new_item_was_received(ctx: ValidateCtx, attribute: str, holder: str, new_va
         narration = str(ctx.message or "")
     player = str((session_player_character(context) or {}).get("name") or "").strip()
     is_player = bool(player) and _same_party(holder, player)
+    # The ledger line already names who receives it. Analyst extracts still
+    # have to show the hand-over reaching the player.
+    involve = player if is_player and not ctx.ext.get("_ledger_asserted") else ""
     return changes_hands(
-        re.sub(r"[_\-]+", " ", token), user, narration, player=player if is_player else ""
+        re.sub(r"[_\-]+", " ", token), user, narration, player=involve
     )
 
 
@@ -1028,7 +1029,6 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
 
     if (
         str(attribute).lower().startswith("inventory.")
-        and not ext.get("_ledger_asserted")
         and not _new_item_was_received(
             ctx, str(attribute), str(entity_name), ext.get("new_value")
         )

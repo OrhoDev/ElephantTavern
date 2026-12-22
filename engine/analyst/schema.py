@@ -42,6 +42,7 @@ _CHANGE_TYPES: List[str] = [
     "combat_state",
     "itinerary",
     "time_skip",
+    "promise",
 ]
 
 SOCIAL_EXTRACTION_TYPES: List[str] = [t for t in _CHANGE_TYPES if t != "vitals_delta"]
@@ -193,6 +194,20 @@ _ITINERARY_STOP: Dict[str, Any] = {
     "additionalProperties": False,
 }
 
+_PROMISE_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "promise"},
+        "who": {"type": "string"},
+        "with": {"type": "string"},
+        "what": {"type": "string"},
+        "status": {"type": "string", "enum": ["open", "kept", "broken"]},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "who", "with", "what", "confidence"],
+    "additionalProperties": False,
+}
+
 _ITINERARY_CHANGE: Dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -221,6 +236,7 @@ def _register_change_fragments() -> None:
         "combat_state": _COMBAT_STATE_CHANGE,
         "itinerary": _ITINERARY_CHANGE,
         "time_skip": _TIME_SKIP_CHANGE,
+        "promise": _PROMISE_CHANGE,
     }
 
 
