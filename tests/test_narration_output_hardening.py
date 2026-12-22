@@ -209,7 +209,7 @@ def _run_stream(first_stream):
     diagnostics: dict = {}
 
     async def _run():
-        with patch("engine.llm_router._provider_available", return_value=True), patch(
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
             "engine.llm_router._call_provider_stream", side_effect=fake_call
         ):
             return [p async for p in ask_stream("narrator", "prompt", routing_config=_stream_chain(), diagnostics=diagnostics)]

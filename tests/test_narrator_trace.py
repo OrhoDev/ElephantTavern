@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from engine.providers.openai_compat import _message_reasoning, take_reasoning, _pending_reasoning
 
 
@@ -26,6 +28,8 @@ def test_take_reasoning_clears_the_pending_pad():
 
 def test_open_sim_keeps_the_system_prompt_whole():
     path = Path(__file__).resolve().parents[1] / "scripts" / "open_play_sim.py"
+    if not path.is_file():
+        pytest.skip("local open-sim script is not in this checkout")
     spec = importlib.util.spec_from_file_location("open_play_sim_trace", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

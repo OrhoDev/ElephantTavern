@@ -179,6 +179,8 @@ Repo secrets used for signing:
 
 Pushing a `v*` tag builds, signs when those secrets are present, and attaches artifacts to a GitHub Release. Windows CI installs Inno Setup; if `ISCC` is still missing the job fails instead of publishing portable-only.
 
+If GitHub cancels a release job before assigning a hosted runner, **Retry unacquired release jobs** re-runs that job and the skipped publish job. It retries only a `cancelled` job with no steps and the annotation `The job was not acquired by Runner of type hosted even after multiple attempts`, and it stops after four attempts. A build that actually failed stays failed. **Actions → Retry unacquired release jobs → Run workflow** can retry one run id after that workflow is on `main`.
+
 ### Desktop shell (browser vs Tauri)
 
 v1 opens the system browser against `127.0.0.1:8000`. HTTP is loopback-only. HTTPS listens on `0.0.0.0:8443` so Settings → Phone can hand an encrypted **pairing** QR to a device on the same Wi-Fi. Unpaired LAN clients cannot use the API. LAN HTTP claim/play is refused when the local CA exists. Closing the last browser page quits the engine after a short grace, so a refresh or a second tab does not. A paired phone that still has the page open keeps it running. `--no-browser` leaves the process up until Ctrl+C or Task Manager.

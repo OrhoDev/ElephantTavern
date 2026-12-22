@@ -1,0 +1,38 @@
+name: Retry unacquired release jobs
+
+on:
+  workflow_run:
+    workflows: ["Release desktop"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Release desktop run id to retry when GitHub never assigned a runner"
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  retry:
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.conclusion != 'success' &&
+        github.event.workflow_run.run_attempt < 4
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Retry jobs GitHub never assigned a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: python scripts/rerun_unacquired_jobs.py --run-id "$RUN_ID"

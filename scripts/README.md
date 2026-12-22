@@ -20,6 +20,7 @@ python scripts/rebuild_app_icons.py
 |--------|-----|
 | `ship_checklist.py` | Pre-publish sanity (version, remote name, icons, installer, junk) |
 | `draft_release_notes.py` | Draft GitHub release body + launch post under `docs/release/` |
+| `rerun_unacquired_jobs.py` | Retry a Release desktop run whose job GitHub cancelled before assigning a runner |
 
 ```bash
 python scripts/ship_checklist.py

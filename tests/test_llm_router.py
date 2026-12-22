@@ -61,7 +61,7 @@ def test_ask_stream_silent_fallback_on_provider_error_chunk():
         return groq_ok()
 
     async def _run():
-        with patch("engine.llm_router._provider_available", return_value=True), patch(
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
             "engine.llm_router._call_provider_stream", side_effect=fake_call
         ):
             chunks = []
@@ -245,7 +245,9 @@ def test_rate_limit_response_triggers_cooldown_and_fallback():
             return "ERROR: Rate Limit. Resets in 30s.", 0, 0, ""
         return "NPC plan.", 1, 1, ""
 
-    with patch("engine.llm_router._call_provider_sync", side_effect=fake_call):
+    with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
+        "engine.llm_router._call_provider_sync", side_effect=fake_call
+    ):
         content, _, _, _ = ask_sync("intent", "x", routing_config=chain)
     assert content == "NPC plan."
     assert provider_in_cooldown("groq")
@@ -447,7 +449,7 @@ def test_ask_sync_retries_transient_connection_error_once():
             return "API Error: Connection error.", 0, 0, ""
         return "The market is quiet.", 4, 3, ""
 
-    with patch("engine.llm_router._provider_available", return_value=True), patch(
+    with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
         "engine.llm_router._call_provider_sync", side_effect=fake_call
     ), patch("engine.llm_router.time.sleep"):
         content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
@@ -484,7 +486,7 @@ def test_ask_stream_retries_transient_connection_error_once():
         return deepseek_ok()
 
     async def _run():
-        with patch("engine.llm_router._provider_available", return_value=True), patch(
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
             "engine.llm_router._call_provider_stream", side_effect=fake_call
         ), patch("engine.llm_router.asyncio.sleep", new_callable=AsyncMock):
             chunks = []
@@ -516,7 +518,7 @@ def test_ask_sync_exhausted_includes_exact_provider_errors():
             return "API Error: 429 RESOURCE_EXHAUSTED You exceeded your current quota.", 0, 0, ""
         return "API Error: Error code: 402 - Payment required to access this resource.", 0, 0, ""
 
-    with patch("engine.llm_router._provider_available", return_value=True), patch(
+    with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
         "engine.llm_router._call_provider_sync", side_effect=fake_call
     ):
         content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
@@ -542,7 +544,7 @@ def test_ask_sync_reports_failure_when_chain_fails():
     def fake_call(assignment, prompt, system, **kw):
         return "API Error: 429 RESOURCE_EXHAUSTED", 0, 0, ""
 
-    with patch("engine.llm_router._provider_available", return_value=True), patch(
+    with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
         "engine.llm_router._call_provider_sync", side_effect=fake_call
     ):
         content, _, _, _ = ask_sync("narrator", "prompt", routing_config=chain)
@@ -568,7 +570,7 @@ def test_ask_stream_reports_failure_when_chain_fails():
         return gemini_fail()
 
     async def _run():
-        with patch("engine.llm_router._provider_available", return_value=True), patch(
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
             "engine.llm_router._call_provider_stream", side_effect=fake_call
         ):
             chunks = []
