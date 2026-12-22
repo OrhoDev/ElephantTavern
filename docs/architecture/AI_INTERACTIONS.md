@@ -1,6 +1,6 @@
 # AI Interaction Architecture
 
-Last verified against the working tree: 2026-10-25.
+Last verified against the working tree: 2026-12-23.
 
 This document maps every major LLM role, prompt/retrieval path, structured-output
 contract, and the boundary between model proposals and deterministic state.
@@ -10,8 +10,9 @@ contract, and the boundary between model proposals and deterministic state.
 ElephantTavern uses a multi-stage turn rather than asking one model to act as planner,
 rules engine, memory, and narrator. This is the correct architecture for a simulation:
 
-- Referee: validate proposed action against mechanics and hard rules.
-- NPC intent: coordinate non-player behavior when needed.
+- Rules check: Python gates for technique permission and proven hard-rule
+  violations. There is no pre-narration referee LLM.
+- NPC intent: coordinate non-player behavior when a fight needs it.
 - Narrator: render the permitted outcome as structured prose/dialogue.
 - Analyst: extract durable state changes after narration.
 - Classifier/validator: cheaply validate or gate selected analyst work.
@@ -28,7 +29,7 @@ immediately. Embeddings use a separate runtime chain in
 
 Play is **adaptive by default** (`play_profile=adaptive`; legacy `casual`/`simulation`
 normalize to the same systems). Enabled systems still skip LLM work when the turn
-does not need them: social DPR skips referee/intent, occupancy only runs on a
+does not need them: social DPR skips NPC intent, occupancy only runs on a
 qualifying world site change and is blocked during combat DPR, and
 Character DM keeps occupancy off (one-character roster) while sandbox Lane R
 stays on. Optional starting scenarios split **first_message** (player-visible opening,
@@ -299,11 +300,11 @@ rewind keep the site already entered.
 ### 3. DPR and stage gating
 
 The deterministic DPR heuristic classifies a turn as social or combat and records a
-fast-path hint. It controls whether referee and intent calls are eligible.
+fast-path hint. It controls whether the NPC-intent call is eligible.
+There is no pre-narration referee LLM.
 
 Current behavior:
 
-- Social DPR skips referee validation.
 - Social DPR skips NPC intent (narrator owns dialogue and may invent concrete
   NPC actions when `<resolved_npc_actions>` is empty; LAW_2 only freezes DO/BEAT/AT
   rows when intent ran. Idle-actor LAW_7 still applies).
@@ -1347,11 +1348,11 @@ after allocation, `build_prompt` applies a second and authoritative guard to the
 assembled narrator **user** message.
 
 Packing is fitted to each **task's primary route** (`engine/model_context.py`), not
-the tightest model on a fallback chain. Small windows keep every lane (referee, intent,
+the tightest model on a fallback chain. Small windows keep every lane (intent,
 analyst, memory, NCE, Lane R) and take a smaller *share* of the same blocks: compact
 YAML system prompt, fewer history turns, lower `memory_top_k` / dialogue / waterfall
-totals, and a user-message ceiling that leaves room for system + completion. Referee
-lore, intent psychology, and analyst examples shrink the same way. Caps never
+totals, and a user-message ceiling that leaves room for system + completion. Intent
+psychology and analyst examples shrink the same way. Caps never
 go to zero to “save context.” There are no off/moderate/aggressive prompt presets;
 legacy `system_runtime.token_economy` preset strings are ignored. Large API windows
 honor the saved Models token budget (`history_turns`, `prompt_total_max_chars`,

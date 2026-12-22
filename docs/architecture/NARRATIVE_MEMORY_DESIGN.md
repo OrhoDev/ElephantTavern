@@ -155,6 +155,12 @@ stored as `current_turn + 1`. Console `TURN #N` is the post-increment number.
 ## Live files
 
 `engine/memory/retrieval.py`, `engine/memory/attributes.py`,
-`engine/memory/schema.py`, `engine/context/prompts/blocks.py`,
-`engine/secrets.py`, `engine/session_store.py`, `engine/witness_utils.py`,
+`engine/memory/schema.py`, `engine/memory/mentions.py`,
+`engine/memory/entity_aliases.py`, `engine/story_objects.py`,
+`engine/context/prompts/blocks.py`, `engine/secrets.py`,
+`engine/session_store.py`, `engine/witness_utils.py`,
 `engine/studio/world_authoring.py`.
+
+Story-object cards and person/place aliases are documented in
+[`EPISODIC_RETRIEVAL.md`](EPISODIC_RETRIEVAL.md). Mentions stay derived
+and rebuildable.

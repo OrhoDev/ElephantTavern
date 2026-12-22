@@ -1,13 +1,13 @@
 # Desktop installers (Windows / macOS)
 
-When a packaged desktop build is published, ElephantTavern runs as a self-contained app: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). HTTP stays on loopback. HTTPS listens on all interfaces (`0.0.0.0:8443`) so a phone on the same Wi-Fi can pair without sending the claim in the clear. No Node.js or Vite is required at runtime. Until GitHub Releases lists a build, run from source as described in the README, or use the developer desktop smoke below.
+ElephantTavern runs as a self-contained app: a packaged Python engine that serves the production UI from the same origin (`http://127.0.0.1:8000` in the PC browser). HTTP stays on loopback. HTTPS listens on all interfaces (`0.0.0.0:8443`) so a phone on the same Wi-Fi can pair without sending the claim in the clear. No Node.js or Vite is required at runtime. Desktop builds are on [GitHub Releases](https://github.com/OrhoDev/ElephantTavern/releases). You can also run from source as described in the README, or use the developer desktop smoke below.
 
 ## End users
 
-1. When a packaged build is published, download it from GitHub Releases:
+1. Download a packaged build from GitHub Releases:
    - **Windows:** `ElephantTavern-Setup-x64.exe` (or the portable `.zip`)
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
-   Until a release exists, run from source as described in the README, or use the developer desktop smoke below.
+   You can also run from source as described in the README.
 2. Install / open the app. Your browser should open automatically.
 3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home. Play controls are in the [User Guide](./USER_GUIDE.md).
 4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8443**, **Private** profile only). Port 8000 stays on this computer and is not in that rule. Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.

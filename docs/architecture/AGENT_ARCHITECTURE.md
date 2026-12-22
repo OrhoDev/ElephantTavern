@@ -1,6 +1,6 @@
 # ElephantTavern Architecture: Agent Entry Point
 
-Last verified against the working tree: 2026-10-08.
+Last verified against the working tree: 2026-12-23.
 
 **Start here for navigation:** repo-root [`AGENTS.md`](../../AGENTS.md) and
 [`MODULE_MAP.md`](MODULE_MAP.md) (domain → path tables). This document is the
@@ -83,8 +83,8 @@ Gemini’s SDK threshold is fixed least-restrictive (`engine/gemini_safety.py`,
 ## Adaptive play
 
 Full-engine sessions use one **adaptive** profile (`engine/play_profile.py`). Depth
-is on by default; social referee/intent, occupancy, and Lane R still skip when they
-are not relevant. Legacy `casual` / `simulation` values load as the same systems.
+is on by default; social intent, occupancy, and Lane R still skip when they
+are not relevant. There is no pre-narration referee LLM. Legacy `casual` / `simulation` values load as the same systems.
 **Deploy** is content setup (persona or world character, cast, location, optional scenario, supplemental systems). Memory, analyst, and Lane R (lexical + semantic) are always-on cores (`apply_core_systems` in `engine/play_profile.py`); Deploy/Look Systems only toggle extras (inventory, techniques, rules, NPC intent, encounters, story choices, scene plan, social stage, analyst strict/fast). Mid-session patches use the same allowlist via `PATCH`-style `systems` on `/api/session/play_prefs`. Character DM is a sandbox topology: same cores, occupancy/`encounters` forced off so extra cast cannot walk in from a source pack.
 
 **Talk** is the character action and **Play** is the world action. Character cards one-click Talk and omit scenario presets. World cards open Deploy. An explicit scenario pick sends `starting_opening` (player panel) and `starting_scenario` (narrator oil until the first history epoch compact). World presets may also fill location and cast; character presets share first message, context, and location.
@@ -162,7 +162,7 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`, `transfer`).
   Episodic retrieval (including RRF) is `engine/memory/retrieval.py` (barrel over
   `retrieval_fuse`, `retrieval_bm25`, `retrieval_semantic`, `retrieval_witness`,
-  `retrieval_graph`, `retrieval_prompt`); replay is
+  `retrieval_graph`, `retrieval_prompt`, `mentions`, `entity_aliases`); replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
   `engine/memory/policy.py`. Session export dump/apply is `engine/memory/transfer.py`.
 - Save documents and turn search: `engine/session_store.py` (SQLite owner).
@@ -217,9 +217,10 @@ bump `analyst_generation` so an
 in-flight deferred analyst cannot commit into a rewound or loaded context.
 God Mode and simulation play prefs (scene/clock/weather/chapters) take the mutation
 lock and bump generation after the Python write — no idle wait. A successful canon
-slash (`/mood`, `/rel`, `/place`, `/combat`) calls those God helpers inside command
+slash (`/rel`, `/place`, `/combat`) calls those God helpers inside command
 mode and bumps `analyst_generation` when the turn persists, so the previous
-narration's extract cannot merge over the correction. Scene labels go
+narration's extract cannot merge over the correction. `/mood` is retired.
+Scene labels go
 through `commit_scene_move`, not a raw string on prefs.
 `GET /api/session/tree` returns the save-session fork forest (parent/child at
 `fork_turn`) plus compact turn previews — not the episodic `events` table. The
@@ -429,10 +430,10 @@ separately.
 
 ## Model interaction architecture
 
-Tasks route independently through fallback chains: classifier, analyst, referee,
+Tasks route independently through fallback chains: classifier, analyst,
 intent, narrator, architect, summarizer, and embedder. Provider adapters include
 Anthropic, OpenAI, Gemini, Groq, Ollama, and OpenAI-compatible services.
-Prompt packing (`engine/model_context.py`) scales narrator, referee, intent, and
+Prompt packing (`engine/model_context.py`) scales narrator, intent, and
 analyst user messages to each task's primary window so local 2k–8k models still
 run the full turn pipeline. When the router falls through to a hop with a smaller
 window, `fit_prompt_for_hop` re-caps that hop's prompt block-aware (turn frame kept)

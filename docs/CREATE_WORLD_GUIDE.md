@@ -39,7 +39,7 @@ In-app: Studio **?** opens a guided tour.
 10. [Step 5 - Characters](#step-5--characters)
 11. [Step 6 - Link cast into the world](#step-6--link-cast-into-the-world)
 12. [Step 7 - Optional extras](#step-7--optional-extras)
-    - [Hard rules (referee)](#hard-rules-referee)
+    - [Hard rules](#hard-rules)
     - [Structured locations](#structured-locations-locationsjson)
     - [Starting scenarios](#starting-scenarios-scenariosjson)
 13. [Step 8 - Load into ElephantTavern & playtest](#step-8--load-into-elephanttavern--playtest)
@@ -426,7 +426,7 @@ Copy the full character JSON into the world file and add `"is_override": true`. 
 | Narrator voice | `config.json` `system_directive` / `narrator_style`; character `speech_style` + `mes_example` |
 | Per-world embeddings | `config.rag` (overrides Settings → Embeddings) |
 
-### Hard rules (referee)
+### Hard rules
 
 Hard rules are **always-on constraints** checked before narration. Lore belongs in `world.json`; enforceable constraints belong in `hard_rules.json` (not lore sections).
 
@@ -437,7 +437,7 @@ Hard rules are **always-on constraints** checked before narration. Lore belongs 
 
 **File:** `worlds/<id>/hard_rules.json` — Studio World editor → **Hard rules** (form or JSON). Save syncs into SQLite for trigger compile. **Character rules** stay on the character card Rules panel.
 
-**Effect:** Referee LLM can block narration; violations show in **Diagnostics**. If you have no rules, referee skips (`no_rules_defined`).
+**Effect:** A proven violation can block narration, and the check shows in **Diagnostics**. Unproven rules still go to the narrator. If you have no rules, that check has nothing to fire.
 
 ### Structured locations (`locations.json`)
 
@@ -689,7 +689,7 @@ After saving schema, fill values per character under **World fields** on each ch
 | Setting truth (`setting`, `factions`, …) | `world.json` / Lore sections |
 | Enforceable constraints (“cannot fly without…”) | `hard_rules.json` / World editor → **Hard rules** |
 
-Your `forbidden_words` in config are narrator **style bans**; hard rules are referee **logic checks**. Max 300 characters per rule. Pack save syncs into SQLite so the referee’s trigger compile path still works.
+Your `forbidden_words` in config are narrator **style bans**; hard rules are **logic checks**. Max 300 characters per rule. Pack save syncs into SQLite so trigger compile still works.
 
 ---
 

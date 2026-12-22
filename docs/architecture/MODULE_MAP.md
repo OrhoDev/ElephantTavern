@@ -1,6 +1,6 @@
 # Module map
 
-Last verified: 2026-12-22.
+Last verified: 2026-12-23.
 
 Navigability index for ElephantTavern. For invariants and turn-stage detail, read
 [`AGENT_ARCHITECTURE.md`](AGENT_ARCHITECTURE.md). For a one-page agent landing,

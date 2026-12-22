@@ -328,7 +328,7 @@ Legacy `"goals": ["..."]` still works; converters should emit `agendas` when pri
 ]
 ```
 
-- `body` is private simulation fuel for NPC intent / referee — not flavor the narrator should blurt.
+- `body` is private simulation fuel for NPC intent and the rules check — not flavor the narrator should blurt.
 - Keep ids stable; keep bodies short and factual.
 
 ### Relationships
@@ -586,7 +586,7 @@ Background music in `library/tracks` (+ catalog metadata). Give a clear name and
 
 ## 13. Hard rules
 
-Hard rules are **always-on constraints** checked before narration (referee). They are not lore and not style tips.
+Hard rules are **always-on constraints** checked before narration. They are not lore and not style tips.
 
 | Good | Bad |
 |------|-----|
@@ -610,7 +610,7 @@ Studio → World → **Hard rules** (form or JSON toggle) writes that file and s
 - World rules: setting-wide (`hard_rules.json` → SQLite world scope).
 - Character rules: scoped to that person (character card / Studio Rules API).
 - `forbidden_words` in config are **style bans**; hard rules are **logic checks**.
-- If no rules exist, the referee stage skips (`no_rules_defined`).
+- If no rules exist, that check has nothing to fire.
 - Do **not** put enforceable constraints inside `world.json` lore sections.
 
 Wiki “laws of the universe” and power-system hard limits → hard rules. Flavor history → lore.
@@ -775,7 +775,7 @@ flowchart LR
 - **Lore** → NCE when keywords match.
 - **Techniques** → retrieval + Python gates when names/keywords appear.
 - **Characters** → profile / voice / inventory / relationships in prompts.
-- **Hard rules** → referee before narration when defined.
+- **Hard rules** → checked before narration when defined.
 - **Config** → math, tone, allow-lists, UI labels.
 
 ---

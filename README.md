@@ -34,7 +34,9 @@ The conversation is still retained, but the model no longer has to rely on its a
 
 ## How to get started?
 
-Python 3.10 or newer. The clone already includes the built UI, so Node.js is not required to play.
+Download a desktop build from [Releases](https://github.com/OrhoDev/ElephantTavern/releases): Windows setup or the portable zip, or a macOS disk image. The app opens in your browser on this computer. See the [Installer guide](docs/INSTALLER.md).
+
+You can also run from source. Python 3.10 or newer. The clone already includes the built UI, so Node.js is not required to play.
 
 ```bash
 git clone https://github.com/OrhoDev/ElephantTavern.git
@@ -45,8 +47,6 @@ python scripts/start.py
 Windows can also run `start.bat`. macOS and Linux can run `./start.sh`.
 
 The browser opens on this computer. The Setup sheet asks for a key or a local model. Node.js 18+ is only needed if you change the frontend and rebuild with `python scripts/start.py --rebuild-ui`.
-
-A packaged desktop build will be posted on [Releases](https://github.com/OrhoDev/ElephantTavern/releases) when one is published. Until then, use the source path above.
 
 See the [Installer guide](docs/INSTALLER.md) and [User Guide](docs/USER_GUIDE.md) for more information.
 

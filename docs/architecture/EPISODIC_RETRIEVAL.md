@@ -249,8 +249,9 @@ The gold correction would still be a second fact.
 ## Where that object has to live
 
 Binding “this gift **is** that necklace, and it is gold now” is **ledger**
-work. The slots exist. They are not filled automatically across those three
-turns.
+work. The older slots below cannot hold that identity by themselves. The
+story-object card is where the bind actually lives, after the ledger,
+the Analyst, or the beat bind writes it.
 
 | Slot | What it can hold | What it cannot |
 |------|------------------|----------------|
@@ -263,9 +264,10 @@ turns.
 Analyst prompt already asks for `inventory.<item_id>` and
 `knowledge.<topic>` as durable deltas, and tells the extractor to treat the
 canonical frame as established truth and emit only what this turn changes.
-That is the intended writer for “it is gold now.” If the Analyst skips T1
-or T4, the later handoff has nothing to be reminded of except words that
-do not match.
+The Analyst is one writer for “it is gold now.” The ledger and the beat
+bind can write the card even when that extract is skipped. If none of
+those writers fill the card, the later handoff has nothing to be reminded
+of except words that do not match.
 
 ## Lanes that are not campaign memory
 

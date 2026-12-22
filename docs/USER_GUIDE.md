@@ -25,7 +25,7 @@
 
 ## 1. Quick Start
 
-1. **Install** the desktop app when a packaged build is on [Releases](https://github.com/OrhoDev/ElephantTavern/releases) (Windows setup or macOS disk image; see the [Installer guide](./INSTALLER.md)). Until then, run from source as described in the README. The desktop app opens in your browser on this computer. An unsigned Windows build may show SmartScreen: **More info** → **Run anyway**. Closing the last ElephantTavern browser page quits the engine after a few seconds. A refresh does not. Desktop saves, keys, worlds, and the library live in `%APPDATA%\ElephantTavern` on Windows and `~/Library/Application Support/ElephantTavern` on macOS. A source checkout (`python scripts/start.py`) is the path that works before a packaged release. That start needs Python 3.10+ and uses the UI already in the clone. Setup asks for the key or a local model.
+1. **Install** the desktop app from [Releases](https://github.com/OrhoDev/ElephantTavern/releases) (Windows setup or portable zip, or a macOS disk image; see the [Installer guide](./INSTALLER.md)). You can also run from source as described in the README. The desktop app opens in your browser on this computer. An unsigned Windows build may show SmartScreen: **More info** → **Run anyway**. Closing the last ElephantTavern browser page quits the engine after a few seconds. A refresh does not. Desktop saves, keys, worlds, and the library live in `%APPDATA%\ElephantTavern` on Windows and `~/Library/Application Support/ElephantTavern` on macOS. A source checkout (`python scripts/start.py`) needs Python 3.10+ and uses the UI already in the clone. Setup asks for the key or a local model.
 2. **Setup (host):** a first-run sheet asks for OpenRouter (recommended), another key, or Ollama on this PC. Save+Test puts that provider first and applies Story/Fast defaults. The next screen is your name and a person — that starts **Talk**. Change models only if you want. Skip is allowed; Talk and the chat box stay blocked until a backend is ready. Keys stay on this computer — phones do not set them.
 3. **Talk:** from Setup, enter a name and pick a person. Later, a character card starts chat immediately when that name is saved. If the name is missing, Deploy opens so you can set one; **Talk now** is on that first step.
 4. **Play:** click a world card to open Deploy. Pick a persona or a world character, NPCs, place, optional scenario, then Play. Setup can also open **The Gate Gift**, the seeded Crossing Gate chat.
@@ -81,7 +81,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 | **Vitals bar** | HP, Stamina, and conditions for all characters in the scene |
 | **Turn counter** | Story beats this session: your message (or Continue) plus the narrator reply that follows. Regenerate replaces the reply on the same number; slash commands do not advance it. |
 | **Music mood** | Engine-derived ambiance signal — `downtime`, `combat`, or `social` — from combat and the current scene mode (not narrator text). |
-| **Turn status strip** | Above the input: what the sheet recorded this beat (place, inventory, mood, relations) plus memories recalled. On the latest beat, **Undo** clears a fact the engine can reverse; it does not restore the previous value. |
+| **Turn status strip** | Above the input: what the sheet recorded this beat (place, inventory, relations) plus memories recalled. On the latest beat, **Undo** clears a fact the engine can reverse; it does not restore the previous value. |
 | **Diagnostics panel** | All LLM calls, token counts, extraction results (click to expand) |
 | **Analyst log** | What the Analyst wrote to the database this turn |
 | **Event log** | Raw event timeline (technique uses, combat impacts, scene shifts) |
@@ -89,7 +89,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, only **referee** (when rules exist) and **intent** (when NPCs are in scene) may run — **in parallel** when both apply. The **analyst** (state extraction) runs in the **background** after narration is shown. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
+**Response time:** Before narration, hard rules are checked in Python, and the NPC planner may run when a fight needs two or more acting characters coordinated. The **analyst** (state extraction) runs in the **background** after narration is shown, unless the beat is quiet enough to skip. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
 
 ---
 
@@ -127,7 +127,6 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/location "<Place name>"` | Set the **scene** label (aliases `/scene`, `/loc`). This is the shared place, not one person's spot |
 | `/place "<Character>" <place>` | Set that character's place only (`location.current`). The scene label stays |
-| `/mood "<Character>" <label>` | Set mood. Sandbox labels; a phrase that contains a known label folds to it (`quietly furious` → `furious`). Other text is stored as typed |
 | `/rel "<Subject>" "<Object>" <predicate> [memo]` | Record a stance. Valence stays neutral. Anything after the predicate is an optional memo (`/rel "Ren" "Mira" trusts shared the stall`) |
 | `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
 | `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
@@ -146,8 +145,9 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/ooc <instruction>` | Force a narrator/intent directive for **this turn** (not spoken in-world). Same as `(OOC: …)` or `[[ooc: …]]` inline. |
 | `/good [N\|@N]` | Save liked narration for this save (`/good 12`, `/good world`, `/good refresh`) |
 | `/bad [N\|@N] [note]` | Disliked sample for the style summary only (not a "don't" list in narration) |
-| `/save` | Force-save the current session (happens automatically each turn) |
 | `/help` | Show all available commands and their syntax |
+
+Tone stays in the scene. There is no stored mood value.
 
 **OOC / force instruction:** Mix with your action, e.g. `*I wait.* (OOC: Don't give Sera a reply this turn)`, or send `/ooc …` alone. The note is injected as a hard player directive for that turn only and is not stored as in-character memory.
 
@@ -159,7 +159,7 @@ Sometimes you want the scene to advance **without** your character acting. The *
 
 **When to use:** After a dramatic NPC action or dialogue, you might want to let the scene unfold naturally—reactions, follow-up dialogue, physical beats—without typing a placeholder like "I wait." Click **Continue** to advance the narration.
 
-**How it works:** Continuation is a full story beat with no player action. The narrator continues from the last beat, the turn counter advances by one, and the analyst still runs. Use it when you want the scene to keep moving without typing "I wait."
+**How it works:** Continuation is a full story beat with no player action. The narrator continues from the last beat, and the turn counter advances by one. The analyst still runs when the beat changes something durable. Use it when you want the scene to keep moving without typing "I wait."
 
 **Availability:** Only appears when the last turn has narration to build from. If the screen is blank or loading, the button is disabled.
 
@@ -174,7 +174,7 @@ To skip time, type it (`the next morning`, `two hours later`) or use `/pass 8h` 
 After a turn completes, you have several options to refine or redo it:
 
 ### Regenerate
-Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs narration **and** the analyst for that turn. Each regenerate creates a new draft; the **active draft** owns simulation state (moods, milestones, vitals) for that turn. Discarded drafts keep their prose and their own analyst snapshot, but they do not remain mixed into live SQLite.
+Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs narration **and** the analyst for that turn. Each regenerate creates a new draft; the **active draft** owns simulation state (milestones, vitals, relations) for that turn. Discarded drafts keep their prose and their own analyst snapshot, but they do not remain mixed into live SQLite.
 
 ### Draft carousel
 When regenerate is in progress, a **numbered badge** (e.g., `1 / 3`) appears. Click the **arrow buttons** to browse earlier attempts. Click **regenerate** again to create a new draft. Switching drafts restores that draft's analyst state for the turn. The badge grows as you generate more options—useful for picking the best prose variant.
@@ -187,7 +187,7 @@ Click the **pencil icon** on your player action (user message) to edit what you 
 
 ### When the model gets it wrong
 
-The narrator can describe the wrong place, cast, clock, mood, or stance. The sentence is prose. Simulation truth is the live context and SQLite, and Python is what writes those. A slash command does not spend a narration turn. The same edits are in the left rail: **God** (crown) opens **Sandbox** — turn on **Unlock edits**.
+The narrator can describe the wrong place, cast, clock, or stance. The sentence is prose. Simulation truth is the live context and SQLite, and Python is what writes those. Tone stays in the text; it is not a stored stat. A slash command does not spend a narration turn. The same edits are in the left rail: **God** (crown) opens **Sandbox** — turn on **Unlock edits**.
 
 | What looks wrong | What writes the truth |
 |------------------|------------------------|
@@ -196,12 +196,12 @@ The narrator can describe the wrong place, cast, clock, mood, or stance. The sen
 | Who is here | `/spawn "Name"` brings them in. `/remove "Name"` takes them out of the scene |
 | Clock | `/time 14:30`, `/pass 8h`, or **Advance phase** beside the time lock |
 | HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
-| Mood | `/mood "Ren Carver" annoyed` |
 | How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
 | Combat flag | `/combat on` or `/combat off` |
-| The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write mood, place, stance, cast, clock, and vitals directly |
+| Tone | Edit the narration, or regenerate. Tone stays in the text |
+| The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write place, stance, cast, clock, and vitals directly |
 
-`/mood`, `/rel`, `/place`, and `/combat` drop an in-flight analyst from the previous narration after they apply, so that extract cannot merge back over the edit. Sandbox does the same for every control in that panel.
+`/rel`, `/place`, and `/combat` drop an in-flight analyst from the previous narration after they apply, so that extract cannot merge back over the edit. Sandbox does the same for every control in that panel.
 
 ---
 
@@ -265,7 +265,7 @@ A blank block is omitted. **Reset** restores the shipped text. On a small model,
 
 **Planner.** Decision chooses what each acting NPC does before the scene is written. Intent JSON under the box is the shape Python reads. Unknown actors and extra fields are dropped.
 
-**Analyst.** Extractor, Mood, Combat mood, and Validator propose durable changes after the scene: inventory, mood, location, relations, techniques, itinerary. Mood is the block that most changes what sticks. Attribute keys under those boxes are the stored names. Python still drops illegal ids, missing permissions, and mood jumps of more than one tier.
+**Analyst.** Extractor, Mood, Combat mood, and Validator propose durable changes after the scene: inventory, location, relations, techniques, itinerary. The Mood blocks tell the extractor to leave tone in the prose and not store a mood value. Attribute keys under those boxes are the stored names. Python still drops illegal ids and missing permissions.
 
 **Studio.** Prose craft is for Studio when it writes sample dialogue, a first message, a world directive, or narrator voice. It is not sent to the narrator, the planner, or the analyst.
 
@@ -288,7 +288,7 @@ A known technique name in your message, or `/use TechniqueName`, is a technique 
 
 If a check fails, the scene is still written. Nothing is charged. A system note names the reason (cooldown, energy, lock). Techniques that are turned off for the session do not block the turn either.
 
-**Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator and referee prompts as authored baseline. **Hard rules** (`hard_rules.json` / Studio → Hard rules, plus character Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
+**Techniques are defined per world in `techniques.json`.** **World rules** from `world.json` are always in the narrator prompt as authored baseline. **Hard rules** (`hard_rules.json` / Studio → Hard rules, plus character Rules) are optional compiled triggers; they only fire when you add them. Ashfall ships world-rule prose and no hard-rule rows.
 
 **NPC combat:** NPCs also have their technique energy deducted by the intent stage — but only if their character card has a `state.stats.energy` field. Cards without stats skip energy deduction silently.
 
@@ -323,7 +323,7 @@ Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, ru
 
 Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `engine.db` inside that data folder.
 
-- **Auto-save:** Every turn the session context is updated in memory. Explicit `/save` writes it to disk.
+- **Auto-save:** Every turn writes the session to disk.
 - **Load:** From the Home screen, click an existing session card.
 - **Export:** From the session header → Export. Produces a portable JSON bundle.
 - **Import ElephantTavern session JSON:** Home drop, or the existing session import file picker.
@@ -331,7 +331,7 @@ Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern
 - **Rename:** Click the session title to edit it inline.
 - **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
-> **Note:** Session memory (episodic events, entity attributes) is stored in `engine.db`. If you delete `engine.db`, all entity history is lost but session text is preserved in the JSON saves.
+> **Note:** Saves and session memory live in `engine.db`. If you delete that file, the chats and their history are gone.
 
 ---
 
@@ -362,7 +362,7 @@ Imported history is playable and searchable (FTS on turns). It is not shared wor
 ## 10. Prompt size (local and API)
 
 ElephantTavern does not use off / moderate / aggressive prompt presets. Every
-turn still runs the same systems (referee, intent, narrator, analyst, memory,
+turn still runs the same systems (rules check, NPC planner, narrator, analyst, memory,
 lore). The Story model's context window decides how *much* of each block is
 sent: shorter history, compact instructions, thinner retrieval. Caps never go
 to zero to “save context.”
@@ -432,7 +432,7 @@ Route conflict/romance play to local models or an uncensored OpenRouter model. T
 | Narration doesn't mention an item you have | Item not in `state.inventory` | Use Studio to add it |
 | NPC keeps repeating the same action | History loop in intent prompt | `/bad` notes the pattern for the next style summary |
 | "No narration block returned." / empty turn error | Model returned empty or failed output | Click **Regenerate**; check API keys / cooldowns in Settings; empty turns are no longer committed as fake narration |
-| Session memory seems to forget past events | FTS index may be inconsistent | Stop server, run `python -m engine.memory_store rebuild_fts`, restart |
+| Session memory seems to forget past events | Search index may be inconsistent | Stop the app, start it again, and retry the chat. The engine checks and repairs that index on startup |
 | Phone shows “Pair this phone” | Device is on LAN without a pairing token | Scan Settings → Phone on the PC, or paste the code |
 | Phone warns the connection is unsafe / not private | Desktop pairing is HTTPS with this computer's certificate | Continue, or install **iOS profile** / **Certificate** from Settings → Phone, then reopen the link |
 | Phone loads then APIs fail / 403 | Token missing, expired, or revoked | New code on the PC, scan again; revoke unused devices in Settings → Phone |

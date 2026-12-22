@@ -1,6 +1,6 @@
 # Database and State Architecture
 
-Last verified against the working tree: 2026-09-21.
+Last verified against the working tree: 2026-12-23.
 
 This document explains where ElephantTavern stores truth, how a session is persisted,
 and where current replay and concurrency boundaries are incomplete.
@@ -508,10 +508,11 @@ pre-turn deepcopy when persist never ran, then releases the guard. The same guar
 reload of the active world (`mark_studio_dirty_if_active` reloads immediately when
 the lock is free; otherwise it sets `studio_dirty` for the next-turn fallback),
 `POST /api/god/edit`, and simulation fields on `POST /api/session/play_prefs`.
-God Mode is typed ops (mood, relation, `commit_scene_move`, per-character
+God Mode is typed ops (relation, `commit_scene_move`, per-character
 `location.current`, catalog spawn, session-staged NPC, agendas, combat/time/weather)
-— not a SQL console. Canon slash `/mood`, `/rel`, `/place`, and `/combat` call those
-ops and bump `analyst_generation` on command-mode persist. Session-
+— not a SQL console. A mood write is refused. Canon slash `/rel`, `/place`,
+and `/combat` call those ops and bump `analyst_generation` on command-mode
+persist. `/mood` is retired and stores nothing. Session-
 staged NPCs stay on this save's live roster (`session_staged`); they do not write
 authored `worlds/*/`. `GET /api/session/tree` reads `save_sessions` parent/child
 fork topology plus `session_turns` previews. The Chat Timeline modal is a
