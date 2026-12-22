@@ -27,7 +27,8 @@ from engine.analyst.types import (
 # Live analyst key grammar. Settings shows this string; the extractor prompt uses it.
 ANALYST_ATTRIBUTE_KEYS = (
     "status.condition, status.form, location.current, "
-    "inventory.<item_id> bool (true gain / false|0 loss), label, material, alias.<word>, "
+    "inventory.<item_id> bool (true gain / false|0 loss), label, material, alias.<word> "
+    "(also a spoken title on a person or place), "
     "resources.<bar_id> integer (attached bars only; out of range is clamped), "
     "knowledge.<topic> (not a prop and not a secret id — use secret_discover), "
     "technique.<id>.level, technique.<id>.unlock (true grant / false revoke unlocked only)"

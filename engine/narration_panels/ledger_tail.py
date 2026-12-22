@@ -482,7 +482,13 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             )
         elif kind == "fact":
             topic = item_slug(row["topic"])
-            if row.get("character"):
+            if topic == "alias":
+                from engine.story_objects import alias_attribute_key
+
+                attribute = alias_attribute_key(row["value"])
+                if not attribute:
+                    continue
+            elif row.get("character"):
                 attribute = f"knowledge.{topic}"
             elif topic == "material":
                 attribute = "material"
@@ -490,12 +496,6 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 from engine.story_objects import material_from_colour
 
                 attribute = "material" if material_from_colour(row["value"]) else "detail.colour"
-            elif topic == "alias":
-                from engine.story_objects import alias_attribute_key
-
-                attribute = alias_attribute_key(row["value"])
-                if not attribute:
-                    continue
             else:
                 attribute = f"detail.{topic}"
             changes.append(

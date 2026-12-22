@@ -1,9 +1,10 @@
 """Derived entity-mention index over canonical turn quotes.
 
-Known phrases only: roster names, places, catalog/session items, and story-card
-labels, aliases, and catalog ids. The index ranks turns. Injection still uses
-the verbatim ``events.type=turn`` quote. Rebuildable from events plus the
-session's current cards and catalogs.
+Known phrases only: roster names, places, catalog/session items, story-card
+labels, aliases, and catalog ids, plus authored and session aliases for
+people and places. The index ranks turns. Injection still uses the verbatim
+``events.type=turn`` quote. Rebuildable from events plus the session's
+current cards, catalogs, and aliases.
 """
 
 from __future__ import annotations
@@ -96,6 +97,13 @@ def collect_known_phrases(
         else:
             _add_phrase(found, loc)
     _add_phrase(found, ctx.get("scene"))
+    try:
+        from engine.memory.entity_aliases import collect_entity_alias_phrases
+
+        for phrase in collect_entity_alias_phrases(ctx, conn=conn):
+            _add_phrase(found, phrase)
+    except Exception:
+        pass
 
     own = conn is None
     db = conn or _connect()
@@ -106,7 +114,7 @@ def collect_known_phrases(
             FROM attributes a
             JOIN entities e ON e.id = a.entity_id
             WHERE a.session_id = ? AND a.superseded_by IS NULL
-              AND lower(e.type) IN ('item', 'concept')
+              AND lower(e.type) IN ('item', 'concept', 'character', 'location')
               AND (a.key IN ('label', 'catalog_id') OR a.key LIKE 'alias.%')
             """,
             (sid,),

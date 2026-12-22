@@ -97,6 +97,25 @@ def test_fact_alias_line_parses():
     assert changes[0]["new_value"] == "the gift"
 
 
+def test_character_alias_line_writes_alias_key():
+    raw = '<ledger>\nfact Ren Carver alias "the locksmith"\n</ledger>'
+    _, ledger = peel_ledger_tail(raw, roster=_ROSTER)
+    assert ledger["closed"] is True
+    assert ledger["rows"] == [{
+        "kind": "fact",
+        "subject": "Ren Carver",
+        "topic": "alias",
+        "value": "the locksmith",
+        "character": True,
+    }]
+    from engine.narration_panels.ledger_tail import ledger_changes
+
+    changes = ledger_changes(ledger["rows"])
+    assert changes[0]["attribute"] == "alias.locksmith"
+    assert changes[0]["new_value"] == "the locksmith"
+    assert changes[0]["entity"] == "Ren Carver"
+
+
 def test_item_phrase_is_not_a_catalog_id():
     raw = "<ledger>\nitem Ren Carver apartment key take\n</ledger>"
     _, ledger = peel_ledger_tail(raw, roster=_ROSTER)

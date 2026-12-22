@@ -143,21 +143,28 @@ def _fact_allowed(
 
     Alias lines do not mint a new card. They bind to a card already in this
     save when this beat named the subject or the alias phrase, or to a prop
-    this same ledger is taking under that name.
+    this same ledger is taking under that name. A person or place alias
+    binds to that existing entity under the same naming rule.
     """
+    from engine.memory.entity_aliases import alias_value_flag, known_place_name
     from engine.story_objects import bare_mint_token, resolve_story_object_target
 
-    if row.get("character"):
-        return True
     subject = str(row.get("subject") or "")
-    if bare_mint_token(subject) or _is_character_name(context, subject):
-        return False
     topic = str(row.get("topic") or "").strip().lower()
     player = _player_name(context)
     named = _fully_named_in_turn(subject, turn_text, player)
+    alias_named = _fully_named_in_turn(str(row.get("value") or ""), turn_text, player)
+    if topic == "alias":
+        if alias_value_flag(row.get("value"), context, subject):
+            return False
+        if row.get("character") or _is_character_name(context, subject) or known_place_name(context, subject):
+            return bool(named or alias_named)
+    elif row.get("character"):
+        return True
+    if bare_mint_token(subject) or _is_character_name(context, subject):
+        return False
     if topic == "alias":
         card_id, _flag = resolve_story_object_target(subject, context)
-        alias_named = _fully_named_in_turn(str(row.get("value") or ""), turn_text, player)
         if card_id:
             return bool(named or alias_named)
         labels = {str(x or "").strip().lower() for x in (take_labels or set())}
@@ -500,9 +507,11 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         status = "applied"
     else:
         status = "dropped"
+    from engine.memory.entity_aliases import bind_beat_entity_aliases
     from engine.story_objects import bind_beat_props
 
     bind_beat_props(context, turn_number=turn_number)
+    bind_beat_entity_aliases(context, turn_number=turn_number)
     return {
         "status": status,
         "applied": len(written),

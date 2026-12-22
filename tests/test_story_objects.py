@@ -61,6 +61,44 @@ def test_card_keeps_the_previous_material(fresh_db):
     assert rows[1]["superseded_by"] is None
 
 
+def test_material_change_rewrites_the_label(fresh_db):
+    ctx = _ctx("save-label")
+    eid = ensure_item_card(ctx, slug="silver-necklace", label="silver necklace")
+    set_card_fact(ctx, eid, "material", "silver", turn_number=1)
+    set_card_fact(ctx, eid, "material", "gold", turn_number=4)
+    card = load_cards(ctx)[0]
+    assert card["label"].lower() == "gold necklace"
+    assert "silver necklace" in [alias.lower() for alias in card["aliases"]]
+    block = render_story_objects_block(ctx, "gold necklace", current_turn=4)
+    assert "gold necklace" in block
+    assert "silver before that" in block
+    purge_session_memory_after_turn(_sid(ctx), 1)
+    restored = load_cards(ctx)[0]
+    assert restored["label"].lower() == "silver necklace"
+    block = render_story_objects_block(ctx, "silver necklace", current_turn=1)
+    assert "silver necklace" in block
+    assert "gold" not in block
+
+
+def test_private_material_keeps_the_public_label(fresh_db):
+    ctx = _ctx("save-private-label")
+    sid = _sid(ctx)
+    eid = ensure_item_card(ctx, slug="silver-necklace", label="silver necklace")
+    set_card_fact(ctx, eid, "material", "silver", turn_number=1)
+    log_event(sid, 1, "turn", "It is silver.", witnesses=["Ren", "Sera"])
+    set_card_fact(ctx, eid, "material", "gold", turn_number=4)
+    log_event(sid, 4, "turn", "It is gold.", witnesses=["Ren"])
+    block = render_story_objects_block(
+        ctx,
+        "necklace",
+        scene_names=["Ren", "Sera"],
+        current_turn=4,
+    )
+    assert "silver necklace" in block
+    assert "gold necklace" not in block
+    assert "gold" not in block
+
+
 def test_rewind_restores_silver(fresh_db):
     ctx = _ctx("save-rewind")
     eid = ensure_item_card(ctx, slug="necklace", label="Sister gift", catalog_id="necklace")
@@ -103,11 +141,18 @@ def test_short_name_reuses_the_longer_card(fresh_db):
     assert reused == eid
     assert len(load_cards(ctx)) == 1
     set_card_fact(ctx, eid, "material", "gold", turn_number=4)
+    cards = load_cards(ctx)
+    assert cards[0]["label"].lower() == "gold necklace"
+    assert "silver necklace" in [alias.lower() for alias in cards[0]["aliases"]]
+    found, flag = resolve_story_object_target("silver necklace", ctx)
+    assert found == eid
+    assert flag == ""
     expanded = expand_query_with_aliases("Turns out the necklace is gold.", ctx)
+    assert "gold necklace" in expanded
     assert "silver necklace" in expanded
     assert "gold" in expanded
     block = render_story_objects_block(ctx, "the necklace", current_turn=4)
-    assert "silver necklace" in block
+    assert "gold necklace" in block
     assert "gold" in block
     reused_gold, gold_flag = resolve_story_object_target("gold necklace", ctx)
     assert reused_gold == eid

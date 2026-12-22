@@ -116,6 +116,7 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Relation label steps | `engine/relation_steps.py` | Analyst proposes the next word. A live row retires the old predicate and sits above the card triple. The hostile-to-neutral line is `session_prefs.relation_neutral_below` (default 0.35). |
 | Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/mentions/… |
 | Entity mentions | `engine/memory/mentions.py` | Derived `event_mentions` index. Known phrases only. Injection still uses the turn quote. |
+| Person and place aliases | `engine/memory/entity_aliases.py` | Authored and session aliases for characters and locations. A unique beat pairing can bind a title. Query expansion appends the canonical name. |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
 | Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |
 | Replay | `engine/memory/replay.py` | |

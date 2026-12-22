@@ -121,7 +121,44 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
         applied_ops = ctx.applied_ops
 
         attribute = str(change.get("attribute") or change.get("key") or "").strip()
+        from engine.memory.entity_aliases import (
+            alias_value_flag,
+            is_alias_attribute,
+            named_entity_alias_host,
+            resolve_alias_host,
+        )
         from engine.story_objects import entity_belongs_to_session, is_story_object_attribute
+
+        if is_alias_attribute(attribute):
+            host = None
+            eid = change.get("_entity_id") or change.get("entity_id")
+            if eid:
+                host = named_entity_alias_host(int(eid), context)
+            if not host:
+                host = resolve_alias_host(str(change.get("entity") or ""), context)
+            if host:
+                flag = alias_value_flag(
+                    change.get("new_value"), context, host["name"]
+                )
+                if flag or not session_id:
+                    change["committed"] = False
+                    change["flag"] = flag or "entity_not_in_session"
+                    return
+                attr_batch.append(
+                    {
+                        "entity_id": host["entity_id"],
+                        "key": attribute,
+                        "value": change.get("new_value"),
+                        "value_type": "text",
+                        "confidence": float(change.get("confidence") or 1.0),
+                        "source": "analyst",
+                        "session_id": session_id,
+                        "turn_number": turn_no,
+                    }
+                )
+                change["_entity_id"] = host["entity_id"]
+                applied_ops.append(change)
+                return
 
         if is_story_object_attribute(attribute):
             eid = change.get("_entity_id") or change.get("entity_id")
@@ -261,6 +298,24 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
                 "turn_number": turn_no,
             }
         )
+        if str(attribute).strip().lower() == "knowledge.job" and session_id:
+            from engine.memory.entity_aliases import job_alias_spec
+
+            spec = job_alias_spec(
+                context,
+                str(change.get("entity") or ""),
+                new_val,
+                entity_id=int(eid),
+                session_id=int(session_id),
+                turn_number=turn_no,
+                source="analyst",
+            )
+            if spec and not any(
+                int(row.get("entity_id") or 0) == int(spec["entity_id"])
+                and str(row.get("key") or "") == spec["key"]
+                for row in attr_batch
+            ):
+                attr_batch.append(spec)
         if attribute == "location.current" and isinstance(new_val, str) and new_val.strip():
             who = get_active_character(context, str(change.get("entity") or ""))
             if isinstance(who, dict):

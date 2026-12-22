@@ -185,6 +185,9 @@ Session-scoped resolution separates authored baseline rows (`session_id IS NULL`
 from playthrough rows. `vitals.*` is session-scoped on both supersede and resolve
 even though the analyst still cannot extract vitals (`is_allowed_analyst_attribute`
 stays False). Two playthroughs of the same world therefore keep independent HP.
+`alias.*` is also session-scoped. A play-time title such as `alias.locksmith`
+on a character or location belongs to that save. Authored card and location
+aliases stay on the JSON baseline and are read as mention phrases.
 `relations.visibility` is `public`, `acknowledged`, or `secret`. Rows from before
 that column read as `public`. `relations.source_turn` is the play turn that wrote
 the current row. A later write that omits it keeps the previous turn. Authored
@@ -446,6 +449,11 @@ re-exported from the barrel):
 1. Fetches a candidate pool from event FTS/BM25.
 2. Fetches the same-sized pool from sqlite-vec (empty if embeddings are unavailable).
 3. Fetches turn quotes whose `event_mentions` keys appear in the query.
+   Known phrases include roster names, places, catalog items, story-card
+   labels and aliases, and authored or session aliases for people and
+   places. A query that uses one of those aliases is expanded with the
+   canonical person or place name before that search. The mention index
+   stays derived and rebuildable.
 4. Drops semantic hits below `rag_min_score` (token budget), then fuses the
    three lists with reciprocal rank fusion and keeps the top `total_limit`.
    Entity-only hits are capped when another lane already has candidates.

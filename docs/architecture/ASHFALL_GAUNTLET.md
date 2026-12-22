@@ -45,6 +45,7 @@ The release gate is the ledger, not the live watchword script. A named inventory
 id becomes one card, an alias resolves “the gift” and “it's a gift” to that card’s visible metal,
 a later “necklace” or “gold necklace” updates the existing “silver necklace” card,
 a player-named metal prop still binds when the ledger closes as none,
+a public metal correction rewrites the label and keeps the old name as an alias,
 and rewind restores the earlier metal together with the pocket and the session row.
 
 ```bash

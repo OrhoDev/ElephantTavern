@@ -866,6 +866,52 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
         entity_name = routed["entity"]
         new_val = routed["new_value"]
 
+    from engine.memory.entity_aliases import (
+        alias_value_flag,
+        is_alias_attribute,
+        resolve_alias_host,
+    )
+    from engine.story_objects import alias_attribute_key
+
+    if str(attribute).strip().lower() in {"knowledge.alias", "alias"}:
+        key = alias_attribute_key(str(new_val or ""))
+        if not key:
+            ext["committed"] = False
+            ext["flag"] = "alias_unusable"
+            ctx.results.append(ext)
+            return
+        ext["routed_from"] = attribute
+        ext["attribute"] = key
+        attribute = key
+
+    if is_alias_attribute(str(attribute)):
+        host = resolve_alias_host(str(entity_name), ctx.context)
+        if host:
+            flag = alias_value_flag(new_val, ctx.context, host["name"])
+            if flag:
+                ext["committed"] = False
+                ext["flag"] = flag
+                ctx.results.append(ext)
+                return
+            if ctx.dm_firewall is not None and _firewall_blocks_extra_character(
+                host["name"], ctx.dm_firewall, place_names=ctx.place_names
+            ):
+                ext["committed"] = False
+                ext["flag"] = "firewalled"
+                ctx.results.append(ext)
+                return
+            if _confidence(ctx) < 0.60:
+                ext["committed"] = False
+                ext["flag"] = "uncertain"
+                ctx.results.append(ext)
+                return
+            ext["entity"] = host["name"]
+            ext["_entity_id"] = host["entity_id"]
+            ext["committed"] = True
+            _sandbox_if_needed(ctx)
+            ctx.results.append(ext)
+            return
+
     if is_story_object_attribute(str(attribute)):
         card_id, card_flag = resolve_story_object_target(str(entity_name), ctx.context)
         if not card_id and ext.get("_entity_id") and card_flag != "other_session":

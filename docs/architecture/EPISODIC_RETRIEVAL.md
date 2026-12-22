@@ -12,7 +12,7 @@ This is the thinking map. Store and lane contract:
 Live code: `engine/memory/` (barrel `engine/memory_store.py`),
 `engine/memory/retrieval.py` (barrel over `retrieval_bm25`,
 `retrieval_semantic`, `retrieval_fuse`, `retrieval_witness`,
-`retrieval_graph`, `retrieval_prompt`, `mentions`), `engine/embedding.py`,
+`retrieval_graph`, `retrieval_prompt`, `mentions`, `entity_aliases`), `engine/embedding.py`,
 `engine/embedding_bundled.py`, `engine/ese/`, `engine/analyst/`,
 `engine/inventory.py`, `engine/context/prompts/assemble.py`.
 
@@ -324,6 +324,10 @@ material, so `gold necklace` reuses that same card. If the player names
 a metal prop, the narration repeats that phrase, and the ledger closes
 as `none`, Python still writes the card and the material. A later player
 correction that names the card and the new metal updates that material.
+When the current label contains the old metal, Python rewrites the label
+to the new metal and keeps the old name as an alias. The prompt shows the
+label the current scene is allowed to know, so a private gold correction
+does not rename the card for someone who was not there.
 An alias line does not mint a new card. The card has to exist already,
 and this beat has to name the subject or the alias phrase, unless the
 same ledger is taking that subject. Bare tokens such as `this` still mint
@@ -348,17 +352,35 @@ is shown only when the turn that wrote it is scene-public
 “it’s silver.” No event row means the fact came from the pocket sync and
 is shown.
 
+People stay character entities and places stay location entities. A spoken
+title, nickname, or former name is a session `alias.<word>` on that same
+person or place, plus any authored aliases already on the character card
+or location record. `fact Ren Carver alias "the locksmith"` writes
+`alias.locksmith` on Ren. It does not write `knowledge.alias`, and it does
+not mint a story-object card. The display name stays. Python refuses a
+bare pronoun, a bare mint token, and an alias that is already another
+roster person’s name. `job` and `home` stay `knowledge.*`. If one sentence
+uniquely names that person or place and the title, Python writes the alias
+even when the ledger closes as `none`. A unique `knowledge.job` also writes
+the alias. Two named people, or a title with no host in that sentence,
+leave the alias unbound.
+
 Lane B also searches a derived mention index, `event_mentions`. When a
 `type=turn` quote is written, Python scans it for known phrases only:
-roster and world character names, places, catalog and session items, and
-card `label`, `alias.*`, and `catalog_id`. A later alias or label write
-backfills that phrase onto this save’s existing quotes. Search collects
-those phrases from the query, fetches the matching turn rows, then applies
-the same session scope, turn cap, history exclude, and scene-public filter
-as BM25. Injection is the canonical turn quote. Entity-only hits are
-capped so they cannot flood the BM25 list. The index is omitted from
-export and rebuilt on import, clone, and a first search of a save that
-still has turns.
+roster and world character names, places, catalog and session items,
+card `label`, `alias.*`, and `catalog_id`, and those person and place
+aliases. A later alias or label write backfills that phrase onto this
+save’s existing quotes. Before episodic recall, if the query uses a
+stored or authored alias, Python appends the canonical person or place
+name. The same content-word rule as cards applies: `the locksmith` wakes
+`locksmith`, and the earlier turn that named Ren but not locksmith can
+come back. Search collects those phrases from the query, fetches the
+matching turn rows, then applies the same session scope, turn cap,
+history exclude, and scene-public filter as BM25. Injection is the
+canonical turn quote. Entity-only hits are capped so they cannot flood
+the BM25 list. The index is omitted from export and rebuilt on import,
+clone, and a first search of a save that still has turns. Another save
+and Character DM do not see this save’s session aliases.
 
 The embedder still does not decide identity. Search will not walk three
 turns by itself. The card and the mention index join them, and only after

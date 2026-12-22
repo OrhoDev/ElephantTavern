@@ -772,6 +772,59 @@ def persist_applied_ese_ops(
                     _store_late_attribute(db, late, int(active["id"]))
                     continue
                 attr_batch.append(spec)
+                if attribute == "knowledge.job":
+                    from engine.memory.entity_aliases import job_alias_spec
+
+                    alias_spec = job_alias_spec(
+                        context,
+                        str(change.get("entity") or ""),
+                        new_val,
+                        entity_id=int(eid),
+                        session_id=scoped_session,
+                        turn_number=turn_no,
+                        source="analyst",
+                        conn=db,
+                    )
+                    if alias_spec:
+                        extra_id = _attribute_identity_key(alias_spec)
+                        if extra_id not in seen_attr and not _attribute_identity_exists(db, alias_spec):
+                            seen_attr.add(extra_id)
+                            attr_batch.append(alias_spec)
+                if attribute == "material":
+                    from engine.story_objects import _label_with_material, alias_attribute_key
+
+                    label_row = db.execute(
+                        """
+                        SELECT value FROM attributes
+                        WHERE entity_id = ? AND session_id = ? AND key = 'label'
+                          AND superseded_by IS NULL
+                        ORDER BY id DESC LIMIT 1
+                        """,
+                        (int(eid), scoped_session),
+                    ).fetchone()
+                    current_label = str((label_row["value"] if label_row else "") or "").strip()
+                    next_label = _label_with_material(
+                        current_label, str(new_val or ""),
+                    )
+                    if (
+                        current_label
+                        and next_label
+                        and next_label.casefold() != current_label.casefold()
+                    ):
+                        alias_key = alias_attribute_key(current_label)
+                        extras = []
+                        if alias_key:
+                            extras.append((alias_key, current_label))
+                        extras.append(("label", next_label))
+                        for extra_key, extra_val in extras:
+                            extra = dict(spec)
+                            extra["key"] = extra_key
+                            extra["value"] = extra_val
+                            extra_id = _attribute_identity_key(extra)
+                            if extra_id in seen_attr or _attribute_identity_exists(db, extra):
+                                continue
+                            seen_attr.add(extra_id)
+                            attr_batch.append(extra)
             elif op_type == "relation":
                 subj_id = change.get("_subject_id")
                 obj_id = change.get("_object_id")

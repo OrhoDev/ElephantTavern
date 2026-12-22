@@ -355,7 +355,64 @@ def set_card_fact(
             backfill_phrase_mentions(sid, str(value or ""), context=context)
         except Exception:
             pass
+    if str(key).strip() == "material":
+        follow_label_to_material(
+            context, int(entity_id), str(value or ""),
+            turn_number=int(turn_number or 0), source=source,
+        )
     return True
+
+
+def _label_with_material(label: str, material: str) -> str:
+    """``silver necklace`` becomes ``gold necklace`` when the metal changes."""
+    shown = str(label or "").strip()
+    metal = str(material or "").strip().lower()
+    if not shown or metal not in _MATERIAL_WORDS:
+        return shown
+    changed = False
+
+    def _swap(match: re.Match) -> str:
+        nonlocal changed
+        word = match.group(0)
+        if word.casefold() not in _MATERIAL_WORDS or word.casefold() == metal:
+            return word
+        changed = True
+        if word.isupper():
+            return metal.upper()
+        if word[:1].isupper():
+            return metal[:1].upper() + metal[1:]
+        return metal
+
+    rewritten = re.sub(r"[^\W\d_]+", _swap, shown)
+    return rewritten if changed else shown
+
+
+def follow_label_to_material(
+    context: dict,
+    entity_id: int,
+    material: str,
+    *,
+    turn_number: int = 0,
+    source: str = "system",
+) -> None:
+    """Keep the display name with the metal, and keep the old name as an alias."""
+    sid = _session_id(context)
+    if not sid:
+        return
+    current = str((_current_attrs(int(entity_id), sid).get("label") or {}).get("value") or "").strip()
+    nxt = _label_with_material(current, material)
+    if not current or not nxt or nxt.casefold() == current.casefold():
+        return
+    alias_key = alias_attribute_key(current)
+    if alias_key:
+        set_card_fact(
+            context, int(entity_id), alias_key, current,
+            turn_number=turn_number, source=source,
+        )
+    set_card_fact(
+        context, int(entity_id), "label", nxt,
+        turn_number=turn_number, source=source,
+    )
 
 
 _MATERIAL_WORDS = frozenset({
@@ -916,7 +973,12 @@ def expand_query_with_aliases(query: str, context: Optional[dict]) -> str:
     for card in cards:
         if int(card["id"]) not in named_ids:
             continue
-        extras.append(card["label"])
+        label = card["label"]
+        if sid:
+            visible_label, _, _ = _visible_material(card["id"], sid, scene, "label")
+            if visible_label:
+                label = visible_label
+        extras.append(label)
         catalog = str(card.get("catalog_id") or "").strip()
         if catalog:
             extras.append(catalog.replace("_", " "))
@@ -982,7 +1044,8 @@ def render_story_objects_block(
     lines: List[str] = []
     for _rank, card in ranked:
         material, mat_turn, previous = _visible_material(card["id"], sid, scene_names)
-        bits = [card["label"]]
+        label, _, _ = _visible_material(card["id"], sid, scene_names, "label")
+        bits = [label or card["label"]]
         if material:
             when = f" since turn {int(mat_turn)}" if mat_turn else ""
             was = f" ({previous} before that)" if previous and previous != material else ""

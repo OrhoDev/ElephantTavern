@@ -491,7 +491,12 @@ def retrieve_memory_context(
     Episodic lanes are skipped when both are missing so a failed session resolve
     cannot dump every save into the narrator prompt. Graph fill still runs.
     """
+    from engine.memory.entity_aliases import expand_query_with_entity_aliases
     from engine.memory.retrieval import search_events_bm25
+
+    query = expand_query_with_entity_aliases(query, context)
+    if semantic_query:
+        semantic_query = expand_query_with_entity_aliases(semantic_query, context)
 
     if _memory_retrieval_mode(config) == MEMORY_RETRIEVAL_MODE_LEGACY_FILL:
         return _retrieve_memory_context_legacy_fill(

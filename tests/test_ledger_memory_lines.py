@@ -492,6 +492,44 @@ def test_corrected_fact_keeps_the_earlier_value(fresh_db):
     assert "bone" in block and "brass before that" in block
 
 
+def test_character_alias_writes_session_alias_not_knowledge(fresh_db):
+    ctx = _ctx()
+    summary = _commit(
+        ctx,
+        "Who is Ren?",
+        "Ren Carver is the locksmith on this street.",
+        'fact Ren Carver alias "the locksmith"',
+    )
+    assert summary["status"] == "applied"
+    eid = get_entity_id_by_name("Ren Carver", world_id=WORLD)
+    attrs = get_active_attributes(int(eid), session_id=ensure_memory_event_id(ctx))
+    assert attrs.get("alias.locksmith") == "the locksmith"
+    assert "knowledge.alias" not in attrs
+    assert load_cards(ctx) == []
+
+
+def test_bare_this_and_another_roster_name_are_refused_as_aliases(fresh_db):
+    ctx = _ctx()
+    refused_this = _commit(
+        ctx,
+        "Who is Ren?",
+        "Ren Carver waits by the door.",
+        'fact Ren Carver alias "this"',
+    )
+    refused_name = _commit(
+        ctx,
+        "Who is Ren?",
+        "Ren Carver waits by the door.",
+        'fact Ren Carver alias "Jordan Reed"',
+    )
+    eid = get_entity_id_by_name("Ren Carver", world_id=WORLD)
+    attrs = get_active_attributes(int(eid), session_id=ensure_memory_event_id(ctx))
+    assert refused_this["status"] != "applied" or "alias.this" not in attrs
+    assert "alias.jordan-reed" not in attrs
+    assert "knowledge.alias" not in attrs
+    assert refused_name["refused"] >= 1 or refused_name["status"] != "applied"
+
+
 def test_fact_about_a_person_and_a_thing_detail(fresh_db):
     ctx = _ctx()
     summary = _commit(
@@ -505,6 +543,7 @@ def test_fact_about_a_person_and_a_thing_detail(fresh_db):
     eid = get_entity_id_by_name("Ren Carver", world_id=WORLD)
     attrs = get_active_attributes(int(eid), session_id=ensure_memory_event_id(ctx))
     assert attrs.get("knowledge.job") == "locksmith"
+    assert attrs.get("alias.locksmith") == "the locksmith"
     block = render_story_objects_block(ctx, "I open the ledger book.", current_turn=40)
     assert "cover: red" in block
 
@@ -658,6 +697,8 @@ def test_player_named_metal_prop_binds_when_the_ledger_is_none(fresh_db):
     assert correction["status"] == "none", correction
     cards = load_cards(later)
     assert len(cards) == 1, cards
+    assert cards[0]["label"].lower() == "gold necklace"
+    assert "silver necklace" in [alias.lower() for alias in cards[0]["aliases"]]
     assert str((cards[0].get("attrs") or {}).get("material", {}).get("value") or "") == "gold"
 
 
@@ -675,7 +716,8 @@ def test_short_subject_updates_the_longer_card(fresh_db):
     assert summary["applied"] >= 1, summary
     cards = load_cards(ctx)
     assert len(cards) == 1, cards
-    assert cards[0]["label"].lower() == "silver necklace"
+    assert cards[0]["label"].lower() == "gold necklace"
+    assert "silver necklace" in [alias.lower() for alias in cards[0]["aliases"]]
     assert str((cards[0].get("attrs") or {}).get("material", {}).get("value") or "") == "gold"
 
 

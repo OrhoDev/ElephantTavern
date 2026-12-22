@@ -666,6 +666,13 @@ promise needs every content word of its quote. An alias line is
 `fact "sister gift" alias "the gift"` and commits as `alias.gift` when the
 card already exists and this beat named the subject or the alias phrase.
 It does not mint a new card from a bare `this` or from an unbound alias.
+A person or place alias is the same grammar on the existing entity:
+`fact Ren Carver alias "the locksmith"` writes `alias.locksmith` on Ren,
+not `knowledge.alias`. The beat still has to name the person or place, or
+the alias phrase. Python refuses a bare `this` and another roster name.
+If the ledger closes as `none` and one sentence uniquely names that person
+or place and the title, Python still writes the alias. A unique job fact
+does the same.
 A colour fact that names a metal writes `material`. A gift handover writes
 `alias.gift` on the card that changed hands, and a take reuses a card
 already labeled with that prop. A shorter subject reuses the card when
@@ -673,7 +680,9 @@ exactly one label or alias contains that phrase. The metal is material, so
 `gold necklace` reuses `silver necklace`. If the player names a metal prop,
 the narration repeats that phrase, and the ledger closes as `none`, Python
 still writes the card and the material. A later player correction that
-names the card and the new metal updates that material. Keeping or breaking a promise
+names the card and the new metal updates that material. If the label
+contains the old metal, Python rewrites it to the new metal and keeps the
+old name as an alias. Keeping or breaking a promise
 already on file may close that same line when this beat shows the fulfillment.
 The player's name may stand in for `I`, `me`, or `my`. Python does not mint
 a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
@@ -954,8 +963,10 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   on remove. A loss of a token that is not a catalog id still applies when
   that exact `inventory.<token>` key is already an attribute on the entity.
   That path writes the attribute and does not mint a card. `label`, `material`, and `alias.<word>` update that card.
-  `knowledge.*` that names a card is routed onto the card. Manual `/take`
-  applies the same stack rules.
+  `alias.<word>` on a character or location in this session writes the
+  spoken title on that person or place. `knowledge.alias` is routed onto
+  the same `alias.<word>` key. `knowledge.*` that names a card is routed
+  onto the card. Manual `/take` applies the same stack rules.
 - `resources.<id>` sets an attached bar. The value is clamped into that bar's
   minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
   non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.

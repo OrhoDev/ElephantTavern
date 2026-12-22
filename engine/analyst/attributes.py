@@ -165,6 +165,8 @@ def is_session_scoped_attribute(key: str) -> bool:
     k = str(key or "").strip()
     if k.startswith("vitals."):
         return True
+    if k.startswith("alias."):
+        return True
     return is_allowed_analyst_attribute(key)
 
 

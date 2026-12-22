@@ -72,15 +72,18 @@ def _build_turn_retrieval_plan(context: dict, user_input: str, npc_decisions: st
     # session_snapshot / analyst state — not duplicated here (avoids stale plan pins).
     memory_parts = [p for p in [last_narr, user_text, npc_text] if p]
     memory_query = " ".join(memory_parts).strip()
+    from engine.memory.entity_aliases import expand_query_with_entity_aliases
     from engine.story_objects import expand_query_with_aliases
 
     memory_query = expand_query_with_aliases(memory_query, context)
+    memory_query = expand_query_with_entity_aliases(memory_query, context)
     recall_query = " ".join(
         part
         for part in [user_text, npc_text, roster_names, scene_label, *intent_extras]
         if part
     ).strip()
     recall_query = expand_query_with_aliases(recall_query, context)
+    recall_query = expand_query_with_entity_aliases(recall_query, context)
     # Roster names stay on recall. They must not sit in the NCE scan buffer,
     # or a person standing in the room wakes every lorebook keyed on their name.
     nce_extras = [t for t in [user_text, npc_text, *intent_extras] if t]
