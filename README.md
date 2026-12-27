@@ -50,6 +50,8 @@ The browser opens on this computer. The Setup sheet asks for a key or a local mo
 
 See the [Installer guide](docs/INSTALLER.md) and [User Guide](docs/USER_GUIDE.md) for more information.
 
+Made by [Orhan Hrustemović](https://hrustemovic.com).
+
 ## License
 
 MIT
