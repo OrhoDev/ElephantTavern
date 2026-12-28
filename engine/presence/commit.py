@@ -149,8 +149,7 @@ def after_scene_commit(
     left-behind ``spawn`` from the old site.
 
     A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps that
-    list as who traveled. A session companion already with the player stays
-    on it unless this line leaves them. An occupancy or spawn local of the
+    list as who traveled, and a companion it leaves off stays behind. An occupancy or spawn local of the
     site being left is taken off it unless the player brought them on this
     line or on an earlier beat that did not change the site. The commit does
     not reattach player-line names as travelers.

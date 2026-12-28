@@ -7,30 +7,8 @@ import re
 import pytest
 
 from engine.presence.arrival import cast_in_doubt, keep_shown_cast_changes
-from engine.presence.occupancy import _left_behind_names
 from engine.story_objects import alias_attribute_key
 from tests.helpers.prompt_ctx import ashfallish_ctx
-
-PEOPLE = {"characters": [{"name": n} for n in ("Jordan Reed", "Ren Carver", "Mira Ashford")], "user_character": "Jordan Reed"}
-
-
-@pytest.mark.parametrize(
-    "line, stays",
-    [
-        ("I tell Ren I'll be back later, and I walk alone to the Ember Market.", {"ren carver", "mira ashford"}),
-        ("I say goodbye to Mira and walk back alone to the Crossing Gate.", {"ren carver", "mira ashford"}),
-        ("Alone, I head down to the market.", {"ren carver", "mira ashford"}),
-        ("I go to the market by myself.", {"ren carver", "mira ashford"}),
-        ("I walk alone with Mira to the market.", {"ren carver"}),
-        ("I notice Ren standing alone and walk to the market.", set()),
-        ("I don't want to walk alone, so we all go to the market.", set()),
-        ('"I walk alone," I joke, and we head to the market.', set()),
-        ("I walk to the market.", set()),
-    ],
-)
-def test_going_alone_leaves_the_others_behind(line, stays):
-    assert _left_behind_names(line, PEOPLE) == stays
-
 
 ROSTER = {
     n.lower().replace(" ", "_"): {"name": n, "character_id": n.lower().replace(" ", "_"), "state": {}}

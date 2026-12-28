@@ -228,9 +228,10 @@ placeholder names such as `Roster Name` are ignored. No `<present>`
 tags leaves the company unchanged. A present list that resolves to nobody
 also leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
-explicit `<present>` list is who came. A session companion already with the
-player stays on that list unless this line leaves them (`leave X`, `without X`,
-`X stays`, `X, hold the room`). A local of the site being left is taken
+explicit `<present>` list is who came, and it is final: a companion it leaves off
+stays behind. The player corrects it with `/spawn "X"` (someone who was travelling
+along does so again) or `/remove "X"`. With no list, a line that leaves somebody
+(`leave X`, `without X`, `X stays`, `X, hold the room`) still does. A local of the site being left is taken
 off that list unless the player brought them on this line or on an earlier
 beat that did not change the site (`with X`, `bring X`, `I and X`, or
 `X, come with`). The list is who traveled; workplace locals at the new site
@@ -240,7 +241,9 @@ speech tag after the place tag keeps a session companion who was already on
 the roster, and keeps a local of the site being left only when the player
 brought them on this line or on an earlier beat that did not change the site.
 That hold lasts until the next committed site change, and a line that leaves
-them behind clears it. An explicit list does not gain anyone from the hold.
+them behind clears it. On a real site change `<present>none</present>` is the
+narrator saying nobody came, so companions stay behind; on a stay it changes
+nothing. An explicit list does not gain anyone from the hold.
 It does not summon someone who was off the roster, and an
 explicit list ignores it. Speech tags are checked again after that roster is final, so
 a person who did not remain does not keep a line in the beat. An unclosed
