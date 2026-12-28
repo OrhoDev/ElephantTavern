@@ -117,6 +117,7 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         "fork_turn_number",
         "branch_point_turn",
         "is_branch",
+        "memory_self_contained",
         "demo",
     ):
         val = context.get(key)
@@ -559,6 +560,18 @@ def _commit_imported_session(
     return memory_imported
 
 
+def _copy_import_sandbox(world_id: str) -> str:
+    """An imported Character DM must not write lore into the original's world."""
+    from engine.dm_sandbox import copy_dm_sandbox, is_dm_sandbox_world
+
+    if not is_dm_sandbox_world(world_id):
+        return ""
+    try:
+        return copy_dm_sandbox(world_id)
+    except FileNotFoundError:
+        return ""  # Exported on another computer; there is nothing here to share.
+
+
 def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
     """Import a previously exported session. Always mints new ids unless overwrite=True.
 
@@ -574,6 +587,16 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
     ctx = payload.get("context") if isinstance(payload.get("context"), dict) else {}
     incoming_id = str(meta.get("session_id") or "").strip()
     mem_ref = None
+    from engine.memory.policy import enable_event_sourced_mode
+    from engine.memory.session_copy import (
+        carry_identity_into_turn_log,
+        rename_entity_world,
+        rename_session_refs,
+    )
+    from engine.memory_store import ensure_memory_event_id, normalize_memory_event_id
+
+    exported_ref = str(ctx.get("memory_session_id") or incoming_id).strip()
+    exported_event_id = normalize_memory_event_id(exported_ref, ctx) if exported_ref else 0
 
     if overwrite:
         if not incoming_id:
@@ -592,20 +615,37 @@ def import_session(session_data, *, overwrite: bool = False) -> Dict[str, Any]:
         session_id = f"imported_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
         ctx["memory_session_id"] = str(uuid.uuid4())
         ctx.pop("memory_event_id", None)
-        for key in ("parent_session_id", "fork_turn_number", "branch_point_turn", "is_branch"):
+        for key in (
+            "parent_session_id",
+            "fork_turn_number",
+            "branch_point_turn",
+            "is_branch",
+            "memory_self_contained",
+        ):
             ctx.pop(key, None)
             meta.pop(key, None)
-
-    meta["session_id"] = session_id
-    payload["metadata"] = meta
-    payload["context"] = ctx
-
-    from engine.memory.policy import enable_event_sourced_mode
-    from engine.memory_store import ensure_memory_event_id
+        old_sandbox = str(ctx.get("sandbox_world_id") or meta.get("sandbox_world_id") or "").strip()
+        new_sandbox = _copy_import_sandbox(old_sandbox)
+        if new_sandbox:
+            ctx["sandbox_world_id"] = meta["sandbox_world_id"] = new_sandbox
+            for doc in (ctx, meta):
+                if str(doc.get("world") or "").strip().lower() == old_sandbox.lower():
+                    doc["world"] = new_sandbox
+            rename_entity_world(graph, old_sandbox, new_sandbox)
 
     enable_event_sourced_mode(ctx)
-    ensure_memory_event_id(ctx)
+    event_id = ensure_memory_event_id(ctx)
+    ctx["session_id"] = session_id
+    meta["session_id"] = session_id
+    meta["memory_event_id"] = event_id
+    # The export names its own memory in item cards and in every turn snapshot.
+    ctx = rename_session_refs(ctx, exported_event_id, event_id)
+    graph = rename_session_refs(graph, exported_event_id, event_id)
+    turn_log = rename_session_refs(payload.get("turn_log"), exported_event_id, event_id)
+    carry_identity_into_turn_log(ctx, turn_log)
+    payload["metadata"] = meta
     payload["context"] = ctx
+    payload["turn_log"] = turn_log
     memory_imported = _commit_imported_session(
         payload,
         graph,

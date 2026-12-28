@@ -839,7 +839,7 @@ extract of a different draft is invalidated with `analyst_generation` before the
 empty turn-N purge, so that job cannot commit the previous take onto the selected
 draft. Rewind uses that same slot. When the anchor turn has
 ``draft_contexts`` or a draft overlay, Python installs that context and purges
-later rows; it does not reconstruct the turn from checkpoints. Replay remains
+later rows. A pruned turn starts from its nearest checkpoint. Replay remains
 only for a legacy anchor with neither snapshot nor overlay, and a replay failure
 aborts the rewind. Durable saves keep ``turn_log[..]._runtime`` for recent turns (same window
 as live RAM retention) so each draft slot restores from disk; older turns fall back to
@@ -857,7 +857,9 @@ prose never established (travel language or an everyday place noun), is not
 committed — otherwise a regen that mentioned a door keeps the HUD there on the
 next take that never left the burger joint. Rewind, load, init,
 branch, and regenerate bump `analyst_generation`. `persist_changes=False` is not a dry run of
-live state: it still mutates the snapshot. Treating it as “no writes” without the
+live state: it still mutates the snapshot. A take whose extract never finished (the app
+closed, or the player left) is relaunched on load by `resume_pending_extract`
+(`api/deferred_analyst.py`); only the latest turn is resumed. Treating it as “no writes” without the
 identity gate would not close rewind/regen races.
 
 The analyst receives (ingest message, not the narrator prompt):

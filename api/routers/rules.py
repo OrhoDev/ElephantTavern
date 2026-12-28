@@ -371,7 +371,10 @@ def analyst_archive_list():
 @router.post("/memory/analyst/archive/keep")
 def analyst_archive_keep(body: ArchiveItemBody):
     """Apply one archived proposal through the ledger. A second keep is a no-op."""
-    from api.play_runtime import _sanitize_turn_log_for_persistence
+    from api.play_runtime import (
+        _sanitize_turn_log_for_persistence,
+        write_mechanical_command_checkpoint,
+    )
     from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
     from engine.context import save_session
     from engine.memory.archive import keep_archive_item
@@ -400,6 +403,7 @@ def analyst_archive_keep(body: ArchiveItemBody):
                 )
                 if sid and not GAME_SESSION.get("session_id"):
                     GAME_SESSION["session_id"] = sid
+                write_mechanical_command_checkpoint(ctx)
             except Exception as ex:
                 print(f"[API] archive keep save warning: {ex}")
         return result

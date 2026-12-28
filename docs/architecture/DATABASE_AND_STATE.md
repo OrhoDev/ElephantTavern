@@ -121,8 +121,10 @@ live on that save. Session load builds characters from the pack. The shared worl
 changes only when the pack is edited.
 
 `export_session` writes format 1.2: the save document plus a `memory_graph` of
-canonical session-scoped `events`, current attributes/relations (entity refs as
-`world_id`+name, including `relations.memo`), and checkpoints.
+canonical session-scoped `events`, attributes/relations including replaced rows
+(`ref` / `superseded_by`, so a rewind in the imported copy can revive them; entity refs
+as `world_id`+name, including `relations.memo`), and checkpoints. Exports without
+`ref` still import.
 `engine/memory/transfer.py` dumps and applies that graph. Derived FTS, embeddings,
 and sqlite-vec are omitted. `world_play_state` is an unused table from an older
 cross-save overlay; play does not read or write it, and export does not include it.
@@ -425,18 +427,28 @@ that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.
 
 Rewind installs the anchor turn's stored draft slot (the same context draft select
 copies), then removes forward events/checkpoints/scoped attributes and replaces
-that turn's ledger from the slot. It does not reconstruct the turn from checkpoints
-when the slot or draft overlay exists. Replay remains only for a legacy anchor
-with neither, and a failure aborts the rewind. Session turn JSON and FTS are
-rebuilt separately.
+that turn's ledger from the slot. A turn whose `_runtime` was pruned starts from the
+nearest checkpoint at or before it, with that draft's own fields on top, never from the
+live context. Replay remains only for a legacy anchor with no slot, overlay or
+checkpoint, and a failure aborts the rewind. Session turn JSON and FTS are rebuilt
+separately.
 
-New event-sourced branches use parent lineage with a fork turn. Legacy branches copy
-events and active state physically. Branch invariants:
+A stored snapshot carries the ids of the save it was taken in. Anything that installs
+one (rewind, regenerate, draft select, load) calls `carry_session_identity` first, or
+the story starts writing into another save.
+
+Branch and import copy the whole memory graph with `copy_session_memory`
+(`engine/memory/session_copy.py`), rename per-save entities (`s{id}:slug`,
+`session:{id}`), then purge past the fork. Such a save is `memory_self_contained`:
+lineage is kept for the timeline, but retrieval and replay do not read the parent.
+Branches made before 1.0 lack the flag; load seeds their pre-fork quotes from their own
+turn log. Branch invariants:
 
 - The parent remains unchanged.
 - Ancestor events are visible only through the fork.
 - Child events are isolated after the fork.
-- Character DM branches copy their sandbox.
+- Character DM branches and imports copy their sandbox. Rewind and regenerate remove
+  the lore the undone turns promoted into it.
 - Rewind and deletion must clean canonical and derived rows together. Event FTS,
   mention rows, embedding metadata, and `event_vec` rows are deleted with the
   event (try/except if `vec0` is absent).

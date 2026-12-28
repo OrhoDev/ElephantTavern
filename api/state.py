@@ -425,6 +425,33 @@ def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def copy_turn_runtime(runtime: Any) -> Any:
+    """Rollback copy of a turn runtime. Its contexts hold the live StateManager,
+    which cannot be deep-copied."""
+    if not isinstance(runtime, dict):
+        return copy.deepcopy(runtime)
+    out = {
+        key: copy.deepcopy(value)
+        for key, value in runtime.items()
+        if key not in ("pre_context", "draft_contexts")
+    }
+
+    def _context(ctx: Any) -> Any:
+        if not isinstance(ctx, dict):
+            return copy.deepcopy(ctx)
+        cloned = copy.deepcopy({k: v for k, v in ctx.items() if k != "state_manager"})
+        if "state_manager" in ctx:
+            cloned["state_manager"] = ctx["state_manager"]
+        return cloned
+
+    if "pre_context" in runtime:
+        out["pre_context"] = _context(runtime["pre_context"])
+    if "draft_contexts" in runtime:
+        drafts = runtime["draft_contexts"]
+        out["draft_contexts"] = [_context(c) for c in drafts] if isinstance(drafts, list) else drafts
+    return out
+
+
 def set_game_session_context(ctx: Dict[str, Any]) -> None:
     """Install live context and close a displaced StateManager's FTS handles."""
     prev = GAME_SESSION.get("context")

@@ -721,4 +721,65 @@ def launch_deferred_analyst(
         raise
 
 
+def resume_pending_extract() -> bool:
+    """Read the latest turn again when the story was left before the analyst finished.
+
+    Its facts were never written: the player went Home, opened another story, or
+    lost power in the seconds after the reply.
+    """
+    from api.play_runtime import analyst_result_pending
+    from api.routers.health import require_inference_backend
+    from api.state import deepcopy_context
+    from engine.dm_sandbox import is_character_dm_session
+    from engine.memory_store import resolve_memory_event_id
+    from engine.context.roster_labels import user_character_label_for_prompt
+    from engine.message_format import format_analyst_turn_message
+    from engine.model_config import get_routing_config
+    from engine.play_profile import defer_analyst_for_systems
+
+    ctx = GAME_SESSION.get("context")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    entry = turn_log[-1] if turn_log and isinstance(turn_log[-1], dict) else {}
+    drafts = entry.get("drafts") if isinstance(entry.get("drafts"), list) else []
+    index = int(entry.get("active_draft_index") or 0)
+    draft = drafts[index] if 0 <= index < len(drafts) and isinstance(drafts[index], dict) else {}
+    if not isinstance(ctx, dict) or not analyst_result_pending(draft.get("diagnostics")):
+        return False
+    systems = ctx.get("systems") if isinstance(ctx.get("systems"), dict) else {}
+    if systems.get("memory") is False or not defer_analyst_for_systems(systems):
+        return False
+    pending = ctx.get("_pending_turn") if isinstance(ctx.get("_pending_turn"), dict) else {}
+    user_input = str(pending.get("user_input") or entry.get("user_input") or "")
+    narration = str(pending.get("narration") or entry.get("narration_text") or "").strip()
+    if not narration:
+        return False
+    try:
+        require_inference_backend()
+        isolated_dm = bool(ctx.get("memory_isolated")) and is_character_dm_session(ctx)
+        diagnostics = dict(draft.get("diagnostics") or {})
+        payload = {
+            "memory_session_id": resolve_memory_event_id(ctx),
+            "run_sandbox_only": isolated_dm,
+            "is_character_dm": is_character_dm_session(ctx),
+            "routing_config": get_routing_config(),
+            "turn": int(entry.get("turn") or 0),
+            "message": format_analyst_turn_message(
+                user_character_label_for_prompt(ctx),
+                user_input,
+                narration,
+                context=ctx,
+                diagnostics=diagnostics,
+            ),
+            "intent_plan": "",
+            "user_input": user_input,
+            "narration": narration,
+            "active_draft_index": index,
+        }
+        launch_deferred_analyst(payload, deepcopy_context(ctx), int(entry.get("turn") or 0))
+    except Exception as ex:
+        print(f"[analyst] unfinished turn not resumed: {ex}")
+        return False
+    return True
+
+
 _launch_deferred_analyst = launch_deferred_analyst
