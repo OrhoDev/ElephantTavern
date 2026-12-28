@@ -355,6 +355,12 @@ class PostSyncStages:
                 "turn_events": tc.turn_events,
             },
         )
+        from engine.presence.arrival import cast_in_doubt
+
+        cast_doubt = not is_character_dm and cast_in_doubt(
+            tc.context, tc.user_input, tc.final_output
+        )
+        tc.diagnostics["cast_in_doubt"] = cast_doubt
         tc.diagnostics["analyst_material"] = {
             "hit": material_hit,
             "reason": material_reason,
@@ -371,12 +377,13 @@ class PostSyncStages:
             (systems.get("social_stage") is not False)
             and take_is_speech
             and not material_hit
+            and not cast_doubt
             and str(tc.context.get("_dpr_mode") or "").lower() == "social"
         )
         skip_analyst, analyst_reason = _should_skip_analyst(
             systems,
             fast_path_eligible=fast_path_eligible,
-            material_change=material_hit,
+            material_change=material_hit or cast_doubt,
             continuation_turn=is_continuation_turn(tc.context),
             command_mode=bool(tc.diagnostics.get("command_mode")),
             same_turn_regen=bool(tc.context.get("_analyst_regen")),
@@ -554,6 +561,7 @@ class PostSyncStages:
                 moved=scene_committed_this_turn(tc.context),
                 lost=int(ledger_summary.get("lost") or 0),
                 prop_unbound=prop_unbound,
+                cast_doubt=cast_doubt,
             )
             ledger_summary["signal"] = material_reason
             ledger_summary["missed"] = len(missed)

@@ -159,6 +159,19 @@ def assemble_memory_recall(
         if _cont and not _semantic_current:
             _semantic_current = _subject_query or _recent_q or _recall_plan_q
 
+        from engine.context.roster_labels import user_character_label_for_prompt
+        from engine.witness_utils import event_shared_with_absent, told_in_confidence
+
+        _player_label = str(user_character_label_for_prompt(context) or "").strip()
+
+        def _player_remembers(row: dict) -> bool:
+            return event_shared_with_absent(
+                row.get("witnesses_json"),
+                _scene_names,
+                player=_player_label,
+                asked_about=_fact_subjects,
+            ) and not told_in_confidence(row.get("content"), context)
+
         def _search_window(
             query: str,
             debug_out: dict,
@@ -184,6 +197,7 @@ def assemble_memory_recall(
                 allow_embed=allow_embed,
                 semantic_query=semantic_query,
                 context=context,
+                also_allow=_player_remembers,
             )
 
         _current_dbg: dict = {}
@@ -289,7 +303,16 @@ def assemble_memory_recall(
                 continue
             cleaned = excerpt_for_question(cleaned, _used_query, _snippet_cap)
             shown = neutralize_prompt_markup(_truncate_at_word_boundary(cleaned, _snippet_cap))
-            _epi_lines.append(f"- Turn {turn_no}: {shown}")
+            # A beat somebody here missed. The player may bring it up; they cannot.
+            from engine.witness_utils import absent_from_event, event_is_scene_public
+
+            _seen_by = _injectable[turn_no].get("witnesses_json")
+            _missed = (
+                [] if event_is_scene_public(_seen_by, _scene_names)
+                else absent_from_event(_seen_by, _scene_names)
+            )
+            _note = f" ({', '.join(_missed)} not present and has not heard this)" if _missed else ""
+            _epi_lines.append(f"- Turn {turn_no}{_note}: {shown}")
     else:
         _epi_lines = []
 

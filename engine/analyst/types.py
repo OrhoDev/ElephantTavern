@@ -146,6 +146,9 @@ def _secret_payload_body(item: dict) -> str:
 
 def _infer_change_type(item: dict) -> Optional[str]:
     raw_type = str(item.get("type") or "").strip().lower()
+    if raw_type == "cast":
+        move = str(item.get("move") or "").strip().lower()
+        return {"arrived": "spawn_entity", "left": "despawn_entity"}.get(move)
     if raw_type in _TYPE_ALIASES:
         return _TYPE_ALIASES[raw_type]
     if item.get("what") and (item.get("who") or item.get("from")) and (
@@ -417,6 +420,7 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
             or norm.get("entity_name")
             or norm.get("name")
         )
+        norm["evidence"] = str(norm.get("quote") or norm.get("evidence") or "")
     elif canonical == "time_skip":
         from engine.analyst.time_skip import normalize_time_skip_change
 

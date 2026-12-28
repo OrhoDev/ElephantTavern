@@ -177,6 +177,11 @@ def _validate_despawn_entity(ctx: ValidateCtx) -> None:
         ext["flag"] = "protected_player"
         ctx.results.append(ext)
         return
+    if ext.pop("_not_shown", False):
+        ext["committed"] = False
+        ext["flag"] = "not_in_narration"
+        ctx.results.append(ext)
+        return
     display = str(target_char.get("name") or entity_ref)
     if ctx.dm_firewall is not None and _firewall_blocks(display, ctx.dm_firewall):
         ext["committed"] = False

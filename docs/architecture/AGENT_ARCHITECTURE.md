@@ -479,9 +479,11 @@ condition — and Python decides whether that resolves against authored content:
   are not transfers. Analyst `location.current` on the session player follows
   `scene` via that same writer. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
-- `spawn_entity` is applied by occupancy, `/spawn`, or replay — not the extractor.
-  `despawn_entity` is applied by `/remove`, God Mode, site-travel cast drop, or
-  replay of an already stored op — not by exit-prose regex.
+- `spawn_entity` is applied by occupancy, `/spawn`, `<present>`, replay, or a checked
+  analyst `cast` row. `despawn_entity` is applied by `/remove`, God Mode, site-travel
+  cast drop, replay, or a checked `cast` row — never by exit-prose regex.
+  A `cast` row counts only when its quote is in the finished narration
+  (`keep_shown_cast_changes`), so the player's line alone never brings anybody in.
   Unresolved spawn names are dropped; the play path does not mint entities.
 
 ### Occupancy encounters

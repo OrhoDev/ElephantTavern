@@ -351,6 +351,7 @@ def ledger_needs_analyst(
     moved: bool = False,
     lost: int = 0,
     prop_unbound: bool = False,
+    cast_doubt: bool = False,
 ) -> bool:
     """True when a closed ledger still needs the Analyst.
 
@@ -360,10 +361,13 @@ def ledger_needs_analyst(
     ``signal`` is the material-state reason for the turn. Combat, spawns, and a
     place change (``moved``) are not things a ledger line records, so they still
     call. ``prop_unbound`` reopens extract when a gift, handover, or material
-    correction left the card without an alias or material write.
+    correction left the card without an alias or material write. ``cast_doubt``
+    is a beat where somebody may have arrived or left without a scene tag.
     """
     if not (ledger or {}).get("closed"):
         return False
+    if cast_doubt:
+        return True
     if signal == "material_cue_uncorroborated":
         return False
     _ = missed

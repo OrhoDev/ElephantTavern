@@ -123,7 +123,8 @@ was there (`scene ⊆ witnesses`), when it was a multi-person beat among people
 still present (cast may have grown — Jordan+Ren plant survives Mira joining), or
 when a solo witness is alone on stage. A solo aside while extras are present
 stays private; departed witnesses drop the row from shared Lane B (they still
-recall via `retrieve_witnessed_episodic`).
+recall via `retrieve_witnessed_episodic`). The player naming somebody who is away
+brings back their shared scenes, labelled; see `EPISODIC_RETRIEVAL.md`.
 
 `recall_hits_for_prompt` is the only session-recall gap-fill path. Narrator
 assembly passes the Lane B turns plus the `<history>` window as

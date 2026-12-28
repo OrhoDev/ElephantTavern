@@ -58,6 +58,7 @@ class MockModel:
         self.fault: Optional[str] = None
         self.structured_delay_s = 0.0
         self.narrate: Callable[[str], str] = lambda _prompt: beat()
+        self.changes: Callable[[str], list] = lambda _prompt: []  # what the analyst reports
         self.release_stall = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler_for(self))
         self._server.daemon_threads = True
@@ -81,7 +82,10 @@ class MockModel:
         if planted:
             kind, text = "setup", planted.group(1)
         elif schema:
-            kind, text = "structured", json.dumps(minimal_instance(schema))
+            answer = minimal_instance(schema)
+            if isinstance(answer, dict) and "changes" in answer:
+                answer["changes"] = self.changes(prompt)
+            kind, text = "structured", json.dumps(answer)
         elif "single word ready" in prompt:
             kind, text = "setup", "ready"
         elif "<ledger>" in system and "Record this beat's lasting changes" not in prompt:
