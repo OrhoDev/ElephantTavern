@@ -37,6 +37,35 @@ jobs:
       - name: Pytest (skip live providers)
         run: python -m pytest tests -m "not live" -q --durations=5
 
+  # These tests skip when the memory search model is not on disk.
+  embeddings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/cache@v4
+        with:
+          path: models
+          key: embedder-${{ hashFiles('desktop/fetch_embed_model.py') }}
+
+      - run: pip install -r requirements.txt
+      - run: python desktop/fetch_embed_model.py
+      - name: Memory search with the real model
+        run: |
+          python -m pytest -q -rs \
+            tests/test_embedding_live.py tests/test_embedding_bundled.py \
+            tests/test_memory_retrieval_gauntlet.py tests/test_memory_ranking_eval.py \
+            tests/test_memory_hard_eval.py | tee result.txt
+          if grep -q "^SKIPPED" result.txt; then
+            echo "::error::The model was downloaded but some tests still skipped."
+            exit 1
+          fi
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

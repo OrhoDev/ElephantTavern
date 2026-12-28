@@ -46,7 +46,7 @@ python scripts/start.py
 
 Windows can also run `start.bat`. macOS and Linux can run `./start.sh`.
 
-The browser opens on this computer. The Setup sheet asks for a key or a local model. Node.js 18+ is only needed if you change the frontend and rebuild with `python scripts/start.py --rebuild-ui`.
+The browser opens on this computer. The Setup sheet asks for a key or a local model. Node.js 20.19+ is only needed if you change the frontend and rebuild with `python scripts/start.py --rebuild-ui`.
 
 See the [Installer guide](docs/INSTALLER.md) and [User Guide](docs/USER_GUIDE.md) for more information.
 

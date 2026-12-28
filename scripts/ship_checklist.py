@@ -1,4 +1,4 @@
-"""Quick pre-release sanity checks for ElephantTavern 0.9.
+"""Quick pre-release sanity checks for ElephantTavern.
 
   python scripts/ship_checklist.py
 """
@@ -163,15 +163,16 @@ def main() -> int:
     else:
         _warn(f"local is {ahead} commits ahead of origin/main (push before tag)")
 
-    notes = ROOT / "docs" / "release" / f"v{version}-draft.md"
+    notes = ROOT / "docs" / "release" / f"v{version}.md"
     if notes.is_file():
         draft = notes.read_text(encoding="utf-8")
-        if "### Notes" in draft and "(write the release notes)" not in draft:
-            _ok(f"release draft present ({notes.relative_to(ROOT)})")
+        if draft.strip():
+            _ok(f"release notes present ({notes.relative_to(ROOT)})")
         else:
-            _warn(f"release draft is missing notes ({notes.relative_to(ROOT)})")
+            _warn(f"release notes are empty ({notes.relative_to(ROOT)})")
     else:
-        _warn("release draft missing (python scripts/draft_release_notes.py)")
+        _bad(f"docs/release/v{version}.md missing (the release workflow publishes it)")
+        fails += 1
 
     print()
     if fails:

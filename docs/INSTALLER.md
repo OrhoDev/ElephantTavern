@@ -120,7 +120,7 @@ Gaps that do not block this checklist (SmartScreen reputation, no signing cert o
 
 Local signing is **opt-in** (`--sign`). Without certs, local builds succeed unsigned.
 
-**Tag releases** (`git push` of a `v*` tag): the `Release desktop` workflow **signs automatically when the secrets below are configured**. If a secret is missing, that platform still succeeds **unsigned** and the job log says so.
+**Tag releases** (`git push` of a `v*` tag) build, smoke-test, and create a **draft** GitHub Release for a maintainer to publish; see [`OWNERS_MANUAL.md`](../OWNERS_MANUAL.md#release). The `Release desktop` workflow **signs automatically when the secrets below are configured**. If a secret is missing, that platform still succeeds **unsigned** and the job log says so.
 
 **Actions → Release desktop → Run workflow:** leave **sign** at `false` for an explicit unsigned rebuild even when secrets exist. Set **sign** to `true` only when you want to force-import certs (that path **fails** if the secrets are missing).
 

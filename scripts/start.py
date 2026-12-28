@@ -183,11 +183,11 @@ def ensure_ui_build(*, force: bool = False) -> None:
     if not node_available():
         if force:
             raise SystemExit(
-                "Node.js 18+ is required to rebuild the UI.\n"
+                "Node.js 20.19+ is required to rebuild the UI.\n"
                 "Install Node, then run python scripts/start.py --rebuild-ui."
             )
         raise SystemExit(
-            "The built UI is missing from frontend/dist, and Node.js 18+ is not installed.\n"
+            "The built UI is missing from frontend/dist, and Node.js 20.19+ is not installed.\n"
             "Restore frontend/dist from the repository, or install Node and run "
             "python scripts/start.py --rebuild-ui."
         )
