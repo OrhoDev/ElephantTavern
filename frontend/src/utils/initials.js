@@ -6,7 +6,7 @@
 export function initialsFromLabel(raw, fallback = '?') {
     const s = String(raw || '').trim();
     if (!s) return fallback;
-    const words = s.split(/[\s_\-]+/).filter(Boolean);
+    const words = s.split(/[\s_-]+/).filter(Boolean);
     if (words.length >= 2) {
         const a = words[0][0] || '';
         const b = words[1][0] || '';

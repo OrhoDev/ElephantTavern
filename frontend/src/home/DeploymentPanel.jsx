@@ -90,7 +90,6 @@ export default function DeploymentPanel({
     world,
     persona,
     catalog,
-    savedSessions,
     onClose,
     onLaunchInit,
     onCreatePersona,

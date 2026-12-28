@@ -326,7 +326,6 @@ export default function CharacterImportModal({
     apiBase,
     open,
     onClose,
-    defaultWorldId,
     worlds,
     onImported,
     onImportedChat,

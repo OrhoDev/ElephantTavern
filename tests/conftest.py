@@ -31,6 +31,18 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _clean_live_session():
+    """The live session is process-global: never let one test's play leak into the next."""
+    from api.state import GAME_SESSION, mark_analyst_idle
+
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+    yield
+    GAME_SESSION.clear()
+    mark_analyst_idle()
+
+
+@pytest.fixture(autouse=True)
 def fresh_db(monkeypatch):
     """
     Isolate every test on one named in-memory SQLite database.

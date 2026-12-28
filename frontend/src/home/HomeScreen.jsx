@@ -95,15 +95,6 @@ function catalogPersonaImageUrl(persona, apiBase) {
     return resolvePortraitUrl(persona.portrait, apiBase, persona.world_id || '');
 }
 
-function displayWorldSlug(raw) {
-    const s = String(raw ?? '').trim();
-    if (!s) return 'standalone';
-    if (s.includes('StateManager') && s.includes('object at')) return 'standalone';
-    if (s.startsWith('<') && s.includes(' object at 0x')) return 'standalone';
-    if (s.toLowerCase().startsWith('dm_')) return 'character DM';
-    return s;
-}
-
 function worldCoverUrl(coverImage, apiBase) {
     if (!coverImage) return '';
     if (coverImage.startsWith('http') || coverImage.startsWith('data:')) {
