@@ -108,31 +108,20 @@ function AppContent() {
     const {
         turns,
         characters,
-        scene, setScene,
-        sceneDisplay,
-        setSceneDisplay,
-        setSceneAndMirrorDraft,
-        setChronoAndMirrorDraft,
+        scene,
         loading,
         generating,
         suggesting,
         analystPending,
-        turnCount,
-        worldState,
         pinnedMessages,
         toggleMessagePin,
         styleFeedbackByTurn,
         rateNarrationStyle,
-        turnLog,
         turnPagination,
         loadingOlderTurns,
         fetchOlderTurns,
-        eventLog,
-        lastDiagnostics,
         playTurnProof,
-        playRailHints,
-        chronoState, setChronoState,
-        sessionPrefs, setSessionPrefs,
+        sessionPrefs,
         globalInventory: _globalInventory,
         sessionId,
         chatMode,
@@ -154,8 +143,6 @@ function AppContent() {
         patchLatestTurn,
         patchTurnAt,
         selectDraftAtTurn,
-        patchCharacter,
-        godEdit,
         refreshLiveHudAfterRevert,
         fetchSessionsOnMount,
         refetchSessions,
@@ -229,7 +216,6 @@ function AppContent() {
     const [studioCharacters, setStudioCharacters] = useState([]);
     const [studioWorlds, setStudioWorlds] = useState([]);
 
-    const prevTurnForChapterRef = useRef(null);
     /** Blocks URL/session effects while leaving or entering play. */
     const playNavLockRef = useRef(null);
     const playBootRestoreRef = useRef(false);

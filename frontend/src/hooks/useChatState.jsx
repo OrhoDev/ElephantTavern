@@ -1,8 +1,9 @@
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream, applyStreamPhaseToTurn } from '../utils/playStreaming';
 import { buildPlayTurnProof, emptyTurnProof, playRailHintsFromDiagnostics } from '../components/play/PlayTurnStatus';
+import { isDeferredAnalystDiagnostics } from '../utils/analystPending';
 import { normalizeTurn, withActiveDraftApplied } from '../utils/turnDrafts';
 import { useTurnRequest, initFetchSignal } from './useTurnRequest';
 import { useDeferredAnalystPoll } from './useDeferredAnalystPoll';
@@ -1223,11 +1224,13 @@ export function useChatState({
 
     const selectDraftAtTurn = useCallback(async (turnIdx, draftIdx) => {
         if (turnIdx < 0) return;
-        let previous = null;
+        // Read the turn here, not inside the updater: React may run updaters after this
+        // function has moved on, and the engine would never hear about the switch.
+        const previous = turns[turnIdx];
+        if (!previous || !Array.isArray(previous.drafts) || previous.drafts.length === 0) return;
         setTurns((prev) => {
             const target = prev[turnIdx];
             if (!target || !Array.isArray(target.drafts) || target.drafts.length === 0) return prev;
-            previous = target;
             const out = [...prev];
             out[turnIdx] = withActiveDraftApplied(
                 { ...target, providerError: undefined },
@@ -1235,7 +1238,6 @@ export function useChatState({
             );
             return out;
         });
-        if (!previous) return;
         const latestIdx = turns.length - 1;
         if (turnIdx !== latestIdx) return;
         const restorePrevious = () => {
@@ -1294,7 +1296,7 @@ export function useChatState({
             restorePrevious();
             onNotify?.(describeApiError(err, 'Could not switch drafts.'), 'error');
         } finally { setDraftBusyTurnIdx(null); }
-    }, [turns.length, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll, onNotify]);
+    }, [turns, patchTurnByTurnNumber, bumpPlayRailHints, pollSessionLiveAfterAnalyst, clearAnalystPoll, onNotify]);
 
     const refreshStoryChoices = useCallback(async ({ reroll = false } = {}) => {
         if (!storyChoicesRef.current) return;

@@ -6,7 +6,7 @@ import StyleFeedbackButtons from './StyleFeedbackButtons';
 import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 import { applyAutoPairKeyDown } from '../../utils/autoPairMarkers';
-import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../../utils/turnEditing';
+import { aiBlocksFromTurn, blocksToEditablePlain } from '../../utils/turnEditing';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 
 export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonicalUser) {
@@ -27,8 +27,6 @@ export default function PlayMessagePencil({
     enabled,
     busy,
     turn,
-    characters = [],
-    userCharacterName = '',
     canonUserInput = '',
     userOverrideRef,
     onRegenerateUser,

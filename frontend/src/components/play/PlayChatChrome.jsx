@@ -752,7 +752,6 @@ function PlayChatChrome({
         sceneDisplay = '',
         chronoState,
         sessionPrefs,
-        setSessionPrefs,
         worldState,
         eventLog,
         lastDiagnostics: diagnostics,
