@@ -782,6 +782,46 @@ def sync_pocket_card(
         logger.warning("story-object pocket sync skipped: %s", ex)
 
 
+def restore_turn_cards(context: dict, ops: Sequence[dict], *, turn_number: int = 0) -> None:
+    """Rebuild the cards a turn wrote, from its applied ops and its text.
+
+    Applying an op writes the card as a side effect, so replaying stored ops into
+    SQLite leaves the pocket right and the card missing. The pocket in ``context``
+    already reflects the turn; it decides who holds what.
+    """
+    from engine.context import get_active_character
+    from engine.inventory import item_qty
+    from engine.session_items import effective_items_catalog
+
+    catalog = effective_items_catalog(context)
+    for op in ops:
+        if not isinstance(op, dict) or op.get("type") != "attribute":
+            continue
+        key = str(op.get("attribute") or op.get("key") or "").strip()
+        entity = str(op.get("entity") or "").strip()
+        item_id = str(op.get("item_id") or "").strip()
+        if key.lower().startswith("inventory.") and item_id and entity:
+            holder = get_active_character(context, entity)
+            row = catalog.get(item_id) if isinstance(catalog, dict) else None
+            sync_pocket_card(
+                context,
+                holder=holder or {"name": entity},
+                catalog_id=item_id,
+                label=str((row or {}).get("name") or item_id),
+                held=bool(item_qty(holder, item_id) if holder else op.get("new_value")),
+                turn_number=turn_number,
+            )
+        elif is_story_object_attribute(key):
+            label = str(op.get("_ensure_card_label") or entity).strip()
+            card = ensure_item_card(context, slug=label, label=label, turn_number=turn_number) if label else None
+            if card:
+                set_card_fact(context, card, key, op.get("new_value"), turn_number=turn_number)
+    from engine.memory.entity_aliases import bind_beat_entity_aliases
+
+    bind_beat_props(context, turn_number=turn_number)
+    bind_beat_entity_aliases(context, turn_number=turn_number)
+
+
 def _holders(session_id: int) -> Dict[int, str]:
     conn = _connect()
     try:

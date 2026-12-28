@@ -10,7 +10,12 @@ logger = logging.getLogger(__name__)
 from fastapi import HTTPException
 from pydantic import BaseModel
 
-from api.play_runtime import _coerce_latest_runtime, replace_turn_analyst_ledger
+from api.play_runtime import (
+    _coerce_latest_runtime,
+    analyst_result_pending,
+    replace_turn_analyst_ledger,
+    take_ledger,
+)
 from api.state import GAME_SESSION, deepcopy_context, set_game_session_context
 from engine.context import load_session
 from engine.session_store import replace_session_turn_index
@@ -106,15 +111,7 @@ def _draft_ledger(entry: Dict[str, Any]) -> tuple[Optional[Dict[str, Any]], bool
     diag = draft.get("diagnostics") if isinstance(draft.get("diagnostics"), dict) else {}
     if not diag and isinstance(entry.get("diagnostics"), dict):
         diag = entry["diagnostics"]
-    pipeline = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
-    status = str(pipeline.get("status") or "").strip().lower()
-    pending = bool(
-        pipeline.get("deferred") or pipeline.get("reason") == "queued_background"
-    ) and status not in ("success", "skipped", "error", "failed")
-    ledger = pipeline.get("ese_ledger")
-    if isinstance(ledger, dict):
-        return ledger, pending
-    return None, pending
+    return take_ledger(diag), analyst_result_pending(diag)
 
 
 def _align_rewind_memory(merged: Dict[str, Any], anchor: Optional[Dict[str, Any]], max_turn: int) -> None:
@@ -136,7 +133,7 @@ def _align_rewind_memory(merged: Dict[str, Any], anchor: Optional[Dict[str, Any]
             if pending or ledger is not None:
                 ok = replace_turn_analyst_ledger(
                     live_ctx=merged,
-                    ese_ledger={} if pending or ledger is None else ledger,
+                    ese_ledger=ledger or {},
                     turn_no=int(max_turn),
                 )
                 if not ok:

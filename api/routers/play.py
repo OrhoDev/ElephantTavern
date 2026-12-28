@@ -25,7 +25,9 @@ from api.play_runtime import (
     attach_persist_failures,
     launch_deferred_analyst,
     record_persist_failure,
+    analyst_result_pending,
     replace_turn_analyst_ledger,
+    take_ledger,
     store_live_on_active_draft,
     store_live_on_draft_slot,
     write_turn_checkpoint,
@@ -140,11 +142,9 @@ def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
     if not isinstance(live, dict) or not str(live.get("memory_session_id") or "").strip():
         return
     active, _ = _active_draft_from_entry(latest_entry)
-    ap = ((active or {}).get("diagnostics") or {}).get("analyst_pipeline")
-    ledger = ap.get("ese_ledger") if isinstance(ap, dict) else None
     replace_turn_analyst_ledger(
         live_ctx=live,
-        ese_ledger=ledger if isinstance(ledger, dict) else {},
+        ese_ledger=take_ledger((active or {}).get("diagnostics")) or {},
         turn_no=int(latest_entry.get("turn") or 0),
     )
     write_turn_checkpoint(live)
@@ -1223,16 +1223,7 @@ def _draft_restore_ledger(entry: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         idx = 0
     draft = drafts[idx] if 0 <= idx < len(drafts) and isinstance(drafts[idx], dict) else {}
-    diag = draft.get("diagnostics") if isinstance(draft.get("diagnostics"), dict) else {}
-    pipeline = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
-    status = str(pipeline.get("status") or "").strip().lower()
-    pending = bool(
-        pipeline.get("deferred") or pipeline.get("reason") == "queued_background"
-    ) and status not in ("success", "skipped", "error", "failed")
-    ledger = pipeline.get("ese_ledger") if isinstance(pipeline.get("ese_ledger"), dict) else None
-    if pending or ledger is None:
-        return {}
-    return ledger
+    return take_ledger(draft.get("diagnostics")) or {}
 
 
 def _select_turn_draft_locked(req: TurnDraftSelectRequest):
@@ -1291,11 +1282,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     active_draft = drafts[idx] if isinstance(drafts[idx], dict) else {}
     draft_diag = dict(active_draft.get("diagnostics") or {})
     ap = draft_diag.get("analyst_pipeline") if isinstance(draft_diag.get("analyst_pipeline"), dict) else {}
-    status = str(ap.get("status") or "").strip().lower()
-    pending = bool(
-        ap.get("deferred")
-        or ap.get("reason") == "queued_background"
-    ) and status not in ("success", "skipped", "error", "failed")
+    pending = analyst_result_pending(draft_diag)
     ese_ledger = ap.get("ese_ledger") if isinstance(ap.get("ese_ledger"), dict) else None
     # Empty replace purges this turn's rows. Do that only after an in-flight
     # extract can no longer commit them onto the draft just selected.
@@ -1318,7 +1305,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     if isinstance(live, dict) and not skip_ledger_replace:
         replace_turn_analyst_ledger(
             live_ctx=live,
-            ese_ledger=ese_ledger if ese_ledger is not None and not pending else {},
+            ese_ledger=take_ledger(draft_diag) or {},
             turn_no=latest_turn_no,
         )
         did_replace = True

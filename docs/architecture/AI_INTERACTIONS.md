@@ -835,11 +835,11 @@ as live RAM retention) so each draft slot restores from disk; older turns fall b
 to invalidate a different take's in-flight extract before an empty ledger replace. God Mode, character patch, and simulation play prefs bump after a Python write
 and do not wait for idle. A successful canon slash (`/rel`, `/place`,
 `/combat`) bumps the same way when command-mode persist commits the God helper write. Editing the latest turn's stored prose also bumps so an
-in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
-exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
-same-turn analyst state instead of stacking milestones. That purge runs
-**before** the replacement draft's extractor as well as at persist, so Known Schema
-does not still show the discarded draft's `location.current`. Player
+in-flight extract of the old text cannot merge. Regenerate purges durable writes for that
+exact turn (`purge_session_memory_at_turn`) **before** the replacement draft runs, so drafts
+replace prior same-turn state instead of stacking milestones and Known Schema
+does not still show the discarded draft's `location.current`. The worker itself does not
+purge: rows already on the turn are this take's narrator ledger and story cards. Player
 `location.current` that is a restatement of live scene, or a new place the turn
 prose never established (travel language or an everyday place noun), is not
 committed — otherwise a regen that mentioned a door keeps the HUD there on the
@@ -1081,7 +1081,10 @@ Primary code: `api/routers/play.py` (`/turn/suggest`), `engine/player_suggest.py
 - Task-specific chains.
 - Provider/model fallback.
 - Sync and streaming requests.
-- Per-provider cooldowns.
+- Per-provider cooldowns. A local server is never skipped for being unreachable, so a
+  retry works as soon as the player restarts it.
+- An error, not a blank prompt, when a model's window cannot hold any of the story.
+- Provider streams read off the event loop (`engine/providers/stream_lines.py`).
 - Capability tiers.
 - Structured narration helpers.
 - Diagnostics and route reporting.

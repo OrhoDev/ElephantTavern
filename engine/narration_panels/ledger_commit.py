@@ -442,8 +442,9 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         )
 
     committed = [row for row in results if row.get("committed")]
+    applied_ops: List[Dict[str, Any]] = []
     if committed:
-        apply_ese_ops(
+        ese_out = apply_ese_ops(
             committed,
             context,
             session_id=session_id,
@@ -453,6 +454,9 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
             turn_witnesses=list(context.get("_turn_witnesses") or chars),
             social_mode=str(context.get("_dpr_mode") or "").strip().lower() == "social",
         )
+        applied_ops = [
+            dict(op) for op in (ese_out or {}).get("applied_ops") or [] if op.get("committed")
+        ]
 
     # Apply can still turn a row down (no such holder, not a card of this save).
     committed = [
@@ -521,4 +525,6 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         "committed": written,
         # For the missed-change check. It is not written to diagnostics.
         "clues": line_clues(on_file, known_promises, chars),
+        # Replayed when a draft switch, failed regenerate, or rewind rebuilds this turn.
+        "ops": applied_ops,
     }

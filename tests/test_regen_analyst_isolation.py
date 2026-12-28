@@ -222,6 +222,11 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     finally:
         conn.close()
 
+    # /turn/regenerate clears the outgoing take's rows before the rerun.
+    from api.routers.play import _purge_turn_rows
+
+    _purge_turn_rows(live, 3, "regenerate_purge")
+
     # Regen draft B: bump generation + switch active draft + new nonce.
     threads.clear()
     bump_analyst_generation()

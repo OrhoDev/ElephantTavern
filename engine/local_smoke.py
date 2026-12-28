@@ -32,7 +32,8 @@ _GENERATE_TIMEOUT = (10, 180)
 def recall_prompt(context_tokens: int) -> str:
     fact = f"Remember this token: {PLANTED_FACT}."
     ask = f"\nWhat token were you told to remember? Reply with {PLANTED_FACT} only."
-    filler_tokens = max(0, int(context_tokens) - 48)
+    # Leave room for the two sentences, the chat template, and the reply.
+    filler_tokens = max(0, int(context_tokens) - 192)
     filler = "pad " * filler_tokens
     return fact + "\n" + filler + ask
 
@@ -174,7 +175,9 @@ def run_smoke(
     structured = _gen('Return {"ok": true} and nothing else.', SCHEMA, reported or 2048)
     schema_ok = schema_hit(structured)
     phases.append("recall")
-    window = reported if reported > 0 else 2048
+    # OpenAI-compatible servers do not report a window. Start high and halve: a
+    # guess of 2048 would be recorded as the limit, and the story prompt needs more.
+    window = reported if reported > 0 else SMOKE_RECALL_CAP
     window = min(SMOKE_RECALL_CAP, max(512, window))
     survived = 0
     attempt = window

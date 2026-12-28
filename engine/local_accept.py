@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from engine.local_catalog import load_tiers
-from engine.local_state import acceptance, save_acceptance
+from engine.local_state import SMOKE_SCHEMA_VERSION, acceptance, save_acceptance
 from engine.model_config import (
     TASKS,
     FallbackChain,
@@ -148,6 +148,7 @@ def accept_model(
         "schema_mode": smoke.get("schema_mode") or "prompt_only",
         "streaming": True,
         "context_tokens": int(smoke.get("context_tokens") or 0),
+        "smoke_version": SMOKE_SCHEMA_VERSION,
         "digest": smoke.get("digest") or "",
         "degraded_structured": degraded,
         "structured_home": structured_home,

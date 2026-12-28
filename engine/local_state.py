@@ -11,7 +11,8 @@ from typing import Any
 
 from engine.paths import data_root
 
-SMOKE_SCHEMA_VERSION = 1
+# 2: the recall check starts at the cap when the server reports no window.
+SMOKE_SCHEMA_VERSION = 2
 PLANTED_FACT = "et-smoke-lantern-17"
 
 
@@ -101,6 +102,12 @@ def recorded_context_tokens(provider: str, model: str) -> int:
     if str(row.get("provider") or "").strip().lower() != str(provider or "").strip().lower():
         return 0
     if str(row.get("model") or "").strip().lower() != str(model or "").strip().lower():
+        return 0
+    if (
+        str(provider or "").strip().lower() == "local_openai"
+        and int(row.get("smoke_version") or 1) < 2
+    ):
+        # v0.9.0 guessed 2048 for these servers and recorded the guess as a limit.
         return 0
     try:
         return max(0, int(row.get("context_tokens") or 0))

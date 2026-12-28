@@ -536,6 +536,7 @@ class PostSyncStages:
                     "lost": line_count,
                 }
             ledger_summary = dict(ledger_summary)
+            tc.diagnostics["narrator_ledger_ops"] = ledger_summary.pop("ops", [])
             missed = unrecorded_sentences(
                 tc.user_input,
                 tc.final_output,

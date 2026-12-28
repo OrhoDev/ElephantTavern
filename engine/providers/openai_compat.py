@@ -513,7 +513,9 @@ async def ask_stream(
         prompt_tokens = 0
         completion_tokens = 0
         cache_fields: dict = {}
-        for raw_line in response.iter_lines():
+        from engine.providers.stream_lines import iter_lines_off_loop
+
+        async for raw_line in iter_lines_off_loop(lambda: response):
             if not raw_line:
                 continue
             try:

@@ -604,13 +604,42 @@ def write_mechanical_command_checkpoint(context: Dict[str, Any]) -> bool:
 _persist_turn_from_data = persist_turn_from_data
 
 
+def analyst_result_pending(diagnostics: Any) -> bool:
+    """True while this take's background analyst has not reported."""
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    pipeline = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    status = str(pipeline.get("status") or "").strip().lower()
+    return bool(
+        pipeline.get("deferred") or pipeline.get("reason") == "queued_background"
+    ) and status not in ("success", "skipped", "error", "failed")
+
+
+def take_ledger(diagnostics: Any) -> Optional[Dict[str, Any]]:
+    """Everything a take made durable: narrator ledger ops, then analyst ops.
+
+    None when neither has recorded anything for the take. A pending analyst
+    contributes nothing yet.
+    """
+    diag = diagnostics if isinstance(diagnostics, dict) else {}
+    pipeline = diag.get("analyst_pipeline") if isinstance(diag.get("analyst_pipeline"), dict) else {}
+    analyst = pipeline.get("ese_ledger") if isinstance(pipeline.get("ese_ledger"), dict) else None
+    if analyst_result_pending(diag):
+        analyst = None
+    narrator = diag.get("narrator_ledger_ops")
+    if analyst is None and not isinstance(narrator, list):
+        return None
+    out = dict(analyst or {})
+    out["applied_ops"] = [*(narrator or []), *(out.get("applied_ops") or [])]
+    return out
+
+
 def replace_turn_analyst_ledger(
     *,
     live_ctx: Dict[str, Any],
     ese_ledger: Dict[str, Any],
     turn_no: int,
 ) -> bool:
-    """Replace this turn's durable analyst rows with ``ese_ledger``.
+    """Replace this turn's durable rows with ``ese_ledger`` (see ``take_ledger``).
 
     The previous same-turn rows and the replacement ledger commit together.
     If the write fails, that transaction rolls back and the anchor rows stay.
@@ -712,6 +741,11 @@ def replace_turn_analyst_ledger(
                 push_character_vitals=True,
                 conn=conn,
             )
+        from engine.story_objects import restore_turn_cards
+
+        restore_turn_cards(
+            live_ctx, (ese_ledger or {}).get("applied_ops") or [], turn_number=turn_number
+        )
         invalidate_cached_from_turn(session_event_id, turn_number)
         from engine.memory.retrieval import _embed_and_store_event
         from engine.memory.schema import _connect, spawn_db_thread
