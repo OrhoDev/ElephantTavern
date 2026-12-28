@@ -8,7 +8,7 @@ Player / source start needs Python 3.10+. The clone ships `frontend/dist`, so No
 python scripts/start.py
 ```
 
-UI work needs Node.js 18+. Day-to-day frontend work keeps the Vite loop:
+UI work needs Node.js 20.19+. Day-to-day frontend work keeps the Vite loop:
 
 ```bash
 python -m venv .venv
@@ -61,6 +61,8 @@ pytest tests -m live
 Read `docs/architecture/AGENT_ARCHITECTURE.md` before changing turn flow, persistence, or retrieval.
 
 ## Release helpers
+
+The full steps are in [`OWNERS_MANUAL.md`](OWNERS_MANUAL.md#release).
 
 ```bash
 python scripts/ship_checklist.py

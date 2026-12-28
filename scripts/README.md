@@ -19,7 +19,7 @@ python scripts/rebuild_app_icons.py
 | Script | Use |
 |--------|-----|
 | `ship_checklist.py` | Pre-publish sanity (version, remote name, icons, installer, junk) |
-| `draft_release_notes.py` | Draft GitHub release body + launch post under `docs/release/` |
+| `draft_release_notes.py` | Draft launch-post paste material. The release page itself comes from `docs/release/vX.Y.Z.md` |
 | `rerun_unacquired_jobs.py` | Retry a Release desktop run whose job GitHub cancelled before assigning a runner |
 
 ```bash
