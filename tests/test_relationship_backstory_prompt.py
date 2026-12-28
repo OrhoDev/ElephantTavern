@@ -3,7 +3,6 @@
 from engine.context import _build_scene_social_map
 from engine.relationship_context import (
     condense_backstory,
-    format_edge_with_backstory,
     resolve_relationship_backstory,
 )
 from engine.referenced_entities import build_referenced_entities_block

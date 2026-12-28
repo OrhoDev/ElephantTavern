@@ -8,7 +8,6 @@ with a clean filesystem and never touches the real `worlds/` tree.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 

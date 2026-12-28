@@ -1,7 +1,6 @@
 """Tests for Architect asset provisioning (deterministic compile, no enrich by default)."""
 
 import json
-from pathlib import Path
 
 import pytest
 

@@ -288,7 +288,7 @@ def test_relations_are_session_scoped(tmp_path, monkeypatch):
     )
 
     new_ctx = _ctx("rel_new", "Apartment")
-    new_sid = ensure_memory_event_id(new_ctx)
+    ensure_memory_event_id(new_ctx)
     assert get_active_relations(new_ctx["memory_session_id"], new_ctx) == []
     old_rels = get_active_relations(old_ctx["memory_session_id"], old_ctx)
     assert len(old_rels) == 1

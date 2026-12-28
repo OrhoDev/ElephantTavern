@@ -2,14 +2,8 @@
 
 from __future__ import annotations
 
-import re
 from typing import Any, Dict, List, Optional
 
-from engine.memory_store import (
-    get_entity_ids_by_names,
-    resolve_entity_attributes_for_context,
-    world_id_from_context,
-)
 
 from engine.location.tree import (
     location_index_from_context,

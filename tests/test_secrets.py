@@ -596,7 +596,6 @@ def test_roster_merge_publishes_session_secrets():
 
 
 def test_narrator_prompt_hides_session_secret_body():
-    sm = _empty_sm()
     real_sm = StateManager(world_name="standalone")
     real_sm.secrets = []
     player = {"name": "Jordan Reed", "character_id": "jordan", "state": {"stats": {}, "relationships": {}}}

@@ -16,7 +16,7 @@ import json
 import re
 import sys
 from copy import deepcopy
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from unittest.mock import patch
@@ -892,11 +892,6 @@ def beat_prompt_bloat_and_unused_tags() -> BeatResult:
 
     ctx = build_play_context()
     prompt = build_prompt(ctx, "You cold?", npc_decisions="")
-    logic = ""
-    l0 = prompt.find("<logic_constraints>")
-    l1 = prompt.find("</logic_constraints>")
-    if l0 >= 0 and l1 > l0:
-        logic = prompt[l0:l1]
     empty_logic = "<logic_constraints>" not in prompt or (
         "No additional technique constraints loaded." not in prompt
         and "No additional technique constraints this turn." not in prompt

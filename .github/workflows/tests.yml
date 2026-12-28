@@ -5,20 +5,65 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Oldest version the README promises, and the one the installers ship.
+        python-version: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
+          cache: pip
 
       - name: Install Python deps
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          python scripts/audit_import_names.py
 
       - name: Pytest (skip live providers)
-        run: python -m pytest tests -m "not live" -q
+        run: python -m pytest tests -m "not live" -q --durations=5
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Node tests
+        working-directory: .
+        run: node --test tests/*.mjs
+
+      # Players run the committed bundle, so it must match the source.
+      - name: Shipped UI matches the source
+        run: |
+          npm run build
+          git add -A dist
+          git diff --cached --stat --exit-code -- dist || {
+            echo "::error::frontend/dist is stale. Run npm run build in frontend/ and commit dist."
+            exit 1
+          }

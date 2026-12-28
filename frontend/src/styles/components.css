@@ -4351,6 +4351,7 @@
   }
 
   .et-ms-task-row--open {
+      border: none;
       overflow: visible;
       z-index: 20;
   }
@@ -4379,8 +4380,6 @@
   .et-ms-model-select .et-combobox__list--up {
       margin-bottom: 0.15rem;
   }
-
-  .et-ms-task-row--open { border: none; }
 
   .et-ms-task-head {
       display: grid;

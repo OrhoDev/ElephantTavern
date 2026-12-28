@@ -3,7 +3,7 @@ import logging
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from engine.atomic_io import write_json_atomic, write_text_atomic
+from engine.atomic_io import write_json_atomic
 from engine.authoring import WORLDS_DIR, contained_world_dir
 from engine.character_scenarios import _preset_fingerprint, normalize_scenario_entry
 from engine.studio.media_manager import (

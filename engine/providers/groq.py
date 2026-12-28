@@ -1,8 +1,7 @@
 import logging
 import re
 import requests
-import time
-from typing import Any, Optional
+from typing import Optional
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt

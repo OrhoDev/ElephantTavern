@@ -279,7 +279,7 @@ def _run_bakeoff(configs, beats, *, pause_s: float = 2.0):
         print(
             f"{board['id']:14} {board['wall_ms']:6}ms  "
             f"skips={skipped}/{n} errors={errors}  "
-            f"promises={board['promises'] and [f'{p['what']}:{p['status']}' for p in board['promises']] or '-'}  "
+            f"promises={board['promises'] and [p['what'] + ':' + p['status'] for p in board['promises']] or '-'}  "
             f"dating_class={board['status_rels'] or '-'}  "
             f"soft={board['soft_rels'] or '-'}  "
             f"place={board['places'] or '-'}  "
@@ -417,7 +417,7 @@ def test_live_talk_bakeoff_stage_vs_old():
         print(
             f"{board['id']:14} {board['wall_ms']:6}ms  "
             f"analyst_skips={skipped}/4  "
-            f"promises={board['promises'] and [f'{p['what']}:{p['status']}' for p in board['promises']] or '-'}  "
+            f"promises={board['promises'] and [p['what'] + ':' + p['status'] for p in board['promises']] or '-'}  "
             f"dating_class={board['status_rels'] or '-'}  "
             f"soft={board['soft_rels'] or '-'}  "
             f"red_spoon={board['places'] or '-'}"

@@ -19,7 +19,7 @@ from engine.message_format import (
     load_prose_markers,
     prose_markers_fingerprint,
 )
-from engine.paths import data_root, resource_root
+from engine.paths import data_root
 
 BASE = data_root()
 
@@ -134,7 +134,6 @@ def _load_prompt_library():
 
 def _last_narrator_narration_string(history: list) -> str:
     """Extract narration field from the most recent narrator turn when stored as JSON."""
-    import json
 
     for entry in reversed(history or []):
         if isinstance(entry, dict) and str(entry.get("role") or "").lower() == "narrator":

@@ -11,7 +11,6 @@ from engine.narration_panels.ledger_commit import commit_narrator_ledger
 import pytest
 
 from engine.analyst.validate_ops import ValidateCtx, dispatch_validate
-from engine.memory.identity import get_entity_id_by_name
 from engine.narration_panels.ledger_coverage import (
     ledger_needs_analyst,
     unrecorded_sentences,
@@ -577,7 +576,7 @@ def test_curly_quotes_parse():
 
 def test_copied_template_lines_write_nothing(fresh_db):
     ctx = _ctx()
-    summary = _commit(
+    _commit(
         ctx,
         "I wait.",
         "Nothing moves.",

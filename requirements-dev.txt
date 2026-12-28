@@ -1,0 +1,3 @@
+# Contributor checks. Not needed to play or to package.
+-r requirements.txt
+ruff==0.17.8

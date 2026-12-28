@@ -748,7 +748,6 @@ def replay_events(
     from engine.ese_apply import apply_ese_ops
     from engine.memory_store import (
         ensure_memory_event_id,
-        memory_transaction,
         push_state_to_db,
         world_id_from_context,
     )

@@ -11,7 +11,6 @@ from contextlib import ExitStack, contextmanager
 from typing import Any, Callable, Iterable, Optional
 from unittest.mock import AsyncMock, patch
 
-import pytest
 
 from engine.chat import process_play_turn, process_turn
 from engine.context import create_context
@@ -19,7 +18,7 @@ from engine.memory.identity import ensure_memory_event_id
 from engine.memory_store import get_db_connection
 from engine.state_manager import StateManager
 from engine.witness_utils import event_is_witnessed_by
-from tests.narrator_stub import stub_narrator_body, stub_narrator_return
+from tests.narrator_stub import stub_narrator_body
 
 NARRATION = stub_narrator_body("The beat lands.")
 

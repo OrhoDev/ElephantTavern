@@ -30,7 +30,6 @@ from api.routers.session_prefs import (
     SessionPlayPrefsBody,
     SessionUIPrefsBody,
     _apply_play_prefs_patch,
-    _default_session_prefs,
     _play_prefs_from_context,
     _scene_display,
 )
@@ -626,7 +625,6 @@ def manual_save(req: SaveRequest):
         GAME_SESSION["session_label"] = req.label
     
     ctx = GAME_SESSION["context"]
-    prev_mem = ctx.get("memory_session_id")
     sid = save_session(
         ctx,
         session_id=GAME_SESSION.get("session_id"),
@@ -723,7 +721,6 @@ def branch_session(body: TimelineTurnBody):
         context=live,
         session_id=parent_sid,
     )
-    sm = live.get("state_manager")
     scene = str(live.get("scene") or parent_meta.get("scene") or "untitled")
     label = (body.label or "").strip() or branch_label(
         str(GAME_SESSION.get("session_label") or parent_meta.get("label") or ""),

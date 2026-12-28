@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from api.init_runtime import sanitize_characters_for_client
 from engine.memory_store import (
@@ -14,13 +13,11 @@ from engine.memory_store import (
     ensure_schema,
     get_entity_id_by_name,
     get_location_parent_map,
-    set_attribute,
 )
 from engine.studio.world_authoring import (
     load_locations,
     normalize_locations_list,
     save_locations,
-    sync_world_locations_to_db,
 )
 
 

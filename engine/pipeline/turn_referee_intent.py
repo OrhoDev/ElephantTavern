@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from engine import code_referee
 from engine import llm_debug
-from engine.chat import _build_referee_world_context, is_combat_move
+from engine.chat import is_combat_move
 from engine.combat_state import sync_incapacitation_from_hp
 from engine.context import (
     build_decision_prompt,
@@ -24,7 +24,6 @@ from engine.hard_rules import (
     collect_hard_rules,
     evaluate_triggered_hard_rules,
     format_hard_rules_block,
-    parse_referee_verdict,
 )
 from engine.llm_router import ask as llm_ask
 from engine.memory_store import push_state_to_db, world_id_from_context

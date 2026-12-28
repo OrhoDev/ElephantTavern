@@ -11,7 +11,6 @@ from engine.authoring import (
     voice_sample_without_player_lines,
 )
 from engine.context import _char_to_narrator_block, build_decision_prompt
-from engine.context.prompts.blocks import global_inventory_prompt_block
 
 
 def _char_with_inventory():
@@ -324,7 +323,6 @@ def test_select_voice_examples_pushes_out_heard_idle_npc():
 
 
 def test_select_voice_examples_includes_unheard_npc():
-    npc = {"name": "New Arrival", "mes_example": '{{char}}: "Hello."'}
     assert npc_qualifies_for_voice_example("New Arrival", user_input="Look around.", history=[]) is True
 
 

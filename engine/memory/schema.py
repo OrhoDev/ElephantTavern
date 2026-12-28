@@ -1,7 +1,6 @@
 """SQLite connection, schema, and transactions for deterministic memory."""
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import threading

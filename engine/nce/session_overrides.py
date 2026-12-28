@@ -4,7 +4,7 @@ Session-scoped NCE overrides (living lore): muted entries after world changes.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Set
+from typing import Any, Iterable, List, Set
 
 if False:  # pragma: no cover
     from engine.nce.engine import NceEngine

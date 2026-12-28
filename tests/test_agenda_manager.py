@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from engine.agenda_manager import (
     backfill_agenda_keys_for_world,

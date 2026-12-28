@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Tuple
 
 # Accurate token estimation - tiktoken when available, char-count fallback.

@@ -1042,11 +1042,9 @@ def maybe_inject_explicit_time_skip(
     rows = list(extractions or [])
     if user_input is not None or narration is not None:
         blob_user = str(user_input or "")
-        blob_narr = str(narration or "")
     else:
         turn_blob = _turn_blob_from_analyst_message(message, context)
         blob_user = turn_blob
-        blob_narr = ""
 
     rows = normalize_time_skip_extractions(rows, context)
     if any(str(e.get("type") or "") == "time_skip" for e in rows if isinstance(e, dict)):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 
 from engine.presence import find_occupants_with_meta, try_schedule_encounter
-from engine.presence.chance import encounter_roll_seed, roll_encounter
+from engine.presence.chance import encounter_roll_seed
 
 
 _ROSTER = {

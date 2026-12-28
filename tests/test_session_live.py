@@ -2,7 +2,6 @@
 
 import pytest
 
-import api._app_main as api_mod
 from api._app_main import GAME_SESSION, _analyst_live_summary, session_live
 
 

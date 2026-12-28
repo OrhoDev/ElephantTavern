@@ -500,6 +500,12 @@ def load_session(session_id: str) -> Optional[Dict[str, Any]]:
         conn.close()
 
 
+def _like_contains(text: str) -> str:
+    """Pattern for ``LIKE ? ESCAPE '\\'`` that matches ``text`` literally anywhere."""
+    escaped = str(text).replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def _clip_preview(text: Any, limit: int = 80) -> str:
     raw = str(text or "").replace("\r\n", "\n").strip()
     raw = re.sub(r"[ \t]+", " ", raw)
@@ -944,7 +950,7 @@ def search_turns(query: str, limit: int = 25) -> List[Dict[str, Any]]:
         return [dict(r) for r in cur.fetchall()]
     except sqlite3.OperationalError:
         # Fallback: substring search (no FTS syntax issues)
-        like = f"%{tokens[0].replace('%', '\\%').replace('_', '\\_')}%"
+        like = _like_contains(tokens[0])
         cur = conn.execute(
             """
             SELECT session_id, turn_no,
@@ -1035,7 +1041,7 @@ def search_session_turns(
                 distinctive = stem
         if len(distinctive) < 5:
             return []
-        like = f"%{distinctive.replace('%', '\\%').replace('_', '\\_')}%"
+        like = _like_contains(distinctive)
         cur = conn.execute(
             """
             SELECT turn_no,

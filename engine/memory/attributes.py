@@ -12,7 +12,6 @@ from engine.memory.identity import (
     get_entity_id_by_name,
     normalize_memory_event_id,
     resolve_memory_event_id,
-    world_id_from_context,
 )
 from engine.memory.schema import _connect, ensure_schema, get_db_connection, owned_write_conn
 

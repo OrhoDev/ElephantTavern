@@ -19,7 +19,7 @@ from engine.nce.compiler import (
     compile_world,
 )
 from engine.nce.engine import NceEngine
-from engine.nce.models import LoreEntry, NceConfig
+from engine.nce.models import LoreEntry
 
 
 WORLDS_ROOT = Path(__file__).resolve().parent.parent / "worlds"

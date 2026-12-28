@@ -8,7 +8,7 @@ Python maps tags to the same segment shape as marker-spliced JSON.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from engine.narration_panels.schemas import resolve_roster_speaker
 from engine.narration_panels.splice import merge_consecutive_narration

@@ -8,7 +8,6 @@ retriever; Lane A (canon lore) uses the Narrative Context Engine.
 """
 
 import json
-from pathlib import Path
 
 from engine.technique_retrieval import TechniqueRetriever
 from engine.catalog_resolve import (
