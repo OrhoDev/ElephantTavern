@@ -61,7 +61,7 @@ def test_presence_route_counts_localhost_not_unpaired_lan(monkeypatch, tmp_path)
     monkeypatch.setenv("ELEPHANTTAVERN_DESKTOP", "1")
     monkeypatch.setenv("ELEPHANTTAVERN_DATA_DIR", str(tmp_path))
     presence.reset_for_tests()
-    started = presence._started
+    started = presence._started = 1000.0
     lan = _lan().post("/api/desktop/presence", params={"client": "stranger"})
     assert lan.status_code == 200
     assert presence.should_exit(started + presence.startup_grace_s()) is True
