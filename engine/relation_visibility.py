@@ -75,8 +75,16 @@ def shared_prompt_relations(
     rows: Iterable[Dict[str, Any]],
     context: Optional[dict],
 ) -> List[Dict[str, Any]]:
+    """Edges between people that this prompt may show.
+
+    ``holds`` is the pocket. Inventory and ``<story_objects>`` already show it, under
+    the item's name and not its internal one, and a full pocket would fill the
+    capped relation block ahead of every real relationship.
+    """
     return [
         row
         for row in rows or []
-        if isinstance(row, dict) and relation_visible_in_shared_prompt(row, context)
+        if isinstance(row, dict)
+        and str(row.get("predicate") or "").strip().lower() != "holds"
+        and relation_visible_in_shared_prompt(row, context)
     ]

@@ -695,13 +695,28 @@ def _entity_named_in_text(name: str, text_lower: str) -> bool:
 
 
 def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
-    if not name: return None
-    name_lower = name.lower()
+    """The exact name first, then the one person whose name shares whole words.
+
+    ``Ren`` is Ren Carver and never Renata. Two people it could equally be is
+    nobody: a missing fact can be said again, one on the wrong person cannot.
+    """
+    if not name:
+        return None
+    wanted = " ".join(str(name).split()).casefold()
     for eid, cname in char_entities.items():
-        cname_lower = cname.lower()
-        if name_lower == cname_lower or name_lower in cname_lower or cname_lower in name_lower:
+        if " ".join(str(cname).split()).casefold() == wanted:
             return eid
-    return None
+    hits = [eid for eid, cname in char_entities.items() if names_overlap(name, cname)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def names_overlap(left: str, right: str) -> bool:
+    """One name is a run of whole words inside the other."""
+    a, b = (
+        " " + " ".join(re.findall(r"[^\W_]+", str(text or "").casefold())) + " "
+        for text in (left, right)
+    )
+    return bool(a.strip() and b.strip()) and (a in b or b in a)
 
 def is_valid_attribute_key(key: str) -> bool:
     """Validates if a key follows the category.attribute convention."""

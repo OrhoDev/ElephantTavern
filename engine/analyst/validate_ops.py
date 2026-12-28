@@ -13,7 +13,7 @@ from engine.analyst.attributes import (
     prepare_mood_attribute_extraction,
     snap_inventory_key,
 )
-from engine.analyst.extract import get_confidence_tier, resolve_entity
+from engine.analyst.extract import get_confidence_tier, names_overlap, resolve_entity
 from engine.analyst.op_dispatch import (
     DEFAULT_OP_TYPE,
     OP_ATTRIBUTE,
@@ -473,8 +473,10 @@ def _inventory_named_in_text(attribute: str, message: str) -> bool:
     key = str(attribute or "").strip().lower()
     if not key.startswith("inventory."):
         return True
-    token = key.split(".", 1)[1].strip()
+    # A minted id is ``session-rusted-key``. Nobody says ``session``.
+    token = re.sub(r"^session[\s_\-]+", "", key.split(".", 1)[1].strip())
     text = re.sub(r"\s+", " ", str(message or "").casefold())
+    text = f"{text} {text.replace(chr(39), '').replace(chr(0x2019), '')}"
     if not token or not text.strip():
         return False
     phrase = re.sub(r"[\s_\-]+", " ", token).strip()
@@ -493,6 +495,22 @@ def _inventory_named_in_text(attribute: str, message: str) -> bool:
         for part in parts
         if len(part) == longest
     )
+
+
+def _pocket_agrees(context: Any, holder: str, attribute: str, new_value: Any) -> bool:
+    """False when the live pocket differs, so a stale saved row blocks nothing."""
+    if not attribute.lower().startswith("inventory.") or not isinstance(context, dict):
+        return True
+    from engine.context import get_active_character
+    from engine.ese.attributes import _possession_target_qty
+    from engine.inventory import pocket_row
+
+    char = get_active_character(context, holder) if context.get("characters") else None
+    if not isinstance((char or {}).get("state"), dict) or "inventory" not in char["state"]:
+        return True
+    row = pocket_row(char, attribute.split(".", 1)[1])
+    have = int(row.get("qty", 1) or 0) if row else 0
+    return _possession_target_qty(new_value, have) == have
 
 
 def _new_item_was_received(ctx: ValidateCtx, attribute: str, holder: str, new_value: Any) -> bool:
@@ -544,9 +562,7 @@ def _bond_stem(predicate: str) -> str:
 def _same_party(left: str, right: str) -> bool:
     a = str(left or "").strip().lower()
     b = str(right or "").strip().lower()
-    if not a or not b:
-        return False
-    return a == b or a in b or b in a
+    return bool(a and b) and (a == b or names_overlap(a, b))
 
 
 def outsider_bond_notes(user_text: str, roster_names: List[str]) -> List[tuple]:
@@ -585,6 +601,9 @@ def _player_named_someone_else(ctx: ValidateCtx, stem: str, object_name: str) ->
     for match in pattern.finditer(text):
         name = str(match.group(1) or "").strip()
         if not name or name.lower() in _BOND_PRONOUNS:
+            continue
+        # ``trusts your word`` and ``fear in her eyes`` name nobody.
+        if not name.lower().startswith("the ") and not name[:1].isupper():
             continue
         if _same_party(name, object_name):
             continue
@@ -855,7 +874,10 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
     if not entity_name or not attribute:
         return
 
-    routed = retarget_knowledge_to_card(str(attribute), new_val, ctx.context)
+    # A ledger line says whose fact it is. Only the Analyst's guess is rerouted.
+    routed = None if ext.get("_ledger_asserted") else retarget_knowledge_to_card(
+        str(attribute), new_val, ctx.context
+    )
     if routed:
         ext["attribute"] = routed["attribute"]
         ext["new_value"] = routed["new_value"]
@@ -982,7 +1004,9 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
 
     prepare_mood_attribute_extraction(ext, entity_state)
 
-    if _attribute_is_restated(ext, entity_state):
+    if _attribute_is_restated(ext, entity_state) and _pocket_agrees(
+        ctx.context, str(entity_name), str(attribute), new_val
+    ):
         ext["committed"] = False
         ext["flag"] = "attr_restated"
         ctx.results.append(ext)
@@ -1065,7 +1089,11 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
         ctx.results.append(ext)
         return
 
-    if str(attribute).lower().startswith("inventory.") and not _inventory_named_in_text(
+    # The ledger commit already checked its item lines against the turn.
+    unchecked_item = (
+        str(attribute).lower().startswith("inventory.") and not ext.get("_grounded_item")
+    )
+    if unchecked_item and not _inventory_named_in_text(
         str(attribute), str(ctx.message or "")
     ):
         ext["committed"] = False
@@ -1073,11 +1101,8 @@ def _validate_attribute(ctx: ValidateCtx) -> None:
         ctx.results.append(ext)
         return
 
-    if (
-        str(attribute).lower().startswith("inventory.")
-        and not _new_item_was_received(
-            ctx, str(attribute), str(entity_name), ext.get("new_value")
-        )
+    if unchecked_item and not _new_item_was_received(
+        ctx, str(attribute), str(entity_name), ext.get("new_value")
     ):
         ext["committed"] = False
         ext["flag"] = "item_not_handed"

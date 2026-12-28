@@ -65,6 +65,20 @@ def test_shared_prompts_hide_edges_the_player_is_not_audience_of(tmp_path, monke
     assert PUBLIC in social
 
 
+def test_a_full_pocket_does_not_push_relationships_out_of_the_prompt(tmp_path, monkeypatch):
+    _isolate(tmp_path, monkeypatch)
+    sid = 12
+    ren, jordan, _kesh = _people()
+    mira = create_entity("Mira Ashford", "character", world_id="vis-world")
+    for i in range(14):
+        item = create_entity(f"s{sid}:prop-{i}", "item", world_id="vis-world")
+        set_relation(jordan, "holds", item, strength=1.0, session_id=sid)
+    set_relation(ren, "fears", mira, strength=0.4, session_id=sid)
+    offscene = _build_active_relations_block(_ctx(sid))
+    assert "fears" in offscene
+    assert f"s{sid}:" not in offscene
+
+
 def test_solo_npc_intent_keeps_own_memo_and_shared_call_hides_it(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     sid = 16

@@ -54,45 +54,127 @@ def _item_label(row: Dict[str, Any]) -> str:
     return re.sub(r"[-_]+", " ", token).strip()
 
 
-def _holder_has_item(context: Dict[str, Any], holder: str, row: Dict[str, Any]) -> bool:
-    wanted = {
-        str(row.get("item_id") or "").strip().lower(),
-        _item_label(row).lower(),
-    }
-    wanted.discard("")
+def _character(context: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
+    wanted = str(name or "").strip().lower()
     for char in context.get("characters") or []:
-        if not isinstance(char, dict):
-            continue
-        if str(char.get("name") or "").strip().lower() != str(holder or "").strip().lower():
-            continue
-        for item in (char.get("state") or {}).get("inventory") or []:
-            if not isinstance(item, dict):
-                continue
-            ids = {
-                str(item.get("id") or "").strip().lower(),
-                str(item.get("library_id") or "").strip().lower(),
-                str(item.get("name") or "").strip().lower(),
-            }
-            if wanted & ids:
-                return True
-    return False
+        if isinstance(char, dict) and str(char.get("name") or "").strip().lower() == wanted:
+            return char
+    return None
 
 
-def _resolved_item_id(context: Dict[str, Any], token: str) -> str:
-    from engine.inventory import resolve_catalog_item_key
-    from engine.session_items import effective_items_catalog
+def _held_row(context: Dict[str, Any], holder: str, row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    from engine.inventory import pocket_row
 
-    catalog = effective_items_catalog(context)
-    found = ""
-    if isinstance(catalog, dict):
-        found = str(resolve_catalog_item_key(catalog, token) or "")
-    if found:
-        return found
-    sm = context.get("state_manager")
-    base = getattr(sm, "items_catalog", None) or {}
-    if isinstance(base, dict):
-        return str(resolve_catalog_item_key(base, token) or "")
-    return ""
+    char = _character(context, holder)
+    return pocket_row(char, row.get("item_id")) or pocket_row(char, _item_label(row))
+
+
+def _holder_has_item(context: Dict[str, Any], holder: str, row: Dict[str, Any]) -> bool:
+    return _held_row(context, holder, row) is not None
+
+
+def _dropped_row(context: Dict[str, Any], row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The pocket row a drop line means, also by a short name or a corrected metal.
+
+    ``compass`` is the silver compass, and ``gold necklace`` is the silver one,
+    when the holder carries nothing else it could be.
+    """
+    from engine.story_objects import _identity_phrase
+
+    holder = str(row.get("entity") or "")
+    held = _held_row(context, holder, row)
+    if held:
+        return held
+    label = " ".join(re.findall(r"[^\W_]+", _item_label(row).casefold()))
+    plain = _identity_phrase(label)
+    if not label:
+        return None
+    char = _character(context, holder)
+    hits = []
+    for item in ((char or {}).get("state") or {}).get("inventory") or []:
+        name = " ".join(re.findall(r"[^\W_]+", _item_label(
+            {"name": item.get("name"), "item_id": item.get("id")}
+        ).casefold())) if isinstance(item, dict) else ""
+        if name and (name.endswith(f" {label}") or (plain and _identity_phrase(name) == plain)):
+            hits.append(item)
+    return hits[0] if len(hits) == 1 else None
+
+
+_POINTS_AT_IT_RE = re.compile(r"(?i)\b(?:it|them|this|that|these|those)\b")
+_GIVING = (
+    r"(?:giv(?:e[sn]?|ing)|gave|hand(?:s|ed|ing)?|pass(?:es|ed|ing)?|toss(?:es|ed|ing)?|"
+    r"slid(?:e[s]?|ing)?|lend[s]?|lent|sell[s]?|sold|return(?:s|ed|ing)?|offer(?:s|ed|ing)?|"
+    r"press(?:es|ed|ing)?|trad(?:e[sd]?|ing)|throw[sn]?|threw)"
+)
+_COUNT_WORDS = {
+    word: n
+    for n, word in enumerate(
+        "one two three four five six seven eight nine ten eleven twelve".split(), start=1
+    )
+}
+_COUNT_WORDS.update({"a": 1, "an": 1, "another": 1, "single": 1, "both": 2})
+
+
+def _turn_points_at(label: str, user_input: str, turn_text: str) -> bool:
+    """The beat says the thing itself (``compass``), or the player says ``it``."""
+    head = _words(label)[-1:]
+    return bool(head and head[0] in _words(turn_text)) or bool(
+        _POINTS_AT_IT_RE.search(user_input)
+    )
+
+
+def _units_moved(label: str, turn_text: str, have: int) -> int:
+    """How many of a stack this turn moves. ``a vial`` is one, ``the vials`` is all."""
+    if have <= 1:
+        return max(have, 1)
+    text = str(turn_text or "").casefold()
+    head = re.findall(r"[^\W_]+", label.casefold())[-1:]
+    if not head:
+        return have
+    stem = re.escape(head[0][:-1] if head[0].endswith("s") else head[0])
+    counts = "|".join(sorted(_COUNT_WORDS, key=len, reverse=True))
+    said = re.search(
+        rf"\b(\d+|all|every|{counts})\s+(?:of\s+)?(?:[\w'\u2019-]+\s+){{0,3}}?{stem}(?:e?s)?\b", text
+    )
+    if said:
+        word = said.group(1)
+        if word in {"all", "every"}:
+            return have
+        return max(1, min(have, int(word) if word.isdigit() else _COUNT_WORDS[word]))
+    if head[0].endswith("s") or re.search(rf"\b{stem}e?s\b", text):
+        return have
+    return 1
+
+
+def _gave_it(context: Dict[str, Any], giver: str, user_input: str, narration: str) -> bool:
+    names = [re.escape(part) for part in giver.split() if len(part) > 2]
+    if names and re.search(
+        rf"(?i)\b(?:{'|'.join(names)})\b[^.!?\n]{{0,40}}?\b{_GIVING}\b", f"{user_input}\n{narration}"
+    ):
+        return True
+    return giver.strip().lower() == _player_name(context).lower() and bool(
+        re.search(rf"(?i)\bi\b[^.!?\n]{{0,40}}?\b{_GIVING}\b", user_input)
+    )
+
+
+def _sole_other_holder(context: Dict[str, Any], taker: str, row: Dict[str, Any]) -> str:
+    holders = [
+        str(char.get("name") or "")
+        for char in context.get("characters") or []
+        if isinstance(char, dict)
+        and str(char.get("name") or "").strip().lower() != taker.strip().lower()
+        and _held_row(context, str(char.get("name") or ""), row)
+    ]
+    return holders[0] if len(holders) == 1 else ""
+
+
+def _resolved_item_id(context: Dict[str, Any], row: Dict[str, Any]) -> str:
+    from engine.session_items import known_item_id
+
+    holder = _character(context, str(row.get("entity") or ""))
+    return known_item_id(context, str(row.get("item_id") or ""), holder=holder) or known_item_id(
+        context, _item_label(row), holder=holder
+    )
 
 
 def _new_item_allowed(
@@ -216,7 +298,43 @@ def _prepare_rows(
         if row.get("kind") == "item" and str(row.get("op") or "take") == "take"
     }
     take_labels.discard("")
-    for row in rows or []:
+
+    def _qty(name: str, row: Dict[str, Any]) -> int:
+        held = _held_row(context, name, row)
+        try:
+            return max(0, int(held.get("qty", 1))) if held else 0
+        except (TypeError, ValueError):
+            return 1
+
+    # What each drop line takes out of a pocket. A take of the same thing in the
+    # same block is the other half of that hand-over, however it was worded.
+    drops: Dict[int, Dict[str, Any]] = {}
+    for index, row in enumerate(rows or []):
+        if row.get("kind") != "item" or row.get("op") != "drop":
+            continue
+        held = _dropped_row(context, row)
+        if not held:
+            continue
+        copied = {**row, "item_id": str(held.get("id") or ""), "_grounded_item": True}
+        have = _qty(str(row.get("entity") or ""), copied)
+        name = str(held.get("name") or _item_label(row))
+        units = _units_moved(name, turn_text, have)
+        if have > units:
+            copied["count"] = have - units
+        drops[index] = {
+            "row": copied, "units": units, "label": _item_label(row).lower(),
+            "spoken": _turn_points_at(_item_label(row), user_input, turn_text)
+            or _turn_points_at(name, user_input, turn_text),
+        }
+
+    def _receive(row: Dict[str, Any], units: int) -> None:
+        total = _qty(str(row.get("entity") or ""), row) + units
+        row["_grounded_item"] = True
+        if total > 1:
+            row["count"] = total
+        kept.append(row)
+
+    for index, row in enumerate(rows or []):
         kind = row.get("kind")
         if kind == "fact":
             if _fact_allowed(context, row, turn_text, take_labels=take_labels):
@@ -228,16 +346,36 @@ def _prepare_rows(
             kept.append(row)
             continue
         copied = dict(row)
-        resolved = _resolved_item_id(
-            context, str(row.get("item_id") or row.get("name") or "")
-        )
+        resolved = _resolved_item_id(context, row)
         if resolved:
             copied["item_id"] = resolved
+        taker = str(row.get("entity") or "")
         if row.get("op") == "drop":
-            if resolved or _holder_has_item(context, str(row.get("entity") or ""), copied):
-                kept.append(copied)
+            if index in drops:
+                if drops[index]["spoken"]:
+                    kept.append(drops[index]["row"])
+                else:
+                    refused_other += 1
+            elif resolved:
+                kept.append({**copied, "_grounded_item": True})
             else:
                 untracked_drops += 1
+            continue
+        given = next(
+            (
+                drop for drop in drops.values()
+                if drop["spoken"]
+                and str(drop["row"].get("entity") or "").lower() != taker.lower()
+                and (
+                    drop["label"] == _item_label(row).lower()
+                    or drop["row"]["item_id"] == copied["item_id"]
+                )
+            ),
+            None,
+        )
+        if given:
+            copied["item_id"] = given["row"]["item_id"]
+            _receive(copied, given["units"])
             continue
         if not _take_allowed(
             context,
@@ -249,7 +387,26 @@ def _prepare_rows(
         ):
             refused_takes += 1
             continue
-        kept.append(copied)
+        # Only the take was written. One thing is not in two pockets.
+        giver = "" if not resolved or _holder_has_item(context, taker, copied) else (
+            _sole_other_holder(context, taker, copied)
+        )
+        if giver and (
+            resolved.lower().startswith("session-")
+            or _gave_it(context, giver, user_input, narration)
+        ):
+            have = _qty(giver, copied)
+            units = _units_moved(_item_label(copied), turn_text, have)
+            _receive(copied, units)
+            release = {
+                "kind": "item", "entity": giver, "item_id": resolved, "op": "drop",
+                "_grounded_item": True, "_implied": True,
+            }
+            if have > units:
+                release["count"] = have - units
+            kept.append(release)
+            continue
+        kept.append({**copied, "_grounded_item": True})
     return kept, refused_takes, untracked_drops, refused_other
 
 
@@ -330,7 +487,10 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
     # The Analyst's cap of four attributes guards against a model inventing
     # changes. Item and fact lines from the ledger are already asserted.
     attributes = [c for c in changes if c.get("type") == "attribute"]
-    kept = attributes[:MAX_ATTRIBUTE_LINES] + cap_extractions(
+    # Pockets first, so the cap cannot keep half of a hand-over.
+    attributes.sort(key=lambda c: not str(c.get("attribute") or "").startswith("inventory."))
+    limit = MAX_ATTRIBUTE_LINES + sum(1 for r in rows if r.get("_implied"))
+    kept = attributes[:limit] + cap_extractions(
         [c for c in changes if c.get("type") != "attribute"]
     )
     overflow = len(changes) - len(kept)
@@ -492,8 +652,13 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         for row in results
         if row not in committed
         and not str(row.get("flag") or "").endswith("restated")
-        and str(row.get("type") or "") == "attribute"
-        and not str(row.get("attribute") or "").startswith("inventory.")
+        and (
+            row.get("flag") == "relation_retarget"
+            or (
+                str(row.get("type") or "") == "attribute"
+                and not str(row.get("attribute") or "").startswith("inventory.")
+            )
+        )
     )
     # Analyst callback: a take, promise, or fact the narrator wrote and Python
     # refused, or the grammar did. An embellished fact the engine kept does not

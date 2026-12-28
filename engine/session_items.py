@@ -130,9 +130,9 @@ def maybe_mint_player_line_transfer(
 
 
 def _slug_id(label: str) -> str:
-    raw = re.sub(r"[^a-z0-9]+", "-", str(label or "").strip().lower()).strip("-")
-    raw = raw[:72] or "item"
-    return f"session-{raw}"
+    from engine.inventory import ascii_slug
+
+    return f"session-{ascii_slug(label, limit=72) or 'item'}"
 
 
 def _display_name(token: str) -> str:
@@ -163,9 +163,10 @@ def register_session_item(
     spec: str,
     *,
     turn_number: int = 0,
+    display_name: str = "",
 ) -> Optional[Dict[str, Any]]:
     """Mint or return an existing session item row for ``spec`` (analyst token or name)."""
-    from engine.inventory import resolve_catalog_item_key
+    from engine.inventory import item_key, resolve_catalog_item_key
 
     token = str(spec or "").strip()
     if not token:
@@ -176,22 +177,14 @@ def register_session_item(
         return None
 
     rows = session_items_list(context)
-    needle = re.sub(r"[^a-z0-9]", "", token.lower())
+    needle = item_key(token)
     for row in rows:
-        rid_raw = str(row.get("id") or "")
-        rid = re.sub(r"[^a-z0-9]", "", rid_raw.lower())
         # Whole id only. A leading session- prefix still resolves the mint
         # spec; a character substring does not (``ring`` ≠ spring-latch).
-        if rid_raw.lower().startswith("session-"):
-            body = rid[len("session"):]
-        else:
-            body = rid
-        if needle and (needle == rid or needle == body):
-            return row
-        if needle and needle == re.sub(r"[^a-z0-9]", "", str(row.get("name") or "").lower()):
+        if needle and needle in {item_key(row.get("id")), item_key(row.get("name"))}:
             return row
 
-    name = _display_name(token)
+    name = _display_name(display_name or token)
     new_id = _slug_id(name if len(name) > 3 else token)
     existing_ids = {str(r.get("id") or "") for r in rows}
     suffix = 2
@@ -209,6 +202,59 @@ def register_session_item(
     rows = rows + [row]
     context["session_items"] = rows[-_MAX_SESSION_ITEMS:]
     return row
+
+
+def adopt_pocket_item(context: Dict[str, Any], row: Dict[str, Any], *, turn_number: int = 0) -> str:
+    """Put a carried item the catalogs do not know (``/give``, an old mint) on file."""
+    iid = str(row.get("id") or "").strip()
+    if not iid:
+        return ""
+    rows = [r for r in session_items_list(context) if str(r.get("id") or "") != iid]
+    rows.append({
+        "id": iid,
+        "name": str(row.get("name") or _display_name(iid)),
+        "minted_turn": int(turn_number or context.get("turn_count") or 0),
+        "session_only": True,
+    })
+    context["session_items"] = rows[-_MAX_SESSION_ITEMS:]
+    return iid
+
+
+def known_item_id(
+    context: Dict[str, Any],
+    spec: str,
+    *,
+    holder: Optional[Dict[str, Any]] = None,
+) -> str:
+    """The one id for an item, whatever this line called it. Empty when it is new.
+
+    The holder's pocket comes first, then the catalogs, then a story card's
+    current or former name (a silver necklace that turned out to be gold), then
+    anyone else's pocket.
+    """
+    from engine.inventory import pocket_row, resolve_catalog_item_key
+    from engine.story_objects import catalog_id_for_name
+
+    token = re.sub(r"(?i)^session[\s_-]+(?=\S)", "", str(spec or "").strip())
+    if not token:
+        return ""
+    held = pocket_row(holder, token)
+    if held:
+        return str(held.get("id") or "")
+    catalog = effective_items_catalog(context)
+    found = resolve_catalog_item_key(catalog, str(spec)) or resolve_catalog_item_key(
+        catalog, f"session-{token}"
+    ) or resolve_catalog_item_key(catalog, token)
+    if found:
+        return str(found)
+    carded = catalog_id_for_name(context, token)
+    if carded:
+        return carded
+    for char in context.get("characters") or []:
+        row = pocket_row(char, token) if isinstance(char, dict) else None
+        if row:
+            return str(row.get("id") or "")
+    return ""
 
 
 def session_items_as_catalog(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
