@@ -229,8 +229,12 @@ tags leaves the company unchanged. A present list that resolves to nobody
 also leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
 explicit `<present>` list is who came, and it is final: a companion it leaves off
-stays behind. The player corrects it with `/spawn "X"` (someone who was travelling
-along does so again) or `/remove "X"`. With no list, a line that leaves somebody
+stays behind, unless they speak after the place tag. A list with nobody on it who
+can travel counts as no list. The player corrects it with `/spawn "X"` (someone who was travelling
+along does so again) or `/remove "X"`. Somebody removed stays out until the player names them or moves to
+another site. Somebody the player brought and left behind waits there: that place replaces the
+home and work on their card until the story records another one, they are found
+there without a chance roll, and a companion is one again. With no list, a line that leaves somebody
 (`leave X`, `without X`, `X stays`, `X, hold the room`) still does. A local of the site being left is taken
 off that list unless the player brought them on this line or on an earlier
 beat that did not change the site (`with X`, `bring X`, `I and X`, or
@@ -244,8 +248,7 @@ That hold lasts until the next committed site change, and a line that leaves
 them behind clears it. On a real site change `<present>none</present>` is the
 narrator saying nobody came, so companions stay behind; on a stay it changes
 nothing. An explicit list does not gain anyone from the hold.
-It does not summon someone who was off the roster, and an
-explicit list ignores it. Speech tags are checked again after that roster is final, so
+It does not summon someone who was off the roster. Speech tags are checked again after that roster is final, so
 a person who did not remain does not keep a line in the beat. An unclosed
 speech tag for that person drops through the end of its paragraph. Narration
 between two speech tags for that same person drops with them, except a

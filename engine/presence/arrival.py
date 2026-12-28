@@ -84,6 +84,7 @@ def keep_shown_cast_changes(
     A person speaking in the scene is here.
     """
     from engine.dm_sandbox import is_character_dm_session
+    from engine.presence.narrator_cast import kept_out_by_player
 
     out: List[Dict[str, Any]] = []
     narration = str(context.get("_turn_narration") or "")
@@ -99,6 +100,9 @@ def keep_shown_cast_changes(
         seen = _prose(narration)
         if kind == "spawn_entity":
             seen += " " + _own_speech(narration, shown)
+            if world_key and kept_out_by_player(context, world_key, shown):
+                out.append(dict(row, _not_shown=True))
+                continue
         quote = _words(_TAG_RE.sub(" ", str(row.get("evidence") or "")))
         if (
             len(quote.split()) < _MIN_QUOTE_WORDS
@@ -164,6 +168,8 @@ def _arrivals_from_location_extracts(
     scene = context.get("scene")
     if not scene:
         return []
+    from engine.presence.narrator_cast import kept_out_by_player
+
     lower = str(message or "").lower()
     ops: List[Dict[str, Any]] = []
     seen: Set[str] = set()
@@ -195,7 +201,7 @@ def _arrivals_from_location_extracts(
             if not _entity_named_in_text(display, lower):
                 continue
         low = world_key.lower()
-        if low in seen:
+        if low in seen or kept_out_by_player(context, world_key, entity_name):
             continue
         seen.add(low)
         _allow_spawn(context, world_key, entity_name)

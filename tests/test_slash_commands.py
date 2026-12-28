@@ -74,12 +74,12 @@ def test_condition_does_not_duplicate_existing_condition(slash):
     assert slash.guild_officer_kesh["state"]["conditions"] == ["stunned"]
 
 
-def test_location_reseeds_roster_locations(slash):
+def test_location_move_keeps_recorded_places(slash):
     with patch("engine.context.session_persist.seed_session_roster_locations") as mock_seed:
         handle_command("/location Market square", slash.context, [])
     assert slash.context["scene"] == "Market square"
     assert slash.guild_officer_kesh.get("location", {}).get("current") == "Market square"
-    mock_seed.assert_called_once_with(slash.context)
+    mock_seed.assert_called_once_with(slash.context, keep_recorded=True)
 
 
 def test_location_commit_runs_occupancy_side_effects(slash):

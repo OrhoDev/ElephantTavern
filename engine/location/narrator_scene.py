@@ -127,6 +127,17 @@ def present_names_from_raw_response(raw: str) -> List[str]:
     return names
 
 
+def _companions_heard_after_the_move(context: Dict[str, Any], raw: str) -> List[str]:
+    from engine.narration_panels.tagged_prose import roster_speakers_after_scene_update
+    from engine.presence.occupancy import _left_behind_names, without_unasked_departed_locals
+
+    speakers = roster_speakers_after_scene_update(raw, context.get("characters") or [])
+    left = _left_behind_names(str(context.get("_turn_user_input") or ""), context)
+    return [
+        name for name in without_unasked_departed_locals(context, speakers) if name.lower() not in left
+    ]
+
+
 def narrator_says_nobody_came(doc: Optional[dict], raw: str) -> bool:
     """``<present>none</present>`` with no names. Leaving the tag out says nothing."""
     listed = doc.get("present") if isinstance(doc, dict) else None
@@ -399,7 +410,7 @@ def resolve_and_apply_narrator_scene(
 
     stashed = False
     omitted = False
-    alone = False  # the narrator listed company, and none of it travels
+    alone = False
     moving = _label_leaves_the_open_site(context, label)
     if moving and names and isinstance(context, dict):
         from engine.presence.occupancy import without_unasked_departed_locals
@@ -413,14 +424,17 @@ def resolve_and_apply_narrator_scene(
             diagnostics["present_unasked_locals"] = [
                 name for name in names if name not in kept
             ]
-        # The list is final: a companion it leaves off stays behind. One that names
-        # nobody we know says nothing, like leaving the tags out.
+        # The list is final: a companion it leaves off stays behind. One without
+        # anybody who can travel says nothing, like leaving the tags out.
         from engine.presence.roster import resolve_world_entity_key
 
-        alone = not kept
         names = kept if any(resolve_world_entity_key(name, context) for name in kept) else []
     elif moving:
         alone = narrator_says_nobody_came(narration_document, raw_response)
+    if moving and (names or alone) and isinstance(context, dict):
+        # Someone who speaks once the player is there came along, listed or not.
+        heard = _companions_heard_after_the_move(context, raw_response)
+        names = names + [name for name in heard if name not in names]
     if isinstance(context, dict) and label and (names or alone):
         from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
 

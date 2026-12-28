@@ -539,6 +539,7 @@ class NarrationStages:
         nar_max_i: int,
     ) -> tuple[bool, str]:
         """Call narrator with trunc + quality retries; return (accepted, fail_reason)."""
+        from engine.model_context import reply_room_tokens
         from engine.narration_quality import narration_turn_acceptance
 
         tc = self.tc
@@ -565,7 +566,12 @@ class NarrationStages:
                 elif prev_fail_reason == "instruction_leak":
                     prompt_attempt = f"{prompt}{_NARRATION_INSTRUCTION_LEAK_REPAIR_SUFFIX}"
                 old_max = int(nar_kw_attempt.get("max_tokens") or nar_max_i)
-                new_max = min(_NARRATION_MAX_TOKENS_CAP, old_max + _NARRATION_TOKEN_BUMP)
+                # A longer reply must not push the story out of a small window.
+                new_max = min(
+                    _NARRATION_MAX_TOKENS_CAP,
+                    old_max + _NARRATION_TOKEN_BUMP,
+                    reply_room_tokens("narrator", prompt_attempt, system),
+                )
                 if new_max > old_max:
                     nar_kw_attempt["max_tokens"] = new_max
                     nar_max_i = new_max

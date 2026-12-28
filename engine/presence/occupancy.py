@@ -90,6 +90,34 @@ def _is_available(record: Dict[str, Any]) -> bool:
     return True
 
 
+def _left_behind_whereabouts(context: Dict[str, Any]) -> Dict[str, str]:
+    """Roster key -> where somebody the player brought and left behind is now.
+
+    That is the place they were left, until the story records another one. It
+    stands in for the home and work places on their card.
+    """
+    from engine.presence.carried import CARRIED_SHEETS_KEY, was_left_behind
+
+    if not context.get(CARRIED_SHEETS_KEY):
+        return {}
+    sm = context.get("state_manager")
+    roster = getattr(sm, "characters", None) or {}
+    left = {
+        str(key): str(record.get("name") or key).strip()
+        for key, record in roster.items()
+        if was_left_behind(context, record)
+    }
+    if not left:
+        return {}
+    try:
+        from engine.location import build_roster_location_map
+
+        live = build_roster_location_map(sm, context) or {}
+    except Exception:
+        return {}
+    return {key: live[name] for key, name in left.items() if live.get(name)}
+
+
 def line_destination_workers(context: Dict[str, Any]) -> List[Tuple[str, str]]:
     """People who work at the site this line names and are not in the scene yet.
 
@@ -111,13 +139,17 @@ def line_destination_workers(context: Dict[str, Any]) -> List[Tuple[str, str]]:
     roster = getattr(sm, "characters", None) or {}
     if not isinstance(roster, dict):
         return []
+    whereabouts = _left_behind_whereabouts(context)
     found: List[Tuple[str, str]] = []
     for key, record in roster.items():
         if not isinstance(record, dict) or not _is_available(record):
             continue
         if is_entity_in_active_scene(key, context):
             continue
-        if not _authored_belongs_at_site(record, named, index):
+        if str(key) in whereabouts:
+            if not belongs_at_site(whereabouts[str(key)], named, index):
+                continue
+        elif not _authored_belongs_at_site(record, named, index):
             continue
         display = str(record.get("name") or key).strip()
         if display:
@@ -159,6 +191,9 @@ def list_eligible_occupants(
         live_locations = {}
 
     needle = _loose(hint)
+    from engine.presence.carried import was_sent_away
+
+    whereabouts = _left_behind_whereabouts(context)
     found: List[Tuple[str, str, Dict[str, Any]]] = []
     for key, record in roster.items():
         if not _is_available(record):
@@ -170,6 +205,8 @@ def list_eligible_occupants(
             continue
         if is_entity_in_active_scene(key, context):
             continue
+        if not needle and was_sent_away(context, record):
+            continue
         if needle and needle not in _loose(display) and needle not in _loose(
             " ".join(str(t) for t in (record.get("tags") or []))
         ):
@@ -180,8 +217,14 @@ def list_eligible_occupants(
         live_here = bool(live and belongs_at_site(live, scene, index)) or _authored_belongs_at_site(
             record if isinstance(record, dict) else {}, scene, index
         )
+        waits_here = False
+        if str(key) in whereabouts:
+            waits_here = live_here = belongs_at_site(whereabouts[str(key)], scene, index)
+            if not waits_here and not needle:
+                continue
         row = dict(record) if isinstance(record, dict) else {}
         row["_occupancy_live_here"] = live_here
+        row["_occupancy_waits_here"] = waits_here
         found.append((str(key), display, row))
 
     return found
@@ -190,6 +233,8 @@ def list_eligible_occupants(
 def _occupancy_priority(record: Dict[str, Any]) -> int:
     pri = encounter_priority_from_record(record)
     if record.get("_occupancy_live_here"):
+        pri += 100
+    if record.get("_occupancy_waits_here"):
         pri += 100
     return pri
 
@@ -201,6 +246,8 @@ def _occupancy_arrival_chance(record: Dict[str, Any]) -> float:
     auto-arrive when ``_occupancy_live_here``. Set ``encounter_chance`` to mint
     a wanderer who can show up elsewhere.
     """
+    if record.get("_occupancy_waits_here"):
+        return 1.0
     live_here = bool(record.get("_occupancy_live_here"))
     return encounter_chance_from_record(record, live_here=live_here)
 
@@ -1021,10 +1068,10 @@ def sync_cast_on_player_site_change(
         shown_name = _remove_with_recorded_location(context, key or name, name, restore)
         if not shown_name:
             continue
-        if origin == "session" and isinstance(row, dict):
-            from engine.presence.carried import note_was_companion
+        if origin in ("session", "spawn") and isinstance(row, dict):
+            from engine.presence.carried import note_left_behind
 
-            note_was_companion(context, row)
+            note_left_behind(context, row, companion=origin == "session")
         removed.append(shown_name)
     return removed
 
@@ -1070,12 +1117,15 @@ def _commit_arrival(
     arrived: List[str] = []
     ids: List[str] = []
     allowed = context.setdefault("_turn_allowed_spawns", [])
+    locals_in: List[str] = []
     for key, display in occupants:
         ok, name = add_entity_to_active_scene(key, context, origin="occupancy")
         if ok:
             shown = str(name or display)
             arrived.append(shown)
             ids.append(key)
+            if context["characters"][-1].get("_presence_origin") == "occupancy":
+                locals_in.append(key)
             for token in (key, display, shown):
                 low = str(token or "").strip().lower()
                 if low and low not in allowed:
@@ -1086,7 +1136,7 @@ def _commit_arrival(
     inject_list = context.setdefault(_SITE_LOCAL_INJECT_KEYS, [])
     if isinstance(inject_list, list):
         seen = {str(x or "").strip().lower() for x in inject_list if str(x or "").strip()}
-        for key in ids:
+        for key in locals_in:
             low = str(key or "").strip().lower()
             if low and low not in seen:
                 inject_list.append(str(key))

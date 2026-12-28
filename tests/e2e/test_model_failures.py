@@ -94,3 +94,13 @@ def test_stalled_model_leaves_the_app_responsive_and_stoppable(playing):
         time.sleep(0.2)
     assert retry.status_code == 200, retry.text
     assert retry.json()["turn_count"] == before + 1
+
+
+def test_short_replies_do_not_end_in_a_context_window_error(app):
+    """Each retry asks for a longer reply. On an 8K model that used to leave no room for the story."""
+    app.play_world()
+    replies = iter(["Fog.", "Fog, still."])
+    app.mock.narrate = lambda _p: beat(next(replies)) if replies.__length_hint__() else beat()
+    reply = app.turn("I wait.")
+    assert "error" not in reply, reply["error"]
+    assert len(app.mock.narrator_prompts()) == 3
