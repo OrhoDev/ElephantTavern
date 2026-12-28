@@ -141,6 +141,29 @@ def _note_promise_relation(
         return
 
 
+def sync_promise_bonds(context: Dict[str, Any]) -> None:
+    """Every open promise keeps its note between the two people.
+
+    The promise lives in the context and the note in SQLite. Replacing a turn's
+    rows removes notes written that turn, whichever take is being restored.
+    """
+    from engine.memory.identity import resolve_memory_event_id
+    from engine.memory_store import get_active_relations
+
+    try:
+        sid = resolve_memory_event_id(context)
+        noted = {
+            (str(r.get("subject") or "").lower(), str(r.get("object") or "").lower())
+            for r in (get_active_relations(sid) if sid else [])
+            if str(r.get("predicate") or "").lower() == "promised"
+        }
+    except Exception:
+        return
+    for row in open_commitments(context):
+        if (row["who"].lower(), row["with"].lower()) not in noted:
+            _note_promise_relation(context, row["who"], row["with"], row["what"], open_=True)
+
+
 def _present_npc_names(context: Dict[str, Any]) -> List[str]:
     from engine.context.runtime import is_session_player
 

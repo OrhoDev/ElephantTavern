@@ -491,6 +491,7 @@ def persist_turn_from_data(
             from api.state import bump_analyst_generation
 
             bump_analyst_generation()
+            abandon_pending_extract()
         # Slash mutates live RAM (scene/cast/chrono) but does not append a turn.
         # Flush onto the active draft so /session/live HUD overlay is not stale.
         store_live_on_active_draft(ctx, autosave=False)
@@ -591,7 +592,9 @@ def write_turn_checkpoint(context: Dict[str, Any]) -> bool:
 
 
 def write_mechanical_command_checkpoint(context: Dict[str, Any]) -> bool:
-    """Persist live RAM after a slash command (interval checkpoints may skip this turn)."""
+    """Persist live RAM after a change that is not a turn: a slash command, a hand
+    edit, a rewind, a draft flip. Loading a save prefers its checkpoint, so a change
+    without one is undone by quitting."""
     try:
         from engine.memory.replay import write_checkpoint
 
@@ -602,6 +605,20 @@ def write_mechanical_command_checkpoint(context: Dict[str, Any]) -> bool:
 
 
 _persist_turn_from_data = persist_turn_from_data
+
+
+def abandon_pending_extract() -> None:
+    """The player corrected the world by hand. Reopening the save must not read the
+    old narration again and write over the correction."""
+    turn_log = GAME_SESSION.get("turn_log") or []
+    latest = turn_log[-1] if turn_log and isinstance(turn_log[-1], dict) else {}
+    drafts = latest.get("drafts") if isinstance(latest.get("drafts"), list) else []
+    for row in (latest, *drafts):
+        diag = row.get("diagnostics") if isinstance(row, dict) else None
+        if analyst_result_pending(diag):
+            diag["analyst_pipeline"] = {
+                **diag["analyst_pipeline"], "deferred": False, "status": "skipped", "reason": "hand_edit",
+            }
 
 
 def analyst_result_pending(diagnostics: Any) -> bool:
@@ -638,8 +655,13 @@ def replace_turn_analyst_ledger(
     live_ctx: Dict[str, Any],
     ese_ledger: Dict[str, Any],
     turn_no: int,
+    drop_later_turns: bool = False,
 ) -> bool:
     """Replace this turn's durable rows with ``ese_ledger`` (see ``take_ledger``).
+
+    ``drop_later_turns`` is a rewind: the abandoned turns go first, in the same
+    transaction. Restating this turn on top of them would supersede a later fact
+    with an earlier one, and deleting that later fact would revive what it replaced.
 
     The previous same-turn rows and the replacement ledger commit together.
     If the write fails, that transaction rolls back and the anchor rows stay.
@@ -653,6 +675,7 @@ def replace_turn_analyst_ledger(
         _restore_superseded_attributes,
         _restore_superseded_relations,
         invalidate_cached_from_turn,
+        purge_rows_after_turn,
     )
     from engine.memory_store import ensure_memory_event_id, memory_transaction
 
@@ -663,6 +686,8 @@ def replace_turn_analyst_ledger(
         session_event_id = int(persisted_sid)
         turn_number = int(turn_no)
         with memory_transaction() as conn:
+            if drop_later_turns:
+                purge_rows_after_turn(conn, session_event_id, turn_number)
             # Analyst rows only. Canonical type=turn narration stays searchable.
             # A failed ledger write rolls this delete back with it.
             cur = conn.execute(
@@ -746,6 +771,9 @@ def replace_turn_analyst_ledger(
         restore_turn_cards(
             live_ctx, (ese_ledger or {}).get("applied_ops") or [], turn_number=turn_number
         )
+        from engine.director.promises import sync_promise_bonds
+
+        sync_promise_bonds(live_ctx)
         invalidate_cached_from_turn(session_event_id, turn_number)
         from engine.memory.retrieval import _embed_and_store_event
         from engine.memory.schema import _connect, spawn_db_thread

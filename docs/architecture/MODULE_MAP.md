@@ -234,6 +234,7 @@ Engine import/studio modules must **not** import `GAME_SESSION`.
 | Init | `api/routers/session_init.py` | |
 | Load | `api/routers/session_load.py` | |
 | Timeline / rewind / branch | `api/routers/session_timeline.py` | |
+| Copy a save's memory (branch, import) | `engine/memory/session_copy.py` | Also `carry_session_identity` for snapshots |
 | Prefs | `api/routers/session_prefs.py` | |
 | Live session dict | `api/state.py` → `GAME_SESSION` | Process-global |
 

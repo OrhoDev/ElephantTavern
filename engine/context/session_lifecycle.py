@@ -221,7 +221,7 @@ def seed_episodic_turns_from_turn_log(context, turn_log) -> int:
 
     from engine.memory.policy import enable_event_sourced_mode
     from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
-    from engine.witness_utils import witnesses_from_context
+    from engine.witness_utils import live_roster_witnesses, witnesses_from_context
 
     enable_event_sourced_mode(context)
     mem_sid_int = resolve_memory_event_id(context)
@@ -249,7 +249,8 @@ def seed_episodic_turns_from_turn_log(context, turn_log) -> int:
                 mem_sid_int,
                 turn_no,
                 content,
-                witnesses=witnesses,
+                # Who was there then, not who is there now.
+                witnesses=live_roster_witnesses(entry) or witnesses,
                 context=context,
             )
         except Exception:
@@ -333,6 +334,48 @@ def commit_episodic_for_pending_turn(context) -> bool:
         return bool(event_id)
     except Exception:
         return False
+
+
+def edit_remembered_turn(
+    context,
+    turn_number: int,
+    *,
+    old_narration: str = "",
+    narration: Optional[str] = None,
+    user_input: Optional[str] = None,
+) -> None:
+    """The player rewrote a turn's text. The narrator reads it from three places:
+    the held latest turn, ``<history>``, and the quote on file."""
+    from engine.continuation import is_continuation_turn
+    from engine.memory.events import edit_turn_quote
+    from engine.memory_store import resolve_memory_event_id
+
+    pending = context.get("_pending_turn")
+    if isinstance(pending, dict) and int(pending.get("turn_number") or 0) == int(turn_number):
+        if narration is not None:
+            pending["narration"] = str(narration).strip()
+            pending["degraded"] = False
+        if user_input is not None and not is_continuation_turn(pending.get("user_input")):
+            pending["user_input"] = str(user_input).strip()
+        commit_episodic_for_pending_turn(context)
+        return
+    if narration is None:
+        return
+    from engine.turn_history import ingest_narrator_turn
+
+    was = ingest_narrator_turn(str(old_narration or "").strip())
+    history = context.get("history") if isinstance(context.get("history"), list) else []
+    for i in range(len(history) - 1, -1, -1):
+        if history[i] == was:
+            history[i] = ingest_narrator_turn(str(narration).strip())
+            break
+    sid = resolve_memory_event_id(context)
+    if not sid or (context.get("systems") or {}).get("memory") is False:
+        return
+    content = format_episodic_turn_content(
+        user_character_label_for_prompt(context), str(user_input or "").strip(), str(narration).strip()
+    )
+    enqueue_event_embedding(context, edit_turn_quote(sid, int(turn_number), content, context), content)
 
 
 def commit_pending_turn_to_history(context) -> bool:

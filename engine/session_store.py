@@ -325,7 +325,8 @@ def _extract_narration_from_turn_entry(entry: Dict[str, Any]) -> str:
             sp = p.get("speaker") or ""
             tx = p.get("text") or ""
             parts.append(f'{sp}: "{tx}"')
-    return "\n".join(x for x in parts if x).strip()
+    # Text the player typed over a turn has no panels.
+    return "\n".join(x for x in parts if x).strip() or str(entry.get("narration_text") or "").strip()
 
 
 def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True) -> str:

@@ -25,11 +25,13 @@ from api.play_runtime import (
     attach_persist_failures,
     launch_deferred_analyst,
     record_persist_failure,
+    abandon_pending_extract,
     analyst_result_pending,
     replace_turn_analyst_ledger,
     take_ledger,
     store_live_on_active_draft,
     store_live_on_draft_slot,
+    write_mechanical_command_checkpoint,
     write_turn_checkpoint,
 )
 from engine.turn_drafts import (
@@ -46,6 +48,7 @@ from api.state import (
     analyst_worker_busy,
     await_idle_analyst,
     bump_analyst_generation,
+    copy_turn_runtime,
     current_analyst_generation,
     deepcopy_context,
     recall_completed_request,
@@ -58,8 +61,10 @@ from api.state import (
 )
 from engine.context import save_session
 from engine.context.runtime import get_active_character
+from engine.memory.session_copy import carry_session_identity
 from engine.narration_panels import validate_patched_panels
 from engine.play_profile import defer_analyst_for_systems, enable_strict_analyst_runtime
+from engine.session_store import replace_session_turn_index
 from engine.turn_numbering import sync_turn_count_from_turn_log
 from api.routers.health import require_inference_backend
 
@@ -147,7 +152,22 @@ def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
         ese_ledger=take_ledger((active or {}).get("diagnostics")) or {},
         turn_no=int(latest_entry.get("turn") or 0),
     )
+    from engine.context.session_lifecycle import commit_episodic_for_pending_turn
+
+    commit_episodic_for_pending_turn(live)
+    _restore_take_lore(live, (active or {}).get("diagnostics"), int(latest_entry.get("turn") or 0))
     write_turn_checkpoint(live)
+
+
+def _restore_take_lore(live: Dict[str, Any], diagnostics: Any, turn_no: int) -> None:
+    """Character DM: the private world keeps the lore of the take that is showing."""
+    from engine.dm_sandbox import drop_sandbox_lore, maybe_promote_sandbox_lore
+
+    drop_sandbox_lore(live, from_turn=turn_no)
+    pipeline = diagnostics.get("analyst_pipeline") if isinstance(diagnostics, dict) else None
+    rows = pipeline.get("extractions") if isinstance(pipeline, dict) else None
+    if isinstance(rows, list):
+        maybe_promote_sandbox_lore(live, rows)
 
 
 async def _invalidate_stale_analyst_before_turn() -> None:
@@ -259,7 +279,7 @@ def _snapshot_patch_character_live(ctx: dict) -> dict:
         "had_carried": CARRIED_SHEETS_KEY in ctx,
         "latest": copy.deepcopy(latest) if isinstance(latest, dict) else None,
         "had_runtime": had_runtime,
-        "runtime": copy.deepcopy(GAME_SESSION.get("latest_turn_runtime")) if had_runtime else None,
+        "runtime": copy_turn_runtime(GAME_SESSION.get("latest_turn_runtime")) if had_runtime else None,
     }
 
 
@@ -415,7 +435,9 @@ def patch_character_state(body: CharacterPatchBody):
                     detail=f"Could not save character changes: {ex}",
                 ) from ex
 
+        write_mechanical_command_checkpoint(ctx)
         bump_analyst_generation()
+        abandon_pending_extract()
 
         return {
             "status": "patched",
@@ -735,6 +757,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     live_for_prefs = GAME_SESSION.get("context")
     if isinstance(live_for_prefs, dict):
         overlay_session_scoped_prefs(live_for_prefs, base_ctx)
+        carry_session_identity(live_for_prefs, base_ctx)
     ui_inference = GAME_SESSION.get("inference")
     if isinstance(ui_inference, dict):
         merged_inf = dict(base_ctx.get("inference") or {})
@@ -847,6 +870,8 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     base_ctx["active_draft_index"] = base_ctx["_encounter_draft_index"]
     base_ctx.pop("_analyst_last_turn", None)
     base_ctx.pop("_social_stage", None)
+    # Taken a turn earlier. Restoring it would drop a promise made last turn.
+    base_ctx.pop("_social_commitments_snapshot", None)
     base_ctx.pop("_social_take_raw", None)
     base_ctx["_analyst_regen"] = True
 
@@ -938,6 +963,9 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
     _purge_turn_rows(
         GAME_SESSION.get("context"), int(latest_entry.get("turn") or 0), "regenerate_purge"
     )
+    from engine.dm_sandbox import drop_sandbox_lore
+
+    drop_sandbox_lore(GAME_SESSION.get("context"), from_turn=int(latest_entry.get("turn") or 0))
 
     from engine.pipeline import TurnPipeline
 
@@ -1090,7 +1118,7 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
         raise HTTPException(status_code=400, detail="Active draft missing")
 
     prior_entry = copy.deepcopy(target_entry)
-    prior_runtime = copy.deepcopy(GAME_SESSION.get("latest_turn_runtime"))
+    prior_runtime = copy_turn_runtime(GAME_SESSION.get("latest_turn_runtime"))
     ctx_for_edit = GAME_SESSION.get("context")
     prior_history = (
         list(ctx_for_edit.get("history"))
@@ -1135,26 +1163,6 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
             target_entry["_runtime"] = _clone_runtime_dict(runtime)
             GAME_SESSION["latest_turn_runtime"] = runtime
 
-        ctx = GAME_SESSION.get("context")
-        if isinstance(ctx, dict):
-            hist = ctx.get("history")
-            if isinstance(hist, list) and hist:
-                ui_line = str(target_entry.get("user_input") or "").strip()
-                assistant_blob = None
-                if body.narration_text is not None:
-                    assistant_blob = str(body.narration_text).strip()
-                elif body.panels is not None:
-                    assistant_blob = _assistant_plain_from_panels(body.panels)
-                if assistant_blob is not None:
-                    if len(hist) >= 2:
-                        if body.user_input is not None:
-                            hist[-2] = ui_line
-                        hist[-1] = assistant_blob
-                    elif len(hist) == 1:
-                        hist[-1] = assistant_blob
-                elif body.user_input is not None and len(hist) >= 2:
-                    hist[-2] = ui_line
-
     turn_log[target_idx] = target_entry
     GAME_SESSION["turn_log"] = turn_log
 
@@ -1169,6 +1177,12 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
         else:
             GAME_SESSION["latest_turn_runtime"] = prior_runtime
         raise HTTPException(status_code=500, detail="Could not save that edit")
+    if isinstance(ctx_for_edit, dict) and not is_bootstrap:
+        _remember_text_edit(ctx_for_edit, target_entry, prior_entry, body)
+        sid = _autosave_game_session_turn_log() or sid
+        replace_session_turn_index(sid, GAME_SESSION["turn_log"])
+        if is_latest:
+            write_mechanical_command_checkpoint(ctx_for_edit)
     if is_latest:
         # Edited prose of the turn the worker may still be extracting. Discard that extract
         # only after the edit is on disk. A failed save leaves the previous text and worker.
@@ -1178,6 +1192,43 @@ def _patch_latest_turn_locked(body: TurnPatchLatestRequest):
     if sid:
         payload["session_id"] = sid
     return payload
+
+
+def _entry_plain_text(entry: Dict[str, Any]) -> str:
+    return _assistant_plain_from_panels(entry.get("panels") or []) or str(
+        entry.get("narration_text") or ""
+    ).strip()
+
+
+def _remember_text_edit(ctx: Dict[str, Any], entry: Dict[str, Any], prior: Dict[str, Any], body: Any) -> None:
+    """The narrator must read the edited turn, not the one the player replaced."""
+    from engine.context.session_lifecycle import edit_remembered_turn
+
+    turn_no = int(entry.get("turn") or 0)
+    text_changed = body.narration_text is not None or body.panels is not None
+    narration = _entry_plain_text(entry) if text_changed or body.user_input is not None else None
+    edit = {
+        "old_narration": _entry_plain_text(prior),
+        "narration": narration if text_changed else None,
+        "user_input": entry.get("user_input") if body.user_input is not None else None,
+    }
+    try:
+        edit_remembered_turn(ctx, turn_no, **edit)
+        # Rewinding or flipping back to this turn restores its snapshot.
+        runtime = entry.get("_runtime") if isinstance(entry.get("_runtime"), dict) else {}
+        drafts = runtime.get("draft_contexts") if isinstance(runtime.get("draft_contexts"), list) else []
+        idx = int(entry.get("active_draft_index") or 0)
+        held = ctx.get("_pending_turn")
+        if 0 <= idx < len(drafts) and isinstance(drafts[idx], dict):
+            snap = drafts[idx].get("_pending_turn")
+            if isinstance(held, dict) and int(held.get("turn_number") or 0) == turn_no:
+                drafts[idx]["_pending_turn"] = copy.deepcopy(held)
+                GAME_SESSION["latest_turn_runtime"] = None
+                _coerce_latest_runtime(entry)
+            elif isinstance(snap, dict) and edit["narration"] is not None:
+                snap["narration"] = edit["narration"]
+    except Exception as ex:
+        record_persist_failure("text_edit_memory", turn_no, ex, ctx)
 
 
 @router.post("/turn/draft/select")
@@ -1277,6 +1328,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     if isinstance(live, dict):
         if isinstance(prefs_source, dict):
             overlay_session_scoped_prefs(prefs_source, live)
+            carry_session_identity(prefs_source, live)
         live["_analyst_generation"] = gen
 
     active_draft = drafts[idx] if isinstance(drafts[idx], dict) else {}
@@ -1308,6 +1360,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
             ese_ledger=take_ledger(draft_diag) or {},
             turn_no=latest_turn_no,
         )
+        _restore_take_lore(live, draft_diag, latest_turn_no)
         did_replace = True
     if isinstance(live, dict):
         try:
@@ -1339,6 +1392,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
             prior_ctx["_analyst_generation"] = current_analyst_generation()
             set_game_session_context(prior_ctx)
         raise HTTPException(status_code=500, detail="Could not save the selected draft")
+    write_mechanical_command_checkpoint(GAME_SESSION.get("context") or {})
     payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
     payload["pending_analyst"] = analyst_pending_for_live()
     return payload

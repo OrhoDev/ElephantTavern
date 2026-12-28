@@ -8,7 +8,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from api.init_runtime import _play_world_id, sanitize_characters_for_client
-from api.play_runtime import _sanitize_turn_log_for_persistence
+from api.play_runtime import (
+    _sanitize_turn_log_for_persistence,
+    abandon_pending_extract,
+    write_mechanical_command_checkpoint,
+)
 from api.routers.session import _scene_display
 from api.state import (
     GAME_SESSION,
@@ -101,10 +105,12 @@ def post_god_edit(body: GodEditBody):
         try:
             from api.play_runtime import store_live_on_active_draft
 
-            store_live_on_active_draft(ctx, autosave=False)
+            store_live_on_active_draft(ctx, autosave=True)
         except Exception as ex:
             print(f"[API] god edit draft write-back warning: {ex}")
+        write_mechanical_command_checkpoint(ctx)
         bump_analyst_generation()
+        abandon_pending_extract()
         payload = _client_projection(ctx)
         payload["applied"] = result.get("applied") or []
         payload["errors"] = result.get("errors") or []

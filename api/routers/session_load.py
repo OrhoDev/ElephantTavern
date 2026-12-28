@@ -67,6 +67,27 @@ def _apply_document_groq_override(document: object) -> None:
     GAME_SESSION.pop("groq_api_key_override", None)
 
 
+def _adopt_branch_past(context: dict, turn_log) -> None:
+    """Give a branch made before 1.0 its own memory of the turns before the fork.
+
+    Those branches were meant to read the parent's turns and never found them. The
+    parent may have been replayed since, so the branch's own log is the record.
+    """
+    if not context.get("parent_session_id") or context.get("memory_self_contained"):
+        return
+    from engine.context.session_lifecycle import seed_episodic_turns_from_turn_log
+    from engine.memory_store import count_episodic_for_session, resolve_memory_event_id
+
+    fork = int(context.get("fork_turn_number") or 0)
+    past = [e for e in turn_log or [] if isinstance(e, dict) and 0 < int(e.get("turn") or 0) <= fork]
+    try:
+        own = str(resolve_memory_event_id(context) or "")
+        if own and past and not count_episodic_for_session(own, upto_turn=fork):
+            seed_episodic_turns_from_turn_log(context, past)
+    except Exception as ex:
+        print(f"[memory] branch history skipped: {ex}")
+
+
 def _load_game_unlocked(req: LoadRequest):
     from engine.dm_sandbox import is_dm_sandbox_world
 
@@ -285,6 +306,8 @@ def _load_game_unlocked(req: LoadRequest):
             fork_turn = ctx_data.get("fork_turn_number") or ctx_data.get("branch_point_turn")
         if fork_turn is not None:
             context["fork_turn_number"] = int(fork_turn)
+        if meta.get("memory_self_contained") or ctx_data.get("memory_self_contained"):
+            context["memory_self_contained"] = True
         if isinstance((ctx_data or {}).get("nce_active"), list):
             context["nce_active"] = list(ctx_data.get("nce_active") or [])
         if isinstance((ctx_data or {}).get("nce_muted_entries"), dict):
@@ -324,6 +347,8 @@ def _load_game_unlocked(req: LoadRequest):
                 context["memory_migrated"] = True
         except Exception as ex:
             print(f"[memory] migration skip: {ex}")
+
+        _adopt_branch_past(context, session_data.get("turn_log"))
 
         from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_session
         from engine.memory.replay import hydrate_event_sourced_session, write_checkpoint

@@ -723,6 +723,7 @@ def _close_holds(
     *,
     subject_id: Optional[int] = None,
     keep_subject: Optional[int] = None,
+    turn_number: Optional[int] = None,
 ) -> None:
     """Supersede current ``holds`` rows so a release is not a live edge.
 
@@ -754,10 +755,10 @@ def _close_holds(
                 """
                 INSERT INTO relations (
                     subject_id, predicate, object_id, strength, valence,
-                    visibility, source, session_id, created_at
-                ) VALUES (?, ?, ?, 0, 'neutral', 'public', 'system', ?, ?)
+                    visibility, source, session_id, created_at, source_turn
+                ) VALUES (?, ?, ?, 0, 'neutral', 'public', 'system', ?, ?, ?)
                 """,
-                (int(row["subject_id"]), HOLDS, int(object_id), int(session_id), now),
+                (int(row["subject_id"]), HOLDS, int(object_id), int(session_id), now, turn_number),
             )
             closing = int(cur.lastrowid)
             conn.execute(
@@ -806,6 +807,8 @@ def sync_pocket_card(
         subject = _holder_entity(context, holder)
         if not eid or not subject:
             return
+        # Dated, so a rewind or a new take knows which hand-overs to undo.
+        turn = int(turn_number or 0) or None
         if held:
             from engine.memory.attributes import set_relation
 
@@ -817,13 +820,24 @@ def sync_pocket_card(
                 valence="neutral",
                 source="system",
                 session_id=sid,
+                source_turn=turn,
             )
-            _close_holds(sid, eid, keep_subject=subject)
+            _close_holds(sid, eid, keep_subject=subject, turn_number=turn)
             _bind_gift_alias(context, eid, turn_number=turn_number)
         else:
-            _close_holds(sid, eid, subject_id=subject)
+            _close_holds(sid, eid, subject_id=subject, turn_number=turn)
     except Exception as ex:
         logger.warning("story-object pocket sync skipped: %s", ex)
+
+
+def _names_a_person_or_place(context: dict, name: str) -> bool:
+    from engine.context import get_active_character
+    from engine.memory.identity import get_entity_id_by_name
+
+    if get_active_character(context, name):
+        return True
+    eid = get_entity_id_by_name(name, world_id=_world_id(context)) if name else None
+    return bool(eid) and _entity_type(int(eid)) not in CARD_TYPES
 
 
 def restore_turn_cards(context: dict, ops: Sequence[dict], *, turn_number: int = 0) -> None:
@@ -856,6 +870,8 @@ def restore_turn_cards(context: dict, ops: Sequence[dict], *, turn_number: int =
                 turn_number=turn_number,
             )
         elif is_story_object_attribute(key):
+            if _names_a_person_or_place(context, entity):
+                continue  # A nickname. It is already on file with the person.
             label = str(op.get("_ensure_card_label") or entity).strip()
             card = ensure_item_card(context, slug=label, label=label, turn_number=turn_number) if label else None
             if card:

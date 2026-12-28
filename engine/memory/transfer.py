@@ -33,23 +33,30 @@ def memory_graph_has_turn_events(graph: Any) -> bool:
 
 
 def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
-    """Serialize session-scoped events, current attrs/relations, and checkpoints."""
-    empty = {
-        "version": MEMORY_GRAPH_VERSION,
-        "events": [],
-        "attributes": [],
-        "relations": [],
-        "checkpoints": [],
-    }
+    """Serialize session-scoped events, attributes, relations, and checkpoints."""
     if not isinstance(context, dict):
-        return empty
+        return {
+            "version": MEMORY_GRAPH_VERSION,
+            "events": [],
+            "attributes": [],
+            "relations": [],
+            "checkpoints": [],
+        }
     ensure_schema()
-    sid = ensure_memory_event_id(context)
+    return dump_memory_rows(int(ensure_memory_event_id(context)))
+
+
+def dump_memory_rows(sid: int) -> Dict[str, Any]:
+    """Every canonical row of one memory session, replaced facts included.
+
+    ``ref`` is the row's id here. ``superseded_by`` names another row's ``ref``.
+    Without the replaced rows, the copy could not rewind to before the change.
+    """
     conn = _connect()
     try:
         events = [_dump_event_row(r) for r in conn.execute(
             """
-            SELECT turn_number, world_clock, type, content, extractions_json,
+            SELECT id, turn_number, world_clock, type, content, extractions_json,
                    injected_state_json, is_milestone, witnesses_json, memory_tier, created_at
             FROM events
             WHERE session_id = ?
@@ -59,24 +66,26 @@ def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
         ).fetchall()]
         attributes = [_dump_attr_row(r) for r in conn.execute(
             """
-            SELECT a.key, a.value, a.value_type, a.confidence, a.source, a.turn_number,
+            SELECT a.id, a.superseded_by, a.created_at,
+                   a.key, a.value, a.value_type, a.confidence, a.source, a.turn_number,
                    e.name AS entity_name, e.type AS entity_type, e.world_id AS entity_world
             FROM attributes a
             JOIN entities e ON e.id = a.entity_id
-            WHERE a.session_id = ? AND a.superseded_by IS NULL
+            WHERE a.session_id = ?
             ORDER BY a.id ASC
             """,
             (sid,),
         ).fetchall()]
         relations = [_dump_rel_row(r) for r in conn.execute(
             """
-            SELECT r.predicate, r.strength, r.valence, r.memo, r.source, r.visibility, r.source_turn,
+            SELECT r.id, r.superseded_by, r.created_at,
+                   r.predicate, r.strength, r.valence, r.memo, r.source, r.visibility, r.source_turn,
                    s.name AS subject_name, s.type AS subject_type, s.world_id AS subject_world,
                    o.name AS object_name, o.type AS object_type, o.world_id AS object_world
             FROM relations r
             JOIN entities s ON s.id = r.subject_id
             JOIN entities o ON o.id = r.object_id
-            WHERE r.session_id = ? AND r.superseded_by IS NULL
+            WHERE r.session_id = ?
             ORDER BY r.id ASC
             """,
             (sid,),
@@ -165,22 +174,40 @@ def apply_session_memory_graph(
 
 
 def _apply_graph_rows(context: dict, graph: dict, conn: sqlite3.Connection) -> int:
-    sid = ensure_memory_event_id(context)
+    write_memory_rows(int(ensure_memory_event_id(context)), graph, context, conn)
+    return sum(1 for row in graph.get("events") or [] if isinstance(row, dict))
+
+
+def write_memory_rows(
+    sid: int, graph: dict, context: dict, conn: sqlite3.Connection
+) -> Dict[int, int]:
+    """Insert dumped rows under ``sid``. Returns dumped event ref -> new event id."""
     fallback_world = _fallback_world_id(context)
-    written = 0
+    event_ids: Dict[int, int] = {}
     for row in graph.get("events") or []:
         if not isinstance(row, dict):
             continue
-        _insert_imported_event(sid, row, conn)
-        written += 1
-    for row in graph.get("attributes") or []:
-        if not isinstance(row, dict):
-            continue
-        _apply_attribute(sid, row, fallback_world, conn)
-    for row in graph.get("relations") or []:
-        if not isinstance(row, dict):
-            continue
-        _apply_relation(sid, row, fallback_world, conn)
+        new_id = _insert_imported_event(sid, row, conn)
+        ref = _row_ref(row.get("ref"))
+        if ref is not None:
+            event_ids[ref] = new_id
+    for table, write in (("attributes", _apply_attribute), ("relations", _apply_relation)):
+        rows = [row for row in graph.get(table) or [] if isinstance(row, dict)]
+        new_ids: Dict[int, int] = {}
+        for row in rows:
+            new_id = write(sid, row, fallback_world, conn)
+            ref = _row_ref(row.get("ref"))
+            if new_id and ref is not None:
+                new_ids[ref] = new_id
+        for row in rows:
+            new_id = new_ids.get(_row_ref(row.get("ref")) or 0)
+            by = _row_ref(row.get("superseded_by"))
+            if new_id and by is not None:
+                # A replacement that is not in the dump still leaves the row replaced.
+                conn.execute(
+                    f"UPDATE {table} SET superseded_by = ? WHERE id = ?",
+                    (new_ids.get(by, new_id), new_id),
+                )
     for row in graph.get("checkpoints") or []:
         if not isinstance(row, dict):
             continue
@@ -191,7 +218,22 @@ def _apply_graph_rows(context: dict, graph: dict, conn: sqlite3.Connection) -> i
         rebuild_session_mentions(sid, context, conn=conn)
     except Exception:
         logger.debug("import mention rebuild skipped for session %s", sid, exc_info=True)
-    return written
+    return event_ids
+
+
+def _row_ref(raw: Any) -> Optional[int]:
+    try:
+        return int(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _number(raw: Any, default: float) -> float:
+    """0.0 is a value: a promise is a bond of strength zero."""
+    try:
+        return float(raw) if raw is not None else default
+    except (TypeError, ValueError):
+        return default
 
 
 def _fallback_world_id(context: dict) -> str:
@@ -204,6 +246,7 @@ def _fallback_world_id(context: dict) -> str:
 
 def _dump_event_row(row: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {
+        "ref": int(row["id"]),
         "turn_number": int(row["turn_number"] or 0),
         "world_clock": row["world_clock"],
         "type": str(row["type"] or "turn"),
@@ -224,10 +267,13 @@ def _dump_event_row(row: Any) -> Dict[str, Any]:
 
 def _dump_attr_row(row: Any) -> Dict[str, Any]:
     return {
+        "ref": int(row["id"]),
+        "superseded_by": row["superseded_by"],
+        "created_at": row["created_at"],
         "key": str(row["key"] or ""),
         "value": str(row["value"] or ""),
         "value_type": str(row["value_type"] or "text"),
-        "confidence": float(row["confidence"] or 1.0),
+        "confidence": _number(row["confidence"], 1.0),
         "source": str(row["source"] or "import"),
         "turn_number": row["turn_number"],
         "entity": {
@@ -240,8 +286,11 @@ def _dump_attr_row(row: Any) -> Dict[str, Any]:
 
 def _dump_rel_row(row: Any) -> Dict[str, Any]:
     return {
+        "ref": int(row["id"]),
+        "superseded_by": row["superseded_by"],
+        "created_at": row["created_at"],
         "predicate": str(row["predicate"] or ""),
-        "strength": float(row["strength"] or 0.5),
+        "strength": _number(row["strength"], 0.5),
         "valence": str(row["valence"] or "neutral"),
         "memo": row["memo"],
         "visibility": str(row["visibility"] or "public"),
@@ -287,7 +336,7 @@ def _insert_imported_event(
     session_id: int,
     row: Dict[str, Any],
     conn: sqlite3.Connection,
-) -> None:
+) -> int:
     from engine.witness_utils import normalize_witness_names
 
     event_type = str(row.get("type") or "turn").strip() or "turn"
@@ -315,7 +364,7 @@ def _insert_imported_event(
         witnesses_json = json.dumps(normalize_witness_names(names if isinstance(names, list) else []))
     ticks, _ = get_world_time(conn=conn)
     now = int(datetime.now().timestamp())
-    conn.execute(
+    cur = conn.execute(
         """INSERT INTO events
            (session_id, turn_number, world_clock, type, content, extractions_json,
             injected_state_json, is_milestone, witnesses_json, memory_tier, created_at)
@@ -334,11 +383,10 @@ def _insert_imported_event(
             created_at if created_at is not None else now,
         ),
     )
+    event_id = int(cur.lastrowid)
     if content:
-        conn.execute(
-            "INSERT INTO events_fts(rowid, content) VALUES (last_insert_rowid(), ?)",
-            (content,),
-        )
+        conn.execute("INSERT INTO events_fts(rowid, content) VALUES (?, ?)", (event_id, content))
+    return event_id
 
 
 def _resolve_entity(ref: Any, fallback_world: str, conn: sqlite3.Connection) -> Optional[int]:
@@ -360,23 +408,25 @@ def _apply_attribute(
     row: Dict[str, Any],
     fallback_world: str,
     conn: sqlite3.Connection,
-) -> None:
+) -> Optional[int]:
     from engine.memory.attributes import _find_attribute_supersede_target
     from engine.memory.identity import coerce_scoped_session_id
 
     key = str(row.get("key") or "").strip()
     if not key:
-        return
+        return None
     eid = _resolve_entity(row.get("entity"), fallback_world, conn)
     if not eid:
-        return
+        return None
     turn = row.get("turn_number")
     try:
         turn_number = int(turn) if turn is not None else None
     except (TypeError, ValueError):
         turn_number = None
     scoped = coerce_scoped_session_id(session_id)
-    old_attr = _find_attribute_supersede_target(conn, eid, key, scoped)
+    # A row with a ref brings its own replaced-by link. Older exports do not.
+    linked = _row_ref(row.get("ref")) is not None
+    old_attr = None if linked else _find_attribute_supersede_target(conn, eid, key, scoped)
     cur = conn.execute(
         """
         INSERT INTO attributes (
@@ -388,11 +438,11 @@ def _apply_attribute(
             key,
             str(row.get("value")),
             str(row.get("value_type") or "text"),
-            float(row.get("confidence") or 1.0),
+            _number(row.get("confidence"), 1.0),
             str(row.get("source") or "import"),
             scoped,
             turn_number,
-            int(datetime.now().timestamp()),
+            _row_ref(row.get("created_at")) or int(datetime.now().timestamp()),
         ),
     )
     if old_attr:
@@ -400,6 +450,7 @@ def _apply_attribute(
             "UPDATE attributes SET superseded_by = ? WHERE id = ?",
             (cur.lastrowid, old_attr["id"]),
         )
+    return int(cur.lastrowid)
 
 
 def _apply_relation(
@@ -407,7 +458,7 @@ def _apply_relation(
     row: Dict[str, Any],
     fallback_world: str,
     conn: sqlite3.Connection,
-) -> None:
+) -> Optional[int]:
     from engine.memory.attributes import (
         _coerce_source_turn,
         _find_relation_supersede_target,
@@ -418,13 +469,14 @@ def _apply_relation(
 
     predicate = str(row.get("predicate") or "").strip()
     if not predicate:
-        return
+        return None
     subject = _resolve_entity(row.get("subject"), fallback_world, conn)
     obj = _resolve_entity(row.get("object"), fallback_world, conn)
     if not subject or not obj:
-        return
+        return None
     scoped = coerce_scoped_session_id(session_id)
-    old_rel = _find_relation_supersede_target(conn, subject, predicate, obj, scoped)
+    linked = _row_ref(row.get("ref")) is not None
+    old_rel = None if linked else _find_relation_supersede_target(conn, subject, predicate, obj, scoped)
     prev_visibility, prev_turn = _kept_relation_fields(conn, old_rel)
     visibility = row.get("visibility")
     stored = visibility if visibility is not None else prev_visibility
@@ -444,12 +496,12 @@ def _apply_relation(
             subject,
             predicate,
             obj,
-            float(row.get("strength") or 0.5),
+            _number(row.get("strength"), 0.5),
             str(row.get("valence") or "neutral"),
             str(memo) if memo is not None else None,
             str(row.get("source") or "import"),
             scoped,
-            int(datetime.now().timestamp()),
+            _row_ref(row.get("created_at")) or int(datetime.now().timestamp()),
             stored,
             turn,
         ),
@@ -459,6 +511,7 @@ def _apply_relation(
             "UPDATE relations SET superseded_by = ? WHERE id = ?",
             (cur.lastrowid, old_rel["id"]),
         )
+    return int(cur.lastrowid)
 
 
 def _insert_checkpoint(

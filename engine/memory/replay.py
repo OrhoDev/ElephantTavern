@@ -309,7 +309,10 @@ def write_checkpoint(context: Dict[str, Any], *, turn_number: Optional[int] = No
                 now,
             ),
         )
-        return int(cur.lastrowid or 0)
+        row_id = int(cur.lastrowid or 0)
+    # A snapshot cached when this turn was loaded is older than this write.
+    invalidate_cached_from_turn(session_event_id, turn_no)
+    return row_id
 
 
 def checkpoint_turns_to_keep(turns: List[int]) -> Set[int]:
@@ -466,81 +469,86 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
 
     target_turn = int(target_turn)
     with memory_transaction() as conn:
-        cur = conn.execute(
-            """
-            SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
-            """,
-            (session_event_id, target_turn),
-        )
-        doomed_ids = [int(r["id"]) for r in cur.fetchall()]
-        _delete_event_side_tables(conn, doomed_ids)
-        conn.execute(
-            "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
-            (session_event_id, target_turn),
-        )
-        from engine.memory.archive import purge_archive_after_turn
-
-        purge_archive_after_turn(session_event_id, target_turn, conn=conn)
-        conn.execute(
-            "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
-            (session_event_id, target_turn),
-        )
-        attr_rows = conn.execute(
-            """
-            SELECT id FROM attributes
-            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
-            """,
-            (session_event_id, target_turn),
-        ).fetchall()
-        doomed_attr_ids = [int(r["id"]) for r in attr_rows]
-        _restore_superseded_attributes(conn, doomed_attr_ids)
-        conn.execute(
-            """
-            DELETE FROM attributes
-            WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
-            """,
-            (session_event_id, target_turn),
-        )
-        row_ev = conn.execute(
-            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
-            (session_event_id, target_turn),
-        ).fetchone()
-        cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
-        # Stamped rows follow the turn that wrote them. A shared wall-clock
-        # second must not keep a later turn or drop this turn's relation.
-        # Unstamped session rows still use the event clock; a null source_turn
-        # is an authored baseline and is not selected here.
-        rel_rows = conn.execute(
-            """
-            SELECT id FROM relations
-            WHERE session_id = ? AND source_turn > ?
-            """,
-            (session_event_id, target_turn),
-        ).fetchall()
-        doomed_rel_ids = {int(r["id"]) for r in rel_rows}
-        if cutoff is not None:
-            legacy = conn.execute(
-                """
-                SELECT id FROM relations
-                WHERE session_id = ? AND source_turn IS NULL AND created_at > ?
-                """,
-                (session_event_id, cutoff),
-            ).fetchall()
-            doomed_rel_ids.update(int(r["id"]) for r in legacy)
-        if doomed_rel_ids:
-            ordered = sorted(doomed_rel_ids)
-            _restore_superseded_relations(conn, ordered)
-            placeholders = ",".join("?" * len(ordered))
-            conn.execute(
-                f"DELETE FROM relations WHERE id IN ({placeholders})",
-                ordered,
-            )
-        from engine.agenda_manager import purge_agenda_state_after_turn
-
-        purge_agenda_state_after_turn(session_event_id, target_turn, conn=conn)
+        purge_rows_after_turn(conn, session_event_id, target_turn)
     # Forward rows are gone, and the anchor snapshot may still hold state this
     # rewind is about to replace. Earlier turns were not built from those rows.
     invalidate_cached_from_turn(session_event_id, target_turn)
+
+
+def purge_rows_after_turn(conn, session_event_id: int, target_turn: int) -> None:
+    """The forward purge on the caller's transaction."""
+    cur = conn.execute(
+        """
+        SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+        """,
+        (session_event_id, target_turn),
+    )
+    doomed_ids = [int(r["id"]) for r in cur.fetchall()]
+    _delete_event_side_tables(conn, doomed_ids)
+    conn.execute(
+        "DELETE FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?",
+        (session_event_id, target_turn),
+    )
+    from engine.memory.archive import purge_archive_after_turn
+
+    purge_archive_after_turn(session_event_id, target_turn, conn=conn)
+    conn.execute(
+        "DELETE FROM checkpoints WHERE session_id = ? AND turn_number > ?",
+        (session_event_id, target_turn),
+    )
+    attr_rows = conn.execute(
+        """
+        SELECT id FROM attributes
+        WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+        """,
+        (session_event_id, target_turn),
+    ).fetchall()
+    doomed_attr_ids = [int(r["id"]) for r in attr_rows]
+    _restore_superseded_attributes(conn, doomed_attr_ids)
+    conn.execute(
+        """
+        DELETE FROM attributes
+        WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
+        """,
+        (session_event_id, target_turn),
+    )
+    row_ev = conn.execute(
+        "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) = ?",
+        (session_event_id, target_turn),
+    ).fetchone()
+    cutoff = row_ev["ts"] if row_ev and row_ev["ts"] is not None else None
+    # Stamped rows follow the turn that wrote them. A shared wall-clock
+    # second must not keep a later turn or drop this turn's relation.
+    # Unstamped session rows still use the event clock; a null source_turn
+    # is an authored baseline and is not selected here.
+    rel_rows = conn.execute(
+        """
+        SELECT id FROM relations
+        WHERE session_id = ? AND source_turn > ?
+        """,
+        (session_event_id, target_turn),
+    ).fetchall()
+    doomed_rel_ids = {int(r["id"]) for r in rel_rows}
+    if cutoff is not None:
+        legacy = conn.execute(
+            """
+            SELECT id FROM relations
+            WHERE session_id = ? AND source_turn IS NULL AND created_at > ?
+            """,
+            (session_event_id, cutoff),
+        ).fetchall()
+        doomed_rel_ids.update(int(r["id"]) for r in legacy)
+    if doomed_rel_ids:
+        ordered = sorted(doomed_rel_ids)
+        _restore_superseded_relations(conn, ordered)
+        placeholders = ",".join("?" * len(ordered))
+        conn.execute(
+            f"DELETE FROM relations WHERE id IN ({placeholders})",
+            ordered,
+        )
+    from engine.agenda_manager import purge_agenda_state_after_turn
+
+    purge_agenda_state_after_turn(session_event_id, target_turn, conn=conn)
 
 
 def _relation_ids_at_turn(
@@ -800,7 +808,8 @@ def resolve_lineage_segments(
 ) -> List[LineageSegment]:
     from engine.session_store import resolve_session_lineage
 
-    rows = resolve_session_lineage(save_session_id)
+    own_memory = isinstance(context, dict) and context.get("memory_self_contained")
+    rows = [] if own_memory else resolve_session_lineage(save_session_id)
     if not rows:
         eid = normalize_memory_event_id(save_session_id, context)
         return [LineageSegment(session_event_id=eid, turn_start=1, turn_end=int(target_turn), save_session_id=save_session_id)]
@@ -892,6 +901,8 @@ def episodic_retrieval_scope(
     sid = str(save_session_id or "").strip()
     if not sid:
         return []
+    if isinstance(context, dict) and context.get("memory_self_contained"):
+        return []
     if not _context_lineage_hint(context):
         try:
             from engine.session_store import resolve_session_lineage
@@ -960,7 +971,7 @@ def maybe_flatten_deep_lineage(save_session_id: str, *, depth_threshold: int = 1
     rows = resolve_session_lineage(save_session_id)
     if len(rows) <= depth_threshold:
         return False
-    leaf = rows[0]
+    leaf = rows[-1]  # rows run root first
     sid = str(leaf.get("session_id") or "")
     if not sid:
         return False
@@ -1080,7 +1091,9 @@ def hydrate_event_sourced_session(
     elif persist and not out.get("skipped"):
         set_cached_state(session_event_id, turn_no, materialize_checkpoint_state(context))
     try:
-        if persist and sid and not out.get("push_state_failed"):
+        if persist and sid and not out.get("push_state_failed") and not context.get(
+            "memory_self_contained"
+        ):
             maybe_flatten_deep_lineage(sid)
     except Exception as ex:
         logger.debug("lineage flatten skipped: %s", ex)
