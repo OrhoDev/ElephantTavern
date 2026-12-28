@@ -114,7 +114,26 @@ def _relations(ctx: dict) -> List[Dict[str, Any]]:
     return out[:24]
 
 
-def _knowledge(ctx: dict) -> List[Dict[str, Any]]:
+def known_facts_for_prompt(ctx: dict, names: List[str], limit: int = 12) -> List[str]:
+    """``knowledge.*`` rows about these people, newest first, as plain lines.
+
+    A topic named after an authored secret stays out: that body has its own rules
+    about who may hear it.
+    """
+    from engine.secrets import authored_secrets
+
+    hidden = {str(s["id"]).lower() for s in authored_secrets(ctx)}
+    wanted = {str(n).strip().lower() for n in names if str(n).strip()}
+    if not wanted:
+        return []
+    return [
+        f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}"
+        for row in _knowledge(ctx, limit=200)
+        if str(row["entity"]).lower() in wanted and str(row["topic"]).lower() not in hidden
+    ][:limit]
+
+
+def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:
     from engine.story_objects import _session_id
 
     sid = _session_id(ctx)
@@ -132,9 +151,9 @@ def _knowledge(ctx: dict) -> List[Dict[str, Any]]:
             WHERE a.session_id = ? AND a.superseded_by IS NULL
               AND a.key LIKE 'knowledge.%'
             ORDER BY a.id DESC
-            LIMIT 24
+            LIMIT ?
             """,
-            (int(sid),),
+            (int(sid), int(limit)),
         ).fetchall()
     except Exception:
         return []

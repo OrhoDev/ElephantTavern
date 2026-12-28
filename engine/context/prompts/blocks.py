@@ -314,20 +314,24 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
 
 
 def _visible_history_beat_count(context: dict) -> int:
-    """Story beats actually sitting in live ``history`` (player rows)."""
+    """Story beats actually sitting in live ``history``.
+
+    Continue adds a reply with no player row, so counting only player rows would
+    leave its beats both in ``<history>`` and in memory.
+    """
     history = context.get("history") or []
     if not history:
         return 0
     from engine.turn_history import ROLE_PLAYER, history_entry_role
 
-    beats = sum(
+    players = sum(
         1
         for i, entry in enumerate(history)
         if history_entry_role(entry, index=i) == ROLE_PLAYER
     )
-    if beats <= 0:
-        return max(1, (len(history) + 1) // 2)
-    return beats
+    beats = max(players, len(history) - players)
+    sent = context.get("_history_beats_sent")
+    return min(beats, sent) if isinstance(sent, int) else beats
 
 
 def history_window_turn_numbers(context: dict) -> list[int]:

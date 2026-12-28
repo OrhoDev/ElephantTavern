@@ -119,14 +119,43 @@ def _split_prefix_blocks(prefix: str) -> List[Tuple[int, str]]:
     return blocks
 
 
+_BEAT_RE = re.compile(r"(?=<player_action>|<narrator_response>)")
+
+
+def _newest_history(chunk: str, room: int) -> str:
+    """The newest whole beats that fit, so a full prompt never loses the last scene."""
+    body, close, rest = chunk.partition("</history>")
+    opener = "<history>\n"
+    rows = [r for r in _BEAT_RE.split(body)[1:] if r.strip()]
+    room -= len(opener) + len(close) + len(rest)
+    kept: List[str] = []
+    for row in reversed(rows):
+        if len(row) > room:
+            break
+        kept.insert(0, row)
+        room -= len(row)
+    # An answer without the line it answers reads as a new scene.
+    if 1 < len(kept) < len(rows) and kept[0].startswith("<narrator_response>"):
+        kept.pop(0)
+    return opener + "".join(kept) + close + rest if kept else ""
+
+
 def _pack_prefix_blocks(blocks: List[Tuple[int, str]], budget: int) -> str:
-    """Keep highest-priority whole blocks that fit; never slice mid-tag."""
+    """Keep highest-priority whole blocks that fit; never slice mid-tag.
+
+    ``<history>`` is the exception: it gives up its oldest beats, not all of them.
+    """
     if budget <= 0 or not blocks:
         return ""
     ranked = sorted(enumerate(blocks), key=lambda item: (item[1][0], item[0]))
     chosen: set[int] = set()
     used = 0
     for original_i, (_prio, chunk) in ranked:
+        if used + len(chunk) > budget and chunk.startswith("<history>"):
+            chunk = _newest_history(chunk, budget - used)
+            if not chunk:
+                continue
+            blocks[original_i] = (_prio, chunk)
         extra = len(chunk)
         if used + extra <= budget:
             chosen.add(original_i)

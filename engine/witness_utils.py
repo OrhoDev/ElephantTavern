@@ -219,17 +219,20 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
 
     NULL witnesses are legacy public. ``[]`` is nobody (private).
 
-    Otherwise the beat stays public when every witness is still on stage
-    (``witnesses ⊆ scene``) and it is not a solo aside with extras present:
+    - Everyone now on stage was there (``scene ⊆ witnesses``) → public, even if
+      a bystander has since left.
 
-    - Full scene was there (``scene ⊆ witnesses``) → public.
+    Otherwise every witness must still be on stage (``witnesses ⊆ scene``) and it
+    must not be a solo aside with extras present:
+
     - Multi-person beat among people still present (``len(witnesses) >= 2``) →
       public even if a later arrival joined (Jordan+Ren plant survives Mira).
     - Solo witness while others are on stage → private (Ren-only aside).
     - Solo witness alone on stage → public.
 
-    Witnesses who left the scene drop the row from shared Lane B; they still
-    recall it via ``retrieve_witnessed_episodic``.
+    Once someone who was not there is on stage, a scene with an absent witness
+    stays out of shared Lane B; NPCs still recall it via
+    ``retrieve_witnessed_episodic``.
     """
     parsed = coerce_witnesses_field(witnesses_json)
     if parsed is None:
@@ -241,12 +244,10 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
         return True
     witness_set = {w.lower() for w in parsed}
     scene_set = {w.lower() for w in scene}
-    # Every witness must still be present.
-    if not all(_entity_in_witnesses(w, scene_set) for w in parsed):
-        return False
-    # Everyone now on stage was a witness.
     if all(_entity_in_witnesses(name, witness_set) for name in scene):
         return True
+    if not all(_entity_in_witnesses(w, scene_set) for w in parsed):
+        return False
     # Shared multi-person beat among people still here (cast may have grown).
     if len(witness_set) >= 2:
         return True

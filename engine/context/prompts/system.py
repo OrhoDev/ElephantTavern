@@ -53,6 +53,26 @@ def sanitize_token_economy(raw) -> dict:
     return merged
 
 
+def cast_for_prompt(context: dict, user_input: str, limit: int) -> list:
+    """The people who get a full card this turn: the player, then whoever the line names.
+
+    Only the prompt is limited. The live cast in ``context["characters"]`` is the scene.
+    """
+    chars = context["characters"]
+    if limit <= 0 or len(chars) <= limit:
+        return chars
+    player = str(context.get("user_character") or "").lower()
+    line = str(user_input or "").lower()
+
+    def _rank(char: dict) -> int:
+        name = str(char.get("name") or "").lower()
+        if name == player:
+            return 0
+        return 1 if any(len(part) > 2 and part in line for part in name.split()) else 2
+
+    return sorted(chars, key=_rank)[:limit]
+
+
 def apply_token_budget(context: dict) -> None:
     """Apply DB token-budget caps to context before prompt assembly."""
     te = context.get("token_economy") or {}
@@ -84,13 +104,6 @@ def apply_token_budget(context: dict) -> None:
         te["prompt_total_max_chars"] = int(budget.prompt_total_max_chars)
     if budget.waterfall_tier1_history_chars:
         te["waterfall_tier1_history_chars"] = int(budget.waterfall_tier1_history_chars)
-
-    chars = context.get("characters")
-    if isinstance(chars, list) and len(chars) > budget.max_active_entities:
-        uc = context.get("user_character") or ""
-        user_entries = [c for c in chars if (c.get("name") or "").lower() == uc.lower()]
-        other_entries = [c for c in chars if (c.get("name") or "").lower() != uc.lower()]
-        context["characters"] = (user_entries + other_entries)[:budget.max_active_entities]
 
     if budget.rag_max_tokens and not te.get("rag_max_chars"):
         te["rag_max_chars"] = budget.rag_max_tokens * 4

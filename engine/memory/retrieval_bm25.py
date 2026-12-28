@@ -112,12 +112,12 @@ def _sanitize_fts_query(raw: str) -> str:
     return ' '.join(tokens)
 
 
-def _fts_match_expr(sanitized: str) -> str:
+def _fts_match_expr(sanitized: str, *, any_word: bool = False) -> str:
     """Drop English stopwords and use OR for multi-word queries so partial matches rank."""
     tokens = [t for t in sanitized.split() if t not in _FTS_STOPWORDS]
     if not tokens:
         tokens = sanitized.split()
-    if len(tokens) >= 4:
+    if any_word or len(tokens) >= 4:
         return " OR ".join(tokens)
     return " ".join(tokens)
 
@@ -205,6 +205,7 @@ def search_events_bm25(
     current_turn: Optional[int] = None,
     decay_rate: float = DEFAULT_MEMORY_DECAY_RATE,
     session_scope: Sequence[Any] | None = None,
+    any_word: bool = False,
 ) -> list[dict]:
     """
     Search the event log using SQLite FTS5 BM25 ranking.
@@ -240,7 +241,7 @@ def search_events_bm25(
             ORDER BY {order_expr}
             LIMIT ?
             """,
-            (_fts_match_expr(sanitized), *scope_params, *cap_params, limit),
+            (_fts_match_expr(sanitized, any_word=any_word), *scope_params, *cap_params, limit),
         ).fetchall()
         return [dict(r) for r in rows]
     except Exception as e:

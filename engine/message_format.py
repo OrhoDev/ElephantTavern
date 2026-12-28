@@ -54,10 +54,19 @@ def prefix_player_content_for_prompt(content: str, player_label: str) -> str:
     return f"{label}: {text}"
 
 
+_LEDGER_BLOCK_RE = re.compile(r"\s*<ledger>.*?</ledger>", re.DOTALL | re.IGNORECASE)
+
+
+def without_ledger_block(text: str) -> str:
+    """``<history>`` keeps each closed ledger as a format example. A quote must not:
+    its rows are what was true that turn, and the live ledger may say otherwise."""
+    return _LEDGER_BLOCK_RE.sub("", str(text or ""))
+
+
 def format_episodic_turn_content(player_label: str, user_input: str, narration: str) -> str:
     """Role-tagged episodic line for memory retrieval (display label, not ``User``)."""
     user = str(user_input or "").strip()
-    narr = str(narration or "").strip()
+    narr = without_ledger_block(narration).strip()
     if user:
         player_line = prefix_player_content_for_prompt(user, player_label)
         return f"{player_line}\nNarrator: {narr}" if narr else player_line

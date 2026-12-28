@@ -102,3 +102,18 @@ def test_rewind_keeps_facts_up_to_that_turn_and_drops_later_ones(gifted):
     assert cards(live) == HELD
     assert pocket(live, "Ren Carver").count("Silver Compass") == 1
     assert "Brass Lantern" not in pocket(live, "Ren Carver")
+
+
+def test_the_narrator_is_told_what_play_has_settled(app):
+    """The player could read these facts in the side panel; the narrator never saw them."""
+    app.play_world()
+    app.mock.narrate = lambda _p: beat(
+        GIFT_PROSE.format(tail="Dogs frighten Ren Carver badly, he admits."),
+        'fact Ren Carver fear "terrified of dogs"',
+    )
+    app.turn("I ask Ren what scares him.")
+    app.settle()
+    app.mock.narrate = lambda _p: beat()
+    app.turn("I look at the sky.")
+    prompt = app.mock.narrator_prompts()[-1]
+    assert "Ren Carver, fear: terrified of dogs" in prompt

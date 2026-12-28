@@ -23,6 +23,10 @@ That is one expensive turn, then many cheap ones. Dropped beats are not
 rewritten by an LLM. They already live in SQLite as episodic rows and can
 come back through memory search if the next line needs them.
 
+When the assembled prompt is still over its character cap, `hard_cap_prompt` drops
+the oldest whole beats from `<history>` until it fits. It never drops the block, so
+the last scene is always there.
+
 - No extra summary hop.
 - No rolling session brief in the narrator prompt.
 - Play UI and streaming still hide the ledger. A closed ledger is kept on the
