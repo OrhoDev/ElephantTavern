@@ -364,7 +364,7 @@ def launch_deferred_analyst(
             from engine.analyst import execute_analyst_pipeline
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import persist_applied_ese_ops
-            from engine.memory.replay import purge_session_memory_at_turn, purge_session_memory_after_turn
+            from engine.memory.replay import purge_session_memory_after_turn
             from engine.memory_store import (
                 ensure_memory_event_id,
             )
@@ -498,11 +498,11 @@ def launch_deferred_analyst(
                     try:
                         ese_ledger = analyst_out.get("ese_ledger") or {}
                         persisted_sid = ensure_memory_event_id(live_ctx)
-                        purge_session_memory_at_turn(
-                            int(persisted_sid),
-                            int(turn_no),
-                            preserve_episodic=True,
-                        )
+                        # Rows already on this turn are the narrator ledger, vitals and
+                        # cards the request path just wrote for this same take. A
+                        # regenerate purges the old take before it runs, and persisting
+                        # an op that is already on file is a no-op, so nothing is
+                        # cleared here.
                         persist_applied_ese_ops(
                             ese_ledger,
                             context_snapshot,
@@ -514,7 +514,7 @@ def launch_deferred_analyst(
                         persist_ok = False
                         _play_runtime.record_persist_failure("deferred_ese_persist", turn_no, ex, live_ctx)
                         if persisted_sid is not None:
-                            # The purge may have dropped post-sync vitals for this turn.
+                            # The failed write rolled back. Put this turn's vitals on file again.
                             try:
                                 persist_applied_ese_ops(
                                     {},

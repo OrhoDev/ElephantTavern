@@ -16,6 +16,7 @@ from engine.prompt_budget import estimate_tokens
 # Ollama `num_ctx` is VRAM; keep a modest default and grow toward the model max.
 PROVIDER_DEFAULT_WINDOW = {
     "ollama": 8192,
+    "local_openai": 8192,
     "groq": 32768,
     "gemini": 128000,
     "openai": 128000,
@@ -578,6 +579,19 @@ def fit_task_user_prompt(
     return capped, debug
 
 
+_MIN_USEFUL_PROMPT_CHARS = 400
+
+
+class ContextWindowTooSmall(RuntimeError):
+    """The model cannot hold the rules, a reply, and any of the story."""
+
+    def __init__(self, window: int) -> None:
+        super().__init__(
+            f"This model's context window ({window} tokens) is too small for the story. "
+            "Load the model with 8192 tokens or more, then run local setup again."
+        )
+
+
 def fit_prompt_for_hop(
     prompt: str,
     task: str,
@@ -608,6 +622,10 @@ def fit_prompt_for_hop(
     debug: dict = {"window_tokens": window, "cap_chars": cap, "truncated": False}
     if len(text) <= cap:
         return text, debug
+    if cap < _MIN_USEFUL_PROMPT_CHARS:
+        # The rules and the reply fill the window. Trimming further would send the
+        # model a prompt without the player's own message.
+        raise ContextWindowTooSmall(window)
     from engine.prompt_budget import hard_cap_prompt
 
     name = str(task or "narrator").strip().lower() or "narrator"

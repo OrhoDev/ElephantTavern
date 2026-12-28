@@ -431,7 +431,9 @@ async def ask_stream(
 
         last_p, last_c = 0, 0
         yielded = False
-        for line in response.iter_lines():
+        from engine.providers.stream_lines import iter_lines_off_loop
+
+        async for line in iter_lines_off_loop(lambda: response):
             if line:
                 decoded = line.decode('utf-8')
                 if decoded.startswith("data: "):

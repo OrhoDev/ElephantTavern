@@ -1,5 +1,6 @@
 """Local setup: catalog certification, probe shape, smoke cache, composer gate."""
 
+import pytest
 from fastapi.testclient import TestClient
 
 import api as api_mod
@@ -82,7 +83,7 @@ def test_smoke_cache_uses_schema_version(tmp_path, monkeypatch):
     assert first["recall_ok"] is True
     assert second["schema_ok"] is True
     assert calls["n"] == 3
-    assert smoke_cache_key(digest="abc", model="llama3.1:8b").endswith("|v1")
+    assert smoke_cache_key(digest="abc", model="llama3.1:8b").endswith("|v2")
 
 
 def test_disk_guard_rejects_a_tight_volume(tmp_path, monkeypatch):
@@ -108,3 +109,49 @@ def test_health_ignores_an_open_ollama_until_smoke_is_accepted(tmp_path, monkeyp
         "context_tokens": 4096,
     })
     assert local_ready() is True
+
+
+def _server_with_window(tokens):
+    """An OpenAI-compatible server: no reported window, a refusal past the real one."""
+
+    def generate(prompt, schema=None, num_ctx=0):
+        if schema is not None:
+            return '{"ok": true}'
+        if "Remember this token" in prompt:
+            return PLANTED_FACT if len(prompt.split()) <= tokens else ""
+        return "ready"
+
+    return generate
+
+
+@pytest.mark.parametrize("window", [32768, 8192, 4096, 2048])
+def test_smoke_measures_a_window_the_server_does_not_report(tmp_path, monkeypatch, window):
+    monkeypatch.setattr("engine.local_state.data_root", lambda: tmp_path)
+    server = {"id": "custom", "kind": "openai", "base_url": "http://127.0.0.1:1234/v1"}
+    result = run_smoke(server, f"m{window}", generate=_server_with_window(window))
+    assert result["context_tokens"] == min(window, 8192)
+
+
+def test_a_window_guessed_by_an_older_version_is_not_a_limit(tmp_path, monkeypatch):
+    from engine.model_context import context_window_tokens
+
+    monkeypatch.setattr("engine.local_state.data_root", lambda: tmp_path)
+    row = {"ready": True, "provider": "local_openai", "model": "story", "context_tokens": 2048}
+    save_acceptance(row)
+    assert context_window_tokens("local_openai", "story") == 8192
+    save_acceptance({**row, "smoke_version": 2})
+    assert context_window_tokens("local_openai", "story") == 2048
+
+
+def test_a_window_with_no_room_for_the_story_is_an_error_not_a_blank_prompt():
+    from engine.model_context import ContextWindowTooSmall, fit_prompt_for_hop
+
+    with pytest.raises(ContextWindowTooSmall, match="too small"):
+        fit_prompt_for_hop(
+            "<turn_frame>I open the gate.</turn_frame>" * 40,
+            "narrator",
+            provider="ollama",
+            model="tinyllama",
+            system_text="rule " * 1800,
+            max_tokens=900,
+        )

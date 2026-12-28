@@ -149,7 +149,7 @@ Do not merge these casually.
 | Concern | Path | Notes |
 |--------|------|--------|
 | Router / capabilities / cooldowns | `engine/llm_router/` | Routing + structured output |
-| Provider adapters (canonical) | `engine/providers/` | `anthropic`, `gemini`, `openai`, `openai_compat`, `groq`, `local` |
+| Provider adapters (canonical) | `engine/providers/` | `anthropic`, `gemini`, `openai`, `openai_compat`, `groq`, `local`; `stream_lines` reads blocking streams off the event loop |
 | **SHIM** adapters | `engine/engine_*.py` | → `engine.providers.*` (kept import paths) |
 | Local backends | `engine/local_backends.py` | |
 | Model config / ready routing | `engine/model_config.py` | |
