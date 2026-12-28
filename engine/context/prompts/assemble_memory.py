@@ -276,16 +276,18 @@ def assemble_memory_recall(
         except (TypeError, ValueError):
             _snippet_cap = 1200
         _snippet_cap = max(220, _snippet_cap)
-        from engine.memory.quote_scrub import scrub_retrieved_quote
+        from engine.memory.quote_scrub import excerpt_for_question, scrub_retrieved_quote
 
         _epi_lines = []
         for turn_no in sorted(_injectable.keys()):
             cleaned = scrub_retrieved_quote(
                 str(_injectable[turn_no].get("content") or ""),
                 context,
+                _used_query,
             )
             if not cleaned:
                 continue
+            cleaned = excerpt_for_question(cleaned, _used_query, _snippet_cap)
             shown = neutralize_prompt_markup(_truncate_at_word_boundary(cleaned, _snippet_cap))
             _epi_lines.append(f"- Turn {turn_no}: {shown}")
     else:
@@ -302,6 +304,18 @@ def assemble_memory_recall(
             "character cards already in this prompt.\n"
             + "\n".join(_fact_lines)
         )
+    if _mem_session:
+        from engine.ledger_view import known_facts_for_prompt
+
+        _known = [
+            f"- {neutralize_prompt_markup(clip_fact_text(line))}"
+            for line in known_facts_for_prompt(context, [*_fact_scene_names, *_fact_subjects])
+        ]
+        if _known:
+            _memory_parts.append(
+                "[ESTABLISHED]\nWhat play has already settled about these people. "
+                "It still holds; do not contradict it.\n" + "\n".join(_known)
+            )
     if _epi_lines:
         _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_lines))
     if _mem_session:

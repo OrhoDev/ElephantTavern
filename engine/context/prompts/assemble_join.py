@@ -190,6 +190,11 @@ turn={turn_count}
     prompt_cap = narrator_user_char_cap(raw_cap, str(context.get("system") or ""))
     final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
     hard_cap_debug["system_chars"] = len(str(context.get("system") or ""))
+    # Memory search skips the turns <history> shows. When beats were trimmed to fit,
+    # the next turn needs to know how many really went out.
+    context["_history_beats_sent"] = (
+        final_prompt.count("<narrator_response>") if hard_cap_debug.get("truncated") else None
+    )
     hard_cap_debug["cap_before_system"] = raw_cap
     from engine.prompt_budget import split_narrator_prompt_at_turn_frame
 

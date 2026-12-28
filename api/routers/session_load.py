@@ -467,6 +467,10 @@ def _load_game_unlocked(req: LoadRequest):
         except Exception as ex:
             print(f"[session] repair Character DM world slug: {ex}")
 
+    from engine.context.session_lifecycle import embed_missing_turns
+
+    embed_missing_turns(context)
+
     t_pkg = time.perf_counter()
     packaged = package_client_turn_log(GAME_SESSION["turn_log"], world_id=play_world)
     load_profile_ms["package_turn_log_ms"] = round((time.perf_counter() - t_pkg) * 1000)
