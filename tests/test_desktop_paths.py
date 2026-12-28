@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.paths import data_root, ensure_data_layout, frontend_dist_dir, resource_root
+from engine.paths import data_root, ensure_data_layout, resource_root
 
 
 def test_data_root_matches_repo_in_dev(tmp_path, monkeypatch):

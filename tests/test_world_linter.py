@@ -8,7 +8,6 @@ import pytest
 
 from engine import authoring as authoring_mod
 from engine import character_storage as cs
-from engine.library_ops import ITEMS_FILE, TECHNIQUES_FILE
 from engine.studio import library_manager
 from engine.studio import world_authoring
 from engine.studio.world_linter import lint_world

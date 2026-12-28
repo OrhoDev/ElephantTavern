@@ -536,7 +536,6 @@ def test_parse_analyst_extraction_keeps_location_current():
 
 
 def test_parse_analyst_extraction_drops_micro_location():
-    ctx = {"scene": "Crossing Gate"}
     rows = parse_analyst_extraction(
         '{"changes": [{"type": "attribute", "entity": "Jordan", '
         '"attribute": "location.current", "new_value": "Bathroom", "confidence": 0.9}]}',

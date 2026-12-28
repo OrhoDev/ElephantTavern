@@ -12,7 +12,6 @@ from engine.memory.replay import (
     CHECKPOINT_STATE_KEYS,
     MemoryTrimError,
     apply_event_sourced_rewind,
-    fetch_ese_events,
     find_checkpoint,
     get_cached_state,
     hydrate_event_sourced_session,
@@ -22,11 +21,9 @@ from engine.memory.replay import (
     purge_session_memory_after_turn,
     purge_session_memory_at_turn,
     replay_session_to_context,
-    resolve_lineage_segments,
     seed_event_sourced_session,
     set_cached_state,
     write_checkpoint,
-    LineageSegment,
 )
 from engine.memory_store import create_entity, ensure_schema, log_event, normalize_memory_event_id
 

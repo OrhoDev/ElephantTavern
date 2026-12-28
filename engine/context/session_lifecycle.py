@@ -28,7 +28,7 @@ def enqueue_event_embedding(context, event_id, content) -> None:
 
 def create_context(
     state_manager,
-    characters=[],
+    characters=None,
     response_length="medium",
     user_character="",
     scene="",
@@ -38,6 +38,8 @@ def create_context(
     use_inventory: Optional[bool] = None,
     memory_isolated: bool = False,
 ):
+    if characters is None:
+        characters = []
     # Live turns rebuild context["system"] via compile_system_prompt (YAML library
     # + this world narrator brief). Persist the brief so it is not lost.
     config = state_manager.config

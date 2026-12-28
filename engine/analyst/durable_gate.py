@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict
 
 from engine.analyst.types import _clean_json
 from engine.context.runtime import get_analyst_durable_gate_system_prompt

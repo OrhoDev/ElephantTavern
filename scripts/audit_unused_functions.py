@@ -16,7 +16,6 @@ from __future__ import annotations
 import ast
 import pathlib
 import re
-import sys
 
 SKIP_DIRS = ("__pycache__", "node_modules", ".venv", "quarantine", "dist")
 # Framework entry points and conventional hooks are called by name elsewhere.

@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from engine import llm_debug
 from engine.analyst import execute_analyst_pipeline
-from engine.chat import handle_command
 from engine.context import (
     _update_seen_techniques,
     advance_chrono,
@@ -465,7 +464,7 @@ class PostSyncStages:
                 ledger=ledger,
             )
             try:
-                raw, p_tok, c_tok, status = await llm_ask(
+                raw, p_tok, c_tok, _status = await llm_ask(
                     "narrator",
                     prompt,
                     system=system,
@@ -474,7 +473,8 @@ class PostSyncStages:
                     max_tokens=REPAIR_MAX_TOKENS,
                 )
             except Exception as ex:
-                raw, p_tok, c_tok, status = "", 0, 0, type(ex).__name__
+                tc.diagnostics["ledger_repair_error"] = type(ex).__name__
+                raw, p_tok, c_tok = "", 0, 0
             tc.turn_p_tokens += int(p_tok or 0)
             tc.turn_c_tokens += int(c_tok or 0)
             repaired = peel_repair_reply(raw, tc.context.get("characters"))

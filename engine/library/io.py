@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any
 
 from engine.paths import data_root
 from engine.authoring import WORLDS_DIR, contained_world_dir

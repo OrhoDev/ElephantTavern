@@ -19,10 +19,14 @@ npm run setup
 npm start
 ```
 
-`requirements.txt` includes pytest. Default contributor check:
+`requirements.txt` includes pytest; `requirements-dev.txt` adds the linter. Run what CI runs:
 
 ```bash
+pip install -r requirements-dev.txt
+ruff check .
+python scripts/audit_import_names.py
 python -m pytest tests -m "not live"
+cd frontend && npm run lint && npm test && npm run build
 ```
 
 Vite UI: http://localhost:5173. API: http://127.0.0.1:8000. Keys can be entered in Setup or written to `.env`.

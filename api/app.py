@@ -30,7 +30,7 @@ from api.routers import (
 )
 from api.pairing_gate import PairingMiddleware
 from engine.keys import get_key, load_keys
-from engine.paths import ensure_data_layout, frontend_dist_dir, resource_root
+from engine.paths import ensure_data_layout, frontend_dist_dir
 
 
 def _check_key_configuration() -> None:

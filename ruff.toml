@@ -1,0 +1,30 @@
+# Lint for bugs, not style. Formatting is not enforced.
+target-version = "py310"
+
+[lint]
+select = [
+    "E9",    # syntax errors
+    "F",     # undefined names, unused imports, redefinitions
+    "PLE",   # pylint errors
+    "B006",  # mutable default arguments
+    "B018",  # expression with no effect
+    "B023",  # closure over a loop variable
+]
+
+[lint.per-file-ignores]
+# Barrels and aggregators: "unused" imports here are the public surface.
+"**/__init__.py" = ["F401"]
+"engine/memory_store.py" = ["F401", "F811"]
+"engine/context/runtime.py" = ["F401", "F821"]
+# Tests and callers import or patch names through these modules.
+"api/play_runtime.py" = ["F401", "F811"]
+"engine/analyst/pipeline.py" = ["F401"]
+"engine/chat.py" = ["F401"]
+"engine/chat_commands.py" = ["F401"]
+"engine/pipeline/turn.py" = ["F401"]
+"api/init_runtime.py" = ["F401"]
+"engine/ese_apply.py" = ["F401"]
+"engine/memory/retrieval_semantic.py" = ["F401"]
+"engine/message_format.py" = ["F401"]
+"engine/studio/library_manager.py" = ["F401"]
+"engine/context/prompts/assemble.py" = ["F401"]

@@ -34,6 +34,7 @@ python scripts/draft_release_notes.py
 | `audit_legacy_surface.py` | Legacy aliases / test-only modules |
 | `audit_integration.py` | Integration audit harness |
 | `audit_config_surface.py` | Config surface probe |
+| `audit_import_names.py` | Every first-party import resolves (runs in CI) |
 | `audit_unused_imports.py` / `audit_unused_functions.py` | Dead code probes |
 | `clean_corrupt_memory.py` | Repair corrupt memory DB rows |
 | `repair_world_catalog_links.py` | World catalog link repair |

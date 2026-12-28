@@ -45,7 +45,6 @@ def test_legacy_blocker_and_dot(monkeypatch):
 def test_tick_character_applies_dot_and_expires(tmp_path, monkeypatch):
     import engine.library_io as lib_io
     import engine.library_ops as ops
-    import engine.status_mechanics as sm
 
     status_file = tmp_path / "status.json"
     status_dir = tmp_path / "status"

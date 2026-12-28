@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Optional
 
 from engine.agenda_manager import get_active_agendas
@@ -21,7 +20,7 @@ from engine.relationship_context import (
 )
 from engine.relation_steps import pair_covered
 from engine.relation_visibility import shared_prompt_relations
-from engine.context.prompts.system import _clamp_plain_text, _truncate_at_word_boundary
+from engine.context.prompts.system import _truncate_at_word_boundary
 
 
 def _humanize_schema_field_name(name: str) -> str:
@@ -440,7 +439,8 @@ def _build_scene_social_map(context: dict) -> str:
                 if not _names_match_fuzzy(obj_name, str(row.get("object") or "")):
                     continue
                 pred = str(row.get("predicate") or "").strip().lower()
-                shown_live.add((str(obj_name).strip().lower(), pred))
+                # Only called inside this iteration.
+                shown_live.add((str(obj_name).strip().lower(), pred))  # noqa: B023
                 return
 
         for target, rel in (char.get("state") or {}).get("relationships", {}).items():
@@ -861,7 +861,6 @@ def _time_line(context: dict) -> str:
     ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else None
     if not ch:
         return ""
-    from engine.chrono.display import get_fuzzy_time_string
 
     try:
         minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))

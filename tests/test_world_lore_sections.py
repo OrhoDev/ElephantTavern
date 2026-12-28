@@ -1,7 +1,6 @@
 """World lore section merge and schema normalization."""
 
 import json
-from pathlib import Path
 
 from engine.studio.world_authoring import merge_world_lore_sections, normalize_character_schema
 

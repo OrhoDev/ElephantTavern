@@ -688,10 +688,6 @@ html.et-narrow .play-around-index__row.is-highlighted {
     box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-html.et-narrow .play-drawer-head {
-    gap: 0.35rem;
-}
-
 html.et-narrow .play-drawer-back,
 html.et-narrow .play-drawer-back.et-btn--ghost {
     min-width: 44px;
@@ -1172,6 +1168,7 @@ html.et-narrow .app-shell--play .play-drawer--dock-right.specular-edge {
 }
 
 html.et-narrow .play-drawer-head {
+    gap: 0.35rem;
     position: relative;
     padding: 1.15rem 0.9rem 0.6rem;
     border-bottom: 1px solid var(--border);

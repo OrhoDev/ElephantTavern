@@ -105,7 +105,6 @@ def build_analyst_recent_history(
     max_turns: int = _DEFAULT_HISTORY_TURNS,
     max_chars: int = _DEFAULT_HISTORY_CHARS,
 ) -> str:
-    from engine.message_format import prefix_player_content_for_prompt
     from engine.turn_history import format_role_tagged_history
 
     ctx = context if isinstance(context, dict) else {}
@@ -156,7 +155,6 @@ def build_analyst_retrieval_query(
     from engine.continuation import CONTINUATION_SENTINEL, is_continuation_turn
     from engine.context.prompt_assemble import (
         _build_turn_retrieval_plan,
-        _clip_retrieval_fragment,
         _sort_scene_characters,
     )
 
@@ -241,7 +239,7 @@ def build_analyst_episodic_slice(
     out_debug: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Rank-fused episodic recall (BM25 + semantic), scene-public witness rules."""
-    from engine.context.prompt_assemble import _clip_retrieval_fragment, _sort_scene_characters
+    from engine.context.prompt_assemble import _sort_scene_characters
     from engine.memory.replay import episodic_retrieval_scope
     from engine.memory.retrieval import (
         filter_episodic_hits_for_prompt,

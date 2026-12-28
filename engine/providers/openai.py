@@ -6,7 +6,6 @@ as engine_groq and engine_local so all callers are uniform.
 
 from __future__ import annotations
 
-import os
 import logging
 from typing import AsyncIterator
 

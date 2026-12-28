@@ -7,7 +7,6 @@ import binascii
 import json
 import struct
 import zlib
-from pathlib import Path
 
 import pytest
 

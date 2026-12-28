@@ -4,7 +4,6 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 import sqlite3
-import uuid
 import zlib
 
 from engine.memory.schema import _connect, ensure_schema, get_world_time, owned_read_conn, owned_write_conn
@@ -137,7 +136,6 @@ def get_location_parent_map(*, world_id: str) -> Dict[str, str]:
         conn.close()
 
 def _stable_event_id_from_string(raw: str) -> int:
-    import zlib
     n = zlib.crc32(raw.encode("utf-8")) & 0x7FFFFFFF
     return n if n > 0 else 1
 

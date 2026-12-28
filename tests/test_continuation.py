@@ -8,7 +8,7 @@ from engine.continuation import (
     is_continuation_turn,
 )
 from engine.context.runtime import commit_pending_turn_to_history
-from engine.turn_history import ingest_narrator_turn, ingest_player_turn
+from engine.turn_history import ingest_narrator_turn
 
 
 def test_is_continuation_turn():

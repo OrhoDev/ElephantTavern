@@ -649,7 +649,7 @@ def test_second_concurrent_mutation_is_rejected():
 
 
 def test_guard_is_released_when_a_mutation_raises():
-    from api.state import SessionBusyError, session_mutation
+    from api.state import session_mutation
 
     with pytest.raises(ValueError):
         with session_mutation("a failing turn"):

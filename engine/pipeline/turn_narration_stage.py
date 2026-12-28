@@ -6,10 +6,9 @@ import asyncio
 import json
 import re
 import time
-from typing import List
 
 from engine import llm_debug
-from engine.chat import _extract_tag_block, normalize_sys_command
+from engine.chat import _extract_tag_block
 from engine.combat_state import (
     strip_defeated_from_narration_document,
     suppress_defeated_dialogue,
@@ -268,12 +267,10 @@ class NarrationStages:
         else:
             tc.diagnostics.setdefault("narration_structured", {})["validate_warning"] = err
             from engine.narration_panels.normalize_document import (
+                narration_contains_legacy_dialogue_lines,
                 normalize_structured_narration_document,
             )
-            from engine.narration_panels.schemas import (
-                MARKER_RE,
-                narration_contains_legacy_dialogue_lines,
-            )
+            from engine.narration_panels.schemas import MARKER_RE
 
             raw_n = str(doc.get("narration") or "")
             if narration_contains_legacy_dialogue_lines(raw_n) or MARKER_RE.search(raw_n):

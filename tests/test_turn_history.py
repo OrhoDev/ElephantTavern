@@ -4,11 +4,9 @@ from engine.context.runtime import build_prompt, create_context
 from engine.display import display_only_second_person
 from engine.state_manager import StateManager
 from engine.turn_history import (
-    ROLE_NARRATOR,
     ROLE_PLAYER,
     check_narration_repetition,
     format_role_tagged_history,
-    history_narration_as_output_shape,
     history_narration_as_tagged_prose,
     ingest_narrator_turn,
     ingest_player_turn,

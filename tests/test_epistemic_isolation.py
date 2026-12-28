@@ -6,12 +6,11 @@ import json
 
 import engine.memory_store as ms
 from engine.memory.retrieval import (
-    query_relations_recursive,
     retrieve_memory_context,
     retrieve_witnessed_episodic,
     search_events_bm25_witnessed,
 )
-from engine.memory_store import create_entity, log_event, set_relation
+from engine.memory_store import log_event
 from engine.witness_utils import (
     filter_extractions_by_witnesses,
     live_roster_witnesses,

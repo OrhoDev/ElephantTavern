@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from engine.model_config import (
-    ModelAssignment,
     normalize_or_model_route,
     openrouter_models_payload,
 )

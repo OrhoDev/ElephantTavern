@@ -1,7 +1,7 @@
 """spawn_entity / despawn_entity analyst ops and scene roster helpers."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 

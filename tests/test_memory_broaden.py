@@ -1,6 +1,5 @@
 """Phase 2: corrective memory broaden."""
 
-from unittest.mock import patch
 
 from engine.memory.retrieval import broaden_memory_query, filter_episodic_hits_for_prompt
 

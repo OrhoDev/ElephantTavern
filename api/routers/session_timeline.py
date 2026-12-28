@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from api.play_runtime import _coerce_latest_runtime, replace_turn_analyst_ledger
 from api.state import GAME_SESSION, deepcopy_context, set_game_session_context
 from engine.context import load_session
-from engine.session_store import persist_session, replace_session_turn_index
+from engine.session_store import replace_session_turn_index
 from engine.timeline_ops import (
     find_anchor_entry,
     post_turn_snapshot_from_entry,
