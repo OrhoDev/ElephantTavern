@@ -752,9 +752,16 @@ and then lost a slot are stored in `analyst_archive_items`, not as events.
 They are proposals: replay, episodic search, and the narrator prompt do not
 read them. Keep re-validates one narrative row (attribute, relation, milestone,
 secret discovery, lore invalidation) and applies it through the ledger at the
-current turn. Combat, vitals, time skips, spawns, and itinerary stay in the
+current turn. Keep and Undo answer 409 while an extract is running (the worker's
+snapshot would overwrite the click), and both write the active take, the save and a
+checkpoint. Undo restores the value the undone row replaced. Combat, vitals, time skips, spawns, and itinerary stay in the
 archive with no Keep. Dismiss records a decision only. The bulk-validator LLM runs only when
 `systems.analyst_strict` is on. There is no pre-extract durable gate.
+
+Providers in plain JSON mode (DeepSeek, Qwen, most Groq models) are not sent the
+JSON Schema, so `describe_schema_in_messages` writes the field names into the system
+message, and `spread_change_item` reads the common other spellings of a fact
+(`path`, `"knowledge.home"`, a nested `knowledge` object).
 
 Before extract, `_should_skip_analyst` skips a slash command that never
 narrated (`command_mode`), an explicit Analyst-off freeze (`ledger_frozen`,
@@ -826,7 +833,8 @@ on the same turn, live commit also requires `analyst_generation` and `_regen_non
 to match, so regenerate, rewind, load, init, and an edit of that prose still discard
 the old take. Jobs that arrive while a worker is busy wait in a short FIFO. A
 generation bump drops queued jobs for the take the player is on; earlier beats stay
-queued. If the player has flipped to another take of the same turn, the worker still
+queued. A finishing worker hands its gate to the next queued job (`holding_job`), so
+the player's next line never starts between the two. If the player has flipped to another take of the same turn, the worker still
 writes diagnostics and the post-analyst snapshot onto **that draft's slot**
 (`drafts[i]` + `_runtime.draft_contexts[i]`) and does not merge live SQLite. Slot
 writes abort on session swap or a missing draft index, not because the player sent
@@ -885,13 +893,16 @@ relations, milestones, `secret_discover` (authored or session-secret audiences),
 the narrator, play payloads, and logs). A `secret_discover` whose id is not
 already in the catalog is stored as `secret_invent` when the body was spoken
 this turn. A `secret_invent` whose body is not that spoken cipher takes
-the cipher the player quoted this turn, or the one cipher-like phrase spoken
+the phrase the player quoted this turn in a line with a code or a plea for secrecy
+("tell no one", which is not stored with it; a code quoted inside the phrase is part
+of it), or the one cipher-like phrase spoken
 when the player quoted none. A turn that spoke no cipher and no quoted secret
 stores none. A spoken sentence that is not that cipher is dropped
 (`not_spoken_cipher`). A proposed body that was not spoken this turn
 and is not that cipher is dropped. If the player quoted one cipher to one
 named NPC and the extract missed it, Python stores that cipher as a session
-secret for that NPC. A later restatement that differs only by punctuation
+secret for that NPC and the player who said it. Quoted speech with no cipher shape
+and no secrecy word in the line is dialogue, not a secret. A later restatement that differs only by punctuation
 stays the same session secret. A multi-sentence spoken paragraph, or a body
 longer than 32 words, is not a session secret. `about` may be a world character id even when
 that person is off stage. Contractions and two-part description hyphens do

@@ -38,6 +38,51 @@ GROQ_JSON_SCHEMA_MODELS = frozenset({
 })
 
 
+def schema_as_text(node: Any) -> str:
+    """The shape of a JSON Schema in a few lines, for a model that cannot take one."""
+    if not isinstance(node, dict):
+        return "any"
+    if "const" in node:
+        return json.dumps(node["const"], ensure_ascii=False)
+    options = node.get("anyOf") or node.get("oneOf")
+    if isinstance(options, list):
+        return "\n| ".join(schema_as_text(option) for option in options)
+    enum = node.get("enum")
+    if isinstance(enum, list) and 0 < len(enum) <= 40:
+        return " | ".join(json.dumps(value, ensure_ascii=False) for value in enum)
+    kind = node.get("type")
+    if kind == "object" and isinstance(node.get("properties"), dict):
+        required = set(node.get("required") or [])
+        return "{" + ", ".join(
+            f'"{key}"{"" if key in required else "?"}: {schema_as_text(value)}'
+            for key, value in node["properties"].items()
+        ) + "}"
+    if kind == "array":
+        inner = schema_as_text(node.get("items"))
+        return f"[\n  {inner}\n]" if "\n" in inner else f"[{inner}]"
+    if isinstance(kind, list):
+        return " | ".join(str(part) for part in kind)
+    note = str(node.get("description") or "").strip()
+    return f"{kind or 'any'}{f' ({note})' if note else ''}"
+
+
+def describe_schema_in_messages(params: dict, schema: Dict[str, Any]) -> None:
+    """Tell a plain-JSON model the field names. Without them it makes up its own.
+
+    The text goes on the system message, which stays the same from turn to turn.
+    """
+    note = (
+        "The JSON must have this shape, with exactly these field names "
+        f"(? marks an optional field, | separates choices):\n{schema_as_text(schema)}"
+    )
+    messages = list(params.get("messages") or [])
+    if messages and messages[0].get("role") == "system" and isinstance(messages[0].get("content"), str):
+        messages[0] = {**messages[0], "content": f"{messages[0]['content']}\n\n{note}".strip()}
+    else:
+        messages.insert(0, {"role": "system", "content": note})
+    params["messages"] = messages
+
+
 def pop_json_schema_kwargs(kwargs: dict) -> Tuple[Optional[Dict[str, Any]], str, bool]:
     schema = kwargs.pop("json_schema", None)
     name = str(kwargs.pop("json_schema_name", None) or "response").strip() or "response"
@@ -235,6 +280,7 @@ def apply_groq_schema(
         apply_openai_compatible_schema(params, schema, name, strict=strict)
     else:
         params["response_format"] = {"type": "json_object"}
+        describe_schema_in_messages(params, schema)
 
 
 _GROQ_SCHEMA_RETRY_MARKERS = (
@@ -266,6 +312,9 @@ def groq_json_schema_retry_payload(payload: dict) -> bool:
         return False
     updated = dict(payload)
     updated["response_format"] = {"type": "json_object"}
+    schema = (fmt.get("json_schema") or {}).get("schema")
+    if isinstance(schema, dict):
+        describe_schema_in_messages(updated, schema)
     payload.clear()
     payload.update(updated)
     _schema_dropped.set(True)

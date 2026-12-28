@@ -20,9 +20,35 @@ def test_dynamic_schema_entity_and_attribute_enums():
     schema = build_dynamic_extraction_schema(ctx, "social")
     arm = _attribute_arm(schema)
     assert arm["properties"]["entity"].get("enum") == ["Ren Carver"]
-    attr_enum = arm["properties"]["attribute"].get("enum") or []
-    assert "status.mood" not in attr_enum
-    assert "inventory.sword" in attr_enum
+    known = arm["properties"]["attribute"]["description"]
+    assert "status.mood" not in known
+    assert "inventory.sword" in known
+
+
+def test_a_first_fact_on_a_new_topic_is_allowed():
+    ctx = AnalystSchemaContext(
+        db_state={"Ren Carver": {"knowledge.condition": "cut palm", "inventory.json": "[]"}},
+        scene_roster=["Ren Carver"],
+    )
+    attribute = _attribute_arm(build_dynamic_extraction_schema(ctx, "social"))["properties"]["attribute"]
+    # A closed list of known keys once pushed new facts onto "condition".
+    assert "enum" not in attribute
+    assert "knowledge.<topic>" in attribute["description"]
+    assert "inventory.json" not in attribute["description"]
+
+
+def test_goal_keys_are_the_ones_the_validator_accepts():
+    ctx = AnalystSchemaContext.from_pipeline_inputs(
+        relevant_db_state_json="{}",
+        roster=["Ren Carver"],
+        agenda_allowlist={("ren carver", "keep_the_stall"), ("mira ashford", "find_escort")},
+    )
+    schema = build_dynamic_extraction_schema(ctx, "social")
+    goal = next(
+        row for row in schema["properties"]["changes"]["items"]["anyOf"]
+        if row["properties"]["type"]["const"] == "complete_agenda"
+    )
+    assert goal["properties"]["agenda_key"]["enum"] == ["find_escort", "keep_the_stall"]
 
 
 def test_empty_roster_falls_back_to_string_entity():

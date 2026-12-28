@@ -19,14 +19,19 @@ def resolve_world_entity_key(entity_ref: str, context: Dict[str, Any]) -> Option
     chars = getattr(sm, "characters", {}) or {}
     if ref in chars:
         return ref
+    from engine.analyst.extract import names_overlap
+
     low = ref.lower()
-    for key, data in chars.items():
-        if str(key).lower() == low:
+    named = {
+        key: str(data.get("name") or "").strip()
+        for key, data in chars.items()
+        if isinstance(data, dict)
+    }
+    for key in chars:
+        if str(key).lower() == low or named.get(key, "").lower() == low:
             return key
-        if not isinstance(data, dict):
-            continue
-        name = str(data.get("name") or "").strip().lower()
-        if name and (low == name or low in name or name in low):
+    for key, name in named.items():
+        if name and names_overlap(ref, name):
             return key
     found = sm.get_character(ref)
     if not found or not isinstance(found, dict):

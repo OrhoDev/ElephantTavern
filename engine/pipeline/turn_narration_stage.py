@@ -499,12 +499,22 @@ class NarrationStages:
         )
         if len(plain) < 20:
             return False
-        # Structured adoption already peeled a ledger. The player is about to
-        # see unstructured prose, so that take's rows must not commit.
-        if isinstance(tc.context, dict):
+        # Structured adoption already peeled a ledger. When the player is about to see
+        # other words than it was written for, its rows must not commit; the analyst
+        # reads the shown text instead. A reply whose only fault is that nobody spoke
+        # is shown word for word, and keeps its facts.
+        from engine.narration_panels.quality import _user_expects_spoken_reply
+
+        parsed = [s for s in tc.narration_segments or [] if isinstance(s, dict)]
+        only_lacks_speech = (
+            _user_expects_spoken_reply(str(tc.user_input or ""))
+            and all(s.get("type") == "narration" for s in parsed)
+            and " ".join(str(s.get("text") or "") for s in parsed).split() == plain.split()
+        )
+        if isinstance(tc.context, dict) and not only_lacks_speech:
             tc.context["_narrator_ledger"] = {
                 "closed": False,
-                "force_callback": False,
+                "force_callback": True,
                 "explicit_none": False,
                 "rows": [],
                 "rejected_form": 0,

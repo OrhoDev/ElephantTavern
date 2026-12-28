@@ -596,7 +596,7 @@ def _firewall_name_tokens(name: str) -> List[str]:
     """Identity tokens. Possessive ``'s`` is not part of the name."""
     folded = str(name or "").strip().casefold().replace("’", "'")
     folded = _FIREWALL_POSSESSIVE_RE.sub(" ", folded)
-    return re.findall(r"[a-z0-9]+", folded)
+    return re.findall(r"[^\W_]+", folded)
 
 
 def _firewall_blocks(name: str, allowed: Optional[set]) -> bool:

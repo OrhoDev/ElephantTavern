@@ -565,6 +565,19 @@ def _same_party(left: str, right: str) -> bool:
     return bool(a and b) and (a == b or names_overlap(a, b))
 
 
+_PLAYER_CLAUSE_RE = re.compile(r"\b(?:I(?:['’](?:m|ve|d))?|my)((?:\s+[a-z]+){0,2})\s*$", re.IGNORECASE)
+_NOT_THE_PLAYERS_BOND = frozenset({
+    "not", "never", "no", "longer", "hardly", "barely", "cannot", "if",
+    "he", "she", "they", "we", "you", "it", "who", "that",
+})
+
+
+def _player_says_it(before: str) -> bool:
+    """The words up to the verb are ``I``, ``I still``, ``my old``: not a denial, not somebody else."""
+    clause = _PLAYER_CLAUSE_RE.search(before)
+    return bool(clause) and not (set(clause.group(1).lower().split()) & _NOT_THE_PLAYERS_BOND)
+
+
 def outsider_bond_notes(user_text: str, roster_names: List[str]) -> List[tuple]:
     """Bonds the player stated toward someone who is not on the roster.
 
@@ -576,9 +589,15 @@ def outsider_bond_notes(user_text: str, roster_names: List[str]) -> List[tuple]:
     for stem, pattern in _BOND_PARTY_RES.items():
         if stem in seen:
             continue
-        for match in pattern.finditer(str(user_text or "")):
+        text = str(user_text or "")
+        for match in pattern.finditer(text):
             name = str(match.group(1) or "").strip()
             token = name.lower()
+            if not _player_says_it(text[:match.start()]):
+                continue
+            # ``trust that you slept`` names nobody.
+            if not name[:1].isupper() and not token.startswith("the "):
+                continue
             if not name or token in _BOND_PRONOUNS or token.removeprefix("the ").strip() in _BOND_PRONOUNS:
                 continue
             if any(_same_party(name, roster_name) for roster_name in roster):

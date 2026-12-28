@@ -203,7 +203,10 @@ def _char_to_narrator_block(
             lines.append(f"**Base Techniques:** {base_techniques}")
         if unlocked_techniques != "none":
             lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
-    goals = ", ".join(str(g).strip() for g in (character.get("goals") or []) if str(g).strip())
+    done = _finished_goals(str(character.get("name") or ""), ctx) if character.get("goals") else set()
+    goals = ", ".join(
+        str(g).strip() for g in (character.get("goals") or []) if str(g).strip() and str(g).strip() not in done
+    )
     goals = _redact_narrator_card_prose(goals, ctx)
     if goals:
         lines.append(f"**Goals:** {goals}")
@@ -298,15 +301,25 @@ def build_live_roster_block(context, characters=None, combat_status_text: str = 
     return prompt_xml_block("live_roster", body, trailing_newlines=1)
 
 
+def _finished_goals(name: str, context: dict) -> set:
+    """Goals this playthrough has already completed. The card still lists them."""
+    from engine.agenda_manager import get_session_agendas
+
+    try:
+        rows = get_session_agendas(
+            int(context["memory_event_id"]), world_id_from_context(context),
+            include_done=True, prompt_visible_only=False, entity_names=[name],
+        )
+    except (KeyError, TypeError, ValueError):
+        return set()
+    return {str(r["goal"]).strip() for r in rows if str(r.get("status") or "").lower() == "done"}
+
+
 def _names_match_fuzzy(a: str, b: str) -> bool:
-    """Loose name match for relationship/enemy keys vs roster display names."""
-    x = str(a or "").strip().lower()
-    y = str(b or "").strip().lower()
-    if not x or not y:
-        return False
-    if x == y:
-        return True
-    return x in y or y in x
+    """Whole words only: ``Ren`` is ``Ren Carver``, ``Ann`` is not ``Joanna``."""
+    from engine.analyst.extract import names_overlap
+
+    return names_overlap(a, b)
 
 
 def _character_present_in_scene(name: str, scene_chars: list) -> bool:

@@ -408,8 +408,8 @@ RAG blob:
   block after history, not a second attribute dump.
 
 Episodic memory, session recall, and intent witnessed memory all exclude the turns
-already quoted in `<history>` (`history_window_turn_numbers` counts **player beats**
-actually sitting in the live list after epoch compact — not a second sliding
+already quoted in `<history>` (`history_window_turn_numbers` counts the beats, Continue
+included, that were really sent after epoch compact and trimming — not a second sliding
 `history_turns` clip), so the model never receives the same beat twice. Mid-session
 turns outside that list remain episodic-eligible (no “dead zone” between history
 and SQLite). See [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).

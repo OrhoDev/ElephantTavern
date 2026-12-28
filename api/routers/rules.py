@@ -226,11 +226,46 @@ class AnalystRevertBody(BaseModel):
     secret_id: Optional[str] = None
     stop_id: Optional[str] = None
 
+def _refuse_while_recording() -> None:
+    """The analyst finishes on its own copy of the scene and would undo this click."""
+    from api.state import analyst_worker_busy
+
+    if analyst_worker_busy():
+        raise HTTPException(
+            status_code=409, detail="The last reply is still being recorded. Try again in a moment."
+        )
+
+
+def _keep_hand_edit(ctx: Dict[str, Any], what: str) -> None:
+    """Put a Memory panel change on the current take and on disk."""
+    from api.play_runtime import (
+        _sanitize_turn_log_for_persistence,
+        store_live_on_active_draft,
+        write_mechanical_command_checkpoint,
+    )
+    from engine.context import save_session
+
+    try:
+        store_live_on_active_draft(ctx)
+        sid = save_session(
+            ctx,
+            session_id=GAME_SESSION.get("session_id"),
+            label=GAME_SESSION.get("session_label"),
+            turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
+        )
+        if sid and not GAME_SESSION.get("session_id"):
+            GAME_SESSION["session_id"] = sid
+        write_mechanical_command_checkpoint(ctx)
+    except Exception as ex:
+        print(f"[API] {what} save warning: {ex}")
+
+
 @router.post("/memory/analyst/revert")
 def analyst_revert(body: AnalystRevertBody):
     """God-mode: undo a single Analyst-committed attribute, relation, or secret."""
     from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
     from engine.memory_store import (
+        get_active_attributes,
         get_entity_id_by_name,
         delete_attribute,
         delete_relation,
@@ -246,7 +281,9 @@ def analyst_revert(body: AnalystRevertBody):
         acquire_session_mutation("analyst revert")
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex)) from ex
+    reverted = False
     try:
+        _refuse_while_recording()
         kind = str(body.extract_type or "").strip().lower()
         if kind in ("secret_discover", "secret") or body.secret_id:
             from engine.secrets import revoke_discovery
@@ -254,7 +291,7 @@ def analyst_revert(body: AnalystRevertBody):
             sid = str(body.secret_id or body.attribute or "").strip()
             if not sid:
                 raise HTTPException(status_code=400, detail="secret_id required")
-            ok = revoke_discovery(ctx, sid, body.entity_name or "")
+            ok = reverted = revoke_discovery(ctx, sid, body.entity_name or "")
             return {"status": "reverted" if ok else "not_found", "type": "secret"}
 
         if kind == "itinerary" or (body.stop_id and kind in ("", "itinerary")):
@@ -265,8 +302,10 @@ def analyst_revert(body: AnalystRevertBody):
                 rows = [r for r in (ctx.get("session_itinerary") or []) if isinstance(r, dict)
                         and str(r.get("id") or "") != str(body.stop_id)]
                 ctx["session_itinerary"] = rows
+                reverted = True
                 return {"status": "reverted", "type": "itinerary"}
             clear_session_itinerary(ctx)
+            reverted = True
             return {"status": "reverted", "type": "itinerary"}
 
         world_id = world_id_from_context(ctx)
@@ -283,7 +322,9 @@ def analyst_revert(body: AnalystRevertBody):
                 body.attribute,
                 session_id=session_event_id,
                 world_id=world_id,
+                restore_previous=True,
             )
+            before = get_active_attributes(subject_id, session_event_id).get(body.attribute)
             # Best-effort live rollback for common analyst keys.
             try:
                 from engine.god_mode import apply_god_ops
@@ -294,7 +335,7 @@ def analyst_revert(body: AnalystRevertBody):
                         "op": "attribute",
                         "entity": body.entity_name,
                         "key": attr,
-                        "value": 0,
+                        "value": 0 if before in (None, "") else before,
                     }])
                 elif attr.lower().startswith("technique.") and attr.lower().endswith(".unlock"):
                     apply_god_ops(ctx, [{
@@ -340,6 +381,8 @@ def analyst_revert(body: AnalystRevertBody):
 
         raise HTTPException(status_code=400, detail="Provide attribute, predicate+object_name, secret_id, or itinerary")
     finally:
+        if reverted:
+            _keep_hand_edit(ctx, "analyst revert")
         release_session_mutation()
 
 
@@ -371,12 +414,7 @@ def analyst_archive_list():
 @router.post("/memory/analyst/archive/keep")
 def analyst_archive_keep(body: ArchiveItemBody):
     """Apply one archived proposal through the ledger. A second keep is a no-op."""
-    from api.play_runtime import (
-        _sanitize_turn_log_for_persistence,
-        write_mechanical_command_checkpoint,
-    )
     from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
-    from engine.context import save_session
     from engine.memory.archive import keep_archive_item
 
     ctx = _archive_context()
@@ -385,6 +423,7 @@ def analyst_archive_keep(body: ArchiveItemBody):
     except SessionBusyError as ex:
         raise HTTPException(status_code=409, detail=str(ex))
     try:
+        _refuse_while_recording()
         result = keep_archive_item(
             ctx,
             source_session_id=body.source_session_id,
@@ -394,18 +433,7 @@ def analyst_archive_keep(body: ArchiveItemBody):
         if result.get("status") == "error":
             raise HTTPException(status_code=400, detail=str(result.get("flag") or "not_applied"))
         if result.get("status") == "kept" and not result.get("already"):
-            try:
-                sid = save_session(
-                    ctx,
-                    session_id=GAME_SESSION.get("session_id"),
-                    label=GAME_SESSION.get("session_label"),
-                    turn_log=_sanitize_turn_log_for_persistence(GAME_SESSION.get("turn_log", [])),
-                )
-                if sid and not GAME_SESSION.get("session_id"):
-                    GAME_SESSION["session_id"] = sid
-                write_mechanical_command_checkpoint(ctx)
-            except Exception as ex:
-                print(f"[API] archive keep save warning: {ex}")
+            _keep_hand_edit(ctx, "archive keep")
         return result
     finally:
         release_session_mutation()

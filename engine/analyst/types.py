@@ -201,6 +201,49 @@ def _infer_change_type(item: dict) -> Optional[str]:
     return None
 
 
+_FACT_KEY = re.compile(r"^(?:knowledge|inventory|status|location|profile|alias)\.\S+$", re.I)
+
+
+def spread_change_item(item: Any) -> List[Any]:
+    """Read the ways a model without schema support writes a plain fact.
+
+    ``{"entity": E, "path": "knowledge.home", "value": V}``, ``{"entity": E,
+    "knowledge.home": V}``, ``{"entity": E, "knowledge": {"home": V}}`` and
+    ``{"type": "knowledge", "subject": E, "predicate": "home", "value": V}`` all
+    mean the same attribute.
+    """
+    if not isinstance(item, dict):
+        return [item]
+    who = item.get("entity") or item.get("entity_name") or item.get("subject")
+    if not who or item.get("attribute") or item.get("key") or item.get("field"):
+        return [item]
+    facts: List[tuple] = []
+    value = item.get("new_value", item.get("value"))
+    raw_type = str(item.get("type") or "").strip().lower()
+    if _FACT_KEY.match(str(item.get("path") or "")) and value is not None:
+        facts.append((item["path"], value))
+    elif raw_type == "knowledge" and item.get("predicate") and value is not None:
+        facts.append((f"knowledge.{item['predicate']}", value))
+    elif raw_type in {"", "attribute", "knowledge", "inventory", "status"}:
+        for key, val in item.items():
+            if _FACT_KEY.match(str(key)):
+                facts.append((key, val))
+            elif key in {"knowledge", "inventory", "status", "alias"} and isinstance(val, dict):
+                facts.extend((f"{key}.{sub}", v) for sub, v in val.items())
+    rows = [
+        {
+            "type": "attribute",
+            "entity": who,
+            "attribute": str(key),
+            "new_value": val,
+            "confidence": item.get("confidence", 1.0),
+        }
+        for key, val in facts
+        if isinstance(val, (str, int, float, bool))
+    ]
+    return rows or [item]
+
+
 def _normalize_change_item(item: Any) -> Optional[dict]:
     if not isinstance(item, dict):
         return None

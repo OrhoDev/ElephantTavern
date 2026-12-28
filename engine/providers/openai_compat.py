@@ -210,11 +210,16 @@ def _apply_compat_response_format(
 ) -> None:
     """JSON_OBJECT-tier hops (DeepSeek, Qwen, …) reject ``json_schema``."""
     from engine.llm_router.capabilities import StructuredOutputTier, resolve_tier
-    from engine.provider_json_schema import apply_openai_compatible_schema, mark_schema_dropped
+    from engine.provider_json_schema import (
+        apply_openai_compatible_schema,
+        describe_schema_in_messages,
+        mark_schema_dropped,
+    )
 
     model_id = str(params.get("model") or "")
     if resolve_tier(provider, model_id) == StructuredOutputTier.JSON_OBJECT:
         params["response_format"] = {"type": "json_object"}
+        describe_schema_in_messages(params, schema)
         mark_schema_dropped()
         return
     apply_openai_compatible_schema(params, schema, name, strict=strict)
