@@ -131,8 +131,12 @@ def expand_milestone_hits_to_turns(hits: List[Dict[str, Any]] | None) -> List[Di
 def _filter_scene_public_rows(
     rows: list[dict] | None,
     scene_names: list[str] | None,
+    also_allow: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
-    """Drop private episodic hits when a scene roster is supplied."""
+    """Drop private episodic hits when a scene roster is supplied.
+
+    ``also_allow`` is the caller's exception, for beats it will label.
+    """
     if scene_names is None:
         return list(rows or [])
     from engine.witness_utils import event_is_scene_public
@@ -141,6 +145,7 @@ def _filter_scene_public_rows(
         r
         for r in (rows or [])
         if event_is_scene_public(r.get("witnesses_json"), scene_names)
+        or (also_allow is not None and also_allow(r))
     ]
 
 
@@ -359,6 +364,7 @@ def _retrieve_memory_context_legacy_fill(
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
     context: Optional[dict] = None,
+    also_allow: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
@@ -367,7 +373,7 @@ def _retrieve_memory_context_legacy_fill(
     seen_ids: set = set()
 
     def _shareable(rows: list) -> list:
-        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names), exclude_turn_nos)
+        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names, also_allow), exclude_turn_nos)
 
     semantic: list[dict] = []
     bm25: list[dict] = []
@@ -500,6 +506,7 @@ def retrieve_memory_context(
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
     context: Optional[dict] = None,
+    also_allow: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -517,7 +524,8 @@ def retrieve_memory_context(
     avoid duplicating the same edges in `<memory_context>`.
 
     ``scene_names`` restricts episodic hits to scene-public rows (legacy NULL
-    witnesses, or every current scene member listed). Graph hits are unfiltered.
+    witnesses, or every current scene member listed). ``also_allow`` lets the
+    caller admit a row it will label. Graph hits are unfiltered.
 
     ``session_scope`` carries branch lineage so a forked playthrough still reads
     the ancestor turns it inherited; without it only ``session_id`` is searched.
@@ -548,6 +556,7 @@ def retrieve_memory_context(
             allow_embed=allow_embed,
             semantic_query=semantic_query,
             context=context,
+            also_allow=also_allow,
         )
 
     semantic_text = str(semantic_query or "").strip() or str(query or "")
@@ -557,7 +566,7 @@ def retrieve_memory_context(
     pool += len(set(exclude_turn_nos or ()))
 
     def _shareable(rows: list) -> list:
-        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names), exclude_turn_nos)
+        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names, also_allow), exclude_turn_nos)
 
     bm25_pre = 0
     semantic_pre = 0

@@ -28,8 +28,9 @@ ANALYST_VALIDATOR_SCHEMA_NAME = "analyst_validator"
 
 EXTRACTION_CHANGES_MAX_ITEMS = MAX_ATTRIBUTE_CHANGES_PER_TURN
 
-# Types the extractor LLM may emit. Occupancy, /spawn, and replay still write
-# spawn_entity through apply_ese_ops; the model does not propose cast joins.
+# Types the extractor LLM may emit. A ``cast`` row has to quote the narration that
+# shows the arrival or departure; Python checks the quote and turns the row into
+# spawn_entity / despawn_entity (engine/presence/arrival.py).
 _CHANGE_TYPES: List[str] = [
     "attribute",
     "relation",
@@ -43,6 +44,7 @@ _CHANGE_TYPES: List[str] = [
     "itinerary",
     "time_skip",
     "promise",
+    "cast",
 ]
 
 SOCIAL_EXTRACTION_TYPES: List[str] = [t for t in _CHANGE_TYPES if t != "vitals_delta"]
@@ -208,6 +210,19 @@ _PROMISE_CHANGE: Dict[str, Any] = {
     "additionalProperties": False,
 }
 
+_CAST_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "cast"},
+        "entity": {"type": "string"},
+        "move": {"type": "string", "enum": ["arrived", "left"]},
+        "quote": {"type": "string", "description": "exact words copied from the narration"},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "entity", "move", "quote", "confidence"],
+    "additionalProperties": False,
+}
+
 _ITINERARY_CHANGE: Dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -237,6 +252,7 @@ def _register_change_fragments() -> None:
         "itinerary": _ITINERARY_CHANGE,
         "time_skip": _TIME_SKIP_CHANGE,
         "promise": _PROMISE_CHANGE,
+        "cast": _CAST_CHANGE,
     }
 
 

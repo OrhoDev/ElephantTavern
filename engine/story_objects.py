@@ -637,6 +637,7 @@ def _holder_entity(context: dict, char: dict) -> Optional[int]:
 
 _BARE_MINT = frozenset({"pay", "take", "key", "ring", "item", "this"})
 _ALIAS_ARTICLES = frozenset({"a", "an", "the"})
+MAX_ALIAS_WORDS = 5
 
 
 def bare_mint_token(token: str) -> bool:
@@ -651,6 +652,8 @@ def alias_attribute_key(phrase: str) -> str:
     from engine.inventory import ascii_slug
 
     words = [w for w in str(phrase or "").strip().lower().split() if w not in _ALIAS_ARTICLES]
+    if len(words) > MAX_ALIAS_WORDS or re.search(r"[;:!?]|[.,]\s", str(phrase or "").strip()):
+        return ""  # a sentence about the thing, not a name for it
     slug = ascii_slug(" ".join(words), limit=40)
     key = f"{ALIAS_PREFIX}{slug}" if slug else ""
     if not key or not _ALIAS_KEY_RE.match(key) or bare_mint_token(slug.replace("-", " ")):

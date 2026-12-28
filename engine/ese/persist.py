@@ -25,6 +25,23 @@ def _owned_by_newer_turn(row: Optional[sqlite3.Row], turn_no: int) -> bool:
         return False
 
 
+def _add_turn_witness(db: sqlite3.Connection, session_id: Any, turn_no: int, name: str) -> None:
+    """Somebody the narration showed without a tag was at this beat and remembers it."""
+    from engine.witness_utils import coerce_witnesses_field, normalize_witness_names
+
+    for row in db.execute(
+        "SELECT id, witnesses_json FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'",
+        (session_id, turn_no),
+    ).fetchall():
+        seen_by = coerce_witnesses_field(row["witnesses_json"])
+        if seen_by is None or not name:
+            continue
+        db.execute(
+            "UPDATE events SET witnesses_json = ? WHERE id = ?",
+            (json.dumps(normalize_witness_names([*seen_by, name]), ensure_ascii=False), row["id"]),
+        )
+
+
 def _active_attribute_row(
     db: sqlite3.Connection,
     entity_id: int,
@@ -950,6 +967,8 @@ def persist_applied_ese_ops(
                     )
                 if replay_mode:
                     continue
+                if change.get("source") == "analyst_cast":
+                    _add_turn_witness(db, session_id, turn_no, str(spawned_name or ""))
                 content = f"Spawned {spawned_name} into scene."
                 if _event_identity_exists(db, session_id, turn_no, "spawn_entity", content):
                     continue

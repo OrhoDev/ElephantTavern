@@ -326,10 +326,11 @@ def execute_analyst_pipeline(
         classifier_ask_fn=classifier_ask_fn,
         allow_closed_fallback=extract_failed,
     )
-    # Same-site arrivals stay Python-owned. The extractor schema omits spawn.
-    # Walk-away prose does not despawn; site travel, /remove, and God Mode do.
-    from engine.presence.arrival import maybe_inject_scene_arrival
+    # The extractor may report an arrival or a departure, but only with narration it
+    # can quote. No regex reads prose for either one.
+    from engine.presence.arrival import keep_shown_cast_changes, maybe_inject_scene_arrival
 
+    extractions = keep_shown_cast_changes(extractions, context)
     extractions = maybe_inject_scene_arrival(message, extractions, context)
     extractions = maybe_inject_player_quoted_secret(extractions, context, chars)
     if not extractions and str(extract_debug.get("parse") or "") in {"empty", "rejected"}:

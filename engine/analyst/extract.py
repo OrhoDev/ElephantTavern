@@ -938,7 +938,7 @@ def build_extractor_prompt(
     if world_roster:
         world_line = (
             f"\nOFF-SCREEN: {', '.join(world_roster)}. "
-            "Relations or knowledge only if this turn supports it. Do not record arrivals.\n"
+            "Relations or knowledge only if this turn supports it.\n"
         )
 
     object_line = ""

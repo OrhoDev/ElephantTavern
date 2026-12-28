@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Iterable, List, Optional
 
 
@@ -251,3 +252,58 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
     # Solo aside while extras are on stage stays private.
     return len(scene_set) <= 1
 
+
+
+_IN_CONFIDENCE_RE = re.compile(
+    r"\b(?:whisper\w*|murmur\w* (?:in|into) \w+ ear|nobody else (?:hears|can hear)|no ?one else (?:hears|can hear)|"
+    r"in private|privately|out of earshot|just between|between us)\b",
+    re.IGNORECASE,
+)
+
+
+def told_in_confidence(content: Any, context: Optional[dict]) -> bool:
+    """True when a beat holds a secret or asks for silence."""
+    from engine.analyst.extract import _SECRECY_CUE_RE
+    from engine.secrets import live_secrets, session_secret_key
+
+    text = str(content or "")
+    if _IN_CONFIDENCE_RE.search(text) or _SECRECY_CUE_RE.search(text):
+        return True
+    folded = session_secret_key(text)
+    return any(
+        len(key) >= 12 and key in folded
+        for key in (session_secret_key(s.get("body")) for s in live_secrets(context))
+    )
+
+
+def absent_from_event(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> List[str]:
+    """People on stage now who were not at that beat."""
+    parsed = coerce_witnesses_field(witnesses_json)
+    if parsed is None:
+        return []
+    was_there = _witness_set(parsed)
+    return [n for n in normalize_witness_names(list(scene_names or [])) if not _entity_in_witnesses(n, was_there)]
+
+
+def event_shared_with_absent(
+    witnesses_json: Any,
+    scene_names: Optional[Iterable[str]],
+    *,
+    player: str,
+    asked_about: Optional[Iterable[str]],
+) -> bool:
+    """The player was there with somebody who is away now and whom the player just named.
+
+    The player remembers that scene. The people on stage do not, so the caller has to
+    say so next to the quote.
+    """
+    parsed = coerce_witnesses_field(witnesses_json)
+    if not parsed or not str(player or "").strip():
+        return False
+    was_there = _witness_set(parsed)
+    on_stage = _witness_set(list(scene_names or []))
+    return _entity_in_witnesses(player, was_there) and any(
+        _entity_in_witnesses(name, was_there) and not _entity_in_witnesses(name, on_stage)
+        for name in asked_about or []
+        if str(name or "").strip()
+    )

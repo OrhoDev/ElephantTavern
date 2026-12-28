@@ -912,7 +912,8 @@ per-turn invent cap keeps a usable body ahead of a short one. A material turn
 whose proposals all fail normalization is extracted once more. `lore_invalidate`
 (NCE mute by catalog id), agenda completion when agendas exist, a one-bit
 `combat_state` (emit only when the beat clearly starts or ends a fight), and
-itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.
+itinerary/time skips. It reports who arrived or left as a `cast` row (below), not as
+`spawn_entity` or `despawn_entity`.
 Freeform `knowledge.*` attributes are not secret discovery. A
 `knowledge.<person>` note whose value names the current scene does not commit
 while that person is absent from the present cast (`absent_whereabouts`). A
@@ -930,7 +931,12 @@ turn does not clear `combat_active`. `/combat off` and an explicit analyst
 lock still ends on a peaceful turn. After extract, the pipeline injects arrival
 `spawn_entity` only when the analyst set that NPC's `location.current` to the
 live scene and the turn names them (`engine/presence/arrival.py`). Arrival verbs
-do not spawn anyone.
+do not spawn anyone. A `cast` row (`entity`, `move: arrived|left`, `quote`) becomes
+`spawn_entity` / `despawn_entity` only when `keep_shown_cast_changes` finds the quote
+in the narration outside other people's speech and the turn names the person. The
+player's line is never evidence. Someone added this way becomes a witness of that turn.
+`cast_in_doubt` opens the analyst on a beat its ledger would otherwise close: somebody
+off stage was named, or the prose has somebody leaving.
 A milestone alone cannot join or clear cast. Post-narration combat sync
 runs on every turn (including deferred analyst) and holds sticky
 `combat_active` while the op list is empty. End-of-turn session hygiene
@@ -967,7 +973,7 @@ Its remit is durable state (place, clock, relations, possession,
 knowledge, rare climactic milestones) plus residual vitals. Character mood
 is not stored. Turns stay verbatim in `events` (`type=turn`) and can be
 quoted later; tone stays in that text. Same-site
-walk-away prose does not clear the roster. "I head out" without a committed
+walk-away prose does not clear the roster by itself. "I head out" without a committed
 site change does not clear the cast. Site travel drops occupancy locals and spawns who were not brought along.
 People already with the player stay. `/remove` and God Mode call `remove_entity_from_active_scene`. Arrivals,
 party logistics, and mild social tension are
@@ -1029,7 +1035,7 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   under the parent. Python registers sites on
   `context["session_locations"]` and moves the live scene; it does not write
   `locations.json`. Occupancy still only injects catalogued occupants.
-- `spawn_entity` is not an extractor type. Python injects it after a committed
+- `spawn_entity` is not an extractor type; a `cast` row is. Python injects it after a committed
   `location.current` when the turn names that person (`engine/presence/arrival.py`),
   and occupancy or `/spawn` may schedule `context["_turn_allowed_spawns"]`.
   A narrator `<present>` tag is the same spawn path for roster names the beat
@@ -1037,7 +1043,7 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   roster names already in the player line are attached the same way. Prose
   arrival alone without a place commit is not enough. Unresolved names are
   dropped (`entity_not_in_scene`); the play path does not mint entities.
-  `despawn_entity` stays a command / site-travel path, not an extract proposal.
+  `despawn_entity` comes from a command, site travel, or a checked `cast` row.
   `combat_state` from the extractor is a boolean proposal; Python still owns
   sticky apply.
 
@@ -1572,7 +1578,7 @@ That shrink is already partly done: item grants, status effects, technique costs
 scene occupancy (including arrivals), clock skips, and sticky combat mode are Python
 decisions. The extractor focuses on interpretation — relations, knowledge,
 agenda, lore — plus residual vitals. Leaving a site drops non-travelers in occupancy;
-same-site exit prose does not despawn.
+same-site exit prose does not despawn unless the analyst can quote it.
 
 ## Observability
 

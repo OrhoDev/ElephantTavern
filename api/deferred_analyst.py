@@ -133,6 +133,17 @@ def _apply_committed_ledger_to_live(
                 state["status"] = status
             status["stance"] = stance
             continue
+        if op_type in {"spawn_entity", "despawn_entity"} and op.get("source") == "analyst_cast":
+            # Somebody the last beat brought in or let go, while the place is the same.
+            if not newer_owns_scene:
+                from engine.presence import add_entity_to_active_scene, remove_entity_from_active_scene
+
+                who_id = str(op.get("entity_id") or "")
+                if op_type == "spawn_entity":
+                    add_entity_to_active_scene(who_id, live_ctx)
+                else:
+                    remove_entity_from_active_scene(who_id, live_ctx)
+            continue
         if op_type != "attribute":
             continue
         attribute = str(op.get("attribute") or op.get("key") or "").strip()

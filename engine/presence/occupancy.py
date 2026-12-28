@@ -764,6 +764,27 @@ def _presence_origin(
     return "session"
 
 
+_ALONE = r"(?:alone|by myself|on my own)"
+_GO = (
+    r"(?:walk|walked|go|went|head|headed|travel|travell?ed|leave|left|ride|rode|run|ran|return|returned|"
+    r"set (?:off|out)|make my way|made my way|slip|slipped|sneak|sneaked|snuck|continue|continued|"
+    r"climb|climbed|hike|hiked|march|marched|depart|departed|sail|sailed|drive|drove)"
+)
+# The verb has to be the player's: "I walk", "and walk", never "Ren walks" or "Ren standing".
+_GOES_ALONE_RE = re.compile(
+    rf"(?i)(?:\bI(?:['’]ll| will| then)?|\band|\bthen|,)\s+(?:\w+ly\s+)?{_GO}\b[^.!?;]{{0,60}}?\b{_ALONE}\b"
+    rf"|\b{_ALONE},?\s+I\s+{_GO}\b"
+)
+_LEFT_ALONE_RE = re.compile(r"(?i)\b(?:leav|let)\w*\s[^.!?;]{0,40}\balone\b|\bleft\s[^.!?;]{0,40}\balone\b")
+_SPOKEN_RE = re.compile(r"\"[^\"]*\"|“[^”]*”")
+
+
+def _player_goes_alone(user_input: str) -> bool:
+    """``I walk alone to the market``. Spoken lines and ``leave Ren alone`` do not count."""
+    told = _SPOKEN_RE.sub(" ", str(user_input or ""))
+    return bool(_GOES_ALONE_RE.search(_LEFT_ALONE_RE.sub(" ", told)))
+
+
 def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
     """Roster names the player line explicitly leaves at the old site."""
     from engine.context import is_session_player
@@ -779,6 +800,9 @@ def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
         and not is_session_player(c, context)
     ]
     found: set[str] = set()
+    if _player_goes_alone(blob):
+        # "alone with Mira" still brings Mira.
+        found = {name.lower() for name in roster} - _travel_companion_names(blob, context)
     for name in roster:
         tokens = [name]
         parts = [part for part in name.split() if part]

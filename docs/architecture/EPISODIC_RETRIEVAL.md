@@ -120,7 +120,10 @@ block is omitted. Witness / scene-public filters still apply to quotes
 (`event_is_scene_public`: a scene is recallable whenever everyone now on stage was
 there, even if a bystander has left; otherwise every witness must still be present;
 multi-person plants stay injectable after the cast grows; solo asides stay private
-when extras are on stage). The token budget can drop the block even after a hit
+when extras are on stage). One labelled exception: when the player's line names
+somebody who is away, scenes the player shared with them come back marked
+`(<name> not present and has not heard this)`. Beats told in confidence do not
+(`event_shared_with_absent`, `told_in_confidence`). The token budget can drop the block even after a hit
 (`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
 
 **Narrator recall embeds the subject, not the previous scene.** The
