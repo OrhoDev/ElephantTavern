@@ -291,7 +291,8 @@ unchanged.
 Never hold that write transaction during an LLM request. Sandbox lore promotion,
 autosave, and checkpoints stay outside the ESE transaction. Agenda **templates**
 live on `agendas` (world-authored); per-save progress is `agenda_session_state`
-(`active` / `done`, `resolved_turn`). Analyst `complete_agenda` marks session rows
+(`active` / `done`, `resolved_turn`). A goal reworded under the same `agenda_key`
+keeps its row and its progress. Analyst `complete_agenda` marks session rows
 and writes a milestone event; `purge_session_memory_after_turn` / `_at_turn` reset
 agenda completions in the same window as ESE purge. Agenda helpers that write
 (`hydrate_session_agendas`, `complete_session_agenda`) take the caller's `conn`

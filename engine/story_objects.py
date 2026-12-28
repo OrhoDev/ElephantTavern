@@ -424,6 +424,13 @@ _MATERIAL_WORDS = frozenset({
     "gold", "silver", "brass", "iron", "bone", "wooden", "wood", "glass",
     "copper", "steel", "bronze", "leather", "cloth", "stone", "ivory",
 })
+# "a strip of cloth and": the word after the material is not always a thing.
+_NOT_A_PROP = frozenset(
+    "and but nor yet then than while when where was were are has had have that this these those there "
+    "from with into onto over under for off out about against along around before after again still "
+    "his her its their our your who which can could will would should may might must not all too very "
+    "just only now here down away back".split()
+)
 _GIFT_ALIAS_RE = re.compile(r"(?i)\bgift(?:s|ed|ing)?\b")
 _METALS = "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
 _MATERIAL_PROP_RE = re.compile(
@@ -466,7 +473,7 @@ def _material_prop_labels(text: str) -> List[tuple[str, str]]:
     for match in _MATERIAL_PROP_RE.finditer(str(text or "")):
         material = match.group(1).lower()
         noun = match.group(2).lower()
-        if noun in _MATERIAL_WORDS or noun in _ALIAS_ARTICLES or bare_mint_token(noun):
+        if noun in _NOT_A_PROP or noun in _MATERIAL_WORDS or noun in _ALIAS_ARTICLES or bare_mint_token(noun):
             continue
         label = f"{material} {noun}"
         if label in seen or bare_mint_token(label):

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from tests.helpers.mock_model import beat
@@ -117,3 +119,63 @@ def test_the_narrator_is_told_what_play_has_settled(app):
     app.turn("I look at the sky.")
     prompt = app.mock.narrator_prompts()[-1]
     assert "Ren Carver, fear: terrified of dogs" in prompt
+
+
+def _analyst_finds(app, monkeypatch, *changes):
+    plain = app.mock.reply
+
+    def reply(system, prompt, schema):
+        kind, text = plain(system, prompt, schema)
+        if schema and "changes" in (schema.get("properties") or {}):
+            return kind, json.dumps({"changes": list(changes)})
+        return kind, text
+
+    monkeypatch.setattr(app.mock, "reply", reply)
+
+
+def test_a_question_answered_without_speech_keeps_its_facts(app):
+    app.play_world()
+    app.mock.narrate = lambda _p: beat(
+        GIFT_PROSE.format(tail="Ren Carver swears to meet Jordan Reed at the north bridge at dawn."),
+        'promise Ren Carver Jordan Reed "meet at the north bridge at dawn"',
+    )
+    turn = app.turn("Ren, what do you say?")
+    assert turn["diagnostics"].get("narration_display_fallback") == "prose", "the case under test"
+    promises = app.settle()["ledger"]["commitments"]
+    assert [p["what"] for p in promises] == ["meet at the north bridge at dawn"]
+
+
+KEY = {"type": "attribute", "entity": "Jordan Reed", "attribute": "inventory.iron_key", "new_value": True, "confidence": 0.95}
+
+
+def _take_key(app, monkeypatch):
+    _analyst_finds(app, monkeypatch, KEY)
+    app.play_world()
+    app.mock.narrate = lambda _p: "Ren Carver handed Jordan Reed an iron key. Jordan Reed pocketed the iron key." + " Ash falls." * 12
+    app.turn("I take the iron key.")
+
+
+def test_undo_waits_for_the_analyst_and_survives_quitting(app, monkeypatch):
+    app.mock.structured_delay_s = 2
+    _take_key(app, monkeypatch)
+    undo = {"entity_name": "Jordan Reed", "attribute": "inventory.iron_key"}
+    assert app.get("/session/live")["pending_analyst"], "the case under test"
+    assert app.http.post("/memory/analyst/revert", json=undo).status_code == 409
+    app.mock.structured_delay_s = 0
+    assert "Iron Key" in pocket(app.settle(), "Jordan Reed")
+
+    assert app.post("/memory/analyst/revert", undo)["status"] == "reverted"
+    sid = app.get("/session/live")["session_id"]
+    app.restart(hard=True)
+    app.post("/load", {"session_id": sid})
+    assert "Iron Key" not in pocket(app.settle(), "Jordan Reed")
+
+
+def test_sending_right_after_regenerate_keeps_the_new_takes_facts(app, monkeypatch):
+    app.mock.structured_delay_s = 1.5
+    _take_key(app, monkeypatch)
+    app.post("/turn/regenerate", {})
+    app.mock.narrate = lambda _p: beat()
+    app.turn("I wait.")
+    app.mock.structured_delay_s = 0
+    assert "Iron Key" in pocket(app.settle(), "Jordan Reed")

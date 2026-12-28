@@ -249,6 +249,12 @@ def mark_analyst_idle(job_id: Optional[int] = None) -> None:
             _ANALYST_JOB_GENERATION = None
 
 
+def analyst_gate_held_by(job_id: Optional[int]) -> bool:
+    """True when ``job_id`` is the worker that currently keeps the gate closed."""
+    with _ANALYST_JOB_LOCK:
+        return job_id is not None and job_id == _ANALYST_JOB_SEQ and not _ANALYST_IDLE.is_set()
+
+
 def analyst_worker_busy() -> bool:
     """True while a deferred-analyst thread holds the idle gate."""
     return not _ANALYST_IDLE.is_set()

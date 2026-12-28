@@ -1,7 +1,9 @@
-"""Check that every first-party ``from X import name`` really resolves.
+"""Check that every import really resolves, ours and other people's.
 
 Function-level imports only fail when that line runs, so a removed re-export can
 hide until a player hits it. This resolves all of them without calling anything.
+The same goes for a package that requirements.txt forgot: the code that needs it
+only fails for players who pick that provider.
 
   python scripts/audit_import_names.py
 """
@@ -10,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import importlib
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -63,11 +66,36 @@ def missing_names() -> list[str]:
     return problems
 
 
+# The code works without these.
+OPTIONAL_PACKAGES = {"psutil", "tkinter"}
+
+
+def missing_packages() -> list[str]:
+    """Packages the app imports that a plain install does not bring."""
+    problems: list[str] = []
+    for rel in _files():
+        if rel.split("/")[0] not in {"api", "engine"}:
+            continue
+        for node in ast.walk(ast.parse((ROOT / rel).read_text(encoding="utf-8-sig"), filename=rel)):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module or ""]
+            else:
+                continue
+            for name in names:
+                top = name.split(".")[0]
+                if top in PACKAGES or top in OPTIONAL_PACKAGES or importlib.util.find_spec(top):
+                    continue
+                problems.append(f"{rel}:{node.lineno}: {top} is not installed; is it in requirements.txt?")
+    return problems
+
+
 def main() -> int:
-    problems = missing_names()
+    problems = missing_names() + missing_packages()
     for line in problems:
         print(line)
-    print(f"{len(problems)} unresolved first-party import(s)")
+    print(f"{len(problems)} unresolved import(s)")
     return 1 if problems else 0
 
 

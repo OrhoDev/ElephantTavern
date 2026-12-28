@@ -84,6 +84,8 @@ def build_hiddenimports() -> list[str]:
         "tiktoken_ext.openai_public",
         "sqlite_vec",
         "google.genai",
+        "openai",
+        "anthropic",
         "multipart",
         "python_multipart",
         "cryptography",

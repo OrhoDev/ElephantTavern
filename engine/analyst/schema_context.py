@@ -24,6 +24,24 @@ def _string_prop(enum_vals: Optional[List[str]]) -> Dict[str, Any]:
     return {"type": "string", "enum": uniq}
 
 
+def _attribute_prop(known: List[str]) -> Dict[str, Any]:
+    """Known keys and how to name a new one.
+
+    A closed list here would leave no way to write down the first fact on a topic, so
+    it would land on some other topic and replace what that one said. Python still
+    refuses keys outside the grammar.
+    """
+    listed = f"Known now: {', '.join(known)}. " if len(known) <= MAX_ENUM_ITEMS else ""
+    return {
+        "type": "string",
+        "description": (
+            f"{listed}A new fact about someone is knowledge.<topic>, with a one-word topic that "
+            "names it (home, job, allergy, sister). A new object is inventory.<item>, label, "
+            "material or alias.<word>. Reuse a known key only when that same fact changed."
+        ),
+    }
+
+
 @dataclass
 class AnalystSchemaContext:
     db_state: Dict[str, Dict[str, Any]] = field(default_factory=dict)
@@ -80,7 +98,10 @@ class AnalystSchemaContext:
                     bar_ids.append(key)
 
         mood_labels = sorted(MOOD_TIER_BY_LABEL.keys(), key=str.lower)
-        agenda_keys = sorted({str(k).strip() for k in (agenda_allowlist or set()) if str(k).strip()})
+        # The allowlist pairs each key with the person whose goal it is.
+        agenda_keys = sorted(
+            {str(k[-1] if isinstance(k, tuple) else k).strip() for k in agenda_allowlist or ()} - {""}
+        )
 
         secret_ids: List[str] = []
         include_lore = False
@@ -135,6 +156,8 @@ class AnalystSchemaContext:
                 continue
             for k in attrs.keys():
                 ks = str(k).strip()
+                if ks == "inventory.json":  # the authored bag, not an item
+                    continue
                 if is_allowed_analyst_attribute(ks):
                     keys.add(ks)
                 elif ks.lower().startswith("inventory."):
@@ -147,7 +170,7 @@ class AnalystSchemaContext:
             if not isinstance(attrs, dict):
                 continue
             for k in attrs.keys():
-                if str(k).lower().startswith("inventory."):
+                if str(k).lower().startswith("inventory.") and str(k) != "inventory.json":
                     keys.add(str(k).strip())
         return sorted(keys, key=str.lower)
 
@@ -173,7 +196,7 @@ def build_dynamic_extraction_schema(
         props = block.setdefault("properties", {})
         if const == "attribute":
             props["entity"] = _string_prop(entity_enum)
-            props["attribute"] = _string_prop(attr_enum)
+            props["attribute"] = _attribute_prop(attr_enum)
         elif const == "relation":
             props["subject"] = _string_prop(rel_names)
             props["object"] = _string_prop(rel_names)
