@@ -321,7 +321,7 @@ Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, ru
 
 ## 8. Sessions and Saves
 
-Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `engine.db` inside that data folder.
+Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `saves/engine.db` inside that data folder.
 
 - **Auto-save:** Every turn writes the session to disk.
 - **Load:** From the Home screen, click an existing session card.
@@ -331,7 +331,21 @@ Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern
 - **Rename:** Click the session title to edit it inline.
 - **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
-> **Note:** Saves and session memory live in `engine.db`. If you delete that file, the chats and their history are gone.
+> **Note:** Saves and session memory live in `saves/engine.db`. If you delete that file, the chats and their history are gone.
+
+### Back up everything
+
+1. Quit ElephantTavern. Closing its last browser page quits it after a few seconds. A copy made while it is running can miss the latest turns.
+2. Copy the whole data folder somewhere safe. It holds saves, worlds, characters, portraits, and settings. A copy of `engine.db` alone does not include worlds or characters.
+
+The folder also holds `.env`, which contains your API keys. Do not share a backup without removing that file.
+
+**To restore:** quit the app, rename the current data folder, put the copy in its place under the original name, and start the app.
+
+### Move one chat or one world
+
+- A chat: session header → **Export**, then import the JSON file on the other computer. Its memory comes with it. For a Talk chat that is everything. For Play in a world you made, move the world too.
+- A world: export it from Studio as an `.etw` file, then import that. Its characters come with it.
 
 ---
 

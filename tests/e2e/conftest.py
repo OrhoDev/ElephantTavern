@@ -41,8 +41,12 @@ def _free_port() -> int:
 class App:
     """The API server as its own process, so restarts are real."""
 
-    def __init__(self, data: Path, mock: MockModel) -> None:
+    def __init__(
+        self, data: Path, mock: MockModel, root: Path = ROOT, packaged: Optional[Path] = None
+    ) -> None:
         self.data = data
+        self.root = root
+        self.packaged = packaged
         self.mock = mock
         self.port = _free_port()
         self.log = data / "server.log"
@@ -56,10 +60,13 @@ class App:
             OLLAMA_BASE_URL=self.mock.url,
             PYTHONUNBUFFERED="1",
         )
+        command = [sys.executable, "-m", "uvicorn", "api._app_main:app", "--port", str(self.port)]
+        if self.packaged:
+            command = [str(self.packaged), "--no-browser", "--port", str(self.port), "--tls-port", "0"]
         with self.log.open("ab") as out:
             self.proc = subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "api._app_main:app", "--port", str(self.port)],
-                cwd=ROOT, env=env, stdout=out, stderr=out,
+                command,
+                cwd=self.root, env=env, stdout=out, stderr=out,
             )
         deadline = time.time() + 60
         while time.time() < deadline:
