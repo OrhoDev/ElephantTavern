@@ -80,12 +80,15 @@ def _apply_inventory_attribute(
     from engine.inventory import (
         add_item,
         item_qty,
+        pocket_row,
         remove_item,
         resolve_catalog_item_key,
     )
     from engine.session_items import (
+        adopt_pocket_item,
         effective_items_catalog,
         inventory_emergent_enabled,
+        known_item_id,
         register_session_item,
     )
     from engine.story_objects import bare_mint_token
@@ -93,9 +96,6 @@ def _apply_inventory_attribute(
     token = attribute.split(".", 1)[1].strip() if "." in attribute else ""
     if not token:
         return False
-
-    catalog = effective_items_catalog(context)
-    item_id = resolve_catalog_item_key(catalog, token)
 
     entity_name = str(change.get("entity") or "")
     target = get_active_character(context, entity_name)
@@ -105,6 +105,17 @@ def _apply_inventory_attribute(
 
         absent_body = edit_absent_pocket(context, entity_name)
         target = absent_body
+
+    item_id = known_item_id(context, token, holder=target)
+    catalog = effective_items_catalog(context)
+    if item_id and not resolve_catalog_item_key(catalog, item_id):
+        # Carried, but in no catalog: ``/give``, or a mint that aged out.
+        for char in [target, *(context.get("characters") or [])]:
+            row = pocket_row(char, item_id) if isinstance(char, dict) else None
+            if row:
+                adopt_pocket_item(context, row, turn_number=turn_number)
+                catalog = effective_items_catalog(context)
+                break
     if target:
         current = item_qty(target, item_id) if item_id else item_qty(target, token)
     else:
@@ -125,7 +136,10 @@ def _apply_inventory_attribute(
             change["flag"] = "item_not_material"
             return False
         else:
-            row = register_session_item(context, token, turn_number=turn_number)
+            row = register_session_item(
+                context, token, turn_number=turn_number,
+                display_name=str(change.get("_item_name") or ""),
+            )
             if not row:
                 change["flag"] = "item_not_material"
                 return False
@@ -159,14 +173,16 @@ def _apply_inventory_attribute(
         text = f"{who} no longer carries {label}."
     from engine.story_objects import sync_pocket_card
 
-    sync_pocket_card(
-        context,
-        holder=target,
-        catalog_id=item_id,
-        label=label,
-        held=wanted > 0,
-        turn_number=turn_number,
-    )
+    # Giving some of a stack away does not make the giver its holder again.
+    if wanted > current or wanted <= 0:
+        sync_pocket_card(
+            context,
+            holder=target,
+            catalog_id=item_id,
+            label=label,
+            held=wanted > 0,
+            turn_number=turn_number,
+        )
     if absent_body is not None:
         from engine.presence.carried import commit_absent_pocket
 

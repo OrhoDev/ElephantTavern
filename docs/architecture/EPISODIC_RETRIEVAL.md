@@ -322,7 +322,9 @@ also writes `material`. A gift handover writes `alias.gift` on the card
 that changed hands. A take reuses a card already labeled with that prop.
 When the subject is a shorter phrase of exactly one card, such as
 `necklace` for `silver necklace`, Python reuses that card. The metal is
-material, so `gold necklace` reuses that same card. If the player names
+material, so `gold necklace` reuses that same card. A card already filed under
+one item id is never reused for another id: a letter opener is not the letter,
+and a silver key and a gold key in two pockets are two cards. If the player names
 a metal prop, the narration repeats that phrase, and the ledger closes
 as `none`, Python still writes the card and the material. A later player
 correction that names the card and the new metal updates that material.

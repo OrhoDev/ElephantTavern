@@ -173,7 +173,7 @@ def _commitments(ctx: dict) -> List[Dict[str, Any]]:
             "what": row.get("what") or "",
             "status": row.get("status") or "",
         })
-    return out[:8]
+    return out
 
 
 def _secrets(ctx: dict) -> List[Dict[str, Any]]:

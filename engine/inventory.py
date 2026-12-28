@@ -10,7 +10,9 @@ Character inventory: canonical loadout + runtime state.
 from __future__ import annotations
 
 import copy
+import hashlib
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 ItemInput = Union[str, Dict[str, Any]]
@@ -91,8 +93,46 @@ def lookup_catalog_entry(catalog: Catalog, spec: str) -> Optional[Dict[str, Any]
     return None
 
 
+def _fold_accents(value: Any) -> str:
+    text = unicodedata.normalize("NFKD", str(value or "").lower())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
 def _loose_key(value: Any) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+    return re.sub(r"[\W_]+", "", _fold_accents(value))
+
+
+def ascii_slug(text: Any, *, sep: str = "-", limit: int = 48) -> str:
+    """Plain a-z0-9 id for a name in any script. Empty when nothing is left.
+
+    ``épée`` becomes ``epee``. A name with letters that have no plain form gets a
+    short hash, so ``меч`` and ``ключ`` are two ids and not one.
+    """
+    folded = _fold_accents(str(text or "").strip()).replace("'", "").replace("\u2019", "")
+    slug = re.sub(r"[^a-z0-9]+", sep, folded).strip(sep)
+    if any(ord(ch) > 127 and ch.isalnum() for ch in folded):
+        digest = hashlib.sha1(folded.encode("utf-8")).hexdigest()[:8]
+        return f"{(slug or 'item')[: limit - 9].strip(sep)}{sep}{digest}"
+    return slug[:limit].strip(sep)
+
+
+def item_key(value: Any) -> str:
+    """Comparison key for an item id or name. A ``session-`` id prefix is not part of it."""
+    return _loose_key(re.sub(r"(?i)^session[\s_-]+", "", str(value or "").strip()))
+
+
+def pocket_row(char: Optional[Dict[str, Any]], spec: Any) -> Optional[Dict[str, Any]]:
+    """The live pocket row this id or name points at."""
+    needle = item_key(spec)
+    inv = ((char or {}).get("state") or {}).get("inventory") or []
+    if not needle or not isinstance(inv, list):
+        return None
+    for entry in inv:
+        if isinstance(entry, dict) and needle in {
+            item_key(entry.get("id")), item_key(entry.get("library_id")), item_key(entry.get("name")),
+        }:
+            return entry
+    return None
 
 
 def resolve_catalog_item_key(catalog: Catalog, spec: str) -> Optional[str]:

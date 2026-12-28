@@ -24,7 +24,6 @@ HOLDS = "holds"
 RECENT_TURNS = 4
 MAX_CARDS = 6
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
 _ALIAS_KEY_RE = re.compile(r"^alias\.[a-z0-9][a-z0-9_-]{0,40}$")
 DETAIL_PREFIX = "detail."
 MAX_DETAILS = 3
@@ -39,8 +38,9 @@ def is_story_object_attribute(key: str) -> bool:
 
 
 def _slug(token: str) -> str:
-    raw = _SLUG_RE.sub("-", str(token or "").strip().lower()).strip("-")
-    return (raw[:48] or "item")
+    from engine.inventory import ascii_slug
+
+    return ascii_slug(token) or "item"
 
 
 def _session_id(context: Optional[dict]) -> Optional[int]:
@@ -277,8 +277,13 @@ def ensure_item_card(
     shown_label = str(label or slug or catalog_id).strip()
     if shown_label:
         found, flag = resolve_story_object_target(shown_label, context)
-        if found and flag == "":
-            if catalog_id and not _current_attrs(found, sid).get("catalog_id"):
+        filed = str(
+            (_current_attrs(found, sid).get("catalog_id") or {}).get("value") or ""
+        ) if found else ""
+        # A letter opener is not the letter: a card already filed under another
+        # item keeps that item.
+        if found and flag == "" and not (catalog_id and filed and filed != str(catalog_id).strip()):
+            if catalog_id and not filed:
                 from engine.memory.attributes import set_attribute
 
                 set_attribute(
@@ -420,9 +425,13 @@ _MATERIAL_WORDS = frozenset({
     "copper", "steel", "bronze", "leather", "cloth", "stone", "ivory",
 })
 _GIFT_ALIAS_RE = re.compile(r"(?i)\bgift(?:s|ed|ing)?\b")
+_METALS = "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
 _MATERIAL_PROP_RE = re.compile(
-    r"(?i)\b(" + "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
-    + r")\s+([^\W\d_]{3,})\b"
+    r"(?i)\b(" + _METALS + r")\s+([^\W\d_]{3,})\b"
+)
+_NOT_THIS_METAL_RE = re.compile(
+    r"(?i)\b(?:not|never|no\s+longer|rather\s+than|instead\s+of|\w+n['\u2019]t)\s+(?:\w+\s+){0,3}?"
+    r"(?:" + _METALS + r")\b(?:\s+(?:or|nor)\s+(?:" + _METALS + r")\b)*"
 )
 _MATERIAL_CORRECTION_RE = re.compile(
     r"(?i)\b(?:turn(?:s|ed)?\s+out|actually|isn['\u2019]?t|is\s+not)\b"
@@ -480,20 +489,31 @@ def bind_beat_props(context: dict, *, turn_number: int = 0) -> bool:
     narration = str(context.get("_turn_narration") or "")
     wrote = False
     sid = _session_id(context)
-    for label, material in _material_prop_labels(user):
+    # The ledger already said what these are made of this turn. It read the
+    # whole beat, so this word match does not overrule it.
+    settled = {
+        int(card["id"])
+        for card in load_cards(context)
+        if turn_number
+        and (card["attrs"].get("material") or {}).get("turn_number") == int(turn_number)
+    }
+    for label, material in _material_prop_labels(_NOT_THIS_METAL_RE.sub(" ", user)):
         if not _phrase_in(narration, label):
             continue
         eid = ensure_item_card(
             context, slug=label, label=label, turn_number=turn_number,
         )
+        if not eid or int(eid) in settled:
+            continue
         current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
-        if eid and current.casefold() != material and set_card_fact(
+        if current.casefold() != material and set_card_fact(
             context, int(eid), "material", material,
             turn_number=turn_number, source="system",
         ):
             wrote = True
     materials = [
-        word for word in re.findall(r"[^\W\d_]+", user.casefold())
+        word
+        for word in re.findall(r"[^\W\d_]+", _NOT_THIS_METAL_RE.sub(" ", user).casefold())
         if word in _MATERIAL_WORDS
     ]
     if not materials or not _MATERIAL_CORRECTION_RE.search(user):
@@ -503,11 +523,15 @@ def bind_beat_props(context: dict, *, turn_number: int = 0) -> bool:
     if len(named) != 1:
         return wrote
     eid = next(iter(named))
+    if int(eid) in settled:
+        return wrote
     current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
-    if current.casefold() == materials[-1]:
+    # The metal it already has is the one being corrected, not the correction.
+    changed = {word for word in materials if word != current.casefold()}
+    if len(changed) != 1:
         return wrote
     if set_card_fact(
-        context, int(eid), "material", materials[-1],
+        context, int(eid), "material", changed.pop(),
         turn_number=turn_number, source="system",
     ):
         wrote = True
@@ -571,6 +595,26 @@ def resolve_story_object_target(entity_name: str, context: dict) -> tuple[Option
     return None, "entity_not_in_session"
 
 
+def catalog_id_for_name(context: Optional[dict], name: str) -> str:
+    """The catalog id behind a card's current name, or one of its aliases."""
+    if not isinstance(context, dict):
+        return ""
+    from engine.inventory import item_key
+
+    def _key(text: str) -> str:
+        return item_key(re.sub(r"(?i)^(?:the|an?)\s+", "", str(text or "").strip()))
+
+    needle = _key(name)
+    if not needle:
+        return ""
+    found = {
+        card["catalog_id"]
+        for card in load_cards(context)
+        if card["catalog_id"] and needle in {_key(phrase) for phrase in _card_match_phrases(card)}
+    }
+    return found.pop() if len(found) == 1 else ""
+
+
 def _holder_entity(context: dict, char: dict) -> Optional[int]:
     name = str((char or {}).get("name") or "").strip()
     world = _world_id(context)
@@ -597,11 +641,10 @@ def bare_mint_token(token: str) -> bool:
 
 def alias_attribute_key(phrase: str) -> str:
     """``the gift`` -> ``alias.gift``. Empty when the phrase is not a usable alias."""
-    words = [
-        w for w in re.findall(r"[a-z0-9]+", str(phrase or "").strip().lower())
-        if w not in _ALIAS_ARTICLES
-    ]
-    slug = "-".join(words)[:40]
+    from engine.inventory import ascii_slug
+
+    words = [w for w in str(phrase or "").strip().lower().split() if w not in _ALIAS_ARTICLES]
+    slug = ascii_slug(" ".join(words), limit=40)
     key = f"{ALIAS_PREFIX}{slug}" if slug else ""
     if not key or not _ALIAS_KEY_RE.match(key) or bare_mint_token(slug.replace("-", " ")):
         return ""
@@ -616,7 +659,8 @@ def retarget_knowledge_to_card(
     """Move a knowledge claim that names a card onto that card.
 
     Object identity does not stay on the character. Facts that do not name a
-    card in this session stay ``knowledge.*``.
+    card in this session stay ``knowledge.*``. The whole topic or value has to be
+    the card's name: a map maker is not the map.
     """
     key = str(attribute or "").strip()
     if not key.lower().startswith("knowledge.") or not isinstance(context, dict):
@@ -640,7 +684,7 @@ def retarget_knowledge_to_card(
             cat = str(card.get("catalog_id") or "").strip().lower()
             if cat and needle == cat:
                 return card
-        return _unique_card_for_phrase(needle, cards)
+        return None
 
     by_topic = _match(topic.replace("_", " "))
     by_value = _match(value)

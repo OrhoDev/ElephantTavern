@@ -469,11 +469,12 @@ def _hosts_in_sentence(sentence: str, context: Optional[dict]) -> List[Tuple[str
 def _titles_for_host(sentence: str, host_phrase: str) -> List[str]:
     host = re.escape(host_phrase)
     patterns = (
-        rf"(?i){host}\s+is\s+{_TITLE_RE}",
+        # ``is the locksmith``. ``is not here`` and ``is tired`` are not titles.
+        rf"(?i){host}\s+is\s+(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}})",
         rf"(?i){host},\s+(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}})",
         rf"(?i)(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}}),\s+{host}",
-        rf"(?i){host}\s+(?:called|known as)\s+{_TITLE_RE}",
-        rf"(?i)(?:called|known as)\s+{_TITLE_RE}",
+        # ``Ren called the guards`` is not a title either.
+        rf"(?i)(?:\b(?:is|was|are|were|be|been|being|also|once|formerly|now)\s+called|\bknown\s+as)\s+{_TITLE_RE}",
     )
     titles: List[str] = []
     seen: Set[str] = set()

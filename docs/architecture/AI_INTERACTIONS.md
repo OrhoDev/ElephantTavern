@@ -663,7 +663,13 @@ the stripped closed block that was committed.
 A closed block commits on the request path. Python applies a line only when
 this beat named that change: a take needs the whole object name and a
 hand-over, an object fact needs that subject named this turn, and opening a
-promise needs every content word of its quote. An alias line is
+promise needs every content word of its quote. A take and a drop of the same
+thing in one block are one hand-over: when the giver really carries it, both
+apply however the beat worded it (`toss`, `slide`, "the compass" for the silver
+compass). When only the take is written, the previous holder's row is released
+too. A drop needs the beat to say the thing, or the player to say `it`. Part of
+a stack moves unless the beat says all of it. A catalogue item two people can
+both own moves only when the beat shows the giver giving it. An alias line is
 `fact "sister gift" alias "the gift"` and commits as `alias.gift` when the
 card already exists and this beat named the subject or the alias phrase.
 It does not mint a new card from a bare `this` or from an unbound alias.
@@ -671,6 +677,9 @@ A person or place alias is the same grammar on the existing entity:
 `fact Ren Carver alias "the locksmith"` writes `alias.locksmith` on Ren,
 not `knowledge.alias`. The beat still has to name the person or place, or
 the alias phrase. Python refuses a bare `this` and another roster name.
+A name binds to the exact roster name first, then to the one person who shares
+whole words with it, so `Ren` is never Renata. A ledger fact about a person
+stays on that person even when its value mentions a card.
 If the ledger closes as `none` and one sentence uniquely names that person
 or place and the title, Python still writes the alias. A unique job fact
 does the same.
@@ -683,7 +692,10 @@ the narration repeats that phrase, and the ledger closes as `none`, Python
 still writes the card and the material. A later player correction that
 names the card and the new metal updates that material. If the label
 contains the old metal, Python rewrites it to the new metal and keeps the
-old name as an alias. Keeping or breaking a promise
+old name as an alias. A metal the player denies ("gold, not silver") is not
+the correction, and a material the ledger wrote this turn wins. Two promises
+between the same people are one only when one wording contains the other.
+Keeping or breaking a promise
 already on file may close that same line when this beat shows the fulfillment.
 The player's name may stand in for `I`, `me`, or `my`. Python does not mint
 a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
@@ -953,7 +965,9 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   same step, `sync_pocket_card` (pocket plus story card). A gain leaves that
   character as the only current holder. A loss supersedes that holder's edge
   instead of leaving a strength-0 row. An Analyst or ledger `holds` relation
-  is refused (`holds_is_pocket`). A catalog id applies
+  is refused (`holds_is_pocket`). `known_item_id` gives the one id for whatever
+  the line called the item: holder's pocket, catalogs, a card's current or
+  former name, then other pockets. A catalog id applies
   with no regex. An unknown concrete id is registered as a `session-*` row when
   emergent inventory is on, then the card is created. `pay`, `take`, `key`,
   `ring`, and `this` alone do not mint (`item_not_material`). When the
