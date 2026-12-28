@@ -377,6 +377,9 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
             return CommandResult(events=events)
     removed = _drop_live_character(context, target_char, removed_name)
     if removed:
+        from engine.presence.carried import note_sent_away
+
+        note_sent_away(context, char)
         if command == "/dead":
             events.append(_sys(f"{removed['name']} defeated and removed from scene."))
         else:

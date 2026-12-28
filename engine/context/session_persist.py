@@ -714,7 +714,7 @@ def _authored_place(record: Any) -> str:
     return ""
 
 
-def seed_session_roster_locations(context: Dict[str, Any]) -> int:
+def seed_session_roster_locations(context: Dict[str, Any], *, keep_recorded: bool = False) -> int:
     """
     Write turn-0 ``location.current`` for every roster character into this session only.
     Prevents stale locations from prior saves leaking into a new play session.
@@ -722,6 +722,8 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     Starting cast receive the session scene (unless they already have a place).
     Off-cast world-roster members receive their authored home/work/location so
     off-screen systems can see where they are before they join the scene.
+    ``keep_recorded`` is for a move during the story: people elsewhere stay where
+    the story last put them, and only those without a place get their authored one.
     """
     scene = str(context.get("scene") or "").strip()
     if not scene:
@@ -763,6 +765,10 @@ def seed_session_roster_locations(context: Dict[str, Any]) -> int:
     roster = getattr(sm, "characters", None) if sm is not None else None
     if isinstance(roster, dict):
         active = {nm.casefold() for nm in names}
+        if keep_recorded:
+            from engine.location import build_roster_location_map
+
+            active |= {nm.casefold() for nm in build_roster_location_map(sm, context)}
         for cid, data in roster.items():
             if not isinstance(data, dict):
                 continue

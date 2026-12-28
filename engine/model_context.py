@@ -579,6 +579,13 @@ def fit_task_user_prompt(
     return capped, debug
 
 
+def reply_room_tokens(task: str, prompt: str, system: str) -> int:
+    """Reply tokens the task's window can spare without cutting this prompt."""
+    provider, model = primary_task_route(task)
+    window = context_window_tokens(provider, model)
+    return window - estimate_tokens(system) - (len(prompt) + 3) // 4 - _OVERHEAD_TOKENS
+
+
 _MIN_USEFUL_PROMPT_CHARS = 400
 
 

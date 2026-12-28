@@ -427,7 +427,7 @@ def commit_scene_move(
     try:
         from engine.context.session_persist import seed_session_roster_locations
 
-        seed_session_roster_locations(context)
+        seed_session_roster_locations(context, keep_recorded=True)
     except Exception:
         pass
     if mark_explicit_turn:

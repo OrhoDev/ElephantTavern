@@ -77,10 +77,11 @@ def add_entity_to_active_scene(
     if is_entity_in_active_scene(key, context):
         return False, str(char.get("name") or key)
     row = copy.deepcopy(char)
-    if origin:
-        row["_presence_origin"] = str(origin)
-    from engine.presence.carried import apply_carried_sheet
+    from engine.presence.carried import apply_carried_sheet, was_companion
 
+    if origin:
+        # A companion who was away is a companion again, however they come back.
+        row["_presence_origin"] = "session" if was_companion(context, row) else str(origin)
     apply_carried_sheet(context, row)
     context.setdefault("characters", []).append(row)
     return True, str(char.get("name") or key)

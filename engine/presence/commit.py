@@ -149,7 +149,8 @@ def after_scene_commit(
     left-behind ``spawn`` from the old site.
 
     A narrator macro move with ``NARRATOR_TRAVEL_COMPANY`` set keeps that
-    list as who traveled, and a companion it leaves off stays behind. An occupancy or spawn local of the
+    list as who traveled, and a companion it leaves off stays behind,
+    unless they speak after the place tag. An occupancy or spawn local of the
     site being left is taken off it unless the player brought them on this
     line or on an earlier beat that did not change the site. The commit does
     not reattach player-line names as travelers.
@@ -158,7 +159,7 @@ def after_scene_commit(
     is not attached. Someone already on the roster who speaks after the place
     tag is kept, except an occupancy or spawn local of the site being left
     unless the player brought them on this line or that held bring. That speech does not summon a person
-    who was off the roster, and an explicit ``<present>`` list ignores it.
+    who was off the roster.
 
     On a **macro** site change, destination occupants are injected on this
     same commit so the live cast matches the place. ``<present>`` is who
@@ -193,6 +194,10 @@ def after_scene_commit(
         and new_label
         and not same_site(prev, new_label, index)
     )
+    if macro_move:
+        from engine.presence.carried import forget_sent_away
+
+        forget_sent_away(context)
     if prev:
         departed = drop_old_site_occupants(
             context,

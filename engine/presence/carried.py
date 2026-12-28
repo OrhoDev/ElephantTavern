@@ -29,16 +29,44 @@ def remember_departure(context: Dict[str, Any], character: Dict[str, Any]) -> No
     _put(context, character, record)
 
 
-def note_was_companion(context: Dict[str, Any], character: Dict[str, Any]) -> None:
-    """They travelled with the player until this move. ``/spawn`` brings them back as that."""
+def note_left_behind(context: Dict[str, Any], character: Dict[str, Any], *, companion: bool) -> None:
+    """The player moved on without them, and they wait where they were left."""
     record = _get(context, character)
     if isinstance(record, dict) and record.get("away"):
-        record["companion"] = True
+        record["left_behind"] = True
+        record["companion"] = companion
 
 
-def was_companion(context: Dict[str, Any], character: Dict[str, Any]) -> bool:
+def note_sent_away(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    """The player took them out of the scene with ``/remove``."""
     record = _get(context, character)
-    return isinstance(record, dict) and bool(record.get("away") and record.get("companion"))
+    if isinstance(record, dict) and record.get("away"):
+        record["sent_away"] = True
+        record["companion"] = character.get("_presence_origin") == "session"
+
+
+def forget_sent_away(context: Dict[str, Any]) -> None:
+    """The player moved on. ``/remove`` was about the scene they left."""
+    for record in (context.get(CARRIED_SHEETS_KEY) or {}).values():
+        if isinstance(record, dict):
+            record.pop("sent_away", None)
+
+
+def _away_and(context: Dict[str, Any], character: Any, mark: str) -> bool:
+    record = _get(context, character) if isinstance(character, dict) else None
+    return isinstance(record, dict) and bool(record.get("away") and record.get(mark))
+
+
+def was_left_behind(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "left_behind")
+
+
+def was_sent_away(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "sent_away")
+
+
+def was_companion(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "companion")
 
 
 def apply_carried_sheet(context: Dict[str, Any], character: Dict[str, Any]) -> bool:

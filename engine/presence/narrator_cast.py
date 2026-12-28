@@ -89,6 +89,15 @@ def roster_names_mentioned_in_text(
     return found
 
 
+def kept_out_by_player(context: Dict[str, Any], world_key: str, name: str) -> bool:
+    """True when ``/remove`` took them out of this scene and the player has not named them since."""
+    from engine.presence.carried import was_sent_away
+
+    sm = context.get("state_manager")
+    record = sm.get_character(world_key) if sm is not None else None
+    return was_sent_away(context, record) and not _player_named_display(context, name)
+
+
 def _player_named_display(context: Dict[str, Any], name: str) -> bool:
     user_line = str(
         context.get("_turn_user_input") or context.get("user_input") or ""
@@ -133,6 +142,9 @@ def _present_belongs_elsewhere(context: Dict[str, Any], world_key: str) -> bool:
     if not authored:
         return False
     index = location_index_from_context(context)
+    from engine.presence.occupancy import _left_behind_whereabouts
+
+    authored = _left_behind_whereabouts(context).get(world_key, authored)
     return not same_site(authored, scene, index)
 
 
@@ -182,6 +194,9 @@ def apply_narrator_present(
         seen.add(low)
         if is_entity_in_active_scene(key, context):
             already.append(name)
+            continue
+        if kept_out_by_player(context, key, name):
+            dropped.append({"name": name, "flag": "removed_by_player"})
             continue
         belongs_here = _present_belongs_at_scene(context, key)
         brought_from_departed = _authored_belongs_at_label(
@@ -255,7 +270,7 @@ def apply_narrator_remain(
             continue
         listed += 1
         key = resolve_world_entity_key(name, context)
-        if key:
+        if key and not kept_out_by_player(context, key, name):
             remain_keys.add(key.lower())
     # A list that resolves to nobody is not a party split. Placeholder tags
     # and unknown roles must not empty the people already with the player.
