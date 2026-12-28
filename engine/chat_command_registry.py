@@ -151,6 +151,10 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
         char.get("character_id") or char.get("char_key") or char.get("name") or char_name
     ).strip()
     label = str(char.get("name") or char_name)
+    from engine.presence.carried import was_companion
+
+    # Undoing a companion the last move left behind: they travel along again.
+    origin = "session" if was_companion(context, char) else "spawn"
     durable = False
     try:
         from engine.memory.policy import is_event_sourced_context
@@ -176,7 +180,7 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
                     "type": "spawn_entity",
                     "entity_id": entity_ref,
                     "committed": True,
-                    "presence_origin": "spawn",
+                    "presence_origin": origin,
                 }],
                 context,
                 session_id=ensure_memory_event_id(context),
@@ -202,7 +206,7 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
             return CommandResult(events=events)
     else:
         fresh = copy.deepcopy(char)
-        fresh["_presence_origin"] = "spawn"
+        fresh["_presence_origin"] = origin
         context.setdefault("characters", []).append(fresh)
     context["_canon_override_applied"] = True
     allowed = context.setdefault("_turn_allowed_spawns", [])

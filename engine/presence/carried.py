@@ -29,6 +29,18 @@ def remember_departure(context: Dict[str, Any], character: Dict[str, Any]) -> No
     _put(context, character, record)
 
 
+def note_was_companion(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    """They travelled with the player until this move. ``/spawn`` brings them back as that."""
+    record = _get(context, character)
+    if isinstance(record, dict) and record.get("away"):
+        record["companion"] = True
+
+
+def was_companion(context: Dict[str, Any], character: Dict[str, Any]) -> bool:
+    record = _get(context, character)
+    return isinstance(record, dict) and bool(record.get("away") and record.get("companion"))
+
+
 def apply_carried_sheet(context: Dict[str, Any], character: Dict[str, Any]) -> bool:
     """Overlay a stored sheet onto a character who just entered the roster.
 

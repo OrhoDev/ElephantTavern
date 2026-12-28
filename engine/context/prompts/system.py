@@ -212,7 +212,8 @@ def _output_contract_narration(
             "On a move, after the place tag, one <present>Roster Name</present> per person who "
             "leaves with the player. A local of the place in <now> stays off that list unless "
             "the player asked them to come. Omitting <present> on a move keeps the people already "
-            "with the player. On a stay, list everyone still with the player. Dialogue alone does "
+            "with the player. When the player goes without them, write <present>none</present>. "
+            "On a stay, list everyone still with the player. Dialogue alone does "
             "not add a character to the cast. Use exact roster names only.\n"
         )
     if structured:

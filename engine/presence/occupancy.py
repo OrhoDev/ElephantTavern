@@ -660,54 +660,6 @@ def without_unasked_departed_locals(
     return kept
 
 
-def with_session_companions_already_walking(
-    context: Dict[str, Any],
-    names: List[str],
-) -> List[str]:
-    """Keep session companions already here on an explicit move list.
-
-    The list still does not add an unasked local, and it does not add someone
-    who was not already in the scene. A line that leaves a companion behind
-    takes that name off the list.
-    """
-    if not isinstance(context, dict):
-        return [str(n).strip() for n in (names or []) if str(n or "").strip()]
-    ui = str(context.get("_turn_user_input") or context.get("user_input") or "")
-    left = _left_behind_names(ui, context)
-    from engine.context import is_session_player
-
-    kept: List[str] = []
-    seen: set[str] = set()
-    for raw in names or []:
-        name = " ".join(str(raw or "").split())
-        if not name or name.lower() == "none" or name.lower() in left:
-            continue
-        if name.lower() in seen:
-            continue
-        kept.append(name)
-        seen.add(name.lower())
-    site = str(context.get("scene") or "").strip()
-    for row in context.get("characters") or []:
-        if not isinstance(row, dict) or is_session_player(row, context):
-            continue
-        shown = str(row.get("name") or "").strip()
-        if not shown or shown.lower() in seen or shown.lower() in left:
-            continue
-        key = str(row.get("character_id") or row.get("char_key") or "").strip()
-        world_key = resolve_world_entity_key(key or shown, context) or key
-        origin = _presence_origin(
-            row,
-            site=site,
-            context=context,
-            world_key=world_key,
-        )
-        if origin != "session":
-            continue
-        kept.append(shown)
-        seen.add(shown.lower())
-    return kept
-
-
 def _world_record_for_row(
     context: Dict[str, Any],
     row: Any,
@@ -764,27 +716,6 @@ def _presence_origin(
     return "session"
 
 
-_ALONE = r"(?:alone|by myself|on my own)"
-_GO = (
-    r"(?:walk|walked|go|went|head|headed|travel|travell?ed|leave|left|ride|rode|run|ran|return|returned|"
-    r"set (?:off|out)|make my way|made my way|slip|slipped|sneak|sneaked|snuck|continue|continued|"
-    r"climb|climbed|hike|hiked|march|marched|depart|departed|sail|sailed|drive|drove)"
-)
-# The verb has to be the player's: "I walk", "and walk", never "Ren walks" or "Ren standing".
-_GOES_ALONE_RE = re.compile(
-    rf"(?i)(?:\bI(?:['’]ll| will| then)?|\band|\bthen|,)\s+(?:\w+ly\s+)?{_GO}\b[^.!?;]{{0,60}}?\b{_ALONE}\b"
-    rf"|\b{_ALONE},?\s+I\s+{_GO}\b"
-)
-_LEFT_ALONE_RE = re.compile(r"(?i)\b(?:leav|let)\w*\s[^.!?;]{0,40}\balone\b|\bleft\s[^.!?;]{0,40}\balone\b")
-_SPOKEN_RE = re.compile(r"\"[^\"]*\"|“[^”]*”")
-
-
-def _player_goes_alone(user_input: str) -> bool:
-    """``I walk alone to the market``. Spoken lines and ``leave Ren alone`` do not count."""
-    told = _SPOKEN_RE.sub(" ", str(user_input or ""))
-    return bool(_GOES_ALONE_RE.search(_LEFT_ALONE_RE.sub(" ", told)))
-
-
 def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
     """Roster names the player line explicitly leaves at the old site."""
     from engine.context import is_session_player
@@ -800,9 +731,6 @@ def _left_behind_names(user_input: str, context: Dict[str, Any]) -> set[str]:
         and not is_session_player(c, context)
     ]
     found: set[str] = set()
-    if _player_goes_alone(blob):
-        # "alone with Mira" still brings Mira.
-        found = {name.lower() for name in roster} - _travel_companion_names(blob, context)
     for name in roster:
         tokens = [name]
         parts = [part for part in name.split() if part]
@@ -1093,6 +1021,10 @@ def sync_cast_on_player_site_change(
         shown_name = _remove_with_recorded_location(context, key or name, name, restore)
         if not shown_name:
             continue
+        if origin == "session" and isinstance(row, dict):
+            from engine.presence.carried import note_was_companion
+
+            note_was_companion(context, row)
         removed.append(shown_name)
     return removed
 

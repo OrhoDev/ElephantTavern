@@ -193,7 +193,7 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 |------------------|------------------------|
 | Scene name | `/location Market square` (also `/scene`, `/loc`) |
 | One character's place | `/place "Ren Carver" back room` |
-| Who is here | `/spawn "Name"` brings them in. `/remove "Name"` takes them out of the scene |
+| Who is here | The narrator decides who travels with you. `/spawn "Name"` brings them in, `/remove "Name"` takes them out of the scene |
 | Clock | `/time 14:30`, `/pass 8h`, or **Advance phase** beside the time lock |
 | HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
 | How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |

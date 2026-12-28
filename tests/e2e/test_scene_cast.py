@@ -7,9 +7,10 @@ import pytest
 from tests.helpers.mock_model import beat
 
 WALK = (
-    "<scene_update>{place}</scene_update>\nThe lane runs down through wet ash and the fog closes "
+    "<scene_update>{place}</scene_update>\n{who}The lane runs down through wet ash and the fog closes "
     "behind the last cart. Vendors call their prices to nobody, and the lamps burn low along the wall."
 )
+ALONE = "<present>none</present>\n"
 SITS_DOWN = (
     "He didn't look up when Jordan sat down beside him, just turned the brass scale over on his knee "
     "and watched the queue. The handcart stood a few feet off with the salt sacks stacked against the rail."
@@ -39,11 +40,35 @@ def say(app, line: str, narration: str, changes: list | None = None) -> dict:
 @pytest.fixture
 def back_at_the_gate(app):
     app.play_world()
-    live = say(app, "I tell Ren I'll be back later, and I walk alone to the Ember Market.", WALK.format(place="Ember Market"))
-    assert "Ren Carver" not in cast(live), "the player said they went alone"
-    live = say(app, "I walk back alone to the Crossing Gate.", WALK.format(place="Crossing Gate"))
+    live = say(app, "I tell Ren I'll be back later, and I walk alone to the Ember Market.", WALK.format(place="Ember Market", who=ALONE))
+    assert "Ren Carver" not in cast(live), "the narrator said nobody came"
+    live = say(app, "I walk back alone to the Crossing Gate.", WALK.format(place="Crossing Gate", who=ALONE))
     assert "Ren Carver" not in cast(live)
     return app
+
+
+@pytest.mark.parametrize("line", ["I walk to the market, glad I'm not alone.", "I walk alone to the Ember Market."])
+def test_the_narrator_decides_who_comes_along(app, line):
+    app.play_world()
+    assert "Ren Carver" in cast(say(app, line, WALK.format(place="Ember Market", who="")))
+
+
+def test_the_player_overrules_the_narrators_list(app):
+    app.play_world()
+    walk = lambda place, who: say(app, f"I walk to {place}.", WALK.format(place=place, who=who))  # noqa: E731
+    assert "Ren Carver" not in cast(walk("Ember Market", "<present>Mira Ashford</present>\n"))
+    app.turn('/spawn "Ren Carver"')
+    assert "Ren Carver" in cast(app.settle())
+    live = walk("Crossing Gate", "<present>Ren Carver</present>\n")
+    assert "Ren Carver" in cast(live), "back as a companion, not as somebody who lives there"
+    app.turn('/remove "Ren Carver"')
+    assert "Ren Carver" not in cast(app.settle())
+
+
+def test_a_list_of_strangers_says_nothing(app):
+    app.play_world()
+    live = say(app, "I walk to the market.", WALK.format(place="Ember Market", who="<present>Somebody Else</present>\n"))
+    assert "Ren Carver" in cast(live)
 
 
 def test_somebody_the_narration_shows_joins_the_scene(back_at_the_gate):
