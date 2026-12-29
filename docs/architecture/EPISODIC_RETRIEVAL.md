@@ -135,7 +135,9 @@ neither kind is dropped first.
 **Narrator recall embeds the subject, not the previous scene.** The
 subject query is the player line plus who it is about: a name written in
 the line, or, when the line only says he / she / they, the off-scene
-roster names the previous beat already used. The current window embeds
+roster names the previous beat already used. A name the player already
+used in part is not completed: "my mare, Ren? Ren Carver" finds what Ren
+said, not the mare. The current window embeds
 that short string (`semantic_query`) and may still keyword-search the
 clipped previous narration for an exact token. The recent window stays
 keyword-only. The lookup uses the local CPU embedder (bundled Nomic ONNX

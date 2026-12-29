@@ -197,6 +197,30 @@ def user_prompt_char_budget(
     return min(global_cap, chars)
 
 
+def narrator_prompt_room(context: dict, system_text: str) -> int:
+    """Characters of the story prompt the narrator's model takes beside its rules and its reply.
+
+    The same sum as ``fit_prompt_for_hop``. If this one were larger, the second cut would
+    drop the running scene that the first one made room for.
+    """
+    from engine.model_config import get_routing_config
+    from engine.narration_panels.pacing import resolve_narrator_max_tokens
+
+    provider, model = primary_task_route("narrator")
+    if not provider:
+        return 0
+    try:
+        routed = int(get_routing_config()["narrator"].primary().max_tokens)
+    except Exception:
+        routed = None
+    return user_prompt_char_budget(
+        context_window_tokens(provider, model),
+        system_text=system_text,
+        completion_tokens=resolve_narrator_max_tokens(context, assignment_max=routed),
+        global_char_cap=10**9,
+    )
+
+
 def ollama_num_ctx(
     model: str,
     *,

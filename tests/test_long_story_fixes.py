@@ -168,3 +168,22 @@ def test_scenes_found_by_meaning_are_added_after_the_cut():
     assert turns(add_meaning_matches(kept, rows(2, 9, 8, 7, 6), 4, rows(3, 5, 9, 4))) == [1, 5, 2, 9, 3, 8, 7]
     assert turns(add_meaning_matches(kept, rows(9, 8, 7), 2)) == [1, 9, 2, 8, 3]  # no notes yet
     assert add_meaning_matches(kept, rows(9), 0, rows(8)) == kept
+
+
+def test_untouched_old_budget_numbers_move_up_but_chosen_ones_stay(tmp_path, monkeypatch):
+    import json
+
+    from engine import model_config as mc
+
+    old = {"history_turns": 7, "prompt_total_max_chars": 24000, "waterfall_tier1_history_chars": 2000,
+           "waterfall_nce_share": 0.7, "waterfall_memory_share": 0.3}
+    for stored, total in ((old, 46000), ({**old, "prompt_total_max_chars": 18000}, 18000)):
+        conn = mc._get_db()
+        mc._ensure_model_config_table()
+        conn.execute("INSERT OR REPLACE INTO model_config (task, config_json, updated_at) VALUES ('budget', ?, 0)",
+                     (json.dumps(stored),))
+        conn.commit()
+        conn.close()
+        got = mc.load_budget_config()
+        assert (got.prompt_total_max_chars, got.history_turns) == (total, 7)
+        assert got.waterfall_tier1_history_chars == (16000 if total == 46000 else 2000)
