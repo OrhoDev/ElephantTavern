@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from engine.memory.schema import _connect
 from engine.memory_store import ensure_schema, log_event
 from engine.timeline_ops import (
+    landing_turn,
     truncate_turn_log,
     validate_rewind_target,
     rebuild_history_from_turn_log,
@@ -48,6 +49,15 @@ def test_validate_rewind_target():
     ok_empty, err_empty = validate_rewind_target([], 0)
     assert not ok_empty
     assert err_empty
+
+
+@pytest.mark.parametrize("turns, asked, lands", [
+    ([0, 2, 3], 1, 0), ([0, 1, 2, 4], 3, 2), ([1, 2, 3], 2, 2), ([2, 3], 1, 0), ([0, 1], 0, 0),
+])
+def test_a_rewind_never_lands_later_than_asked(turns, asked, lands):
+    log = [{"turn": n} for n in turns]
+    assert validate_rewind_target(log, asked)[0]
+    assert landing_turn(log, asked) == lands
 
 
 def test_rebuild_history():

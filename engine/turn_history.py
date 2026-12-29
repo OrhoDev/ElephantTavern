@@ -274,6 +274,11 @@ def compact_live_history(context: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         context["_history_compact"] = debug
         return debug
     keep = history_epoch_keep_rows(cap, rows)
+    if (
+        history_entry_role(hist[-keep], index=rows - keep) == ROLE_NARRATOR
+        and history_entry_role(hist[-keep - 1], index=rows - keep - 1) == ROLE_PLAYER
+    ):
+        keep += 1  # An opening or a Continue shifts the pairs. Keep the line with its reply.
     dropped = rows - keep
     context["history"] = hist[-keep:]
     # Starting-scenario oil lasts until history pushes the early session out.

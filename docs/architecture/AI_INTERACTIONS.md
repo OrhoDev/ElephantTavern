@@ -35,7 +35,9 @@ Character DM keeps occupancy off (one-character roster) while sandbox Lane R
 stays on. Optional starting scenarios split **first_message** (player-visible opening,
 replacing `intro_message` when set) from **context** (sticky narrator oil in the
 volatile prompt tail until the first live-history epoch compact). Legacy single
-`scenario` blobs fill both. They are never auto-applied on Talk/Play.
+`scenario` blobs fill both. The opening on screen (Talk greeting, `intro_message`, or
+first_message) is the first `<history>` row (`opening_history`), left out while the same
+text is the scenario block; `intro_message` is never sent as a world rule. They are never auto-applied on Talk/Play.
 
 ## Architect seed ingest
 
