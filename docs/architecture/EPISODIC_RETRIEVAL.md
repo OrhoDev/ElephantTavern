@@ -27,7 +27,7 @@ Four different things get called memory. They are not the same:
 |-------|---------------|---------------|--------------------------|
 | **History** | The last few beats, raw | Play, when a turn is committed | `<history>` every turn |
 | **Ledger** | Facts: inventory, relations, knowledge, clocks, secrets | Analyst proposes; Python validates and applies | State blocks (inventory, relations, attributes) |
-| **Episodic quotes** | Older turn wording | Narration accept writes the row; a background thread embeds it | `<memory_context>`, one verbatim quote per hit, cap ~1,200 chars |
+| **Episodic quotes** | Older turn wording | Narration accept writes the row; a background thread embeds it | `<memory_context>`, one verbatim quote per hit, cap ~1,600 chars |
 | **Catalogs** | Authored items, techniques, lore, cards | Studio / JSON | Mention search (Lane M / Lane R / NCE), not the live save |
 
 Only the ledger is simulation truth. History and quotes are text. Catalogs
@@ -207,6 +207,29 @@ relevance, and query↔content token overlap and truncates to
 `total_limit`. This is prompt ranking only — not simulation truth.
 `legacy_fill` skips rerank so BM25-first baselines stay comparable.
 
+**Questions in other words.** Any shared word outranks a scene that only means the
+same thing, so the right scene was often found by meaning and then cut. After the
+cut the current-line window adds up to four more scenes (`_MEANING_EXTRA`): two
+through notes, then the closest whole scenes.
+
+A **note** is one plain sentence about one thing in a finished turn ("Mira's brother
+drowned when she was nine"), with a vector of its own. One vector for a whole scene
+is mostly scenery, which is why whole-scene search fades as a story grows. After
+the Analyst is done, `schedule_turn_notes` asks the same model for up to six notes
+for the newest turns that have none, three turns at a time, so an older story
+catches up as it is played. The latest turn waits, because it may be regenerated.
+`event_notes` rows are children of the turn row and go with it. A note is never
+shown to the narrator and cannot widen who may hear a scene: the hit becomes the
+turn, and the turn passes the same witness rule. Without an embedder there are no
+notes and no extra calls.
+
+Right scene in the prompt, asked with no shared key word, on real replies from a
+114-turn story: 25 of 85 before, 62 after. In the 1,000-turn scripted story: 7 of 20
+before, 15 after.
+
+**When it does not fit.** With `memory_context_max_chars` set, the least relevant
+scene is left out. It used to be the newest.
+
 The small model is subsidized on purpose. Code holds exactness. The vector
 only covers paraphrase. They are not fighting.
 
@@ -274,7 +297,7 @@ the Analyst, or the beat bind writes it.
 | Slot | What it can hold | What it cannot |
 |------|------------------|----------------|
 | **Inventory** `inventory.<id>` | Possession, if the id is already in the catalog or session items. Narrator sees carried **names** every turn (`format_inventory_for_prompt`). | Unknown items are not minted from “take this.” There is no material field. Silver → gold is not an inventory update. |
-| **Knowledge** `knowledge.<topic>` | A durable fact the Analyst emits and Python accepts. The newest ones about people on stage or named in the line reach the narrator as `[ESTABLISHED]` in `<memory_context>` (`known_facts_for_prompt`). A topic named after an authored secret does not. A good extract could write “sister’s gift = silver necklace” on T1 and rewrite it to gold on T4. | Not guaranteed. Extract is deferred, capped, and skipped on thin beats. It is not a story-object with aliases. |
+| **Knowledge** `knowledge.<topic>` | A durable fact the Analyst emits and Python accepts. The newest ones about people on stage or named in the line reach the narrator as `[ESTABLISHED]` in `<memory_context>` (`known_facts_for_prompt`). Each says which people on stage were not there to hear it. A topic named after an authored secret does not. A good extract could write “sister’s gift = silver necklace” on T1 and rewrite it to gold on T4. | Not guaranteed. Extract is deferred, capped, and skipped on thin beats. It is not a story-object with aliases. |
 | **Relation memo** | Flavor on an edge between two people. Injected as the social map / off-scene relations. | Not an item identity. |
 | **Secrets** | Authored secret bodies, discovered via `secret_discover`. | Not a stand-in for “the gift changed metal.” |
 | **Quote** | The original sentence, if search hits that turn. | One beat’s wording. It does not merge T1 + T4 + T18. |

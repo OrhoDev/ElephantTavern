@@ -125,6 +125,11 @@ def copy_session_memory(
             """,
             pairs,
         )
+        conn.executemany(
+            "INSERT INTO event_notes (event_id, content, embedding, model) "
+            "SELECT ?, content, embedding, model FROM event_notes WHERE event_id = ? ORDER BY id",
+            pairs,
+        )
         try:
             conn.executemany(
                 "INSERT OR IGNORE INTO event_vec (rowid, embedding) "

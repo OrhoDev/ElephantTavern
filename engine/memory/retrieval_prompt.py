@@ -14,6 +14,7 @@ from engine.memory.retrieval_bm25 import (
     exclude_turn_numbers,
 )
 from engine.memory.retrieval_fuse import (
+    add_meaning_matches,
     candidate_limit,
     fuse_episodic_hits,
     prepare_episodic_lane,
@@ -507,6 +508,7 @@ def retrieve_memory_context(
     semantic_query: Optional[str] = None,
     context: Optional[dict] = None,
     also_allow: Callable[[dict], bool] | None = None,
+    meaning_extra: int = 0,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -526,6 +528,9 @@ def retrieve_memory_context(
     ``scene_names`` restricts episodic hits to scene-public rows (legacy NULL
     witnesses, or every current scene member listed). ``also_allow`` lets the
     caller admit a row it will label. Graph hits are unfiltered.
+
+    ``meaning_extra`` adds that many scenes on top of ``total_limit``, the closest by
+    meaning that did not make the cut.
 
     ``session_scope`` carries branch lineage so a forked playthrough still reads
     the ancestor turns it inherited; without it only ``session_id`` is searched.
@@ -650,8 +655,16 @@ def retrieve_memory_context(
             total_limit=total_limit,
             session_id=session_id,
         )
-    results = exclude_turn_numbers(results, exclude_turn_nos)
-    return results[:total_limit]
+    results = exclude_turn_numbers(results, exclude_turn_nos)[:total_limit]
+    if meaning_extra <= 0:
+        return results
+    from engine.memory.turn_notes import search_turn_notes
+
+    notes = search_turn_notes(
+        semantic_text, session_id, limit=pool, config=config,
+        session_scope=session_scope, current_turn=current_turn,
+    )
+    return add_meaning_matches(results, semantic, meaning_extra, _shareable(notes))
 
 
 def broaden_memory_query(plan: Dict[str, Any]) -> str:

@@ -89,7 +89,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, hard rules are checked in Python, and the NPC planner may run when a fight needs two or more acting characters coordinated. The **analyst** (state extraction) runs in the **background** after narration is shown, unless the beat is quiet enough to skip. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
+**Response time:** Before narration, hard rules are checked in Python, and the NPC planner may run when a fight needs two or more acting characters coordinated. The **analyst** (state extraction) runs in the **background** after narration is shown, unless the beat is quiet enough to skip. After it, the same model writes a few short memory notes about older turns, so you can ask about them in other words later. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
 
 ---
 

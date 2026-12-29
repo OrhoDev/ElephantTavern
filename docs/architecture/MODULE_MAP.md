@@ -115,6 +115,7 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Off-screen beats | `engine/world_events/` | Relation, place, stat, and live status blocks; witnessed sentence. Own `world_event` model (default temperature 1.1). No lore block. The beat does not write the relation. |
 | Relation label steps | `engine/relation_steps.py` | Analyst proposes the next word. A live row retires the old predicate and sits above the card triple. The hostile-to-neutral line is `session_prefs.relation_neutral_below` (default 0.35). |
 | Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/mentions/… |
+| Turn notes | `engine/memory/turn_notes.py` | Up to six plain sentences per finished turn, each with its own vector in `event_notes`. Written in the background with the analyst's model. They only point at turns; the prompt quotes the turn. |
 | Entity mentions | `engine/memory/mentions.py` | Derived `event_mentions` index. Known phrases only. Injection still uses the turn quote. |
 | Person and place aliases | `engine/memory/entity_aliases.py` | Authored and session aliases for characters and locations. A unique beat pairing can bind a title. Query expansion appends the canonical name. |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |

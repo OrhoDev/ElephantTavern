@@ -129,6 +129,41 @@ def test_a_newcomer_does_not_erase_what_two_others_share(remembered):
     assert "said in confidence" in lines[7] and "not present" not in lines[7]
 
 
+def test_a_settled_fact_says_who_was_not_there(remembered):
+    from engine.memory_store import create_entity, replace_turn_episodic_event, resolve_memory_event_id, set_attribute
+    from engine.memory.identity import world_id_from_context
+
+    sid = resolve_memory_event_id(remembered)
+    replace_turn_episodic_event(sid, 8, "Narrator: they talk.", witnesses=["Jordan Reed", "Ren Carver"], context=remembered)
+    world = world_id_from_context(remembered)
+    for who, topic, value in (("Jordan Reed", "sister", "Odalys, lost at Hollow Ford"), ("Mira Ashford", "job", "rim scout")):
+        eid = create_entity(who, "character", world_id=world)
+        set_attribute(eid, f"knowledge.{topic}", value, "text", session_id=sid, turn_number=8)
+    lines = _memory(remembered, "Mira, any news?").splitlines()
+    assert "- Jordan Reed, sister: Odalys, lost at Hollow Ford (Mira Ashford not present and has not heard this)" in lines
+    assert "- Mira Ashford, job: rim scout" in lines, "she knows her own job"
+
+
+def test_when_memory_does_not_fit_the_least_relevant_scene_goes(remembered):
+    from engine.context.prompts import assemble_memory
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+
+    sid = resolve_memory_event_id(remembered)
+    both = ["Jordan Reed", "Mira Ashford"]
+    for turn in range(10, 16):
+        replace_turn_episodic_event(sid, turn, f"Narrator: Mira counts step {turn}. " + "Ash falls on the lamp. " * 20,
+                                    witnesses=both, context=remembered)
+    replace_turn_episodic_event(sid, 20, "Narrator: Mira hides the copper lamp under the bell. " + "Ash falls. " * 30,
+                                witnesses=both, context=remembered)
+    remembered["token_economy"] = {**(remembered.get("token_economy") or {}), "memory_context_max_chars": 1100}
+    ask = lambda: assemble_memory.assemble_memory_recall(
+        context=remembered, user_input="Mira, where is the copper lamp hidden?", state=remembered["state_manager"],
+        active_sorted=remembered["characters"], te=remembered["token_economy"], waterfall=None, turn_count=40,
+        pb_tick=lambda _s: None, retrieval_plan={"primary_query": "copper lamp hidden", "memory_query": "copper lamp hidden", "recall_query": ""})
+    block = next(v for v in ask().values() if isinstance(v, str) and "<memory_context>" in v)
+    assert "under the bell" in block and len(block) <= 1100
+
+
 @pytest.mark.parametrize("scene, joins", [("Crossing Gate", True), ("Ember Market", False)])
 def test_a_late_arrival_joins_only_if_the_place_is_still_the_same(ctx, scene, joins):
     from api.deferred_analyst import _apply_committed_ledger_to_live

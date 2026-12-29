@@ -50,7 +50,7 @@ Five kinds of data. Only the first three are simulation truth.
 | Live turn | `GAME_SESSION["context"]` character dicts | Immediate HP, inventory, scene, cooldowns during a turn. |
 | Canonical session | `save_sessions` + integer memory session rows | Durable playthrough. Load/rewind/branch restore this. |
 | Canonical events | `events`, ESE ops, versioned attrs/relations | Ordered memory and analyst-applied facts. |
-| Derived | `events_fts`, `event_vec`, `event_mentions`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
+| Derived | `events_fts`, `event_vec`, `event_notes`, `event_mentions`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
 
 **World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. World-scoped hard rules are authored in `worlds/<id>/hard_rules.json` (Studio → Hard rules) and synced into SQLite `rules` for compile/trigger gating; character-scoped rules stay on character cards via the Rules API. Ashfall ships none. Technique retrieval does not emit world-rule documents.
 

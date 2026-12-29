@@ -701,7 +701,7 @@ class TokenBudgetConfig:
     waterfall_technique_share: float = 0.15
     waterfall_nce_share: float = 0.70
     waterfall_memory_share: float = 0.30
-    episodic_snippet_max_chars: int = 1200
+    episodic_snippet_max_chars: int = 1600
 
 
 DEFAULT_BUDGET = TokenBudgetConfig()

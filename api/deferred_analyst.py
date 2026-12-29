@@ -718,6 +718,13 @@ def launch_deferred_analyst(
                     mark_analyst_idle(job_id)
                     refresh_pins_frozen_on_context(GAME_SESSION.get("context"))
                     pending = _next_queued()  # queued between the two lines above
+                if pending is None:
+                    try:
+                        from engine.memory.turn_notes import schedule_turn_notes
+
+                        schedule_turn_notes(GAME_SESSION.get("context"))
+                    except Exception:
+                        pass
                 try:
                     live_steer = GAME_SESSION.get("context")
                     if isinstance(live_steer, dict) and live_steer.get("style_steering_refresh_queued"):
