@@ -849,3 +849,17 @@ export function validateLoreImport(parsed) {
     }
     return null;
 }
+
+/** What an `.etw` import did where this library already had an entry with the same id. */
+export function worldImportNotice(result) {
+    const parts = [`Imported world "${result?.world_id}".`];
+    const copies = result?.world_copies || [];
+    if (copies.length) {
+        parts.push(`You have your own version of ${copies.join(', ')}. Yours is unchanged; this world uses the one it came with.`);
+    }
+    const kept = Object.values(result?.kept || {}).flat();
+    if (kept.length) {
+        parts.push(`Kept your own version of ${kept.join(', ')}. This world uses yours too.`);
+    }
+    return parts.join(' ');
+}

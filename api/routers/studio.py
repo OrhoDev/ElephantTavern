@@ -1180,6 +1180,9 @@ def studio_export_world(world_id: str):
         export_world_bundle(w, out)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World not found") from None
+    except ValueError as ex:
+        out.unlink(missing_ok=True)
+        raise HTTPException(status_code=413, detail=str(ex)) from ex
     except Exception as ex:
         raise HTTPException(status_code=500, detail=f"Export failed: {ex}") from ex
     return FileResponse(
@@ -1196,7 +1199,7 @@ async def studio_import_world(
     overwrite: bool = Form(False),
 ):
     import tempfile
-    from engine.studio.world_bundle import import_world_bundle
+    from engine.studio.world_bundle import MAX_WORLD_BUNDLE, import_world_bundle
 
     if not file.filename or not str(file.filename).lower().endswith(".etw"):
         raise HTTPException(status_code=400, detail="Upload a .etw world archive")
@@ -1204,10 +1207,15 @@ async def studio_import_world(
     try:
         with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
             tmp_path = Path(tmp.name)
-            content = await file.read()
-            if len(content) > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
-            tmp_path.write_bytes(content)
+            size = 0
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_WORLD_BUNDLE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large (max {MAX_WORLD_BUNDLE // 1024**2} MB)",
+                    )
+                tmp.write(chunk)
         out = import_world_bundle(
             tmp_path,
             target_world_id=(target_world_id or "").strip() or None,

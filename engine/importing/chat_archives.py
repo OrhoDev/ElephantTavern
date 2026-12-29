@@ -608,7 +608,12 @@ def _zip_member_names(raw: bytes) -> List[str]:
     return [n.replace("\\", "/") for n in zf.namelist()]
 
 
-def _assert_zip_safe(zf: zipfile.ZipFile) -> None:
+def _assert_zip_safe(
+    zf: zipfile.ZipFile,
+    *,
+    max_file: int = MAX_UNCOMPRESSED_FILE,
+    max_total: int = MAX_UNCOMPRESSED_TOTAL,
+) -> None:
     infos = zf.infolist()
     if len(infos) > MAX_ZIP_MEMBERS:
         _error(
@@ -623,10 +628,10 @@ def _assert_zip_safe(zf: zipfile.ZipFile) -> None:
         if any(p == ".." for p in parts):
             _error("Unsafe path in archive.")
         size = int(info.file_size or 0)
-        if size > MAX_UNCOMPRESSED_FILE:
+        if size > max_file:
             _error("A file inside the archive is too large to import.")
         total += size
-        if total > MAX_UNCOMPRESSED_TOTAL:
+        if total > max_total:
             _error("Archive is too large to import.")
 
 
