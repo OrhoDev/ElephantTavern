@@ -336,12 +336,12 @@ class NarrationStages:
         tc.final_output = _strip_auxiliary_narrator_tags(tc.final_output or "")
 
     def _clamp_narration_output_length(self) -> None:
-        """Hard cap display prose at session tier (no quality retry loop)."""
-        from engine.narration_pacing import narration_max_chars, truncate_prose_to_max_chars
+        """Cut a reply that ran away (no quality retry loop)."""
+        from engine.narration_pacing import narration_runaway_chars, truncate_prose_to_max_chars
         from engine.pipeline.narration import _strip_auxiliary_narrator_tags
 
         tc = self.tc
-        max_len = narration_max_chars(tc.context)
+        max_len = narration_runaway_chars(tc.context)
         prose = _strip_auxiliary_narrator_tags(str(tc.final_output or ""))
         if len(prose) > max_len:
             tc.diagnostics["narration_clamped"] = {

@@ -195,6 +195,15 @@ def narration_max_chars(context: Optional[dict] = None) -> int:
     return int(_PROSE_MAX_CHARS.get(tier, 1200))
 
 
+def narration_runaway_chars(context: Optional[dict] = None) -> int:
+    """Where a reply that will not stop is cut.
+
+    Models overshoot the length they are asked for. The length is a request, so an
+    ordinary long reply keeps its ending; only a runaway one is trimmed.
+    """
+    return 3 * narration_max_chars(context)
+
+
 def _beat_needs_rich_floor(context: Optional[dict]) -> bool:
     """Combat and dramatic beats keep at least the rich completion budget."""
     ctx = context if isinstance(context, dict) else {}

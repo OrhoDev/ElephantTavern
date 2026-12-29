@@ -111,6 +111,27 @@ def _apply_deepseek_thinking(params: dict, *, provider: str, kwargs: dict) -> No
     extra["thinking"] = thinking
 
 
+# Below this a model that thinks first spends the whole budget and answers nothing.
+_ROOM_TO_THINK_TOKENS = 512
+
+
+def _apply_openrouter_deepseek_thinking(params: dict, *, provider: str) -> None:
+    """Short jobs on a DeepSeek model through OpenRouter: thinking off.
+
+    DeepSeek's own API already runs with it off. OpenRouter switches it on, and a
+    220-token job then comes back empty. R1 cannot switch it off.
+    """
+    model = str(params.get("model") or "").strip().lower()
+    if str(provider or "").strip().lower() != "openrouter" or not model.startswith("deepseek/"):
+        return
+    cap = int(params.get("max_tokens") or 0)
+    if "-r1" in model or not 0 < cap <= _ROOM_TO_THINK_TOKENS:
+        return
+    extra = params.setdefault("extra_body", {})
+    if isinstance(extra, dict):
+        extra.setdefault("reasoning", {"enabled": False})
+
+
 def _apply_qwen_thinking(params: dict, *, provider: str, kwargs: dict) -> None:
     """DashScope compatible-mode: ``enable_thinking`` defaults off for narrator."""
     if str(provider or "").strip().lower() != "qwen":
@@ -346,6 +367,7 @@ def ask(
     if str(provider or "").strip().lower() == "openrouter":
         _stash_openrouter_repetition_penalty(params)
     _apply_deepseek_thinking(params, provider=provider, kwargs=kwargs)
+    _apply_openrouter_deepseek_thinking(params, provider=provider)
     _apply_qwen_thinking(params, provider=provider, kwargs=kwargs)
 
     _apply_openrouter_route(
@@ -463,6 +485,7 @@ async def ask_stream(
     )
 
     _apply_deepseek_thinking(payload, provider=provider, kwargs=kwargs)
+    _apply_openrouter_deepseek_thinking(payload, provider=provider)
     _apply_qwen_thinking(payload, provider=provider, kwargs=kwargs)
     _apply_openrouter_route(
         payload,
