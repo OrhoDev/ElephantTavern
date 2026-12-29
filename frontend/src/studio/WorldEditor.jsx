@@ -39,6 +39,7 @@ import {
     jsonEditorValue,
     worldDraftFromAnalyst,
     worldDraftHasContent,
+    worldImportNotice,
 } from './utils/_worldImport';
 import { importSummary, postBulkLink, postLibraryImport } from './utils/jsonBulk';
 import { sanitizeStartingScenariosForSave, normalizeScenarioCharacters } from './utils/startingScenarios';
@@ -424,7 +425,8 @@ export default function WorldEditor({
         try {
             const res = await fetch(`${base}/api/studio/world/${encodeURIComponent(worldId)}/export`);
             if (!res.ok) {
-                notify?.(await res.text() || 'Export failed', 'error');
+                const body = await res.json().catch(() => ({}));
+                notify?.(body.detail || 'Export failed', 'error');
                 return;
             }
             const blob = await res.blob();
@@ -466,7 +468,7 @@ export default function WorldEditor({
                 notify?.(data?.detail || txt || 'Import failed', 'error');
                 return;
             }
-            notify?.(`Imported world "${data.world_id}"`, 'success');
+            notify?.(worldImportNotice(data), 'success');
             onWorldCreated?.(data.world_id);
         } catch (e) {
             notify?.(String(e), 'error');
