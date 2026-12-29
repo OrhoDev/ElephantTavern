@@ -230,7 +230,7 @@ def search_turn_notes(
         rows = conn.execute(
             f"""
             SELECT e.id, e.turn_number, e.type, e.content, e.session_id, e.witnesses_json,
-                   MIN(vec_distance_cosine(n.embedding, ?)) AS distance
+                   n.content AS note, MIN(vec_distance_cosine(n.embedding, ?)) AS distance
             FROM event_notes n JOIN events e ON e.id = n.event_id
             WHERE n.model = ? AND length(n.embedding) = ? AND e.type = 'turn'
               {scope_sql} {cap_sql}

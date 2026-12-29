@@ -127,7 +127,7 @@ def test_explicit_full_system_is_honored_on_8k():
 def test_gemini_primary_keeps_global_budget():
     pack = plan_context_pack({"token_economy": {}}, provider="gemini", model="gemini-2.5-flash")
     assert pack.compact_system is False
-    assert pack.prompt_total_max_chars == 24000
+    assert pack.prompt_total_max_chars == 30000
     assert pack.applied is False
     assert pack.reason == "window_holds_global_budget"
 
