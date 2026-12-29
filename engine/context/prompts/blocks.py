@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import Optional
 
 from engine.agenda_manager import get_active_agendas
@@ -21,7 +20,7 @@ from engine.relationship_context import (
 )
 from engine.relation_steps import pair_covered
 from engine.relation_visibility import shared_prompt_relations
-from engine.context.prompts.system import _clamp_plain_text, _truncate_at_word_boundary
+from engine.context.prompts.system import _truncate_at_word_boundary
 
 
 def _humanize_schema_field_name(name: str) -> str:
@@ -204,7 +203,10 @@ def _char_to_narrator_block(
             lines.append(f"**Base Techniques:** {base_techniques}")
         if unlocked_techniques != "none":
             lines.append(f"**Unlocked Techniques:** {unlocked_techniques}")
-    goals = ", ".join(str(g).strip() for g in (character.get("goals") or []) if str(g).strip())
+    done = _finished_goals(str(character.get("name") or ""), ctx) if character.get("goals") else set()
+    goals = ", ".join(
+        str(g).strip() for g in (character.get("goals") or []) if str(g).strip() and str(g).strip() not in done
+    )
     goals = _redact_narrator_card_prose(goals, ctx)
     if goals:
         lines.append(f"**Goals:** {goals}")
@@ -299,15 +301,25 @@ def build_live_roster_block(context, characters=None, combat_status_text: str = 
     return prompt_xml_block("live_roster", body, trailing_newlines=1)
 
 
+def _finished_goals(name: str, context: dict) -> set:
+    """Goals this playthrough has already completed. The card still lists them."""
+    from engine.agenda_manager import get_session_agendas
+
+    try:
+        rows = get_session_agendas(
+            int(context["memory_event_id"]), world_id_from_context(context),
+            include_done=True, prompt_visible_only=False, entity_names=[name],
+        )
+    except (KeyError, TypeError, ValueError):
+        return set()
+    return {str(r["goal"]).strip() for r in rows if str(r.get("status") or "").lower() == "done"}
+
+
 def _names_match_fuzzy(a: str, b: str) -> bool:
-    """Loose name match for relationship/enemy keys vs roster display names."""
-    x = str(a or "").strip().lower()
-    y = str(b or "").strip().lower()
-    if not x or not y:
-        return False
-    if x == y:
-        return True
-    return x in y or y in x
+    """Whole words only: ``Ren`` is ``Ren Carver``, ``Ann`` is not ``Joanna``."""
+    from engine.analyst.extract import names_overlap
+
+    return names_overlap(a, b)
 
 
 def _character_present_in_scene(name: str, scene_chars: list) -> bool:
@@ -315,20 +327,24 @@ def _character_present_in_scene(name: str, scene_chars: list) -> bool:
 
 
 def _visible_history_beat_count(context: dict) -> int:
-    """Story beats actually sitting in live ``history`` (player rows)."""
+    """Story beats actually sitting in live ``history``.
+
+    Continue adds a reply with no player row, so counting only player rows would
+    leave its beats both in ``<history>`` and in memory.
+    """
     history = context.get("history") or []
     if not history:
         return 0
     from engine.turn_history import ROLE_PLAYER, history_entry_role
 
-    beats = sum(
+    players = sum(
         1
         for i, entry in enumerate(history)
         if history_entry_role(entry, index=i) == ROLE_PLAYER
     )
-    if beats <= 0:
-        return max(1, (len(history) + 1) // 2)
-    return beats
+    beats = max(players, len(history) - players)
+    sent = context.get("_history_beats_sent")
+    return min(beats, sent) if isinstance(sent, int) else beats
 
 
 def history_window_turn_numbers(context: dict) -> list[int]:
@@ -440,7 +456,8 @@ def _build_scene_social_map(context: dict) -> str:
                 if not _names_match_fuzzy(obj_name, str(row.get("object") or "")):
                     continue
                 pred = str(row.get("predicate") or "").strip().lower()
-                shown_live.add((str(obj_name).strip().lower(), pred))
+                # Only called inside this iteration.
+                shown_live.add((str(obj_name).strip().lower(), pred))  # noqa: B023
                 return
 
         for target, rel in (char.get("state") or {}).get("relationships", {}).items():
@@ -861,7 +878,6 @@ def _time_line(context: dict) -> str:
     ch = context.get("chrono") if isinstance(context.get("chrono"), dict) else None
     if not ch:
         return ""
-    from engine.chrono.display import get_fuzzy_time_string
 
     try:
         minutes = max(0, min(24 * 60 - 1, int(ch.get("minutes", 0) or 0)))

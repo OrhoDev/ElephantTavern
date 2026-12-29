@@ -6,7 +6,7 @@ import copy
 import re
 from typing import Any, Dict, List, Optional
 
-_MAX_PROMISES = 8
+_MAX_PROMISES = 24
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 _STATUSES = frozenset({"open", "reminded", "broken", "kept"})
 
@@ -141,6 +141,29 @@ def _note_promise_relation(
         return
 
 
+def sync_promise_bonds(context: Dict[str, Any]) -> None:
+    """Every open promise keeps its note between the two people.
+
+    The promise lives in the context and the note in SQLite. Replacing a turn's
+    rows removes notes written that turn, whichever take is being restored.
+    """
+    from engine.memory.identity import resolve_memory_event_id
+    from engine.memory_store import get_active_relations
+
+    try:
+        sid = resolve_memory_event_id(context)
+        noted = {
+            (str(r.get("subject") or "").lower(), str(r.get("object") or "").lower())
+            for r in (get_active_relations(sid) if sid else [])
+            if str(r.get("predicate") or "").lower() == "promised"
+        }
+    except Exception:
+        return
+    for row in open_commitments(context):
+        if (row["who"].lower(), row["with"].lower()) not in noted:
+            _note_promise_relation(context, row["who"], row["with"], row["what"], open_=True)
+
+
 def _present_npc_names(context: Dict[str, Any]) -> List[str]:
     from engine.context.runtime import is_session_player
 
@@ -205,19 +228,53 @@ def open_commitments(context: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _what_words(text: str) -> set:
-    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) > 2}
+    from engine.narration_panels.ledger_coverage import words
+
+    return set(words(text))
+
+
+def _between(row: Dict[str, Any], who: str, other: str) -> bool:
+    return (
+        str(row.get("who") or "").lower() == who.lower()
+        and str(row.get("with") or "").lower() == other.lower()
+    )
 
 
 def _same_promise(row: Dict[str, Any], who: str, other: str, what: str) -> bool:
-    if str(row.get("who") or "").lower() != who.lower():
-        return False
-    if str(row.get("with") or "").lower() != other.lower():
+    if not _between(row, who, other):
         return False
     have, new = _what_words(row.get("what")), _what_words(what)
     if not have or not new:
         return False
     # A bare day from the social take is the same promise as its fuller wording.
-    return have <= new or new <= have or len(have & new) * 2 > min(len(have), len(new))
+    # Sharing most words is not enough: bringing back the lantern is not bringing
+    # back the compass.
+    return have <= new or new <= have
+
+
+def _promise_being_closed(
+    live: List[Dict[str, Any]], who: str, other: str, what: str
+) -> Optional[Dict[str, Any]]:
+    """The open promise a kept or broken line means. Looser wording is fine here,
+    as long as one promise fits better than the rest."""
+    mine = [row for row in live if _between(row, who, other)]
+    exact = [r for r in mine if str(r["what"]).strip().lower() == what.strip().lower()]
+    if exact:
+        return exact[0]
+    new = _what_words(what)
+    scored = sorted(
+        ((len(_what_words(row["what"]) & new), row) for row in mine),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    if not scored or not scored[0][0]:
+        return None
+    best, row = scored[0]
+    if len(scored) > 1 and scored[1][0] == best:
+        return None
+    if _same_promise(row, who, other, what):
+        return row
+    return row if best * 2 > min(len(_what_words(row["what"])), len(new)) else None
 
 
 def record_ledger_promise(
@@ -234,8 +291,8 @@ def record_ledger_promise(
         return False
     rows = session_commitments_list(context)
     live = [r for r in rows if r["status"] not in {"broken", "kept"}]
-    match = next((r for r in live if _same_promise(r, who, other, what)), None)
     if status in {"kept", "broken"}:
+        match = _promise_being_closed(live, who, other, what)
         if not match:
             return False
         match["status"] = status
@@ -245,6 +302,7 @@ def record_ledger_promise(
             if row is not match and row["who"] == who and row["with"] == other:
                 _note_promise_relation(context, who, other, row["what"], open_=True)
         return True
+    match = next((r for r in live if _same_promise(r, who, other, what)), None)
     if match:
         if len(_what_words(what)) <= len(_what_words(match["what"])):
             return False

@@ -103,17 +103,18 @@ def _cmd_damage_heal(command: str, rest: str, context: dict, state) -> CommandRe
 
 
 def _cmd_stat(command: str, rest: str, context: dict, state) -> CommandResult | None:
+    usage = CommandResult(events=[_sys("Usage: /stat energy +5 CharacterName")])
     stat_parts = rest.split(None, 2)
-    if len(stat_parts) < 3:
-        return None
-    stat_name = stat_parts[0].lower()
+    if len(stat_parts) < 3 or stat_parts[0].lower() not in {"ce", "energy", "stamina"}:
+        return usage
     try:
         amt = int(stat_parts[1])
     except ValueError:
-        return None
-    target = get_active_character(context, stat_parts[2])
-    if not target or stat_name not in {"ce", "energy", "stamina"}:
-        return None
+        return usage
+    target_name = _strip_wrapping_quotes(stat_parts[2])
+    target = get_active_character(context, target_name)
+    if not target:
+        return CommandResult(events=[_sys(f"No one named {target_name} is in the scene.")])
     stats = target["state"].setdefault("stats", {})
     if "energy" in stats:
         key = "energy"
@@ -144,13 +145,21 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
     events: list[dict] = []
     match = re.search(r'"([^"]+)"', rest)
     char_name = match.group(1) if match else rest.strip()
+    if not char_name:
+        return CommandResult(events=[_sys('Usage: /spawn "Character Name"')])
     char = state.get_character(char_name)
-    if not char or any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
-        return None
+    if not char:
+        return CommandResult(events=[_sys(f"No character named {char_name} in this world.")])
+    if any(c["name"].lower() == char["name"].lower() for c in context["characters"]):
+        return CommandResult(events=[_sys(f"{char['name']} is already in the scene.")])
     entity_ref = str(
         char.get("character_id") or char.get("char_key") or char.get("name") or char_name
     ).strip()
     label = str(char.get("name") or char_name)
+    from engine.presence.carried import forget_dead, was_companion
+
+    # Undoing a companion the last move left behind: they travel along again.
+    origin = "session" if was_companion(context, char) else "spawn"
     durable = False
     try:
         from engine.memory.policy import is_event_sourced_context
@@ -176,7 +185,8 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
                     "type": "spawn_entity",
                     "entity_id": entity_ref,
                     "committed": True,
-                    "presence_origin": "spawn",
+                    "presence_origin": origin,
+                    "raise_dead": True,
                 }],
                 context,
                 session_id=ensure_memory_event_id(context),
@@ -202,7 +212,8 @@ def _cmd_spawn(command: str, rest: str, context: dict, state) -> CommandResult |
             return CommandResult(events=events)
     else:
         fresh = copy.deepcopy(char)
-        fresh["_presence_origin"] = "spawn"
+        fresh["_presence_origin"] = origin
+        forget_dead(context, char)
         context.setdefault("characters", []).append(fresh)
     context["_canon_override_applied"] = True
     allowed = context.setdefault("_turn_allowed_spawns", [])
@@ -318,7 +329,9 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
                     "Try the exact name or a shorter substring."
                 )
             )
-        return CommandResult(events=events) if events else None
+        else:
+            events.append(_sys(f'Usage: {command} "Character Name"'))
+        return CommandResult(events=events)
     char = context["characters"][idx]
     before_dead = copy.deepcopy(context.get("characters") or []) if command == "/dead" else None
     if command == "/dead":
@@ -373,7 +386,11 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
             return CommandResult(events=events)
     removed = _drop_live_character(context, target_char, removed_name)
     if removed:
+        from engine.presence.carried import note_dead, note_sent_away
+
+        note_sent_away(context, char)
         if command == "/dead":
+            note_dead(context, char)
             events.append(_sys(f"{removed['name']} defeated and removed from scene."))
         else:
             events.append(_sys(f"Removed {removed['name']} from scene."))
@@ -387,11 +404,12 @@ def _cmd_remove_dead(command: str, rest: str, context: dict, state) -> CommandRe
 def _cmd_condition(command: str, rest: str, context: dict, state) -> CommandResult | None:
     match = re.search(r'"([^"]+)"\s+(\d+)\s+(.+)', rest)
     if not match:
-        return None
-    effect_name, duration, target_name = match.group(1), int(match.group(2)), match.group(3)
+        return CommandResult(events=[_sys('Usage: /condition "Stunned" 2 CharacterName')])
+    effect_name, duration = match.group(1), int(match.group(2))
+    target_name = _strip_wrapping_quotes(match.group(3))
     target = get_active_character(context, target_name)
     if not target:
-        return None
+        return CommandResult(events=[_sys(f"No one named {target_name} is in the scene.")])
     from engine.status_mechanics import apply_status_to_character
 
     stored, turns = apply_status_to_character(target, effect_name, duration=duration)
@@ -419,8 +437,13 @@ def _cmd_give(command: str, rest: str, context: dict, state) -> CommandResult:
     if not who:
         events.append(_sys(f"No character in scene matching '{target_name}'."))
         return CommandResult(events=events)
-    catalog = getattr(context.get("state_manager"), "items_catalog", None) or {}
-    added = add_item(who, item_payload, catalog=catalog)
+    from engine.session_items import effective_items_catalog, known_item_id
+
+    catalog = effective_items_catalog(context)
+    known = known_item_id(context, item_payload, holder=who)
+    added = add_item(
+        who, {"id": known, "name": item_payload} if known else item_payload, catalog=catalog
+    )
     catalog_id = str((added or {}).get("id") or "").strip()
     if catalog_id:
         from engine.story_objects import sync_pocket_card
@@ -536,7 +559,7 @@ def _cmd_ginv(command: str, rest: str, context: dict, state) -> CommandResult:
 def _cmd_gadd(command: str, rest: str, context: dict, state) -> CommandResult:
     events: list[dict] = []
     item_name = rest.strip().strip('"')
-    if not item_name:
+    if not item_name or '"' in item_name:
         events.append(_sys('Usage: /gadd "Item name"'))
         return CommandResult(events=events)
     inv = context.setdefault("global_inventory", [])

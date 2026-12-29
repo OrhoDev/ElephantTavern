@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import uuid
 from datetime import datetime
 from functools import wraps
 from typing import Any, Dict, List, Optional
@@ -13,9 +14,12 @@ from api.localhost_guard import require_localhost
 from api.play_runtime import (
     _autosave_game_session_turn_log,
     _sanitize_turn_log_for_persistence,
+    abandon_pending_extract,
     hud_context_for_session_live,
     persist_failures_for,
+    write_mechanical_command_checkpoint,
 )
+from api.deferred_analyst import resume_pending_extract
 from api.routers.session_init import InitRequest, run_init_game
 from api.routers.session_load import (
     ImportRequest,
@@ -30,7 +34,6 @@ from api.routers.session_prefs import (
     SessionPlayPrefsBody,
     SessionUIPrefsBody,
     _apply_play_prefs_patch,
-    _default_session_prefs,
     _play_prefs_from_context,
     _scene_display,
 )
@@ -46,9 +49,11 @@ from api.state import (
     acquire_session_mutation,
     analyst_pending_for_live,
     bump_analyst_generation,
+    copy_turn_runtime,
     deepcopy_context,
     refresh_pins_frozen_on_context,
     release_session_mutation,
+    session_mutation,
     set_game_session_context,
     sync_ui_prefs_into_context,
 )
@@ -69,14 +74,19 @@ from engine.session_store import (
 from engine.timeline_ops import (
     branch_label,
     find_anchor_entry,
+    landing_turn,
     truncate_turn_log,
     validate_rewind_target,
 )
 router = APIRouter(tags=["session"])
 
 
-def _http_session_lock(operation: str):
-    """Exclusive GAME_SESSION access; 409 when a turn or timeline op is in flight."""
+def _http_session_lock(operation: str, *, moves_session: bool = True):
+    """Exclusive GAME_SESSION access; 409 when a turn or timeline op is in flight.
+
+    Moving the session stops the analyst reading for the old position, then reads
+    the turn the session landed on if nobody ever finished it.
+    """
 
     def deco(fn):
         @wraps(fn)
@@ -87,7 +97,9 @@ def _http_session_lock(operation: str):
                 raise HTTPException(status_code=409, detail=str(ex)) from ex
             try:
                 result = fn(*args, **kwargs)
-                bump_analyst_generation()
+                if moves_session:
+                    bump_analyst_generation()
+                    resume_pending_extract()
                 return result
             finally:
                 release_session_mutation()
@@ -409,6 +421,10 @@ def post_session_pins(body: SessionPinsBody):
             )
         except ValueError as ex:
             raise HTTPException(status_code=400, detail=str(ex)) from ex
+        # A pin on this take's reply comes back when the player flips back to it.
+        from api.play_runtime import store_live_on_active_draft
+
+        store_live_on_active_draft(ctx)
         try:
             save_session(
                 ctx,
@@ -437,7 +453,7 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
     try:
         prior_ctx = deepcopy_context(ctx)
         prior_turn_log = copy.deepcopy(GAME_SESSION.get("turn_log"))
-        prior_runtime = copy.deepcopy(GAME_SESSION.get("latest_turn_runtime"))
+        prior_runtime = copy_turn_runtime(GAME_SESSION.get("latest_turn_runtime"))
         from engine.memory.attributes import restore_location_current, snapshot_location_current
 
         loc_session = ctx.get("memory_session_id") or ctx.get("memory_event_id")
@@ -549,8 +565,10 @@ def post_session_play_prefs(body: SessionPlayPrefsBody):
                 print(f"[API] play_prefs clock restore warning: {clock_ex}")
             print(f"[API] play_prefs save warning: {ex}")
             raise HTTPException(status_code=500, detail="Could not save play settings") from ex
+        write_mechanical_command_checkpoint(ctx)
         if sim:
             bump_analyst_generation()
+            abandon_pending_extract()
         prefs = _play_prefs_from_context(ctx)
         return {
             "status": "ok",
@@ -626,7 +644,6 @@ def manual_save(req: SaveRequest):
         GAME_SESSION["session_label"] = req.label
     
     ctx = GAME_SESSION["context"]
-    prev_mem = ctx.get("memory_session_id")
     sid = save_session(
         ctx,
         session_id=GAME_SESSION.get("session_id"),
@@ -635,6 +652,7 @@ def manual_save(req: SaveRequest):
     )
     if not GAME_SESSION.get("session_id"):
         GAME_SESSION["session_id"] = sid
+    write_mechanical_command_checkpoint(ctx)
     return {"status": "saved", "session_id": sid}
 
 
@@ -646,7 +664,7 @@ def load_game(req: LoadRequest):
 
 
 @router.post("/session/turn_slice")
-@_http_session_lock("turn slice")
+@_http_session_lock("turn slice", moves_session=False)
 def turn_log_slice(req: TurnSliceRequest):
     """Return older turn bodies before ``before_turn`` from the active session log."""
     if "context" not in GAME_SESSION:
@@ -710,6 +728,7 @@ def branch_session(body: TimelineTurnBody):
                 "Refusing to branch from the live session state."
             ),
         )
+    max_turn = landing_turn(raw_log, max_turn)
     truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     parent_sid = str(GAME_SESSION.get("session_id") or "").strip()
@@ -723,7 +742,6 @@ def branch_session(body: TimelineTurnBody):
         context=live,
         session_id=parent_sid,
     )
-    sm = live.get("state_manager")
     scene = str(live.get("scene") or parent_meta.get("scene") or "untitled")
     label = (body.label or "").strip() or branch_label(
         str(GAME_SESSION.get("session_label") or parent_meta.get("label") or ""),
@@ -758,12 +776,32 @@ def branch_session(body: TimelineTurnBody):
             ) from ex
 
     new_sid = _generate_session_id(world, scene, label)
+    if new_sid == parent_sid or load_session(new_sid):
+        # Ids are dated to the second. A second fork must not land on the first.
+        new_sid = f"{new_sid}_{uuid.uuid4().hex[:4]}"
+    from engine.memory.session_copy import carry_identity_into_turn_log, rename_session_refs
+    from engine.memory_store import ensure_memory_event_id
+
     merged = merge_snapshot_into_context(live, snap, truncated)
     merged["turn_count"] = int(max_turn)
+    parent_event_id = ensure_memory_event_id(merged)
+    merged["session_id"] = new_sid
     merged["memory_session_id"] = new_sid
     merged.pop("memory_event_id", None)
+    merged["parent_session_id"] = parent_sid or None
+    merged["fork_turn_number"] = max_turn
+    merged["branch_point_turn"] = max_turn
+    merged["is_branch"] = True
+    # The branch copies the parent's memory below and never reads the parent again.
+    merged["memory_self_contained"] = True
     if branch_sandbox_id:
         merged["sandbox_world_id"] = branch_sandbox_id
+    branch_event_id = ensure_memory_event_id(merged)
+    engine_state = merged.pop("state_manager", None)
+    merged = rename_session_refs(merged, parent_event_id, branch_event_id)
+    truncated = rename_session_refs(truncated, parent_event_id, branch_event_id)
+    merged["state_manager"] = engine_state
+    carry_identity_into_turn_log(merged, truncated)
     meta = {
         "session_id": new_sid,
         "world": world,
@@ -781,10 +819,11 @@ def branch_session(body: TimelineTurnBody):
         "branch_point_turn": max_turn,
         "fork_turn_number": max_turn,
         "is_branch": True,
+        "memory_self_contained": True,
+        "memory_event_id": branch_event_id,
     }
     from engine.memory.policy import enable_event_sourced_mode, is_event_sourced_session
     from engine.memory.replay import write_checkpoint
-    from engine.memory_store import ensure_memory_event_id
 
     parent_event_sourced = is_event_sourced_session(live, parent_meta)
     from engine.dm_sandbox import is_character_dm_session
@@ -792,11 +831,7 @@ def branch_session(body: TimelineTurnBody):
     is_dm_branch = is_character_dm_session(merged)
     if parent_event_sourced or is_dm_branch or str(parent_meta.get("memory_mode") or "").strip() == "event_sourced":
         enable_event_sourced_mode(merged)
-        merged["memory_session_id"] = new_sid
-        merged.pop("memory_event_id", None)
-        ensure_memory_event_id(merged)
         meta["memory_mode"] = "event_sourced"
-        meta["memory_event_id"] = merged.get("memory_event_id")
     for key in (
         "chat_mode",
         "target_character_id",
@@ -826,12 +861,7 @@ def branch_session(body: TimelineTurnBody):
             detail="Could not copy session memory; the branch was not created.",
         ) from err
 
-    if str(meta.get("memory_mode") or "") == "event_sourced":
-        try:
-            write_checkpoint(merged, turn_number=max_turn)
-        except Exception as ex:
-            _abort_branch("checkpoint", ex)
-    elif parent_mem := str(live.get("memory_session_id") or parent_sid or "").strip():
+    if parent_mem := str(live.get("memory_session_id") or parent_sid or "").strip():
         try:
             from engine.memory_store import clone_session_memory_upto
 
@@ -840,9 +870,15 @@ def branch_session(body: TimelineTurnBody):
                 new_sid,
                 max_turn,
                 src_context=live if live.get("memory_session_id") else None,
+                dst_context=merged,
             )
         except Exception as ex:
             _abort_branch("memory clone", ex)
+    if str(meta.get("memory_mode") or "") == "event_sourced":
+        try:
+            write_checkpoint(merged, turn_number=max_turn)
+        except Exception as ex:
+            _abort_branch("checkpoint", ex)
     load_req = LoadRequest(session_id=new_sid)
     loaded_payload = _load_game_unlocked(load_req)
     return {
@@ -859,6 +895,9 @@ def branch_session(body: TimelineTurnBody):
 def patch_saved_session(session_id: str, body: SessionPatchBody):
     """Rename / update metadata for a saved session."""
     if patch_session_metadata(session_id, label=body.label):
+        if str(GAME_SESSION.get("session_id") or "") == str(session_id):
+            # The open story. Its next autosave writes the label it holds.
+            GAME_SESSION["session_label"] = str(body.label or "").strip()
         return {"status": "updated"}
     raise HTTPException(status_code=404, detail="Session not found")
 
@@ -867,7 +906,13 @@ def patch_saved_session(session_id: str, body: SessionPatchBody):
 def remove_session(session_id: str):
     """Delete a saved session."""
     try:
-        deleted = delete_session(session_id)
+        with session_mutation("session delete"):
+            deleted = delete_session(session_id)
+            if deleted and str(GAME_SESSION.get("session_id") or "") == str(session_id):
+                # The open story. Left live, its next autosave would bring it back.
+                GAME_SESSION.clear()
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
     except Exception as ex:
         raise HTTPException(
             status_code=500,

@@ -108,31 +108,20 @@ function AppContent() {
     const {
         turns,
         characters,
-        scene, setScene,
-        sceneDisplay,
-        setSceneDisplay,
-        setSceneAndMirrorDraft,
-        setChronoAndMirrorDraft,
+        scene,
         loading,
         generating,
         suggesting,
         analystPending,
-        turnCount,
-        worldState,
         pinnedMessages,
         toggleMessagePin,
         styleFeedbackByTurn,
         rateNarrationStyle,
-        turnLog,
         turnPagination,
         loadingOlderTurns,
         fetchOlderTurns,
-        eventLog,
-        lastDiagnostics,
         playTurnProof,
-        playRailHints,
-        chronoState, setChronoState,
-        sessionPrefs, setSessionPrefs,
+        sessionPrefs,
         globalInventory: _globalInventory,
         sessionId,
         chatMode,
@@ -154,8 +143,6 @@ function AppContent() {
         patchLatestTurn,
         patchTurnAt,
         selectDraftAtTurn,
-        patchCharacter,
-        godEdit,
         refreshLiveHudAfterRevert,
         fetchSessionsOnMount,
         refetchSessions,
@@ -229,7 +216,6 @@ function AppContent() {
     const [studioCharacters, setStudioCharacters] = useState([]);
     const [studioWorlds, setStudioWorlds] = useState([]);
 
-    const prevTurnForChapterRef = useRef(null);
     /** Blocks URL/session effects while leaving or entering play. */
     const playNavLockRef = useRef(null);
     const playBootRestoreRef = useRef(false);
@@ -676,6 +662,11 @@ function AppContent() {
             sessionLabel, useInventory, sessionSystems, roster,
             playProfile: PROFILE_ADAPTIVE,
             ..._uiSettersForInit,
+            // The banner is only on Home, and a start can come from Studio.
+            setInitError: (message) => {
+                setInitError(message);
+                if (message) notify(message, 'error');
+            },
         });
         // Desktop opens You so vitals are in reach; a phone that sheet covering the
         // transcript is the opposite of starting a chat.
@@ -920,9 +911,32 @@ function AppContent() {
         }
     }, [isSetup, navActiveView, sessionId, location.pathname, location.search, navigate]);
 
+    const studioDirtyRef = useRef(false);
+    const onStudioDirtyChange = useCallback((dirty) => { studioDirtyRef.current = dirty; }, []);
+    /** Unsaved Studio edits are dropped only after a yes. */
+    const confirmLeaveStudio = useCallback(async () => {
+        if (!studioDirtyRef.current) return true;
+        const ok = await modalConfirm({
+            title: 'Unsaved Changes',
+            message: 'You have unsaved changes. Leave anyway?',
+            confirmText: 'Leave',
+            type: 'warning',
+        });
+        if (ok) studioDirtyRef.current = false;
+        return ok;
+    }, [modalConfirm]);
+
     // URL → shell view (pathname is source of truth).
     useEffect(() => {
         if (playNavLockRef.current === 'leaving') return;
+        if (studioDirtyRef.current && !location.pathname.startsWith('/studio')) {
+            // Browser Back out of a half-edited card.
+            void confirmLeaveStudio().then((ok) => {
+                if (ok) setNavActiveView(viewForPath(location.pathname));
+                else navigate('/studio');
+            });
+            return;
+        }
         if (location.pathname === '/') {
             if (playNavLockRef.current === 'entering') return;
             setNavActiveView('HOME');
@@ -934,7 +948,7 @@ function AppContent() {
             return;
         }
         setNavActiveView(view);
-    }, [location.pathname, canOpenChat, navigate]);
+    }, [location.pathname, canOpenChat, navigate, confirmLeaveStudio]);
 
     // Restore session only from `/play` URL (query param or one-time cold refresh).
     useEffect(() => {
@@ -962,6 +976,7 @@ function AppContent() {
 
     const navigateView = async (view) => {
         setIsImportMenuOpen(false);
+        if (view !== 'STUDIO' && !(await confirmLeaveStudio())) return;
         if (view === 'HOME') {
             setLeftWingOpen(false);
             setRightWingOpen(false);
@@ -1164,22 +1179,24 @@ function AppContent() {
                   ? { onHelp: startChatGuide, helpLabel: 'Around Chat' }
                   : { onHelp: null, helpLabel: 'Help' };
 
-    const forgePick = (creationType) => {
+    const forgePick = async (creationType) => {
         setIsImportMenuOpen(false);
+        if (!(await confirmLeaveStudio())) return;
         setStudioOpenTarget(null);
         setStudioCreationType(creationType);
         setNavActiveView('STUDIO');
         navigate('/studio');
     };
 
-    const openImportFromNav = useCallback((pick) => {
+    const openImportFromNav = useCallback(async (pick) => {
         setIsImportMenuOpen(false);
+        if (!(await confirmLeaveStudio())) return;
         const tab = pick === 'st' || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
         setPendingImportTab(tab);
         if (navActiveView !== 'HOME') {
             void navigateView('HOME');
         }
-    }, [navActiveView, navigateView]);
+    }, [navActiveView, navigateView, confirmLeaveStudio]);
 
     const resetFirstRunSetup = useCallback(async ({ clearKeys = false } = {}) => {
         if (!isHostBrowser()) {
@@ -1393,6 +1410,7 @@ function AppContent() {
                     onLaunchInit={(overrides) => performInit(null, overrides)}
                     onCreatePersona={() => forgePick('persona')}
                     onPlayWorld={playWorldFromStudio}
+                    onDirtyChange={onStudioDirtyChange}
                 />
             ) : navActiveView === 'SETTINGS' ? (
                 <SettingsView
@@ -1509,6 +1527,7 @@ function AppContent() {
                         onLaunchInit={(overrides) => performInit(null, overrides)}
                         onCreatePersona={() => forgePick('persona')}
                         onPlayWorld={playWorldFromStudio}
+                        onDirtyChange={onStudioDirtyChange}
                     />
                 </div>
             ) : navActiveView === 'SETTINGS' ? (

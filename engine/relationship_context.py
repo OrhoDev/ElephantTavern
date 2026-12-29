@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 
 def names_match_fuzzy(a: str, b: str) -> bool:
-    x = str(a or "").strip().lower()
-    y = str(b or "").strip().lower()
-    if not x or not y:
-        return False
-    if x == y:
-        return True
-    return x in y or y in x
+    """Whole words only: ``Ren`` is ``Ren Carver``, ``Ann`` is not ``Joanna``."""
+    from engine.analyst.extract import names_overlap
+
+    return names_overlap(a, b)
 
 
 def condense_backstory(text: str, max_len: int = 220) -> str:

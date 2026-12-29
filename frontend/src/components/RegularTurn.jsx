@@ -6,7 +6,8 @@ import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import { useSyncUserOverrideRef } from './play/PlayMessagePencil';
-import { aiBlocksFromTurn, blocksToEditablePlain, plainToPanels } from '../utils/turnEditing';
+import { isImeComposing } from '../utils/imeEvent';
+import { aiBlocksFromTurn, blocksToEditablePlain } from '../utils/turnEditing';
 import { isPlayerCharacter, resolveUserDisplayName, characterMatchesUserToken } from '../utils/userDisplayName';
 import { isCharacterDmSession } from '../utils/streamNarration';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
@@ -458,10 +459,8 @@ export default function RegularTurn({
     portraitScope = '',
     targetCharacterId = '',
     showChatPortraits = true,
-    sessionPrefs = null,
     findQuery = '',
     findActive = null,
-    isLatestTurn = false,
 }) {
     const [portraitRev, setPortraitRev] = useState(0);
     const globalShowPortraits = showChatPortraits && loadShowChatPortraits();
@@ -639,7 +638,11 @@ export default function RegularTurn({
         const trimmed = String(userBubbleDraft ?? '').trim();
         if (!trimmed || messageEdit?.busy) return;
         closeUserBubbleEdit();
-        await messageEdit?.onRegenerateUser?.({ user_input: trimmed });
+        // The reply failed: hand the edited wording back instead of dropping it.
+        if (await messageEdit?.onRegenerateUser?.({ user_input: trimmed }) === false) {
+            setUserBubbleDraft(trimmed);
+            setUserBubbleEditOpen(true);
+        }
     };
 
     const submitAiBubbleSave = async () => {
@@ -650,6 +653,7 @@ export default function RegularTurn({
     };
 
     const onBubbleEditKeyDown = (e, submit) => {
+        if (isImeComposing(e)) return;
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             void submit();

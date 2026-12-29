@@ -11,7 +11,6 @@ import pytest
 
 from engine import authoring as authoring_mod
 from engine import character_storage as cs
-from engine.library_ops import ITEMS_FILE, LIBRARY_DIR, TECHNIQUES_FILE
 from engine.studio import library_manager
 from engine.studio import world_authoring
 from engine.studio import world_bundle as wb
@@ -261,7 +260,7 @@ def test_etw_upload_rejects_body_over_studio_cap(monkeypatch):
 
     from api.routers import studio as studio_mod
 
-    monkeypatch.setattr(studio_mod, "MAX_UPLOAD_BYTES", 8)
+    monkeypatch.setattr(wb, "MAX_WORLD_BUNDLE", 8)
     called = []
     monkeypatch.setattr(
         "engine.studio.world_bundle.import_world_bundle",
@@ -281,3 +280,66 @@ def test_etw_upload_rejects_body_over_studio_cap(monkeypatch):
 
     asyncio.run(_go())
     assert called == []
+
+
+def test_a_world_with_music_can_be_imported_again(isolated_bundle, monkeypatch):
+    """The export used to succeed and the import refuse anything over 10 MB."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from api.routers import studio as studio_mod
+
+    app = FastAPI()
+    app.include_router(studio_mod.router)
+    http = TestClient(app)
+    prefix = studio_mod.router.prefix
+    song = isolated_bundle / "worlds" / "export_me" / "song.mp3"
+    song.write_bytes(os.urandom(11 * 1024 * 1024))
+    out = http.get(f"{prefix}/world/export_me/export")
+    assert out.status_code == 200
+
+    def upload():
+        return http.post(
+            f"{prefix}/world/import",
+            files={"file": ("w.etw", out.content)},
+            data={"target_world_id": "again"},
+        )
+
+    assert upload().status_code == 200
+    assert (isolated_bundle / "worlds" / "again" / "song.mp3").read_bytes() == song.read_bytes()
+
+    monkeypatch.setattr(wb, "MAX_WORLD_BUNDLE", 5 * 1024 * 1024)
+    refused = http.get(f"{prefix}/world/export_me/export")
+    assert refused.status_code == 413
+    assert "not exported" in refused.json()["detail"]
+
+
+def test_import_works_where_only_a_chat_left_a_folder(isolated_bundle):
+    bundle = isolated_bundle / "w.etw"
+    export_world_bundle("export_me", bundle)
+    shutil.rmtree(isolated_bundle / "worlds" / "export_me")
+    cs.world_characters_dir("export_me")  # what opening a chat of a missing world does
+    assert import_world_bundle(bundle)["world_id"] == "export_me"
+    with pytest.raises(FileExistsError):
+        import_world_bundle(bundle)
+
+
+def test_import_keeps_my_cards_and_gives_the_world_its_own(isolated_bundle):
+    lib = isolated_bundle / "library" / "techniques.json"
+    cs.save_world_patch("export_me", "npc", "npc", {"home_location": "Mill"})
+    bundle = isolated_bundle / "w.etw"
+    export_world_bundle("export_me", bundle)
+    same = import_world_bundle(bundle, "same")
+    assert same["world_copies"] == [] and not any(same["kept"].values())
+    assert not cs.load_world_entry("same", "npc").get("is_override")
+
+    cs.save_library_character("npc", {"name": "My NPC", "personality": "Grim."})
+    lib.write_text(json.dumps({"flame": {"name": "My Flame"}}), encoding="utf-8")
+    out = import_world_bundle(bundle, "other")
+    assert out["world_copies"] == ["npc"]
+    assert out["kept"]["techniques"] == ["flame"]
+    card = cs.load_character("other", "npc")
+    assert (card["name"], card["personality"], card["home_location"]) == ("NPC", "Friendly.", "Mill")
+    assert cs.load_library_character("npc")["name"] == "My NPC"
+    assert cs.load_character("export_me", "npc")["name"] == "My NPC"
+    assert json.loads(lib.read_text(encoding="utf-8"))["flame"]["name"] == "My Flame"

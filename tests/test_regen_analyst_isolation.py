@@ -222,6 +222,11 @@ def test_regen_draft_b_replaces_draft_a_mood_and_milestones(isolated_mem, monkey
     finally:
         conn.close()
 
+    # /turn/regenerate clears the outgoing take's rows before the rerun.
+    from api.routers.play import _purge_turn_rows
+
+    _purge_turn_rows(live, 3, "regenerate_purge")
+
     # Regen draft B: bump generation + switch active draft + new nonce.
     threads.clear()
     bump_analyst_generation()
@@ -768,7 +773,12 @@ def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
     monkeypatch.setattr("engine.ese_apply.persist_applied_ese_ops", lambda *a, **k: None)
     monkeypatch.setattr("engine.memory_store.ensure_memory_event_id", lambda ctx: 1)
+    # Without this the captured Thread also swallows the extract pool's worker.
+    _patch_deferred_llm_stubs(monkeypatch)
+    analyst_calls = []
+
     def _poison_scene(_msg, ctx, *_a, **_k):
+        analyst_calls.append(1)
         ctx["scene"] = "Bar"
         return {
             "status": "skipped",
@@ -793,6 +803,7 @@ def test_deferred_analyst_keeps_pipeline_scene_without_location_commit(isolated_
     assert threads
     threads[0]()
 
+    assert analyst_calls == [1]
     assert GAME_SESSION["context"]["scene"] == "Practice room"
 
     GAME_SESSION.clear()

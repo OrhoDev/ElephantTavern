@@ -8,7 +8,6 @@ with a clean filesystem and never touches the real `worlds/` tree.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -255,6 +254,24 @@ def test_promote_sandbox_lore_appends_world_json(isolated_worlds, monkeypatch):
     assert not any("Rival" in v and "attacked" in v for v in sections.values())
     # Low-confidence extraction must not have leaked in.
     assert not any("liked the tea" in v for v in sections.values())
+
+
+def test_lore_from_undone_turns_is_forgotten(isolated_worlds, monkeypatch):
+    prov = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")
+    wid = prov["world_id"]
+    monkeypatch.setattr("engine.card_ingestor._recompile_nce_index", lambda _w: None)
+    ctx = {"chat_mode": "character_dm", "sandbox_world_id": wid, "turn_count": 0}
+    world = dm_sandbox.sandbox_path(wid) / "world.json"
+    written = json.loads(world.read_text(encoding="utf-8")).get("sections") or {}
+    for turn in (1, 2, 10):
+        ctx["turn_count"] = turn
+        rows = [{"type": "milestone", "content": f"beat {turn}", "confidence": 0.9}]
+        assert dm_sandbox.maybe_promote_sandbox_lore(ctx, rows)["promoted"] == 1
+
+    assert dm_sandbox.drop_sandbox_lore(ctx, from_turn=2) == 2
+    left = json.loads(world.read_text(encoding="utf-8"))["sections"]
+    assert {k: left[k] for k in written} == written
+    assert [v for k, v in left.items() if k not in written] == ["t1: beat 1"]
 
 
 def test_promote_sandbox_lore_skips_non_dm_context(isolated_worlds):

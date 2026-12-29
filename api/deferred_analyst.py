@@ -133,6 +133,17 @@ def _apply_committed_ledger_to_live(
                 state["status"] = status
             status["stance"] = stance
             continue
+        if op_type in {"spawn_entity", "despawn_entity"} and op.get("source") == "analyst_cast":
+            # Somebody the last beat brought in or let go, while the place is the same.
+            if not newer_owns_scene:
+                from engine.presence import add_entity_to_active_scene, remove_entity_from_active_scene
+
+                who_id = str(op.get("entity_id") or "")
+                if op_type == "spawn_entity":
+                    add_entity_to_active_scene(who_id, live_ctx)
+                else:
+                    remove_entity_from_active_scene(who_id, live_ctx)
+            continue
         if op_type != "attribute":
             continue
         attribute = str(op.get("attribute") or op.get("key") or "").strip()
@@ -187,10 +198,14 @@ def launch_deferred_analyst(
     prepared_scene_tail: Optional[Dict[str, Any]] = None,
     lock_retries: int = 0,
     queued_generation: Optional[int] = None,
+    holding_job: Optional[int] = None,
 ) -> None:
+    """Read one beat in the background. ``holding_job`` is the finishing worker's id
+    when it hands over the gate it still holds."""
     import os
 
     from api.state import (
+        analyst_gate_held_by,
         analyst_worker_busy,
         current_analyst_generation,
         mark_analyst_busy,
@@ -199,7 +214,7 @@ def launch_deferred_analyst(
         take_coalesced_analyst,
     )
 
-    if analyst_worker_busy():
+    if analyst_worker_busy() and not analyst_gate_held_by(holding_job):
         # Keep every accepted turn. Passing the prepared extract through matters
         # when a lock-timeout retry lands while another worker is still busy.
         gen_kw: Dict[str, Any] = {}
@@ -230,6 +245,15 @@ def launch_deferred_analyst(
         launch_draft_index = int(deferred_payload.get("active_draft_index") or 0)
     except (TypeError, ValueError):
         launch_draft_index = 0
+
+    def _next_queued() -> Optional[Dict[str, Any]]:
+        while True:
+            job = take_coalesced_analyst()
+            if job is None:
+                return None
+            wanted = job.get("session_id")
+            if wanted is None or GAME_SESSION.get("session_id") == wanted:
+                return job
 
     job_id = mark_analyst_busy(
         draft_index=launch_draft_index,
@@ -364,7 +388,7 @@ def launch_deferred_analyst(
             from engine.analyst import execute_analyst_pipeline
             from engine.llm_router import make_analyst_ask_fns, make_classifier_ask_fns
             from engine.ese_apply import persist_applied_ese_ops
-            from engine.memory.replay import purge_session_memory_at_turn, purge_session_memory_after_turn
+            from engine.memory.replay import purge_session_memory_after_turn
             from engine.memory_store import (
                 ensure_memory_event_id,
             )
@@ -498,11 +522,11 @@ def launch_deferred_analyst(
                     try:
                         ese_ledger = analyst_out.get("ese_ledger") or {}
                         persisted_sid = ensure_memory_event_id(live_ctx)
-                        purge_session_memory_at_turn(
-                            int(persisted_sid),
-                            int(turn_no),
-                            preserve_episodic=True,
-                        )
+                        # Rows already on this turn are the narrator ledger, vitals and
+                        # cards the request path just wrote for this same take. A
+                        # regenerate purges the old take before it runs, and persisting
+                        # an op that is already on file is a no-op, so nothing is
+                        # cleared here.
                         persist_applied_ese_ops(
                             ese_ledger,
                             context_snapshot,
@@ -514,7 +538,7 @@ def launch_deferred_analyst(
                         persist_ok = False
                         _play_runtime.record_persist_failure("deferred_ese_persist", turn_no, ex, live_ctx)
                         if persisted_sid is not None:
-                            # The purge may have dropped post-sync vitals for this turn.
+                            # The failed write rolled back. Put this turn's vitals on file again.
                             try:
                                 persist_applied_ese_ops(
                                     {},
@@ -633,7 +657,9 @@ def launch_deferred_analyst(
 
                 console_diag = latest_diag
                 console_merged = bool(persist_ok)
-                console_outcome = "complete"
+                from engine.analyst.pipeline import analyst_commit_failed
+
+                console_outcome = "failed" if analyst_commit_failed(analyst_out) else "complete"
 
                 if _identity_allows_slot_write(GAME_SESSION.get("context")):
                     live_now = GAME_SESSION.get("context")
@@ -685,8 +711,20 @@ def launch_deferred_analyst(
                         session_id=launch_session_id,
                     )
                 _emit_deferred_console()
-                mark_analyst_idle(job_id)
-                refresh_pins_frozen_on_context(GAME_SESSION.get("context"))
+                # Hand a queued beat over while the gate is still closed. Opening it
+                # first lets the next turn start on a story missing that beat's facts.
+                pending = _next_queued()
+                if pending is None:
+                    mark_analyst_idle(job_id)
+                    refresh_pins_frozen_on_context(GAME_SESSION.get("context"))
+                    pending = _next_queued()  # queued between the two lines above
+                if pending is None:
+                    try:
+                        from engine.memory.turn_notes import schedule_turn_notes
+
+                        schedule_turn_notes(GAME_SESSION.get("context"))
+                    except Exception:
+                        pass
                 try:
                     live_steer = GAME_SESSION.get("context")
                     if isinstance(live_steer, dict) and live_steer.get("style_steering_refresh_queued"):
@@ -695,12 +733,7 @@ def launch_deferred_analyst(
                         schedule_style_steering_refresh(live_steer)
                 except Exception:
                     pass
-                pending = take_coalesced_analyst()
-                while pending:
-                    expected_sid = pending.get("session_id")
-                    if expected_sid is not None and GAME_SESSION.get("session_id") != expected_sid:
-                        pending = take_coalesced_analyst()
-                        continue
+                if pending is not None:
                     prepared = pending.get("prepared_analyst_out")
                     tail = pending.get("prepared_scene_tail")
                     launch_deferred_analyst(
@@ -711,14 +744,75 @@ def launch_deferred_analyst(
                         prepared_scene_tail=tail if isinstance(tail, dict) else None,
                         lock_retries=int(pending.get("lock_retries") or 0),
                         queued_generation=pending.get("generation"),
+                        holding_job=job_id,
                     )
-                    break
 
     try:
         threading.Thread(target=_worker, daemon=True).start()
     except Exception:
         mark_analyst_idle(job_id)
         raise
+
+
+def resume_pending_extract() -> bool:
+    """Read the latest turn again when the story was left before the analyst finished.
+
+    Its facts were never written: the player went Home, opened another story, or
+    lost power in the seconds after the reply.
+    """
+    from api.play_runtime import analyst_result_pending
+    from api.routers.health import require_inference_backend
+    from api.state import deepcopy_context
+    from engine.dm_sandbox import is_character_dm_session
+    from engine.memory_store import resolve_memory_event_id
+    from engine.context.roster_labels import user_character_label_for_prompt
+    from engine.message_format import format_analyst_turn_message
+    from engine.model_config import get_routing_config
+    from engine.play_profile import defer_analyst_for_systems
+
+    ctx = GAME_SESSION.get("context")
+    turn_log = GAME_SESSION.get("turn_log") or []
+    entry = turn_log[-1] if turn_log and isinstance(turn_log[-1], dict) else {}
+    drafts = entry.get("drafts") if isinstance(entry.get("drafts"), list) else []
+    index = int(entry.get("active_draft_index") or 0)
+    draft = drafts[index] if 0 <= index < len(drafts) and isinstance(drafts[index], dict) else {}
+    if not isinstance(ctx, dict) or not analyst_result_pending(draft.get("diagnostics")):
+        return False
+    systems = ctx.get("systems") if isinstance(ctx.get("systems"), dict) else {}
+    if systems.get("memory") is False or not defer_analyst_for_systems(systems):
+        return False
+    pending = ctx.get("_pending_turn") if isinstance(ctx.get("_pending_turn"), dict) else {}
+    user_input = str(pending.get("user_input") or entry.get("user_input") or "")
+    narration = str(pending.get("narration") or entry.get("narration_text") or "").strip()
+    if not narration:
+        return False
+    try:
+        require_inference_backend()
+        isolated_dm = bool(ctx.get("memory_isolated")) and is_character_dm_session(ctx)
+        diagnostics = dict(draft.get("diagnostics") or {})
+        payload = {
+            "memory_session_id": resolve_memory_event_id(ctx),
+            "run_sandbox_only": isolated_dm,
+            "is_character_dm": is_character_dm_session(ctx),
+            "routing_config": get_routing_config(),
+            "turn": int(entry.get("turn") or 0),
+            "message": format_analyst_turn_message(
+                user_character_label_for_prompt(ctx),
+                user_input,
+                narration,
+                context=ctx,
+                diagnostics=diagnostics,
+            ),
+            "intent_plan": "",
+            "user_input": user_input,
+            "narration": narration,
+            "active_draft_index": index,
+        }
+        launch_deferred_analyst(payload, deepcopy_context(ctx), int(entry.get("turn") or 0))
+    except Exception as ex:
+        print(f"[analyst] unfinished turn not resumed: {ex}")
+        return False
+    return True
 
 
 _launch_deferred_analyst = launch_deferred_analyst

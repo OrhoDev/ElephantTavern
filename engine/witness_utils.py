@@ -3,17 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict, Iterable, List, Optional
 
 
 def names_match_fuzzy(a: str, b: str) -> bool:
-    x = str(a or "").strip().lower()
-    y = str(b or "").strip().lower()
-    if not x or not y:
-        return False
-    if x == y:
-        return True
-    return x in y or y in x
+    """Whole words only: ``Ren`` is ``Ren Carver``, ``Ann`` is not ``Joanna``."""
+    from engine.analyst.extract import names_overlap
+
+    return names_overlap(a, b)
 
 
 def normalize_witness_names(names: Optional[List[str]]) -> List[str]:
@@ -219,17 +217,20 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
 
     NULL witnesses are legacy public. ``[]`` is nobody (private).
 
-    Otherwise the beat stays public when every witness is still on stage
-    (``witnesses ⊆ scene``) and it is not a solo aside with extras present:
+    - Everyone now on stage was there (``scene ⊆ witnesses``) → public, even if
+      a bystander has since left.
 
-    - Full scene was there (``scene ⊆ witnesses``) → public.
+    Otherwise every witness must still be on stage (``witnesses ⊆ scene``) and it
+    must not be a solo aside with extras present:
+
     - Multi-person beat among people still present (``len(witnesses) >= 2``) →
       public even if a later arrival joined (Jordan+Ren plant survives Mira).
     - Solo witness while others are on stage → private (Ren-only aside).
     - Solo witness alone on stage → public.
 
-    Witnesses who left the scene drop the row from shared Lane B; they still
-    recall it via ``retrieve_witnessed_episodic``.
+    Once someone who was not there is on stage, a scene with an absent witness
+    stays out of shared Lane B; NPCs still recall it via
+    ``retrieve_witnessed_episodic``.
     """
     parsed = coerce_witnesses_field(witnesses_json)
     if parsed is None:
@@ -241,15 +242,92 @@ def event_is_scene_public(witnesses_json: Any, scene_names: Optional[Iterable[st
         return True
     witness_set = {w.lower() for w in parsed}
     scene_set = {w.lower() for w in scene}
-    # Every witness must still be present.
-    if not all(_entity_in_witnesses(w, scene_set) for w in parsed):
-        return False
-    # Everyone now on stage was a witness.
     if all(_entity_in_witnesses(name, witness_set) for name in scene):
         return True
+    if not all(_entity_in_witnesses(w, scene_set) for w in parsed):
+        return False
     # Shared multi-person beat among people still here (cast may have grown).
     if len(witness_set) >= 2:
         return True
     # Solo aside while extras are on stage stays private.
     return len(scene_set) <= 1
 
+
+
+_IN_CONFIDENCE_RE = re.compile(
+    r"\b(?:whisper\w*|murmur\w* (?:in|into) \w+ ear|nobody else (?:hears|can hear)|no ?one else (?:hears|can hear)|"
+    r"in private|privately|out of earshot|just between|between us)\b",
+    re.IGNORECASE,
+)
+
+
+def told_in_confidence(content: Any, context: Optional[dict]) -> bool:
+    """True when a beat holds a secret or asks for silence."""
+    from engine.analyst.extract import _SECRECY_CUE_RE
+    from engine.secrets import live_secrets, session_secret_key
+
+    text = str(content or "")
+    if _IN_CONFIDENCE_RE.search(text) or _SECRECY_CUE_RE.search(text):
+        return True
+    folded = session_secret_key(text)
+    return any(
+        len(key) >= 12 and key in folded
+        for key in (session_secret_key(s.get("body")) for s in live_secrets(context))
+    )
+
+
+def event_shared_with_present(
+    witnesses_json: Any,
+    scene_names: Optional[Iterable[str]],
+    *,
+    player: str,
+) -> bool:
+    """The player was there with somebody who is still here.
+
+    Somebody new on stage does not make those two forget it. The caller has to say
+    next to the quote who was not there.
+    """
+    parsed = coerce_witnesses_field(witnesses_json)
+    if not parsed or not str(player or "").strip():
+        return False
+    was_there = _witness_set(parsed)
+    if not _entity_in_witnesses(player, was_there):
+        return False
+    me = _witness_set([player])
+    return any(
+        _entity_in_witnesses(name, was_there) and not _entity_in_witnesses(name, me)
+        for name in normalize_witness_names(list(scene_names or []))
+    )
+
+
+def absent_from_event(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> List[str]:
+    """People on stage now who were not at that beat."""
+    parsed = coerce_witnesses_field(witnesses_json)
+    if parsed is None:
+        return []
+    was_there = _witness_set(parsed)
+    return [n for n in normalize_witness_names(list(scene_names or [])) if not _entity_in_witnesses(n, was_there)]
+
+
+def event_shared_with_absent(
+    witnesses_json: Any,
+    scene_names: Optional[Iterable[str]],
+    *,
+    player: str,
+    asked_about: Optional[Iterable[str]],
+) -> bool:
+    """The player was there with somebody who is away now and whom the player just named.
+
+    The player remembers that scene. The people on stage do not, so the caller has to
+    say so next to the quote.
+    """
+    parsed = coerce_witnesses_field(witnesses_json)
+    if not parsed or not str(player or "").strip():
+        return False
+    was_there = _witness_set(parsed)
+    on_stage = _witness_set(list(scene_names or []))
+    return _entity_in_witnesses(player, was_there) and any(
+        _entity_in_witnesses(name, was_there) and not _entity_in_witnesses(name, on_stage)
+        for name in asked_about or []
+        if str(name or "").strip()
+    )

@@ -89,7 +89,7 @@ No world loaded. Scene, characters, and rules are provided entirely by the sessi
 
 **Streaming:** Open the right **Sampling** drawer and enable **Stream narration as it generates** to see prose during the narrator call (**default: on**). If streaming fails for your provider, the turn still completes normally.
 
-**Response time:** Before narration, hard rules are checked in Python, and the NPC planner may run when a fight needs two or more acting characters coordinated. The **analyst** (state extraction) runs in the **background** after narration is shown, unless the beat is quiet enough to skip. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
+**Response time:** Before narration, hard rules are checked in Python, and the NPC planner may run when a fight needs two or more acting characters coordinated. The **analyst** (state extraction) runs in the **background** after narration is shown, unless the beat is quiet enough to skip. After it, the same model writes a few short memory notes about older turns, so you can ask about them in other words later. Open the **Diagnostics** wing (lightbulb) and check `stage_timing_ms` — **prompt build** breaks down lore search, referenced people, and memory. If **prompt assembly** is slow, semantic memory search is always eligible when embeddings are configured — a cold cache can trigger many embedding calls; check Diagnostics → prompt build.
 
 ---
 
@@ -106,9 +106,9 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/encounter [hint]` | Debug: run occupancy inject for this site (authored locals only) |
 | `/give "<Character>" "<Item ID or name>"` | Add an item to a character's inventory |
 | `/take "<Character>" "<Item>"` | Remove an item from inventory |
-| `/inv` or `/inventory` | Show your inventory |
+| `/inv` or `/inv <Character>` | Show what everyone in the scene carries, or one person |
 | `/ginv` | Show global inventory (shared items) |
-| `/gadd "<Item ID>" <quantity>` | Add to global inventory |
+| `/gadd "<Item name>"` | Add one to global inventory |
 | `/guse "<Item>"` | Consume a global item |
 
 **Health & conditions:**
@@ -119,7 +119,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/heal <amount> "<Character>"` | Restore HP |
 | `/stat energy <+/-amount> "<Character>"` | Adjust Stamina (`/stat energy +5 Kesh`) |
 | `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Kesh`) |
-| `/dead "<Character>"` | Drop to 0 HP and remove from the scene |
+| `/dead "<Character>"` | Drop to 0 HP and remove from the scene. They stay gone until you `/spawn` them, which brings them back at full HP |
 
 **Scene & timing:**
 
@@ -193,7 +193,7 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 |------------------|------------------------|
 | Scene name | `/location Market square` (also `/scene`, `/loc`) |
 | One character's place | `/place "Ren Carver" back room` |
-| Who is here | `/spawn "Name"` brings them in. `/remove "Name"` takes them out of the scene |
+| Who is here | The narrator decides who travels with you. `/spawn "Name"` brings them in, `/remove "Name"` takes them out of the scene |
 | Clock | `/time 14:30`, `/pass 8h`, or **Advance phase** beside the time lock |
 | HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
 | How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
@@ -210,13 +210,13 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 Your session preserves a full history of turns. You can navigate, branch, or rewind at any point.
 
 ### Rewind to a turn
-Hover over any completed turn and click the **rewind icon**. This **loads that turn as the endpoint**—all future turns are discarded, and the next turn you take continues from that point. Analyst state is restored, but any hand-edits you made after that turn are gone.
+Hover over any completed turn and click the **rewind icon**. This **loads that turn as the endpoint**—all future turns are discarded, and the next turn you take continues from that point. Analyst state is restored, but any hand-edits you made after that turn are gone. Your settings (Look, systems, clock pace, model options) stay as they are now. Pins stay too, except those on discarded turns.
 
 ### Branch at a turn
 Hover over a turn and click the **branch icon**. This **saves the current session and forks a new branch** starting from that turn. The new session is labeled `<Original> (branch at turn N)`. Both branches keep their own history; branching from one does not affect the other.
 
 ### Delete a turn
-Click the **trash icon** on a turn to remove it. This **rewinds to the previous turn** and discards the deleted turn and all later turns.
+Click the **trash icon** on a turn to remove it. This **rewinds to the previous turn** and discards the deleted turn and all later turns. The opening stays.
 
 ### Park (leave & resume)
 At any point, click **Home** to leave play. Your session is auto-saved. When you return to the session card, it resumes from the last turn without losing progress. Parking is different from branching—there is only one "current" session per world, and resuming overwrites any changes made elsewhere.
@@ -277,7 +277,7 @@ A blank block is omitted. **Reset** restores the shipped text. On a small model,
 
 ## 5. Combat and Techniques
 
-A known technique name in your message, or `/use TechniqueName`, is a technique use. A punch, kick, or the word "attack" is not.
+A known technique name in your message, or `/use TechniqueName`, is a technique use. A punch, kick, or the word "attack" is not. If the technique has a damage level, a hit on somebody you name rolls a random number in that level's range. Without a level, only `/use` does damage.
 
 **When the use is allowed, the engine:**
 1. Checks that your character has the technique (base or unlocked).
@@ -321,7 +321,7 @@ Character DM is a sandbox, not a lighter quality mode. Inventory, techniques, ru
 
 ## 8. Sessions and Saves
 
-Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `engine.db` inside that data folder.
+Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern` on Windows, `~/Library/Application Support/ElephantTavern` on macOS. A source checkout uses `saves/` in the repo unless `ELEPHANTTAVERN_DATA_DIR` is set. The database file is `saves/engine.db` inside that data folder.
 
 - **Auto-save:** Every turn writes the session to disk.
 - **Load:** From the Home screen, click an existing session card.
@@ -331,7 +331,23 @@ Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern
 - **Rename:** Click the session title to edit it inline.
 - **Continue saved branch:** Session cards show branch labels if forked; click to resume.
 
-> **Note:** Saves and session memory live in `engine.db`. If you delete that file, the chats and their history are gone.
+> **Note:** Saves and session memory live in `saves/engine.db`. If you delete that file, the chats and their history are gone.
+
+### Back up everything
+
+1. Quit ElephantTavern. Closing its last browser page quits it after a few seconds. A copy made while it is running can miss the latest turns.
+2. Copy the whole data folder somewhere safe. It holds saves, worlds, characters, portraits, and settings. A copy of `engine.db` alone does not include worlds or characters.
+
+The folder also holds `.env`, which contains your API keys. Do not share a backup without removing that file.
+
+**To restore:** quit the app, rename the current data folder, put the copy in its place under the original name, and start the app.
+
+### Move one chat or one world
+
+- A chat: session header → **Export**, then import the JSON file on the other computer. Its memory comes with it. For a Talk chat that is everything. For Play in a world you made, move the world too.
+- A world: export it from Studio as an `.etw` file, then import that. Its characters come with it, and its music when it is stored with the world. A world can hold 500 MB; a bigger one is not exported.
+  - If you already have a character with the same id but a different card, your card stays as it is and the imported world gets its own copy of the one it came with.
+  - A technique, item, or library track with the same id stays yours, and the imported world uses yours. The import message names them.
 
 ---
 

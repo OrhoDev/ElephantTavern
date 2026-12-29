@@ -10,7 +10,11 @@ async function responseErrorText(res) {
     }
 }
 
-export async function saveCharacterRecord({ apiBase, worldId, charKey, character }) {
+/**
+ * `create: true` is for a new card: the server never writes over an existing one, it takes
+ * the next free key and returns it as `charKey`. Without it the named card is updated.
+ */
+export async function saveCharacterRecord({ apiBase, worldId, charKey, character, create = false }) {
     const res = await fetch(`${apiRoot(apiBase)}/api/studio/character/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -19,8 +23,13 @@ export async function saveCharacterRecord({ apiBase, worldId, charKey, character
             char_key: charKey,
             character,
             is_override: false,
+            ...(create ? { create: true } : {}),
         }),
     });
+    if (res.ok && create) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: true, charKey: String(data?.char_key || charKey) };
+    }
     if (res.ok) return { ok: true };
     return { ok: false, errorText: await responseErrorText(res) };
 }

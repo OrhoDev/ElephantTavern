@@ -8,6 +8,7 @@ from engine.context.prompts.blocks import _build_scene_social_map
 from engine.context.prompts.system import (
     _load_budget,
     apply_token_budget,
+    cast_for_prompt,
 )
 from engine.context.roster_labels import _sort_scene_characters
 
@@ -49,10 +50,14 @@ def prepare_assembly_budget(
     try:
         from engine.memory.policy import refresh_memory_embeddings_flag
 
-        refresh_memory_embeddings_flag(context, getattr(state, "config", None))
+        was_on = bool(context.get("memory_embeddings_enabled"))
+        if refresh_memory_embeddings_flag(context, getattr(state, "config", None)) and not was_on:
+            from engine.context.session_lifecycle import embed_missing_turns
+
+            embed_missing_turns(context)
     except Exception:
         pass
-    active = context["characters"]
+    active = cast_for_prompt(context, user_input, int(getattr(_budget, "max_active_entities", 0) or 0))
     active_sorted = _sort_scene_characters(active)
     te = context.get("token_economy") or {}
     wrmc = te.get("world_rules_max_chars")

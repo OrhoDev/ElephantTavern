@@ -4,7 +4,6 @@ import json
 
 from engine.catalog_text import ensure_root_description
 from engine.studio.studio_analyst import (
-    PRESET_LORE_SECTION_KEYS,
     _coerce_lore_sections,
     _coerce_suggested_items_list,
     _coerce_suggested_techniques_list,

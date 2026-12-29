@@ -27,7 +27,7 @@ Four different things get called memory. They are not the same:
 |-------|---------------|---------------|--------------------------|
 | **History** | The last few beats, raw | Play, when a turn is committed | `<history>` every turn |
 | **Ledger** | Facts: inventory, relations, knowledge, clocks, secrets | Analyst proposes; Python validates and applies | State blocks (inventory, relations, attributes) |
-| **Episodic quotes** | Older turn wording | Narration accept writes the row; a background thread embeds it | `<memory_context>`, one verbatim quote per hit, cap ~1,200 chars |
+| **Episodic quotes** | Older turn wording | Narration accept writes the row; a background thread embeds it | `<memory_context>`, one verbatim quote per hit, cap ~1,600 chars |
 | **Catalogs** | Authored items, techniques, lore, cards | Studio / JSON | Mention search (Lane M / Lane R / NCE), not the live save |
 
 Only the ledger is simulation truth. History and quotes are text. Catalogs
@@ -111,19 +111,33 @@ Graph relation chains exist (`retrieval_graph.py`) and can fill leftover
 slots when `include_graph=True`. The live narrator path keeps that **off**,
 because relations are already injected as their own block.
 
-Episodic hits that repeat a turn already in `<history>` are dropped. Fact
+Episodic hits that repeat a turn already in `<history>` are dropped, in each lane
+and before the cut, so they cannot use up the slots. "In `<history>`" means what
+was really sent: `_history_beats_sent` records a transcript trimmed to fit. Fact
 lines are not history, so a card or lore hit still fills `<memory_context>`
 when every quote was already on screen. If neither lane has a line, the
 block is omitted. Witness / scene-public filters still apply to quotes
-(`event_is_scene_public`: witnesses must still be present; multi-person plants
-stay injectable after the cast grows; solo asides stay private when extras are
-on stage). The token budget can drop the block even after a hit
+(`event_is_scene_public`: a scene is recallable whenever everyone now on stage was
+there, even if a bystander has left; otherwise every witness must still be present;
+multi-person plants stay injectable after the cast grows; solo asides stay private
+when extras are on stage). Two exceptions (`_player_remembers`): scenes the player
+shared with somebody who is still here, whoever else has arrived or left
+(`event_shared_with_present`), and scenes shared with somebody who is away, when
+the player's line names them (`event_shared_with_absent`). Beats told in confidence
+get neither. Every quote somebody on stage missed is marked `(<name> not present
+and has not heard this)`, and one told in confidence says so (`told_in_confidence`). The token budget can drop the block even after a hit
 (`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
+When the memory share is tight, settled facts take at most 35% of it, quotes are
+shortened evenly down to 300 chars, and only then the least relevant scene goes
+(`assemble_memory.py`). Scenes found by words and by meaning alternate in rank, so
+neither kind is dropped first.
 
 **Narrator recall embeds the subject, not the previous scene.** The
 subject query is the player line plus who it is about: a name written in
 the line, or, when the line only says he / she / they, the off-scene
-roster names the previous beat already used. The current window embeds
+roster names the previous beat already used. A name the player already
+used in part is not completed: "my mare, Ren? Ren Carver" finds what Ren
+said, not the mare. The current window embeds
 that short string (`semantic_query`) and may still keyword-search the
 clipped previous narration for an exact token. The recent window stays
 keyword-only. The lookup uses the local CPU embedder (bundled Nomic ONNX
@@ -153,7 +167,16 @@ flowchart LR
 
 **Keyword (BM25).** SQLite FTS5. No model, no GPU, no key. Wins on names,
 watchwords, and rare tokens that were actually written (`necklace`,
-`cinder-nine`). This is the spine.
+`cinder-nine`). This is the spine. The live path alternates the recency-weighted
+order with the plain one (`_keyword_rows`): weighted alone, an exact answer from
+hundreds of turns ago ranks below any recent turn that shares a common word. When
+a short question finds nothing with every word, any word will do.
+
+**What is shown of a quote.** The closest turn note, if there is one, is added to the
+question for this. A turn longer than the snippet cap is cut around the
+sentence that answers the question (`excerpt_for_question`), not at the front. The
+scrub of old times and bonds spares a sentence the player is asking about. Quotes
+never carry the turn's `<ledger>` block.
 
 **Semantic (CPU ONNX).** `nomic-embed-text-v1.5-Q`, about 130 MB, in
 `models/nomic-embed-text-v1.5/`. FastEmbed + onnxruntime, **CPU**. No CUDA.
@@ -164,7 +187,9 @@ not make “gift” mean “necklace.”
 
 `event_vec` is created at the width of the embedder that fills it. The
 default file is 768-wide. A different model, or a vector of a different
-length, drops the table and rebuilds it from stored turns. Do not pad a
+length, drops the table and rebuilds it from stored turns. Turns without a vector
+(an import, or play without an embedder) are embedded in the background when the
+story is loaded (`embed_missing_turns`). Do not pad a
 short vector. Until the new index matches the query, semantic search is
 empty and keyword search still runs. Auto tries this file first, then
 Ollama, OpenAI, Gemini. A missing file does not raise; the semantic list
@@ -188,6 +213,29 @@ is `rrf`. `legacy_fill` is BM25-first and is not the live path.
 relevance, and query↔content token overlap and truncates to
 `total_limit`. This is prompt ranking only — not simulation truth.
 `legacy_fill` skips rerank so BM25-first baselines stay comparable.
+
+**Questions in other words.** Any shared word outranks a scene that only means the
+same thing, so the right scene was often found by meaning and then cut. After the
+cut the current-line window adds up to four more scenes (`_MEANING_EXTRA`): two
+through notes, then the closest whole scenes.
+
+A **note** is one plain sentence about one thing in a finished turn ("Mira's brother
+drowned when she was nine"), with a vector of its own. One vector for a whole scene
+is mostly scenery, which is why whole-scene search fades as a story grows. After
+the Analyst is done, `schedule_turn_notes` asks the same model for up to six notes
+for the newest turns that have none, three turns at a time, so an older story
+catches up as it is played. The latest turn waits, because it may be regenerated.
+`event_notes` rows are children of the turn row and go with it. A note is never
+shown to the narrator and cannot widen who may hear a scene: the hit becomes the
+turn, and the turn passes the same witness rule. Without an embedder there are no
+notes and no extra calls.
+
+Right scene in the prompt, asked with no shared key word, on real replies from a
+114-turn story: 25 of 85 before, 62 after. In the 1,000-turn scripted story: 7 of 20
+before, 15 after.
+
+**When it does not fit.** With `memory_context_max_chars` set, the least relevant
+scene is left out. It used to be the newest.
 
 The small model is subsidized on purpose. Code holds exactness. The vector
 only covers paraphrase. They are not fighting.
@@ -256,7 +304,7 @@ the Analyst, or the beat bind writes it.
 | Slot | What it can hold | What it cannot |
 |------|------------------|----------------|
 | **Inventory** `inventory.<id>` | Possession, if the id is already in the catalog or session items. Narrator sees carried **names** every turn (`format_inventory_for_prompt`). | Unknown items are not minted from “take this.” There is no material field. Silver → gold is not an inventory update. |
-| **Knowledge** `knowledge.<topic>` | A durable fact the Analyst emits and Python accepts. It can appear in the state block. A good extract could write “sister’s gift = silver necklace” on T1 and rewrite it to gold on T4. | Not guaranteed. Extract is deferred, capped, and skipped on thin beats. It is not a story-object with aliases. |
+| **Knowledge** `knowledge.<topic>` | A durable fact the Analyst emits and Python accepts. The newest ones about people on stage or named in the line reach the narrator as `[ESTABLISHED]` in `<memory_context>` (`known_facts_for_prompt`). Each says which people on stage were not there to hear it. A topic named after an authored secret does not. A good extract could write “sister’s gift = silver necklace” on T1 and rewrite it to gold on T4. | Not guaranteed. Extract is deferred, capped, and skipped on thin beats. It is not a story-object with aliases. |
 | **Relation memo** | Flavor on an edge between two people. Injected as the social map / off-scene relations. | Not an item identity. |
 | **Secrets** | Authored secret bodies, discovered via `secret_discover`. | Not a stand-in for “the gift changed metal.” |
 | **Quote** | The original sentence, if search hits that turn. | One beat’s wording. It does not merge T1 + T4 + T18. |
@@ -322,7 +370,9 @@ also writes `material`. A gift handover writes `alias.gift` on the card
 that changed hands. A take reuses a card already labeled with that prop.
 When the subject is a shorter phrase of exactly one card, such as
 `necklace` for `silver necklace`, Python reuses that card. The metal is
-material, so `gold necklace` reuses that same card. If the player names
+material, so `gold necklace` reuses that same card. A card already filed under
+one item id is never reused for another id: a letter opener is not the letter,
+and a silver key and a gold key in two pockets are two cards. If the player names
 a metal prop, the narration repeats that phrase, and the ledger closes
 as `none`, Python still writes the card and the material. A later player
 correction that names the card and the new metal updates that material.

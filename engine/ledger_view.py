@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 
@@ -114,7 +115,72 @@ def _relations(ctx: dict) -> List[Dict[str, Any]]:
     return out[:24]
 
 
-def _knowledge(ctx: dict) -> List[Dict[str, Any]]:
+def _repeats_a_secret(value: Any, secret_words: List[set]) -> bool:
+    """Most of this value's words are inside one secret."""
+    words = {w for w in re.findall(r"\w+", str(value or "").lower()) if len(w) > 3}
+    return any(len(words & body) >= 3 and len(words & body) >= 0.6 * len(words) for body in secret_words)
+
+
+def _who_missed(ctx: dict, rows: List[Dict[str, Any]], scene_names: List[str]) -> Dict[int, List[str]]:
+    """``{turn: people on stage who were not there}`` for the turns these facts came from."""
+    from engine.memory.schema import _connect
+    from engine.story_objects import _session_id
+    from engine.witness_utils import absent_from_event
+
+    turns = sorted({int(row["turn"] or 0) for row in rows} - {0})
+    if not turns or not scene_names:
+        return {}
+    conn = _connect()
+    try:
+        found = conn.execute(
+            "SELECT turn_number, witnesses_json FROM events WHERE session_id = ? AND type = 'turn' "
+            f"AND turn_number IN ({','.join('?' * len(turns))})",
+            (int(_session_id(ctx) or 0), *turns),
+        ).fetchall()
+    except Exception:
+        return {}
+    finally:
+        conn.close()
+    return {int(row["turn_number"]): absent_from_event(row["witnesses_json"], scene_names) for row in found}
+
+
+def known_facts_for_prompt(
+    ctx: dict, names: List[str], limit: int = 24, *, scene_names: Optional[List[str]] = None
+) -> List[str]:
+    """``knowledge.*`` rows about these people, newest first, as plain lines.
+
+    A fact that is an authored secret, or that repeats a live one, stays out: the
+    secret's own line says who may know it. Passing conditions come last, so where
+    somebody stood this morning does not push out where they were born. With
+    ``scene_names``, a fact names whoever here was not there when it came up.
+    """
+    from engine.memory.campaign_facts import clip_fact_text
+    from engine.secrets import authored_secrets, live_secrets
+
+    hidden = {str(s["id"]).lower() for s in authored_secrets(ctx)}
+    secret_words = [set(re.findall(r"\w+", str(s.get("body") or "").lower())) for s in live_secrets(ctx)]
+    wanted = {str(n).strip().lower() for n in names if str(n).strip()}
+    if not wanted:
+        return []
+    rows = [
+        row
+        for row in _knowledge(ctx, limit=200)
+        if str(row["entity"]).lower() in wanted
+        and str(row["topic"]).lower() not in hidden
+        and not _repeats_a_secret(row["value"], secret_words)
+    ]
+    rows.sort(key=lambda row: str(row["topic"]).lower() == "condition")
+    rows = rows[:limit]
+    missed = _who_missed(ctx, rows, list(scene_names or []))
+    lines = []
+    for row in rows:
+        absent = [n for n in missed.get(int(row["turn"] or 0), []) if n.lower() != str(row["entity"]).lower()]
+        note = f" ({', '.join(absent)} not present and has not heard this)" if absent else ""
+        lines.append(clip_fact_text(f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}") + note)
+    return lines
+
+
+def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:
     from engine.story_objects import _session_id
 
     sid = _session_id(ctx)
@@ -132,9 +198,9 @@ def _knowledge(ctx: dict) -> List[Dict[str, Any]]:
             WHERE a.session_id = ? AND a.superseded_by IS NULL
               AND a.key LIKE 'knowledge.%'
             ORDER BY a.id DESC
-            LIMIT 24
+            LIMIT ?
             """,
-            (int(sid),),
+            (int(sid), int(limit)),
         ).fetchall()
     except Exception:
         return []
@@ -173,7 +239,7 @@ def _commitments(ctx: dict) -> List[Dict[str, Any]]:
             "what": row.get("what") or "",
             "status": row.get("status") or "",
         })
-    return out[:8]
+    return out
 
 
 def _secrets(ctx: dict) -> List[Dict[str, Any]]:

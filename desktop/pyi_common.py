@@ -25,6 +25,7 @@ def build_datas(root: Path) -> list[tuple[str, str]]:
     datas: list[tuple[str, str]] = [
         (str(root / "frontend" / "dist"), "frontend/dist"),
         (str(root / ".env.example"), "."),
+        (str(root / "elephantavern.json"), "."),
         (str(root / "engine" / "prompts"), "engine/prompts"),
     ]
     for name in PUBLIC_LIBRARY_FILES:
@@ -84,6 +85,8 @@ def build_hiddenimports() -> list[str]:
         "tiktoken_ext.openai_public",
         "sqlite_vec",
         "google.genai",
+        "openai",
+        "anthropic",
         "multipart",
         "python_multipart",
         "cryptography",

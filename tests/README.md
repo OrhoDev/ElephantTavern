@@ -14,6 +14,9 @@ pytest tests -m "not live"
 # Offline hard systems gauntlets
 pytest tests/gauntlets -m gauntlet
 
+# The whole app over HTTP, against a mock model (no key needed)
+pytest tests/e2e
+
 # Live LLM (requires keys + RUN_LIVE_LLM=1)
 pytest tests -m live
 ```
@@ -32,9 +35,23 @@ Markers are defined in root `pytest.ini`:
 |------|------|
 | `tests/test_*.py` | Unit and mocked integration tests |
 | `tests/gauntlets/` | Offline hard gauntlets (memory, combat, firewall, …) |
+| `tests/e2e/` | The real server on a throwaway data folder, driven over HTTP: setup, Talk, Play, drafts, rewind, restart, model failures |
 | `tests/helpers/` | Shared builders/stubs (import these; do not import sibling `test_*.py`) |
 | `tests/conftest.py` | Shared fixtures (in-memory DB, mocks) |
 | `scripts/` | Audits, `dev_api`, release drafts — see [`scripts/README.md`](../scripts/README.md) |
+
+## Mock model
+
+`tests/helpers/mock_model.py` is a small HTTP server that speaks the Ollama and
+OpenAI-compatible protocols. It is not part of the app and does not appear in Setup.
+Tests set `mock.narrate` for the next reply and `mock.fault` for a failure (`error`,
+`malformed`, `drop`, `stall`). To click through the app by hand without a real model:
+
+```bash
+python -m tests.helpers.mock_model --port 1234
+```
+
+Then choose the server on port 1234 in Setup.
 
 ## File format
 

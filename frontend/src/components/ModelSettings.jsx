@@ -286,6 +286,8 @@ function AssignmentRow({
     onRefreshCatalog,
 }) {
     const provider = String(a.provider || 'ollama');
+    // Text as typed: parsing it back on every key would eat the comma.
+    const [orAltText, setOrAltText] = useState(null);
     const presets = modelPresetsForProvider(config, provider, task);
     const model = String(a.model || '');
     const catalogEntry = catalog || null;
@@ -396,8 +398,12 @@ function AssignmentRow({
                     <span className="et-ms-assign-rank et-ms-assign-rank--muted">OR alts</span>
                     <input
                         className="et-ms-input et-ms-input--model et-ms-or-alt-input"
-                        value={orAltSlugsFromAssignment(a).join(', ')}
-                        onChange={(e) => onChange(assignmentWithOrAltText(a, e.target.value))}
+                        value={orAltText ?? orAltSlugsFromAssignment(a).join(', ')}
+                        onChange={(e) => {
+                            setOrAltText(e.target.value);
+                            onChange(assignmentWithOrAltText(a, e.target.value));
+                        }}
+                        onBlur={() => setOrAltText(null)}
                         placeholder="comma-separated slugs (same request)"
                         spellCheck={false}
                     />
@@ -619,8 +625,20 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     };
 
     const clearKey = async (keyName) => {
-        await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
-        setConfirmClear(null);
+        setSaveError('');
+        try {
+            const r = await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
+            if (!r.ok) {
+                const d = await r.json().catch(() => ({}));
+                throw new Error(d.detail || 'Could not clear API key');
+            }
+        } catch (err) {
+            setSaveError(err?.message || 'Could not clear API key');
+            notify(err?.message || 'Could not clear API key', 'error');
+            return;
+        } finally {
+            setConfirmClear(null);
+        }
         await load();
         notify('API key cleared', 'success');
     };
@@ -1012,7 +1030,7 @@ function BudgetSection({
             {field('RAG min relevance', 'rag_min_score', 'float', { min: 0, max: 1, step: 0.05 })}
             {field('Prompt total cap', 'prompt_total_max_chars', 'int', { min: 4000, max: 80000, unit: 'chars' })}
             {field('Dialogue share', 'waterfall_dialogue_chars', 'int', { min: 0, max: 8000, unit: 'chars' })}
-            {field('Recent history share', 'waterfall_tier1_history_chars', 'int', { min: 0, max: 12000, unit: 'chars' })}
+            {field('Recent history share', 'waterfall_tier1_history_chars', 'int', { min: 0, max: 40000, unit: 'chars' })}
             {field('Episodic snippet cap', 'episodic_snippet_max_chars', 'int', { min: 220, max: 4000, unit: 'chars' })}
             {field('Technique share', 'waterfall_technique_share', 'float', { min: 0, max: 1, step: 0.05 })}
             {field('Lore share', 'waterfall_nce_share', 'float', { min: 0, max: 1, step: 0.05 })}

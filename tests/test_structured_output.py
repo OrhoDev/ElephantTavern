@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from engine.provider_json_schema import (
     apply_groq_schema,

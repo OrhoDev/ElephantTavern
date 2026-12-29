@@ -8,7 +8,7 @@ Player / source start needs Python 3.10+. The clone ships `frontend/dist`, so No
 python scripts/start.py
 ```
 
-UI work needs Node.js 18+. Day-to-day frontend work keeps the Vite loop:
+UI work needs Node.js 20.19+. Day-to-day frontend work keeps the Vite loop:
 
 ```bash
 python -m venv .venv
@@ -19,10 +19,14 @@ npm run setup
 npm start
 ```
 
-`requirements.txt` includes pytest. Default contributor check:
+`requirements.txt` includes pytest; `requirements-dev.txt` adds the linter. Run what CI runs:
 
 ```bash
+pip install -r requirements-dev.txt
+ruff check .
+python scripts/audit_import_names.py
 python -m pytest tests -m "not live"
+cd frontend && npm run lint && npm test && npm run build
 ```
 
 Vite UI: http://localhost:5173. API: http://127.0.0.1:8000. Keys can be entered in Setup or written to `.env`.
@@ -57,6 +61,8 @@ pytest tests -m live
 Read `docs/architecture/AGENT_ARCHITECTURE.md` before changing turn flow, persistence, or retrieval.
 
 ## Release helpers
+
+The full steps are in [`OWNERS_MANUAL.md`](OWNERS_MANUAL.md#release).
 
 ```bash
 python scripts/ship_checklist.py

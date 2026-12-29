@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
-from engine.narration_panels.normalize_document import _LEGACY_LINE_DIALOGUE_RE
 from engine.narration_panels.tagged_prose_repair import (
     dialogue_text_looks_like_bleed,
     narration_text_has_leaked_roster_tag,

@@ -8,7 +8,7 @@ Python maps tags to the same segment shape as marker-spliced JSON.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 from engine.narration_panels.schemas import resolve_roster_speaker
 from engine.narration_panels.splice import merge_consecutive_narration
@@ -947,7 +947,10 @@ _SCENE_COMMIT_LAW = (
     "local of the place in <now> stays off that list, and out of dialogue, unless "
     "the player asked them to come. Who is present is <active_entities>. On a move "
     "with no <present> tags, the people already with the player come along, and a "
-    "local of the place in <now> stays behind. List who came when someone stays "
+    "local of the place in <now> stays behind. When the player goes without them, "
+    "write <present>none</present>. Someone who is already at the new place, such as a "
+    "person who was last left there, may be met there: list them in <present> too when "
+    "this beat shows them. List who came when someone stays "
     "behind or someone new joins, keeping people who stayed behind off the list "
     "and out of dialogue, and honoring anyone the player asked to meet at the new "
     "site. On a party split or stay where someone leaves or joins, omit "

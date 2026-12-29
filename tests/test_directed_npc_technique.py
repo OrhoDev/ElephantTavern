@@ -135,7 +135,7 @@ def test_directed_order_damages_the_named_target_only():
     asyncio.run(pipe._stage_combat_math())
     out = resolve_and_apply_combat_vitals(pipe.tc)
 
-    assert alice["state"]["stats"]["hp"] == 10
+    assert 0 <= alice["state"]["stats"]["hp"] <= 15
     assert mira["state"]["stats"]["hp"] == 40
     assert out["applied"][0]["entity"] == "Alice"
     assert out["applied"][0]["severity"] == "major"

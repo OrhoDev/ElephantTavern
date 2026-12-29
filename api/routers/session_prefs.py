@@ -77,6 +77,14 @@ def overlay_session_scoped_prefs(source_ctx: Optional[Dict[str, Any]], target_ct
     """Copy save-scoped customization prefs from ``source_ctx`` onto ``target_ctx``."""
     if not isinstance(target_ctx, dict):
         return
+    if isinstance(source_ctx, dict):
+        for key in ("systems", "use_inventory"):
+            if key in source_ctx:
+                target_ctx[key] = copy.deepcopy(source_ctx[key])
+        # The clock is story state. How fast it runs is a setting.
+        src_ch, dst_ch = source_ctx.get("chrono"), target_ctx.get("chrono")
+        if isinstance(src_ch, dict) and isinstance(dst_ch, dict):
+            dst_ch.update({k: src_ch[k] for k in ("enabled", "minutes_per_turn", "tick_opt_in") if k in src_ch})
     src_sp = (source_ctx or {}).get("session_prefs") if isinstance(source_ctx, dict) else None
     if not isinstance(src_sp, dict):
         return

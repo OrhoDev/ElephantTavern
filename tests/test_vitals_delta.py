@@ -102,7 +102,7 @@ def test_apply_vitals_delta_damage_and_incapacitation():
     )
     assert changed
     assert "hp" in kinds
-    assert ch["state"]["stats"]["hp"] == 5
+    assert 0 <= ch["state"]["stats"]["hp"] <= 8
     assert any(e.get("type") == "impact" for e in events)
 
 
@@ -213,8 +213,25 @@ def test_ce_delta_does_not_fabricate_an_energy_pool():
 
 def test_default_damage_tiers():
     tiers = damage_tiers_from_context({})
-    assert tiers["minor"] == 5
-    assert tiers["major"] == 30
+    assert tiers["minor"] == (3, 8)
+    assert tiers["major"] == (25, 40)
+
+
+def _world(**tiers):
+    return {"state_manager": type("SM", (), {"config": {"system_math": {"damage_tiers": tiers}}})()}
+
+
+def test_every_hit_rolls_inside_the_range_of_its_level():
+    rolls = {-severity_to_hp_delta("medium", _char(), _world(medium=[12, 20])) for _ in range(600)}
+    assert rolls == set(range(12, 21))
+    assert {-severity_to_hp_delta("major", _char(), {}) for _ in range(300)} <= set(range(25, 41))
+
+
+def test_ranges_survive_odd_input():
+    tiers = damage_tiers_from_context(_world(minor=[9, 4], medium=15, major=["x", 3]))
+    assert tiers["minor"] == (4, 9)
+    assert tiers["medium"] == (15, 15), "a 0.9 world with one number keeps it"
+    assert tiers["major"] == (25, 40), "nonsense falls back to the default"
 
 
 def test_unconscious_action_and_overspend_are_contradictions():

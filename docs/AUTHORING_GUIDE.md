@@ -435,7 +435,8 @@ Use short retrieval-friendly tags: `offensive`, `defensive`, `movement`, `ultima
 |-------|------|
 | `cost`, `requirements` | Human + prompt text |
 | `mechanics.energy_cost` | Integer energy drain enforced in Python |
-| `mechanics.cooldown` | Turns of lockout |
+| `mechanics.cooldown` | Turns of lockout after the turn it is used |
+| `mechanics.impact_severity` | Damage when used on somebody: `none`, `minor`, `medium`, `major`, `fatal`. Each hit rolls a random number in the level's range: minor 3 to 8, medium 12 to 20, major 25 to 40, and `fatal` takes all HP. A world can set its own ranges in `system_math.damage_tiers`, for example `{"medium": [10, 18]}`, or in Studio. Use `none` for a shroud or a sprint. Left out, the technique only does damage through `/use` (as `medium`) |
 | `mechanics.applies_status` | Status id/name applied on successful use |
 | `mechanics.prerequisite` | Another technique that must be unlocked first |
 

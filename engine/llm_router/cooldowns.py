@@ -20,6 +20,7 @@ _SCHEMA_CLIENT_COOLDOWN_S = 60.0
 # A rejected key or an account with no subscription does not heal on a timer.
 _ACCOUNT_LOCKOUT_S = 24 * 60 * 60
 _ACCOUNT_KINDS = frozenset({"auth", "billing"})
+_LOCAL_PROVIDERS = frozenset({"ollama", "local_openai"})
 
 _COOLDOWN_UNTIL: Dict[str, float] = {}
 _COOLDOWN_KIND: Dict[str, str] = {}
@@ -374,6 +375,8 @@ def cooldown_skip_reason(provider: str) -> Optional[str]:
             return "invalid key"
         if kind == "billing":
             return "billing"
+        if kind == "capacity":
+            return f"temporarily unavailable ({remaining:.0f}s)"
         return f"rate limited ({remaining:.0f}s)"
     return _account_lockout_reason(provider)
 
@@ -388,6 +391,10 @@ def note_provider_failure(provider: str, error: str) -> Optional[float]:
         kind = "billing" if _is_billing_lockout(error) else "rate_limit"
         return mark_provider_rate_limited(provider, error, kind=kind)
     if is_transient_capacity_error(error):
+        if str(provider or "").strip().lower() in _LOCAL_PROVIDERS:
+            # Nobody else shares the player's own machine. Skipping it only refuses
+            # the retry after they restart the model.
+            return None
         return mark_provider_rate_limited(
             provider,
             error,

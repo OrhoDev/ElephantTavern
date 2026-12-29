@@ -50,7 +50,7 @@ Five kinds of data. Only the first three are simulation truth.
 | Live turn | `GAME_SESSION["context"]` character dicts | Immediate HP, inventory, scene, cooldowns during a turn. |
 | Canonical session | `save_sessions` + integer memory session rows | Durable playthrough. Load/rewind/branch restore this. |
 | Canonical events | `events`, ESE ops, versioned attrs/relations | Ordered memory and analyst-applied facts. |
-| Derived | `events_fts`, `event_vec`, `event_mentions`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
+| Derived | `events_fts`, `event_vec`, `event_notes`, `event_mentions`, `turns_fts`, NCE index | Rebuildable search. Never authoritative. |
 
 **World rules vs hard rules:** `StateManager.world_rules` is authored `world.json` prose injected as a narrator/referee baseline. World-scoped hard rules are authored in `worlds/<id>/hard_rules.json` (Studio → Hard rules) and synced into SQLite `rules` for compile/trigger gating; character-scoped rules stay on character cards via the Rules API. Ashfall ships none. Technique retrieval does not emit world-rule documents.
 
@@ -121,8 +121,10 @@ live on that save. Session load builds characters from the pack. The shared worl
 changes only when the pack is edited.
 
 `export_session` writes format 1.2: the save document plus a `memory_graph` of
-canonical session-scoped `events`, current attributes/relations (entity refs as
-`world_id`+name, including `relations.memo`), and checkpoints.
+canonical session-scoped `events`, attributes/relations including replaced rows
+(`ref` / `superseded_by`, so a rewind in the imported copy can revive them; entity refs
+as `world_id`+name, including `relations.memo`), and checkpoints. Exports without
+`ref` still import.
 `engine/memory/transfer.py` dumps and applies that graph. Derived FTS, embeddings,
 and sqlite-vec are omitted. `world_play_state` is an unused table from an older
 cross-save overlay; play does not read or write it, and export does not include it.
@@ -289,7 +291,8 @@ unchanged.
 Never hold that write transaction during an LLM request. Sandbox lore promotion,
 autosave, and checkpoints stay outside the ESE transaction. Agenda **templates**
 live on `agendas` (world-authored); per-save progress is `agenda_session_state`
-(`active` / `done`, `resolved_turn`). Analyst `complete_agenda` marks session rows
+(`active` / `done`, `resolved_turn`). A goal reworded under the same `agenda_key`
+keeps its row and its progress. Analyst `complete_agenda` marks session rows
 and writes a milestone event; `purge_session_memory_after_turn` / `_at_turn` reset
 agenda completions in the same window as ESE purge. Agenda helpers that write
 (`hydrate_session_agendas`, `complete_session_agenda`) take the caller's `conn`
@@ -357,17 +360,20 @@ otherwise. The worker runs the pipeline with `persist_changes=False` on a snapsh
 (RAM mutations on the copy only; `create_entity` is not called on the play path).
 It aborts before the pipeline when the live session id already differs, and
 re-verifies `analyst_generation`, `_regen_nonce`, `active_draft_index`, and
-`live_turn == turn_no` before `persist_applied_ese_ops`. Before persisting, the
-worker calls `purge_session_memory_at_turn` so a regenerate draft **replaces**
-same-turn attributes/events/relations/checkpoints from a discarded draft rather
-than stacking them. A relation stamped with an earlier `source_turn` stays,
+`live_turn == turn_no` before `persist_applied_ese_ops`. Regenerate
+calls `purge_session_memory_at_turn` before the new take runs, so it **replaces**
+same-turn attributes/events/relations/checkpoints from the discarded draft rather
+than stacking them. The worker adds to what this take's narrator ledger already
+wrote and does not purge. A relation stamped with an earlier `source_turn` stays,
 including a god-mode write made between turns. Only this turn's stamped rows,
 and unstamped rows whose clock falls inside this turn's events, are replaced. After that transaction commits it re-checks identity, then
 merges roster/inventory/scene/`_turn_witnesses`, `_secret_discoveries`, and
 `_session_secrets`, and
 stores the post-analyst context on `draft_contexts[active_draft_index]`.
-Draft select restores that context and replays the draft's `ese_ledger` (or purges
-turn-N rows if the draft's analyst is still pending).
+Draft select restores that context and replays everything the take recorded
+(`take_ledger`: `diagnostics.narrator_ledger_ops`, then the analyst's `ese_ledger`
+once it has reported), then rebuilds its story cards (`restore_turn_cards`). A failed
+regenerate and a rewind restore the same way.
 Unlock / God Mode / character patch / draft-scoped play_prefs (scene, chrono day/time)
 also call `store_live_on_active_draft` so those edits land on the active take; draft
 select flushes live RAM onto the outgoing take before installing another slot.
@@ -422,18 +428,36 @@ that is an accepted remaining limitation, not the 2026-08-15 D1 failure mode.
 
 Rewind installs the anchor turn's stored draft slot (the same context draft select
 copies), then removes forward events/checkpoints/scoped attributes and replaces
-that turn's ledger from the slot. It does not reconstruct the turn from checkpoints
-when the slot or draft overlay exists. Replay remains only for a legacy anchor
-with neither, and a failure aborts the rewind. Session turn JSON and FTS are
-rebuilt separately.
+that turn's ledger from the slot. A turn whose `_runtime` was pruned starts from the
+nearest checkpoint at or before it, with that draft's own fields on top, never from the
+live context. Replay remains only for a legacy anchor with no slot, overlay or
+checkpoint, and a failure aborts the rewind. Session turn JSON and FTS are rebuilt
+separately, also after a regenerate or a draft select.
 
-New event-sourced branches use parent lineage with a fork turn. Legacy branches copy
-events and active state physically. Branch invariants:
+Turn numbers can skip, so a rewind or branch lands on the newest turn that is not later
+than the one asked for (`landing_turn`). Turn 0, the opening, is never removed.
+
+Settings and pins belong to the player, not to the snapshot: `keep_player_choices`
+(rewind, branch) and `overlay_session_scoped_prefs` + `carry_pins` (regenerate, draft
+select) copy them from the live context. A pin leaves with its turn; a pin on a reply
+belongs to that take.
+
+A stored snapshot carries the ids of the save it was taken in. Anything that installs
+one (rewind, regenerate, draft select, load) calls `carry_session_identity` first, or
+the story starts writing into another save.
+
+Branch and import copy the whole memory graph with `copy_session_memory`
+(`engine/memory/session_copy.py`), rename per-save entities (`s{id}:slug`,
+`session:{id}`), then purge past the fork. Such a save is `memory_self_contained`:
+lineage is kept for the timeline, but retrieval and replay do not read the parent.
+Branches made before 1.0 lack the flag; load seeds their pre-fork quotes from their own
+turn log. Branch invariants:
 
 - The parent remains unchanged.
 - Ancestor events are visible only through the fork.
 - Child events are isolated after the fork.
-- Character DM branches copy their sandbox.
+- Character DM branches and imports copy their sandbox. Rewind and regenerate remove
+  the lore the undone turns promoted into it.
 - Rewind and deletion must clean canonical and derived rows together. Event FTS,
   mention rows, embedding metadata, and `event_vec` rows are deleted with the
   event (try/except if `vec0` is absent).

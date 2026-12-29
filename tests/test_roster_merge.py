@@ -158,4 +158,4 @@ def test_apply_vitals_delta_major_hit():
     )
     assert changed is True
     assert "hp" in kinds
-    assert char["state"]["stats"]["hp"] == 70
+    assert 60 <= char["state"]["stats"]["hp"] <= 75

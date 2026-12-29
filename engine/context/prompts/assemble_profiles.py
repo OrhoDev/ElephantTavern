@@ -17,6 +17,8 @@ from engine.inventory import ensure_state_inventory
 from engine.location import (
     build_session_snapshot_text,
     collect_scene_character_locations,
+    location_index_from_context,
+    split_arrivals,
 )
 from engine.memory_store import (
     get_entity_ids_by_names,
@@ -145,7 +147,11 @@ def assemble_profile_blocks(
     )
     eid_list = list(name_to_eid.values())
     char_attrs_by_eid = resolve_entity_attributes_for_context(eid_list, context) if eid_list else {}
-    char_locations = collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid)
+    char_locations, came_from = split_arrivals(
+        str(context.get("scene") or ""),
+        collect_scene_character_locations(active_sorted, name_to_eid, char_attrs_by_eid),
+        location_index_from_context(context),
+    )
     try:
         parent_map = get_location_parent_map(world_id=world_id_from_context(context))
     except ValueError:
@@ -156,6 +162,8 @@ def assemble_profile_blocks(
         char_locations,
         parent_map,
     )
+    for _name, _place in came_from.items():
+        session_snapshot_text += f"\n- {_name} is here now, no longer at {_place}."
     char_text = "\n\n".join(
         [
             _char_to_narrator_block(

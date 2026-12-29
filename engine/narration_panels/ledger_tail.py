@@ -37,7 +37,9 @@ _FACT_TAIL_RE = re.compile(
 
 def item_slug(name: str) -> str:
     """``silver compass`` -> ``silver_compass``, the id shape the Analyst emits."""
-    return re.sub(r"[^a-z0-9]+", "_", str(name or "").strip().lower()).strip("_")[:60]
+    from engine.inventory import ascii_slug
+
+    return ascii_slug(name, sep="_", limit=60)
 
 
 def _repair_line(line: str) -> str:
@@ -103,6 +105,11 @@ def _match_roster_name(text: str, names: List[str]) -> Optional[Tuple[str, str]]
             continue
         if len(body) == len(name) or body[len(name)].isspace():
             return name, body[len(name) :]
+    # ``Ren`` for Ren Carver, when only one person here has that first name.
+    first = re.match(r"[^\s\"]+(?=\s|$)", body)
+    short = [name for name in names if " " in name and first and name.split()[0] == first.group(0)]
+    if len(short) == 1 and first.group(0)[:1].isupper() and len(first.group(0)) > 2:
+        return short[0], body[first.end() :]
     return None
 
 
@@ -469,17 +476,24 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 }
             )
         elif kind == "item":
-            changes.append(
-                {
-                    "type": "attribute",
-                    "entity": row["entity"],
-                    "attribute": f"inventory.{row['item_id']}",
-                    "new_value": row.get("op") != "drop",
-                    "confidence": 1.0,
-                    "_ledger_asserted": True,
-                    "_grounded_fact": True,
-                }
-            )
+            token = str(row["item_id"])
+            if token.lower().startswith("session-"):
+                # The key the item was first saved under.
+                token = token[len("session-"):].replace("-", "_")
+            change = {
+                "type": "attribute",
+                "entity": row["entity"],
+                "attribute": f"inventory.{token}",
+                "new_value": row["count"] if "count" in row else row.get("op") != "drop",
+                "confidence": 1.0,
+                "_ledger_asserted": True,
+                "_grounded_fact": True,
+            }
+            if row.get("name"):
+                change["_item_name"] = row["name"]
+            if row.get("_grounded_item"):
+                change["_grounded_item"] = True
+            changes.append(change)
         elif kind == "fact":
             topic = item_slug(row["topic"])
             if topic == "alias":

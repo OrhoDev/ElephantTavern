@@ -12,7 +12,6 @@ from engine.memory.identity import (
     get_entity_id_by_name,
     normalize_memory_event_id,
     resolve_memory_event_id,
-    world_id_from_context,
 )
 from engine.memory.schema import _connect, ensure_schema, get_db_connection, owned_write_conn
 
@@ -464,10 +463,13 @@ def delete_attribute(
     *,
     session_id: Optional[int] = None,
     world_id: Optional[str] = None,
+    restore_previous: bool = False,
 ) -> bool:
     """Remove the active attribute value for an entity key (Analyst revert).
 
     Marks the active row as superseded by a sentinel so readers omit it.
+    ``restore_previous`` brings back the value that row replaced, if there was one:
+    undoing "8 silver" on someone who had 5 leaves 5, not none.
     When ``session_id`` is set, only that playthrough's row is cleared.
     Returns True if a row was actually cleared.
     """
@@ -485,12 +487,19 @@ def delete_attribute(
             conn.rollback()
             return False
         newest = rows[0]
+        before = conn.execute(
+            "SELECT value, value_type FROM attributes "
+            "WHERE superseded_by = ? AND id != ? AND value != '' ORDER BY id DESC LIMIT 1",
+            (newest["id"], newest["id"]),
+        ).fetchone() if restore_previous else None
         cur2 = conn.execute(
             "INSERT INTO attributes (entity_id, key, value, value_type, confidence, source, session_id, turn_number, created_at) "
-            "VALUES (?, ?, '', 'string', 1.0, 'manual_revert', ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, 1.0, 'manual_revert', ?, ?, ?)",
             (
                 entity_id,
                 key,
+                before["value"] if before else "",
+                before["value_type"] if before else "string",
                 newest["session_id"],
                 newest["turn_number"],
                 int(datetime.now().timestamp()),
@@ -504,10 +513,11 @@ def delete_attribute(
             )
         # The empty sentinel is not a new current value for unscoped readers.
         # Session reads still see it as the newest row and skip the blank.
-        conn.execute(
-            "UPDATE attributes SET superseded_by = ? WHERE id = ?",
-            (tombstone_id, tombstone_id),
-        )
+        if not before:
+            conn.execute(
+                "UPDATE attributes SET superseded_by = ? WHERE id = ?",
+                (tombstone_id, tombstone_id),
+            )
         conn.commit()
         return True
     except Exception:

@@ -208,6 +208,41 @@ def _clamp_stat(stats: Dict[str, Any], stat: str) -> None:
         stats[stat] = cur
 
 
+def _apply_adjust_once(character: Dict[str, Any], key: str, adjust: Optional[Dict[str, Any]]) -> None:
+    """Apply an ``adjust`` and remember what the stat could really take."""
+    state = character.setdefault("state", {})
+    stats = state.get("stats")
+    if not adjust or not isinstance(stats, dict):
+        return
+    stat = str(adjust.get("stat") or "").lower()
+    before = int(stats.get(stat) or 0)
+    apply_adjust(stats, adjust)
+    state.setdefault("status_adjusted", {})[key.lower()] = int(stats.get(stat) or 0) - before
+    _sync_after_adjust(character, stat)
+
+
+def _undo_adjust(character: Dict[str, Any], key: str, adjust: Optional[Dict[str, Any]]) -> None:
+    """Give back what was really taken. Saves from before the note give back it all."""
+    state = character.setdefault("state", {})
+    noted = state.get("status_adjusted")
+    applied = noted.pop(key.lower(), None) if isinstance(noted, dict) else None
+    if noted == {}:
+        del state["status_adjusted"]
+    if not adjust:
+        return
+    if applied is not None:
+        adjust = {**adjust, "delta": applied}
+    apply_adjust(state.get("stats"), adjust, reverse=True)
+    _sync_after_adjust(character, str(adjust.get("stat") or "").lower())
+
+
+def _sync_after_adjust(character: Dict[str, Any], stat: str) -> None:
+    if stat == "hp":
+        from engine.combat_state import sync_incapacitation_from_hp
+
+        sync_incapacitation_from_hp(character)
+
+
 def apply_adjust(stats: Dict[str, Any], adjust: Optional[Dict[str, Any]], *, reverse: bool = False) -> None:
     if not adjust or not isinstance(stats, dict):
         return
@@ -318,7 +353,7 @@ def tick_character_statuses(character: Dict[str, Any]) -> List[str]:
 
         turns -= 1
         if turns <= 0:
-            apply_adjust(stats, mech.get("adjust"), reverse=True)
+            _undo_adjust(character, str(effect), mech.get("adjust"))
             del statuses[effect]
             conditions = state.get("conditions")
             if isinstance(conditions, list):
@@ -361,7 +396,7 @@ def apply_status_to_character(
 
     state = character.setdefault("state", {})
     statuses = state.setdefault("status_effects", {})
-    stats = state.setdefault("stats", {})
+    state.setdefault("stats", {})
     already = store_key in statuses or any(
         str(k).lower() == store_key.lower() for k in statuses
     )
@@ -371,7 +406,7 @@ def apply_status_to_character(
             del statuses[k]
 
     if not already:
-        apply_adjust(stats if isinstance(stats, dict) else {}, mech.get("adjust"), reverse=False)
+        _apply_adjust_once(character, store_key, mech.get("adjust"))
 
     statuses[store_key] = turns
 
@@ -399,7 +434,6 @@ def remove_status_from_character(
     needle = key.lower()
     state = character.setdefault("state", {})
     statuses = state.get("status_effects")
-    stats = state.get("stats")
     removed: Optional[str] = None
 
     if isinstance(statuses, dict):
@@ -407,7 +441,7 @@ def remove_status_from_character(
             if str(stored).lower() != needle:
                 continue
             mech = resolve_mechanics(str(stored))
-            apply_adjust(stats if isinstance(stats, dict) else {}, mech.get("adjust"), reverse=True)
+            _undo_adjust(character, str(stored), mech.get("adjust"))
             del statuses[stored]
             removed = str(stored)
 

@@ -6,10 +6,9 @@ import asyncio
 import json
 import re
 import time
-from typing import List
 
 from engine import llm_debug
-from engine.chat import _extract_tag_block, normalize_sys_command
+from engine.chat import _extract_tag_block
 from engine.combat_state import (
     strip_defeated_from_narration_document,
     suppress_defeated_dialogue,
@@ -268,12 +267,10 @@ class NarrationStages:
         else:
             tc.diagnostics.setdefault("narration_structured", {})["validate_warning"] = err
             from engine.narration_panels.normalize_document import (
+                narration_contains_legacy_dialogue_lines,
                 normalize_structured_narration_document,
             )
-            from engine.narration_panels.schemas import (
-                MARKER_RE,
-                narration_contains_legacy_dialogue_lines,
-            )
+            from engine.narration_panels.schemas import MARKER_RE
 
             raw_n = str(doc.get("narration") or "")
             if narration_contains_legacy_dialogue_lines(raw_n) or MARKER_RE.search(raw_n):
@@ -339,12 +336,12 @@ class NarrationStages:
         tc.final_output = _strip_auxiliary_narrator_tags(tc.final_output or "")
 
     def _clamp_narration_output_length(self) -> None:
-        """Hard cap display prose at session tier (no quality retry loop)."""
-        from engine.narration_pacing import narration_max_chars, truncate_prose_to_max_chars
+        """Cut a reply that ran away (no quality retry loop)."""
+        from engine.narration_pacing import narration_runaway_chars, truncate_prose_to_max_chars
         from engine.pipeline.narration import _strip_auxiliary_narrator_tags
 
         tc = self.tc
-        max_len = narration_max_chars(tc.context)
+        max_len = narration_runaway_chars(tc.context)
         prose = _strip_auxiliary_narrator_tags(str(tc.final_output or ""))
         if len(prose) > max_len:
             tc.diagnostics["narration_clamped"] = {
@@ -502,12 +499,22 @@ class NarrationStages:
         )
         if len(plain) < 20:
             return False
-        # Structured adoption already peeled a ledger. The player is about to
-        # see unstructured prose, so that take's rows must not commit.
-        if isinstance(tc.context, dict):
+        # Structured adoption already peeled a ledger. When the player is about to see
+        # other words than it was written for, its rows must not commit; the analyst
+        # reads the shown text instead. A reply whose only fault is that nobody spoke
+        # is shown word for word, and keeps its facts.
+        from engine.narration_panels.quality import _user_expects_spoken_reply
+
+        parsed = [s for s in tc.narration_segments or [] if isinstance(s, dict)]
+        only_lacks_speech = (
+            _user_expects_spoken_reply(str(tc.user_input or ""))
+            and all(s.get("type") == "narration" for s in parsed)
+            and " ".join(str(s.get("text") or "") for s in parsed).split() == plain.split()
+        )
+        if isinstance(tc.context, dict) and not only_lacks_speech:
             tc.context["_narrator_ledger"] = {
                 "closed": False,
-                "force_callback": False,
+                "force_callback": True,
                 "explicit_none": False,
                 "rows": [],
                 "rejected_form": 0,
@@ -532,6 +539,7 @@ class NarrationStages:
         nar_max_i: int,
     ) -> tuple[bool, str]:
         """Call narrator with trunc + quality retries; return (accepted, fail_reason)."""
+        from engine.model_context import reply_room_tokens
         from engine.narration_quality import narration_turn_acceptance
 
         tc = self.tc
@@ -558,7 +566,12 @@ class NarrationStages:
                 elif prev_fail_reason == "instruction_leak":
                     prompt_attempt = f"{prompt}{_NARRATION_INSTRUCTION_LEAK_REPAIR_SUFFIX}"
                 old_max = int(nar_kw_attempt.get("max_tokens") or nar_max_i)
-                new_max = min(_NARRATION_MAX_TOKENS_CAP, old_max + _NARRATION_TOKEN_BUMP)
+                # A longer reply must not push the story out of a small window.
+                new_max = min(
+                    _NARRATION_MAX_TOKENS_CAP,
+                    old_max + _NARRATION_TOKEN_BUMP,
+                    reply_room_tokens("narrator", prompt_attempt, system),
+                )
                 if new_max > old_max:
                     nar_kw_attempt["max_tokens"] = new_max
                     nar_max_i = new_max

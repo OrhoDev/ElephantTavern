@@ -9,9 +9,7 @@ export default function PlayTurnRow({
     loading,
     draftBusyTurnIdx,
     flashTurnIdx,
-    scene,
     sessionPrefs,
-    startChapter,
     characters,
     userChar,
     userCharLabel,
@@ -58,7 +56,8 @@ export default function PlayTurnRow({
     const isDraftBusy = draftBusyTurnIdx === idx;
     const messageEdit = showMessageEdit
         ? {
-            canEditUser: !!String(turn?.user_input || '').trim() && !displayAsError,
+            // A failed regenerate still has its saved turn, so its message stays editable.
+            canEditUser: !!String(turn?.user_input || '').trim() && !isTurnError,
             canEditAi:
                 !displayAsError && !loading && aiBlocksFromTurn(turn).length > 0,
             busy: loading || isDraftBusy,

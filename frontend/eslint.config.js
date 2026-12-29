@@ -40,6 +40,8 @@ export default defineConfig([
       'react/react-in-jsx-scope': 'off',
       'react/jsx-uses-vars': 'error',
       'react-hooks/set-state-in-effect': 'off',
+      // Latest-value refs and the regen height hold touch refs during render on purpose.
+      'react-hooks/refs': 'off',
       'no-unused-vars': [
         'error',
         {

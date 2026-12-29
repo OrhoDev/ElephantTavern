@@ -119,6 +119,22 @@ def analyst_commit_failed(pipeline: Optional[dict]) -> bool:
     return False
 
 
+def _beat_text(context: Any, message: Any) -> str:
+    """This beat's own words. ``message`` also carries earlier turns, whose sums are settled."""
+    ctx = context if isinstance(context, dict) else {}
+    own = f"{ctx.get('_turn_user_input') or ''}\n{ctx.get('_turn_narration') or ''}".strip()
+    return own if ctx.get("_turn_narration") else str(message or "")
+
+
+def _raises_count(row: Dict[str, Any], who: str, attr: str, db_state: Dict[str, Any]) -> bool:
+    if not row.get("committed") or str(row.get("entity") or "") != who or str(row.get("attribute") or "") != attr:
+        return False
+    try:
+        return float(row.get("new_value")) > float((db_state.get(who) or {}).get(attr))
+    except (TypeError, ValueError):
+        return False
+
+
 def execute_analyst_pipeline(
     message: str,
     context: Dict[str, Any],
@@ -310,10 +326,11 @@ def execute_analyst_pipeline(
         classifier_ask_fn=classifier_ask_fn,
         allow_closed_fallback=extract_failed,
     )
-    # Same-site arrivals stay Python-owned. The extractor schema omits spawn.
-    # Walk-away prose does not despawn; site travel, /remove, and God Mode do.
-    from engine.presence.arrival import maybe_inject_scene_arrival
+    # The extractor may report an arrival or a departure, but only with narration it
+    # can quote. No regex reads prose for either one.
+    from engine.presence.arrival import keep_shown_cast_changes, maybe_inject_scene_arrival
 
+    extractions = keep_shown_cast_changes(extractions, context)
     extractions = maybe_inject_scene_arrival(message, extractions, context)
     extractions = maybe_inject_player_quoted_secret(extractions, context, chars)
     if not extractions and str(extract_debug.get("parse") or "") in {"empty", "rejected"}:
@@ -392,7 +409,7 @@ def execute_analyst_pipeline(
             }
         from engine.analyst.validate_ops import sheet_contradiction_notes
 
-        notes = sheet_contradiction_notes(str(message or ""), db_state)
+        notes = sheet_contradiction_notes(_beat_text(context, message), db_state)
         if notes:
             return {
                 "status": "success",
@@ -560,10 +577,12 @@ def execute_analyst_pipeline(
                 committed_ops.append(note)
     from engine.analyst.validate_ops import sheet_contradiction_notes
 
-    for contradiction in sheet_contradiction_notes(str(message or ""), db_state):
+    for contradiction in sheet_contradiction_notes(_beat_text(context, message), db_state):
         attr = str(contradiction.get("attribute") or "")
         who = str(contradiction.get("entity") or "")
         if attr.lower().startswith("inventory."):
+            if any(_raises_count(row, who, attr, db_state) for row in results):
+                continue  # being handed fifty is not spending fifty
             for row in results:
                 if (
                     row.get("committed")

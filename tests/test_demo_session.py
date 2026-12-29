@@ -36,7 +36,6 @@ def test_session_is_demo_id_and_flag():
 
 
 def test_seed_demo_creates_once_without_touching_game_session(isolated_saves):
-    from pathlib import Path
 
     world = Path("worlds") / "ashfall_crossing" / "config.json"
     if not world.is_file():
@@ -67,7 +66,6 @@ def test_seed_demo_creates_once_without_touching_game_session(isolated_saves):
 
 
 def test_deleted_demo_is_not_reseeded(isolated_saves):
-    from pathlib import Path
 
     world = Path("worlds") / "ashfall_crossing" / "config.json"
     if not world.is_file():
@@ -82,7 +80,6 @@ def test_deleted_demo_is_not_reseeded(isolated_saves):
 
 def test_note_demo_deleted_ignores_other_ids(isolated_saves):
     note_demo_deleted("some_other_session")
-    from pathlib import Path
 
     world = Path("worlds") / "ashfall_crossing" / "config.json"
     if not world.is_file():
@@ -91,7 +88,6 @@ def test_note_demo_deleted_ignores_other_ids(isolated_saves):
 
 
 def test_seed_demo_closes_state_manager(isolated_saves, monkeypatch):
-    from pathlib import Path
 
     from engine import state_manager as sm_mod
     from engine.state_manager import StateManager as RealSM

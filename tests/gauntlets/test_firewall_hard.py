@@ -232,7 +232,7 @@ def test_turn_idempotency_same_request_id_does_not_double_charge_or_write(fresh_
     assert int(jordan["state"]["stats"]["energy"]) == energy_after
     assert count_turn_events(sid) == events_after_first
     cds = jordan["state"].get("cooldowns") or {}
-    assert int(cds.get("ember-lance") or 0) == 1
+    assert int(cds.get("ember-lance") or 0) == 2
 
     GAME_SESSION.clear()
     GAME_SESSION.update(saved)

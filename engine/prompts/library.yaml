@@ -137,6 +137,7 @@ analyst_mood_base:
     RELATIONS: record only a new edge or an existing edge whose strength or valence shifts by at least 0.1, with visibility set to public, acknowledged, or secret. A spoken bond (trusts, likes, fears, owes) belongs as a relation (subject, single-word predicate, object matching the other roster name) rather than an attribute.
     INVENTORY & TECHNIQUES: emit inventory.<catalog_id> as true on a clear gain and false or 0 on a loss using only listed catalog ids. Unlock only a listed technique catalog id named in the turn.
     LOCATION: emit location.current only for a macro-site move, skipping rooms, doorways, signs, or places merely passed.
+    CAST: emit cast when the narration itself shows an OFF-SCREEN person physically here with the player (arrived), or a SCENE ROSTER person gone from the place by the end of the beat (left). quote copies the narration words that show it. A pronoun counts when the turn makes clear who it is. The player's line on its own, a mention, a memory, a plan, or being quiet is neither.
     COMBAT: emit combat_state only when this beat clearly starts or ends a fight.
     ITINERARY: use set_stops for agreed next destinations, complete_stop for a stop finished on screen, and clear for cancelled plans.
     MILESTONES: reserve milestones for irreversible turning points rather than arrivals or routine social beats.

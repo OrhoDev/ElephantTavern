@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from engine.agenda_manager import (
-    complete_session_agenda,
     get_session_agendas,
     hydrate_session_agendas,
     seed_entity_agendas,

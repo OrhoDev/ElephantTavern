@@ -1,7 +1,6 @@
 """SQLite connection, schema, and transactions for deterministic memory."""
 from __future__ import annotations
 
-import json
 import logging
 import sqlite3
 import threading
@@ -339,6 +338,16 @@ def ensure_schema() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_event_embeddings_event_id
                 ON event_embeddings(event_id);
+
+            -- Plain one-sentence notes about a turn, each with its own vector (turn_notes.py).
+            CREATE TABLE IF NOT EXISTS event_notes (
+                id          INTEGER PRIMARY KEY,
+                event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                content     TEXT NOT NULL,
+                embedding   BLOB NOT NULL,
+                model       TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_event_notes_event_id ON event_notes(event_id);
 
             -- Derived mention index: known entity phrases on turn quotes.
             CREATE TABLE IF NOT EXISTS event_mentions (

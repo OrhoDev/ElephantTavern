@@ -405,3 +405,9 @@ def test_facts_authority_line_only_when_a_named_packet_is_present():
     )
     assert "[FACTS]" not in without_facts
     assert "public record for this beat" not in without_facts
+
+
+def test_a_name_the_player_already_used_is_not_completed_in_the_search():
+    ask = "What was my grey mare called, Ren?"
+    assert build_subject_query(ask, ["Ren Carver"]) == ask
+    assert build_subject_query("Did she ever ride?", ["Mira Ashford"]) == "Did she ever ride? Mira Ashford"

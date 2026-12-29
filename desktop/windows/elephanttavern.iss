@@ -6,7 +6,7 @@
 ; Signing:        iscc /DENABLE_SIGNING /Ssigntool=signtool.exe sign ... $f ...
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.9.0"
+  #define MyAppVersion "1.0.0"
 #endif
 
 #define MyAppName "ElephantTavern"

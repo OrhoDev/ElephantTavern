@@ -4,7 +4,6 @@ import pytest
 
 from engine import authoring as authoring_mod
 from engine import character_storage as cs
-from engine.library_ops import ITEMS_FILE, LIBRARY_DIR, TECHNIQUES_FILE
 from engine.studio import library_manager
 from engine.studio import world_authoring
 from engine.studio.library_manager import save_studio_character

@@ -23,6 +23,9 @@ _INSTRUCTION_LEAK_MARKERS = (
     "output contract",
     "output_contract",
 )
+# The model talking to itself: our tag name as a plain word, or a heading for its draft.
+_SCENE_TAG_RE = re.compile(r"(?i)</?\s*scene_update\b[^>]*>")
+_DRAFT_HEADING_RE = re.compile(r"(?im)^\s*(?:final version|prose|draft|revised(?: version)?|narration)\s*:\s*$")
 _PLANNING_OPEN_RE = re.compile(
     r"(?is)^\s*(?:we need to|i need to|let me|okay,? so)\b"
 )
@@ -141,6 +144,8 @@ def _narration_leaks_instructions(prose: str, raw: str) -> bool:
         return True
     low = blob.lower()
     if any(marker in low for marker in _INSTRUCTION_LEAK_MARKERS):
+        return True
+    if "scene_update" in _SCENE_TAG_RE.sub("", low) or _DRAFT_HEADING_RE.search(blob):
         return True
     head = (prose or raw).strip()
     if _PLANNING_OPEN_RE.search(head) and (

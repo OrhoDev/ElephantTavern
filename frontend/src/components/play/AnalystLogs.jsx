@@ -45,7 +45,7 @@ function archiveLine(item) {
     return kind;
 }
 
-function ArchiveSection({ groups, busy, onDecide }) {
+function ArchiveSection({ groups, busy, locked = false, onDecide }) {
     if (!groups.length) return null;
     return (
         <section className="analyst-section">
@@ -68,7 +68,7 @@ function ArchiveSection({ groups, busy, onDecide }) {
                                                 type="button"
                                                 className="ext-revert-btn"
                                                 onClick={() => onDecide(item, 'keep')}
-                                                disabled={rowBusy}
+                                                disabled={rowBusy || locked}
                                             >
                                                 {rowBusy ? '…' : 'Keep'}
                                             </button>
@@ -189,7 +189,7 @@ export default function AnalystLogs({
     if (!diagnostics) {
         return (
             <div className="analyst-logs analyst-logs--simple">
-                <ArchiveSection groups={archiveGroups} busy={archiveBusy} onDecide={decideArchive} />
+                <ArchiveSection groups={archiveGroups} busy={archiveBusy} locked={pending} onDecide={decideArchive} />
                 {archiveGroups.length ? null : (
                     <div className="analyst-logs-empty">No diagnostics for this turn yet.</div>
                 )}
@@ -206,6 +206,7 @@ export default function AnalystLogs({
         ? Object.entries(diagnostics.prompt_blocks).filter(([, v]) => v != null && String(v).trim())
         : [];
     const analystPending = pending || isDeferredAnalystDiagnostics(diagnostics);
+    const analystFailed = pipeline.status === 'error' || pipeline.status === 'failed';
     const showVitals = shouldShowCombatVitals(diagnostics);
 
     const stateUpdates = extractions.filter((ext) => ext?.type !== 'combat_state');
@@ -254,7 +255,11 @@ export default function AnalystLogs({
                 </header>
                 {combatFromUpdates.length === 0 && stateUpdates.length === 0 ? (
                     <div className="analyst-muted">
-                        {analystPending ? 'The engine is still writing down what happened…' : 'Nothing in the database changed this turn.'}
+                        {analystPending
+                            ? 'The engine is still writing down what happened…'
+                            : analystFailed
+                                ? 'This reply could not be read for facts: the background model did not answer. Check the Fast jobs model in Settings.'
+                                : 'Nothing in the database changed this turn.'}
                     </div>
                 ) : (
                     <ul className="diag-extraction-list">
@@ -288,7 +293,7 @@ export default function AnalystLogs({
                                             type="button"
                                             className="ext-revert-btn"
                                             onClick={() => handleRevert(ext, idx)}
-                                            disabled={reverting[key]}
+                                            disabled={reverting[key] || analystPending}
                                         >
                                             {reverting[key] ? '…' : 'Revert'}
                                         </button>
@@ -301,7 +306,7 @@ export default function AnalystLogs({
                 )}
             </section>
 
-            <ArchiveSection groups={archiveGroups} busy={archiveBusy} onDecide={decideArchive} />
+            <ArchiveSection groups={archiveGroups} busy={archiveBusy} locked={analystPending} onDecide={decideArchive} />
 
             <PulledContextPanel
                 diagnostics={diagnostics}

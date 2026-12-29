@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 
 from engine.location import commit_scene_move
 

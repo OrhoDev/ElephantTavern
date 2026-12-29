@@ -12,7 +12,6 @@ from engine.memory.replay import (
     CHECKPOINT_STATE_KEYS,
     MemoryTrimError,
     apply_event_sourced_rewind,
-    fetch_ese_events,
     find_checkpoint,
     get_cached_state,
     hydrate_event_sourced_session,
@@ -22,11 +21,9 @@ from engine.memory.replay import (
     purge_session_memory_after_turn,
     purge_session_memory_at_turn,
     replay_session_to_context,
-    resolve_lineage_segments,
     seed_event_sourced_session,
     set_cached_state,
     write_checkpoint,
-    LineageSegment,
 )
 from engine.memory_store import create_entity, ensure_schema, log_event, normalize_memory_event_id
 
@@ -1069,3 +1066,24 @@ def test_rewind_mints_a_memory_id_when_neither_id_is_set(mem_db):
     minted = str(fresh.get("memory_session_id") or "").strip()
     assert minted
     assert int(fresh["memory_event_id"]) == normalize_memory_event_id(minted)
+
+
+def test_a_rebuilt_story_keeps_the_damage_that_was_rolled(mem_db):
+    from engine.ese_apply import apply_ese_ops
+
+    live = _ctx("rolled", turn=0)
+    seed_event_sourced_session(live, turn_number=0)
+    sid = normalize_memory_event_id("rolled", live)
+    for turn in range(1, 7):
+        live["turn_count"] = turn
+        hit = {"type": "vitals_delta", "entity": "Hero", "impact_severity": "minor", "hp_rolled": -99,
+               "ce_delta": 0, "committed": True}
+        apply_ese_ops([hit], live, session_id=sid, turn_number=turn, persist_changes=True)
+    hp = live["characters"][0]["state"]["stats"]["hp"]
+    assert 100 - 6 * 8 <= hp <= 100 - 6 * 3, "a number from the model is ignored"
+
+    for _ in range(3):
+        again = _ctx("rolled", turn=6)
+        out = replay_session_to_context(again, 6, save_session_id="rolled", persist=False)
+        assert out["events_replayed"] == 6
+        assert again["characters"][0]["state"]["stats"]["hp"] == hp

@@ -13,6 +13,7 @@ hidden from the user-facing worlds shelf via :func:`is_dm_sandbox_world`.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import uuid
 from datetime import datetime
@@ -406,8 +407,40 @@ def maybe_promote_sandbox_lore(
         sections[f"t{turn_no}_lore_{next_idx + i}"] = line
     data["sections"] = sections
     _write_json(world_path, data)
+    _reindex_sandbox(context, wid)
+    return {"promoted": len(promoted), "turn": turn_no}
 
-    # Rebuild NCE so the next turn sees the new lore.
+
+def drop_sandbox_lore(context: Dict[str, Any], *, from_turn: int) -> int:
+    """Forget what the analyst promoted on ``from_turn`` or later.
+
+    A rewound or regenerated turn never happened, and this lore goes into every
+    prompt. Sections the player or the card wrote have other names.
+    """
+    wid = str((context or {}).get("sandbox_world_id") or "").strip().lower()
+    if not is_character_dm_session(context) or not is_dm_sandbox_world(wid):
+        return 0
+    world_path = sandbox_path(wid) / "world.json"
+    try:
+        data = json.loads(world_path.read_text(encoding="utf-8"))
+        sections = data["sections"]
+        stale = [
+            key for key in sections
+            if (m := re.match(r"t(\d+)_lore_\d+$", str(key))) and int(m.group(1)) >= int(from_turn)
+        ]
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+    if not stale:
+        return 0
+    for key in stale:
+        del sections[key]
+    _write_json(world_path, data)
+    _reindex_sandbox(context, wid)
+    return len(stale)
+
+
+def _reindex_sandbox(context: Dict[str, Any], wid: str) -> None:
+    """Rebuild NCE so the next turn sees the lore as it is now."""
     try:
         from engine.card_ingestor import _recompile_nce_index
 
@@ -421,8 +454,6 @@ def maybe_promote_sandbox_lore(
             sm.reload_lore_index()
     except Exception:
         pass
-
-    return {"promoted": len(promoted), "turn": turn_no}
 
 
 def maybe_mint_sandbox_location(context: Dict[str, Any], label: str) -> Dict[str, Any]:

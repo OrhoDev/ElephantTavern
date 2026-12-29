@@ -94,14 +94,14 @@ def _event_type_for_id(event_id: int) -> str:
         conn.close()
 
 
-def _embed_and_store_event(event_id: int, content: str, config: dict | None = None) -> None:
+def _embed_and_store_event(event_id: int, content: str, config: dict | None = None) -> Optional[bool]:
     """
     Embed a canonical turn for sqlite-vec ANN.
 
     Milestones are BM25 ranking documents (pointer expansion). Embedding them
     duplicates HTTP cost and vec rows that join back to the same turn.
     ``event_embeddings.embedding`` stores float32 (same bytes as event_vec), not
-    JSON float arrays.
+    JSON float arrays. Returns False when the embedder gave no vector.
     """
     from engine.memory.retrieval import (
         _SQLITE_VEC_AVAILABLE as _vec_ok,
@@ -120,7 +120,7 @@ def _embed_and_store_event(event_id: int, content: str, config: dict | None = No
             event_id,
             model_key,
         )
-        return
+        return False
 
     from engine.memory.vec_index import note_vector, pack_f32
 
@@ -390,10 +390,12 @@ def _search_semantic_witnessed_safe(
         return []
 
 
-def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> None:
+def backfill_embeddings(
+    batch_size: int = 50, config: dict | None = None, session_id: int | None = None
+) -> None:
     """
-    Generate embeddings for all events that don't have one.
-    Run once after deployment. Safe to run multiple times.
+    Generate embeddings for events that don't have one, in every save or just one.
+    Safe to run multiple times.
     """
     from engine.memory.retrieval import _embed_and_store_event as _embed
 
@@ -408,7 +410,10 @@ def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> Non
               AND e.type = 'turn'
               AND e.content IS NOT NULL
               AND trim(e.content) != ''
-            """
+              AND (? IS NULL OR e.session_id = ?)
+            ORDER BY e.id DESC
+            """,
+            (session_id, session_id),
         ).fetchall()
     finally:
         conn.close()
@@ -420,7 +425,9 @@ def backfill_embeddings(batch_size: int = 50, config: dict | None = None) -> Non
 
     logger.info(f"Backfilling embeddings for {total} events...")
     for i, row in enumerate(unembedded):
-        _embed(row['id'], row['content'], config)
+        if _embed(row['id'], row['content'], config) is False:
+            logger.info("Embedder is not answering; the rest waits for the next load.")
+            return
         if (i + 1) % batch_size == 0:
             logger.info(f"  {i + 1}/{total} complete")
 

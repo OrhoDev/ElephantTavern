@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 _HISTORY_RE = re.compile(
     r"<history>\s*(.*?)\s*</history>",

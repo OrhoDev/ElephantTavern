@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from engine.memory.schema import owned_write_conn
 from engine.memory_store import _connect, ensure_schema, get_entity_id_by_name, world_id_from_context
 
-_AGENDA_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
+_AGENDA_KEY_RE = re.compile(r"^[^\W\d_]\w{0,79}$")
 
 
 def _clamp_priority(value: Any) -> int:
@@ -20,17 +20,23 @@ def slugify_agenda_key(goal: str, explicit: Optional[str] = None) -> str:
     """Stable slug for agenda completion matching."""
     raw = str(explicit or "").strip().lower()
     if raw:
-        key = re.sub(r"[^a-z0-9_]+", "_", raw)
+        key = re.sub(r"\W+", "_", raw)
         key = re.sub(r"_+", "_", key).strip("_")
         if key and _AGENDA_KEY_RE.match(key):
             return key[:80]
-    base = re.sub(r"[^a-z0-9]+", "_", str(goal or "").strip().lower())
+    base = re.sub(r"\W+", "_", str(goal or "").strip().lower())
     base = re.sub(r"_+", "_", base).strip("_")
     if not base:
         base = "goal"
     if not base[0].isalpha():
         base = f"g_{base}"
     return base[:80]
+
+
+def _ascii_key(goal: str) -> str:
+    """The key 0.9 made from this goal text."""
+    base = re.sub(r"[^a-z0-9]+", "_", goal.lower()).strip("_") or "goal"
+    return (base if base[0].isalpha() else f"g_{base}")[:80]
 
 
 def normalize_character_agendas(cdata: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -331,6 +337,7 @@ def preview_completable_agenda_goal(
             FROM agendas a
             JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
             WHERE a.entity_id = ? AND LOWER(a.agenda_key) = ? AND a.resolved_at IS NULL
+            ORDER BY s.status = 'done', a.id
             LIMIT 1
             """,
             (sid, eid, key),
@@ -374,6 +381,7 @@ def complete_session_agenda(
             FROM agendas a
             JOIN agenda_session_state s ON s.agenda_id = a.id AND s.session_id = ?
             WHERE a.entity_id = ? AND LOWER(a.agenda_key) = ? AND a.resolved_at IS NULL
+            ORDER BY s.status = 'done', a.id
             LIMIT 1
             """,
             (sid, eid, key),
@@ -391,9 +399,11 @@ def complete_session_agenda(
             """
             UPDATE agenda_session_state
             SET status = 'done', resolved_turn = ?, resolved_at = ?
-            WHERE session_id = ? AND agenda_id = ? AND status = 'active'
+            WHERE session_id = ? AND status = 'active' AND agenda_id IN (
+                SELECT id FROM agendas WHERE entity_id = ? AND LOWER(agenda_key) = ?
+            )
             """,
-            (int(turn_number), now, sid, int(row["id"])),
+            (int(turn_number), now, sid, eid, key),
         )
         if cur.rowcount:
             return str(row["goal"] or "")
@@ -491,13 +501,15 @@ def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
     Upsert authored agendas for one entity.
 
     Existing unresolved rows with the same goal text are left untouched; missing
-    agenda_key columns on existing rows are backfilled.
+    agenda_key columns on existing rows are backfilled. A goal reworded under the same
+    key is the same goal: its text changes and its progress stays.
     """
     ensure_schema()
     if not agendas:
         return 0
     conn = _connect()
     created = 0
+    seen_keys: Set[str] = set()
     try:
         for row in agendas:
             goal = str(row.get("goal") or "").strip()
@@ -514,8 +526,24 @@ def seed_entity_agendas(entity_id: int, agendas: List[Dict[str, Any]]) -> int:
                 """,
                 (int(entity_id), goal),
             ).fetchone()
+            if not existing and agenda_key not in seen_keys:
+                existing = conn.execute(
+                    """
+                    SELECT id, agenda_key FROM agendas
+                    WHERE entity_id = ? AND agenda_key = ? AND resolved_at IS NULL
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (int(entity_id), agenda_key),
+                ).fetchone()
+                if existing:
+                    conn.execute("UPDATE agendas SET goal = ? WHERE id = ?", (goal, int(existing["id"])))
+            seen_keys.add(agenda_key)
             if existing:
-                if not existing["agenda_key"]:
+                # 0.9 cut keys down to a-z: "prot_ger" for "protéger", "goal" for "долг".
+                # A goal that requires this one looks for the full key. A key made from
+                # the goal text never replaces one the author chose.
+                old_key = existing["agenda_key"]
+                if not old_key or str(row.get("agenda_key") or "").strip() or old_key == _ascii_key(goal):
                     conn.execute(
                         "UPDATE agendas SET agenda_key = ? WHERE id = ?",
                         (agenda_key, int(existing["id"])),

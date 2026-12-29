@@ -1,8 +1,7 @@
 import logging
 import re
 import requests
-import time
-from typing import Any, Optional
+from typing import Optional
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_result
 
 from engine.hard_rules import REF_VALIDATE_SYSTEM, compose_validate_prompt
@@ -432,7 +431,9 @@ async def ask_stream(
 
         last_p, last_c = 0, 0
         yielded = False
-        for line in response.iter_lines():
+        from engine.providers.stream_lines import iter_lines_off_loop
+
+        async for line in iter_lines_off_loop(lambda: response):
             if line:
                 decoded = line.decode('utf-8')
                 if decoded.startswith("data: "):

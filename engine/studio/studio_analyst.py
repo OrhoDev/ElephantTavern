@@ -5,7 +5,6 @@ Tier A: Groq (API key). Tier B: Ollama local. Tier C: empty structure, no error.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple

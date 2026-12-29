@@ -91,6 +91,16 @@ def rebuild_history_from_turn_log(
     return hist
 
 
+def landing_turn(turn_log: List[Dict[str, Any]], max_turn: int) -> int:
+    """The turn a rewind to ``max_turn`` ends on: the newest one that is not later.
+
+    Numbers can skip (the opening is turn 0 and counts as a beat), and deleting a
+    turn asks for the number before it.
+    """
+    nums = [_turn_no(e) for e in turn_log or [] if isinstance(e, dict)]
+    return max((n for n in nums if n <= max_turn), default=0)
+
+
 def truncate_event_log(event_log: List[Any], max_turn: int) -> List[Any]:
     if not isinstance(event_log, list):
         return []
@@ -124,8 +134,6 @@ def validate_rewind_target(turn_log: List[Dict[str, Any]], max_turn: int) -> Tup
     highest = max(nums)
     if max_turn > highest:
         return False, f"Turn {max_turn} does not exist (latest is {highest})."
-    if not any(n == max_turn for n in nums):
-        return False, f"Turn {max_turn} not found in session log."
     return True, ""
 
 

@@ -60,3 +60,13 @@ def test_ese_apply_commits_band_only_time_skip():
     applied = out.get("applied_ops") or []
     assert len(applied) == 1
     assert band_for_minutes(int(ctx["chrono"]["minutes"])) == "Evening"
+
+
+def test_the_band_it_already_is_does_not_cost_a_day():
+    ctx = _ctx(minutes=540)
+    commit_time_skip_from_analyst(ctx, {"type": "time_skip", "band": "morning", "confidence": 0.9})
+    assert (ctx["chrono"]["day"], ctx["chrono"]["minutes"]) == (1, 540)
+
+    ctx = _ctx(minutes=540)
+    commit_time_skip_from_analyst(ctx, {"type": "time_skip", "band": "morning", "day_delta": 1, "confidence": 0.9})
+    assert (ctx["chrono"]["day"], ctx["chrono"]["minutes"]) == (2, 480)

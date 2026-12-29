@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from typing import Any, Dict, List, Optional
+from typing import Dict, List, Optional
 
 
 def _roster_key(character: dict) -> str:
@@ -140,7 +140,7 @@ def _merge_character_state(live: dict, source: dict) -> bool:
     src_state = source.get("state") if isinstance(source.get("state"), dict) else {}
     live_state = live.setdefault("state", {})
 
-    for field in ("stats", "conditions", "cooldowns", "status_effects", "inventory", "unlocked_techniques"):
+    for field in ("stats", "conditions", "cooldowns", "status_effects", "status_adjusted", "inventory", "unlocked_techniques"):
         src_val = src_state.get(field)
         if src_val is None:
             continue

@@ -415,3 +415,119 @@ def test_autosave_failure_is_recorded_and_scoped_to_session(mem, monkeypatch):
 
     payload = pr.attach_persist_failures({"diagnostics": {}}, 2)
     assert payload["diagnostics"]["persist_failures"][0]["stage"] == "autosave"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_failed_regenerate_keeps_the_old_user_line(mem, monkeypatch, stream):
+    from api.routers.play import TurnRegenerateRequest, regenerate_turn
+    from api.state import GAME_SESSION
+
+    _seed_regen_session(monkeypatch)
+    monkeypatch.setattr("api.routers.play.require_inference_backend", lambda: None)
+    seen = []
+
+    class _Pipeline(_PostSyncFailPipeline):
+        def __init__(self, user_input, *args, **kwargs):
+            seen.append(user_input)
+            super().__init__(user_input, *args, **kwargs)
+
+    monkeypatch.setattr("engine.pipeline.TurnPipeline", _Pipeline)
+
+    async def _go():
+        resp = await regenerate_turn(TurnRegenerateRequest(user_input="Where is Ren?", stream=stream))
+        return [c async for c in resp.body_iterator]
+
+    if stream:
+        asyncio.run(_go())
+    else:
+        with pytest.raises(HTTPException):
+            asyncio.run(_go())
+
+    latest = GAME_SESSION["turn_log"][-1]
+    assert seen == ["Where is Ren?"]
+    assert latest["user_input"] == "Where is Mira?"
+    assert latest["_runtime"]["user_input"] == "Where is Mira?"
+    assert GAME_SESSION["latest_turn_runtime"]["user_input"] == "Where is Mira?"
+
+
+def test_regenerate_with_an_edited_line_stores_it(mem, monkeypatch):
+    from api.routers.play import TurnRegenerateRequest, _regenerate_turn_locked
+    from api.state import GAME_SESSION
+
+    _seed_regen_session(monkeypatch)
+    monkeypatch.setattr("engine.pipeline.TurnPipeline", _RegenPipeline)
+
+    payload = asyncio.run(_regenerate_turn_locked(TurnRegenerateRequest(user_input="Where is Ren?")))
+
+    assert payload["user_input"] == "Where is Ren?"
+    assert GAME_SESSION["turn_log"][-1]["user_input"] == "Where is Ren?"
+    assert GAME_SESSION["latest_turn_runtime"]["user_input"] == "Where is Ren?"
+
+
+async def _post_then_hang_up(path: str, body: dict, started: asyncio.Event) -> None:
+    """One raw ASGI request whose client leaves once the pipeline is running."""
+    import json
+
+    from api.app import create_app
+
+    # The real middleware stack: it changes how a disconnect reaches the handler.
+    app = create_app()
+    sent = False
+
+    async def receive():
+        nonlocal sent
+        if not sent:
+            sent = True
+            return {"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}
+        await started.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(_message):
+        return None
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "root_path": "",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1),
+        "server": ("127.0.0.1", 80),
+    }
+    await app(scope, receive, send)
+
+
+@pytest.mark.parametrize("path", ["/api/turn", "/api/turn/regenerate"])
+def test_stop_without_streaming_does_not_commit(mem, monkeypatch, path):
+    import api.play_runtime as pr
+    from api.state import GAME_SESSION, acquire_session_mutation, release_session_mutation
+
+    _seed_regen_session(monkeypatch)
+    monkeypatch.setattr("api.routers.play.require_inference_backend", lambda: None)
+    monkeypatch.setattr(pr, "save_session", lambda *_a, **_k: "save-boundary")
+    before = copy.deepcopy(GAME_SESSION["turn_log"][-1]["drafts"])
+
+    async def _go():
+        started = asyncio.Event()
+
+        class _SlowPipeline(_RegenPipeline):
+            async def run(self):
+                started.set()
+                await asyncio.sleep(2)
+                return await super().run()
+
+        monkeypatch.setattr("engine.pipeline.TurnPipeline", _SlowPipeline)
+        await _post_then_hang_up(path, {"user_input": "I wait", "stream": False}, started)
+
+    asyncio.run(_go())
+
+    assert len(GAME_SESSION["turn_log"]) == 1
+    assert GAME_SESSION["turn_log"][-1]["drafts"] == before
+    assert GAME_SESSION["turn_log"][-1]["user_input"] == "Where is Mira?"
+    acquire_session_mutation("the next turn")
+    release_session_mutation()

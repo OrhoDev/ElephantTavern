@@ -1,6 +1,6 @@
 """Tests for library + world override merge."""
 
-from engine.catalog_resolve import merge_catalog_entry, resolve_items_catalog, resolve_techniques_catalog
+from engine.catalog_resolve import merge_catalog_entry, resolve_techniques_catalog
 
 
 def test_merge_catalog_entry_override_wins():

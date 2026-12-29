@@ -127,6 +127,26 @@ def present_names_from_raw_response(raw: str) -> List[str]:
     return names
 
 
+def _companions_heard_after_the_move(context: Dict[str, Any], raw: str) -> List[str]:
+    from engine.narration_panels.tagged_prose import roster_speakers_after_scene_update
+    from engine.presence.occupancy import _left_behind_names, without_unasked_departed_locals
+
+    speakers = roster_speakers_after_scene_update(raw, context.get("characters") or [])
+    left = _left_behind_names(str(context.get("_turn_user_input") or ""), context)
+    return [
+        name for name in without_unasked_departed_locals(context, speakers) if name.lower() not in left
+    ]
+
+
+def narrator_says_nobody_came(doc: Optional[dict], raw: str) -> bool:
+    """``<present>none</present>`` with no names. Leaving the tag out says nothing."""
+    listed = doc.get("present") if isinstance(doc, dict) else None
+    parts = listed.split(",") if isinstance(listed, str) else list(listed or [])
+    parts += _PRESENT_TAG_RE.findall(str(raw or ""))
+    said = {" ".join(str(part or "").split()).lower() for part in parts} - {""}
+    return said == {"none"}
+
+
 def _refuse_narrator_place(label: str, context: dict) -> str:
     """Empty when the label may commit. Otherwise a skip reason."""
     from engine.location.session import (
@@ -390,6 +410,7 @@ def resolve_and_apply_narrator_scene(
 
     stashed = False
     omitted = False
+    alone = False
     moving = _label_leaves_the_open_site(context, label)
     if moving and names and isinstance(context, dict):
         from engine.presence.occupancy import without_unasked_departed_locals
@@ -403,24 +424,21 @@ def resolve_and_apply_narrator_scene(
             diagnostics["present_unasked_locals"] = [
                 name for name in names if name not in kept
             ]
-        # A session companion already walking stays unless this line left
-        # them. An emptied list falls through to omitted present.
-        if kept:
-            from engine.presence.occupancy import (
-                with_session_companions_already_walking,
-            )
+        # The list is final: a companion it leaves off stays behind. One without
+        # anybody who can travel says nothing, like leaving the tags out.
+        from engine.presence.roster import resolve_world_entity_key
 
-            walked = with_session_companions_already_walking(context, kept)
-            if isinstance(diagnostics, dict) and walked != kept:
-                diagnostics["present_session_kept"] = [
-                    name for name in walked if name not in kept
-                ]
-            kept = walked
-        names = kept
-    if isinstance(context, dict) and label and names:
+        names = kept if any(resolve_world_entity_key(name, context) for name in kept) else []
+    elif moving:
+        alone = narrator_says_nobody_came(narration_document, raw_response)
+    if moving and (names or alone) and isinstance(context, dict):
+        # Someone who speaks once the player is there came along, listed or not.
+        heard = _companions_heard_after_the_move(context, raw_response)
+        names = names + [name for name in heard if name not in names]
+    if isinstance(context, dict) and label and (names or alone):
         from engine.presence.commit import NARRATOR_TRAVEL_COMPANY
 
-        # An explicit <present> list plus session companions already walking.
+        # An explicit <present> list. Empty when the player went alone.
         context[NARRATOR_TRAVEL_COMPANY] = list(names)
         stashed = True
     elif isinstance(context, dict) and label:

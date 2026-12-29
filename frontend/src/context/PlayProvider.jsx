@@ -120,6 +120,8 @@ export function PlayProvider({ onNotify, roster = [], children }) {
             ...session
         } = chat;
         return session;
+        // sessionDeps lists every field on purpose: `chat` is a new object each render.
+        // eslint-disable-next-line react-hooks/use-memo, react-hooks/exhaustive-deps
     }, sessionDeps(chat));
 
     const inputValue = useMemo(

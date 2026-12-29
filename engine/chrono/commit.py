@@ -62,7 +62,8 @@ def commit_chrono_advance(
         return None
 
     marker_existing = context.get("_explicit_time_skip_applied")
-    if isinstance(marker_existing, dict):
+    # One skip per turn is a rule for reading the story. /pass is the player's own.
+    if isinstance(marker_existing, dict) and src != "slash_pass":
         try:
             if int(marker_existing.get("turn") or -1) == int(context.get("turn_count") or 0):
                 return None
@@ -91,7 +92,10 @@ def commit_chrono_advance(
         day = day + day_delta
         anchor = clamp_minutes(band.anchor_minute)
         if day_delta == 0 and anchor <= minutes:
-            day += 1
+            if band_index_for_minutes(minutes) == band_index_for_minutes(anchor):
+                anchor = minutes  # it already is that part of the day
+            else:
+                day += 1
         minutes = anchor
     elif kind == "land_weekday":
         day += max(0, int(plan.get("day_delta") or 0))
@@ -124,18 +128,21 @@ def commit_chrono_advance(
                 minutes = clamp_minutes(minutes)
         else:
             minutes = clamp_minutes(minutes)
+    elif kind == "exact_minutes":
+        days, minutes = divmod(minutes + max(0, int(plan.get("minutes_passed") or 0)), DAY_MINUTES)
+        day += days
     elif kind == "add_days":
         day = day + max(0, int(plan.get("day_delta") or 0))
         md = int(plan.get("minute_delta") or 0)
         if md:
-            minutes = clamp_minutes(minutes + md)
+            minutes += md
             while minutes >= DAY_MINUTES:
                 minutes -= DAY_MINUTES
                 day += 1
         minutes = snap_to_band_anchor(minutes)
     elif kind == "legacy_minutes":
         add = max(0, int(plan.get("minutes_passed") or 0))
-        minutes = clamp_minutes(minutes + add)
+        minutes += add
         while minutes >= DAY_MINUTES:
             minutes -= DAY_MINUTES
             day += 1

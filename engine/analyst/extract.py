@@ -22,6 +22,7 @@ from engine.analyst.types import (
     _milestone_uses_template_names,
     _normalize_change_item,
     _validate_change_item,
+    spread_change_item,
 )
 
 # Live analyst key grammar. Settings shows this string; the extractor prompt uses it.
@@ -68,7 +69,7 @@ def _turn_speech_blob(context: Optional[Dict[str, Any]]) -> str:
 
 # Apostrophes in contractions are not quote marks. A single-quoted secret has
 # a non-letter on both sides of the quotes.
-_DOUBLE_QUOTED_SECRET_RE = re.compile(r"[\"“«]([^\"“«»”]{12,80})[\"”»]")
+_DOUBLE_QUOTED_SECRET_RE = re.compile(r"[\"“«]([^\"“«»”]{12,240})[\"”»]")
 _SINGLE_QUOTED_SECRET_RE = re.compile(
     r"(?<![A-Za-z0-9])['‘]([^'’]{12,80})['’](?![A-Za-z0-9])"
 )
@@ -105,10 +106,48 @@ def _unique_secret_candidates(items: List[str]) -> List[str]:
     return found
 
 
+_SECRECY_CUE_RE = re.compile(
+    r"\b(?:secret\w*|pass(?:word|phrase|code)|cipher|watchword|countersign|codeword|"
+    r"code (?:word|phrase)|the code|combination|confide\w*|between us|(?:don['’]?t|do not|never) tell|"
+    r"tell (?:no ?one|nobody)|keep (?:it|this) quiet)\b",
+    re.IGNORECASE,
+)
+# "Tell no one." is how to treat the secret, not a part of it.
+_HUSH_SENTENCE_RE = re.compile(
+    r"(?:please,? |and )?(?:tell (?:no ?one|nobody)|(?:don['’]?t|do not|never) (?:tell|repeat|share|breathe)|"
+    r"keep (?:it|this|that)|(?:this|that) stays|between us|not a word|swear)\b[^.!?]{0,40}[.!?,]*",
+    re.IGNORECASE,
+)
+
+
+def _secret_part(span: str) -> str:
+    """The spoken line without the sentences that only ask for silence."""
+    kept = [
+        part
+        for part in re.split(r"(?<=[.!?])\s+", " ".join(span.split()))
+        if part and not _HUSH_SENTENCE_RE.fullmatch(part)
+    ]
+    coded = [part for part in kept if _cipher_tokens(part)]
+    return " ".join(coded if len(coded) == 1 else kept)
+
+
+def _player_secret(user: str) -> str:
+    """The one phrase the player quoted in a line with a code or a plea for secrecy."""
+    # Players put ordinary speech in quotes. "Good morning" is not a secret.
+    if not _cipher_tokens(user) and not _SECRECY_CUE_RE.search(user):
+        return ""
+    said = _unique_secret_candidates([_secret_part(span) for span in _quoted_secret_spans(user)])
+    outer = [s for s in said if not any(s != other and s in other for other in said)]
+    if len(outer) > 1:
+        outer = [s for s in outer if _cipher_tokens(s) or _SECRECY_CUE_RE.search(s)]
+    return outer[0] if len(outer) == 1 else ""
+
+
 def spoken_secret_body(context: Optional[Dict[str, Any]]) -> str:
     """One cipher, password, or quoted secret spoken this turn, else empty.
 
-    A single phrase the player quoted wins. Otherwise the turn has to contain
+    A single phrase the player quoted wins when the line has a code in it or asks for
+    secrecy. A quote inside that phrase is a part of it. Otherwise the turn has to contain
     exactly one cipher-like token or quoted phrase. Contractions and two-part
     description hyphens are not a second secret.
     """
@@ -116,13 +155,12 @@ def spoken_secret_body(context: Optional[Dict[str, Any]]) -> str:
         return ""
     user = str(context.get("_turn_user_input") or "")
     narr = str(context.get("_turn_narration") or "")
-    player = _unique_secret_candidates(_quoted_secret_spans(user))
-    if len(player) == 1:
-        return player[0]
+    own = _player_secret(user)
+    if own:
+        return own
     combined = f"{user} {narr}"
-    found = _unique_secret_candidates(
-        _quoted_secret_spans(combined) + _cipher_tokens(combined)
-    )
+    said = _quoted_secret_spans(narr) if _cipher_tokens(narr) or _SECRECY_CUE_RE.search(narr) else []
+    found = _unique_secret_candidates(said + _cipher_tokens(combined))
     if len(found) == 1:
         return found[0]
     return ""
@@ -155,12 +193,17 @@ def maybe_inject_player_quoted_secret(
     rows = [row for row in (extractions or []) if isinstance(row, dict)]
     if not isinstance(context, dict):
         return rows
-    quoted = _unique_secret_candidates(
-        _quoted_secret_spans(str(context.get("_turn_user_input") or ""))
-    )
-    if len(quoted) != 1:
-        return rows
-    body = quoted[0]
+    # Whoever says a secret aloud knows it. Otherwise the narrator is told that the
+    # listener is hiding it from the player who just shared it.
+    player = _player_display_name(context)
+    spoken = _fold_spoken(context.get("_turn_user_input") or "")
+    for row in rows:
+        if str(row.get("type") or "") != "secret_invent" or not _speech_mentions(spoken, str(row.get("body") or "")):
+            continue
+        heard = [str(name) for name in row.get("audiences") or []]
+        if player and heard and player.casefold() not in {name.casefold() for name in heard}:
+            row["audiences"] = [*heard, player]
+    body = _player_secret(str(context.get("_turn_user_input") or ""))
     key = _secret_key(body)
     if len(key) < 12:
         return rows
@@ -188,7 +231,7 @@ def maybe_inject_player_quoted_secret(
             "type": "secret_invent",
             "about": "world",
             "body": body,
-            "audiences": [named],
+            "audiences": [named, _player_display_name(context)],
             "confidence": 1.0,
         }
     )
@@ -442,7 +485,7 @@ def parse_analyst_extraction(
     known = frozenset(known_display)
 
     parsed: List[Dict[str, Any]] = []
-    for item in changes:
+    for item in (row for change in changes for row in spread_change_item(change)):
         item = _coerce_spoken_secret_item(item, context, known_display)
         norm = _normalize_change_item(item)
         if not norm:
@@ -695,13 +738,28 @@ def _entity_named_in_text(name: str, text_lower: str) -> bool:
 
 
 def resolve_entity(name: str, char_entities: Dict[int, str]) -> Optional[int]:
-    if not name: return None
-    name_lower = name.lower()
+    """The exact name first, then the one person whose name shares whole words.
+
+    ``Ren`` is Ren Carver and never Renata. Two people it could equally be is
+    nobody: a missing fact can be said again, one on the wrong person cannot.
+    """
+    if not name:
+        return None
+    wanted = " ".join(str(name).split()).casefold()
     for eid, cname in char_entities.items():
-        cname_lower = cname.lower()
-        if name_lower == cname_lower or name_lower in cname_lower or cname_lower in name_lower:
+        if " ".join(str(cname).split()).casefold() == wanted:
             return eid
-    return None
+    hits = [eid for eid, cname in char_entities.items() if names_overlap(name, cname)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def names_overlap(left: str, right: str) -> bool:
+    """One name is a run of whole words inside the other."""
+    a, b = (
+        " " + " ".join(re.findall(r"[^\W_]+", str(text or "").casefold())) + " "
+        for text in (left, right)
+    )
+    return bool(a.strip() and b.strip()) and (a in b or b in a)
 
 def is_valid_attribute_key(key: str) -> bool:
     """Validates if a key follows the category.attribute convention."""
@@ -880,7 +938,7 @@ def build_extractor_prompt(
     if world_roster:
         world_line = (
             f"\nOFF-SCREEN: {', '.join(world_roster)}. "
-            "Relations or knowledge only if this turn supports it. Do not record arrivals.\n"
+            "Relations or knowledge only if this turn supports it.\n"
         )
 
     object_line = ""

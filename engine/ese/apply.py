@@ -145,6 +145,7 @@ def _apply_ese_ops_unlocked(
                 rel_batch=rel_batch,
                 applied_ops=applied_ops,
                 vitals_applied=vitals_applied,
+                replay=replay_mode,
             )
         )
 

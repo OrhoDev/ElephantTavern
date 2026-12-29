@@ -133,6 +133,8 @@ class StudioCharacterSaveBody(BaseModel):
     char_key: str
     character: Dict[str, Any]
     is_override: bool = False
+    # A new card: never write over an existing one, take the next free key instead.
+    create: bool = False
 
 
 class StudioPersonaProvisionBody(BaseModel):
@@ -320,6 +322,10 @@ def studio_save_character(body: StudioCharacterSaveBody):
     if w and w != "standalone" and not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
     key = validate_char_id(body.char_key or "")
+    if body.create:
+        from engine.studio.studio_character_import import allocate_unique_char_key
+
+        key = allocate_unique_char_key(w, key)
     try:
         save_studio_character(w, key, dict(body.character), is_override=body.is_override)
     except FileNotFoundError:
@@ -868,6 +874,15 @@ def studio_world_settings(body: StudioWorldSettingsBody):
         for key in ("health_stat", "energy_stat", "base_max_health", "base_max_energy", "ability_tiers", "trait_overrides"):
             if key in body.system_math:
                 sm[key] = body.system_math[key]
+        if isinstance(body.system_math.get("damage_tiers"), dict):
+            from engine.vitals_apply import damage_range
+
+            tiers = dict(sm.get("damage_tiers") or {})
+            for level in ("minor", "medium", "major"):
+                span = damage_range(body.system_math["damage_tiers"].get(level))
+                if span:
+                    tiers[level] = list(span)
+            sm["damage_tiers"] = tiers
         cfg["system_math"] = sm
     if isinstance(body.nce, dict):
         from engine.nce.models import NceConfig
@@ -1180,6 +1195,9 @@ def studio_export_world(world_id: str):
         export_world_bundle(w, out)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World not found") from None
+    except ValueError as ex:
+        out.unlink(missing_ok=True)
+        raise HTTPException(status_code=413, detail=str(ex)) from ex
     except Exception as ex:
         raise HTTPException(status_code=500, detail=f"Export failed: {ex}") from ex
     return FileResponse(
@@ -1196,7 +1214,7 @@ async def studio_import_world(
     overwrite: bool = Form(False),
 ):
     import tempfile
-    from engine.studio.world_bundle import import_world_bundle
+    from engine.studio.world_bundle import MAX_WORLD_BUNDLE, import_world_bundle
 
     if not file.filename or not str(file.filename).lower().endswith(".etw"):
         raise HTTPException(status_code=400, detail="Upload a .etw world archive")
@@ -1204,10 +1222,15 @@ async def studio_import_world(
     try:
         with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
             tmp_path = Path(tmp.name)
-            content = await file.read()
-            if len(content) > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
-            tmp_path.write_bytes(content)
+            size = 0
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_WORLD_BUNDLE:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large (max {MAX_WORLD_BUNDLE // 1024**2} MB)",
+                    )
+                tmp.write(chunk)
         out = import_world_bundle(
             tmp_path,
             target_world_id=(target_world_id or "").strip() or None,

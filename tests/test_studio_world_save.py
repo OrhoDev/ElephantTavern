@@ -47,3 +47,18 @@ def test_studio_world_save_body_model_import():
     )
     assert body.lore_sections is not None
     assert body.lore_sections[0].key == "physics"
+
+
+def test_damage_ranges_are_saved_with_the_world(tmp_path, monkeypatch):
+    from engine.studio import world_authoring as wa
+
+    monkeypatch.setattr(wa, "WORLDS_DIR", tmp_path)
+    (tmp_path / "demo").mkdir()
+    cfg = tmp_path / "demo" / "config.json"
+    cfg.write_text(json.dumps({"system_math": {"health_stat": "HP", "damage_tiers": {"minor": 5, "fatal": None}}}), encoding="utf-8")
+
+    sent = {"medium": [20, 12], "major": "lots"}
+    r = _client().post("/api/studio/world/settings", json={"world_id": "demo", "system_math": {"damage_tiers": sent}})
+    assert r.status_code == 200, r.text
+    saved = json.loads(cfg.read_text(encoding="utf-8"))["system_math"]
+    assert saved == {"health_stat": "HP", "damage_tiers": {"minor": 5, "fatal": None, "medium": [12, 20]}}

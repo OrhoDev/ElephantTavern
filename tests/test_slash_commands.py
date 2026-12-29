@@ -74,12 +74,12 @@ def test_condition_does_not_duplicate_existing_condition(slash):
     assert slash.guild_officer_kesh["state"]["conditions"] == ["stunned"]
 
 
-def test_location_reseeds_roster_locations(slash):
+def test_location_move_keeps_recorded_places(slash):
     with patch("engine.context.session_persist.seed_session_roster_locations") as mock_seed:
         handle_command("/location Market square", slash.context, [])
     assert slash.context["scene"] == "Market square"
     assert slash.guild_officer_kesh.get("location", {}).get("current") == "Market square"
-    mock_seed.assert_called_once_with(slash.context)
+    mock_seed.assert_called_once_with(slash.context, keep_recorded=True)
 
 
 def test_location_commit_runs_occupancy_side_effects(slash):
@@ -478,3 +478,36 @@ def test_slash_command_preflight_no_name_error():
     result = asyncio.run(pipeline.run())
     assert result is not None
     assert result.get("diagnostics", {}).get("command_mode") is True
+
+
+def test_give_uses_the_item_the_story_already_made(slash):
+    kesh = slash.guild_officer_kesh
+    row = {"id": "session-brass-compass", "name": "Brass Compass", "qty": 1}
+    kesh["state"]["inventory"] = [dict(row)]
+    slash.context["session_items"] = [dict(row)]
+    handle_command('/give "Guild Officer Kesh" "Brass Compass"', slash.context, [])
+    held = kesh["state"]["inventory"]
+    assert [(r["id"], r["qty"]) for r in held] == [("session-brass-compass", 2)]
+
+
+@pytest.mark.parametrize("line, words", [
+    ("/inventory", "no /inventory command"),
+    ("/spawn Mira Ashfrod", "No character named Mira Ashfrod"),
+    ("/spawn", "Usage"),
+    ("/condition Poisoned 3 Kesh", "Usage"),
+    ('/condition "Poisoned" 3 Nobody', "No one named Nobody"),
+    ("/stat luck +5 Kesh", "Usage"),
+    ("/stat energy +5 Nobody", "No one named Nobody"),
+    ("/dead", "Usage"),
+    ('/gadd "Arrow" 5', "Usage"),
+])
+def test_a_command_that_did_nothing_says_why(slash, line, words):
+    events = []
+    handle_command(line, slash.context, events)
+    assert words in events[0]["text"]
+    assert not slash.context.get("global_inventory")
+
+
+def test_command_names_ignore_case(slash):
+    handle_command("/Damage 5 Kesh", slash.context, [])
+    assert slash.guild_officer_kesh["state"]["stats"]["hp"] == 95

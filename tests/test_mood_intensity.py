@@ -116,7 +116,7 @@ def test_ese_apply_mood_unchanged_after_clamp():
             "_entity_id": 7,
         }
     ]
-    out = apply_ese_ops(
+    apply_ese_ops(
         changes,
         context,
         session_id=1,

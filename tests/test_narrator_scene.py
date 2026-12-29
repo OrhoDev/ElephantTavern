@@ -1090,7 +1090,7 @@ def test_present_list_of_only_an_unasked_local_keeps_the_companion(monkeypatch):
     assert "Mira Ashford" in names
 
 
-def test_present_list_of_only_the_brought_local_keeps_the_companion(monkeypatch):
+def test_present_list_of_only_the_brought_local_leaves_the_companion(monkeypatch):
     _record_location_writes(monkeypatch)
     ctx = _gate_market_context("Kesh, come with us. We have reached Ember Market.")
     resolve_and_apply_narrator_scene(
@@ -1103,7 +1103,7 @@ def test_present_list_of_only_the_brought_local_keeps_the_companion(monkeypatch)
     )
     names = [c["name"] for c in ctx["characters"]]
     assert ctx["scene"] == "Ember Market"
-    assert "Ren Carver" in names
+    assert "Ren Carver" not in names
     assert "Guild Officer Kesh" in names
     assert "Mira Ashford" in names
 

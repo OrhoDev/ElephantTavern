@@ -606,9 +606,11 @@ def format_secret_lines(
     *,
     heading: str,
     token_by_id: Optional[Dict[str, str]] = None,
+    note_by_id: Optional[Dict[str, str]] = None,
 ) -> str:
     lines = []
     tokens = token_by_id or {}
+    notes = note_by_id or {}
     for secret in secrets:
         body = str(secret.get("body") or "").strip().replace("\n", " ")
         if not body:
@@ -616,7 +618,8 @@ def format_secret_lines(
         sid = str(secret.get("id") or "").strip()
         token = str(tokens.get(sid) or "").strip()
         prefix = f"[{token}] " if token else ""
-        lines.append(f"- {prefix}{body}")
+        note = str(notes.get(sid) or "").strip()
+        lines.append(f"- {prefix}{body}{f' ({note})' if note else ''}")
     if not lines:
         return ""
     return f"**{heading}:**\n" + "\n".join(lines)
@@ -638,10 +641,37 @@ def _join_person_names(names: List[str]) -> str:
     return f"{', '.join(cleaned[:-1])}, and {cleaned[-1]}"
 
 
+def _who_knows_note(
+    secret: Dict[str, Any],
+    context: dict,
+    player: Optional[dict],
+    discoveries: Dict[str, List[str]],
+) -> str:
+    """Who on stage was told a secret the player knows, and who was not."""
+    from engine.context.runtime import is_session_player
+
+    told = [str((player or {}).get("name") or "").strip()]
+    not_told: List[str] = []
+    for char in context.get("characters") or []:
+        if not isinstance(char, dict) or is_session_player(char, context):
+            continue
+        name = str(char.get("name") or "").strip()
+        if not name or name in told or name in not_told:
+            continue
+        knows = character_is_audience(secret, char, discoveries=discoveries)
+        (told if knows else not_told).append(name)
+    told = [name for name in told if name]
+    parts = [f"known here to {_join_person_names(told)}"] if told else []
+    if not_told:
+        parts.append(f"{_join_person_names(not_told)} must not know or mention it")
+    return "; ".join(parts)
+
+
 def narrator_secret_lines(context: dict) -> str:
     """Known bodies plus a hide-brief grouped by who shares each locked fact.
 
-    Player or ``world`` audience bodies stay under Known secrets. Several
+    Player or ``world`` audience bodies stay under Known secrets. Each one says
+    who on stage knows it and who does not, unless the whole world does. Several
     scene NPCs can share one secret; the brief names that group, not one
     holder per line. No bodies.
     """
@@ -650,6 +680,7 @@ def narrator_secret_lines(context: dict) -> str:
     player = session_player_character(context)
     discoveries = discoveries_from_context(context)
     known: List[Dict[str, Any]] = []
+    known_notes: Dict[str, str] = {}
     # One brief per in-scene holder set (several secrets, same people → one line).
     holder_groups: Dict[frozenset, List[str]] = {}
     for secret in live_secrets(context):
@@ -659,6 +690,10 @@ def narrator_secret_lines(context: dict) -> str:
         )
         if player_knows:
             known.append(secret)
+            if not is_world_audience(audiences):
+                known_notes[str(secret.get("id") or "").strip()] = _who_knows_note(
+                    secret, context, player, discoveries
+                )
             continue
         holders: List[str] = []
         seen_names: set[str] = set()
@@ -677,7 +712,7 @@ def narrator_secret_lines(context: dict) -> str:
         key = frozenset(seen_names)
         holder_groups.setdefault(key, holders)
     parts: List[str] = []
-    known_text = format_secret_lines(known, heading="Known secrets")
+    known_text = format_secret_lines(known, heading="Known secrets", note_by_id=known_notes)
     if known_text:
         parts.append(known_text)
     if holder_groups:

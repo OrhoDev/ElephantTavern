@@ -1,7 +1,5 @@
 import {
     inferInlineQuoteSpeaker,
-    inferSpeakerFromAfterQuote,
-    inferSpeakerFromAttribution,
     findLastMentionedCharacter,
     normalizeDialogueText,
     parseSpeakerPrefix,

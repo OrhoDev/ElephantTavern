@@ -1042,11 +1042,9 @@ def maybe_inject_explicit_time_skip(
     rows = list(extractions or [])
     if user_input is not None or narration is not None:
         blob_user = str(user_input or "")
-        blob_narr = str(narration or "")
     else:
         turn_blob = _turn_blob_from_analyst_message(message, context)
         blob_user = turn_blob
-        blob_narr = ""
 
     rows = normalize_time_skip_extractions(rows, context)
     if any(str(e.get("type") or "") == "time_skip" for e in rows if isinstance(e, dict)):
@@ -1150,8 +1148,11 @@ def commit_time_skip(
         return None
     if tier == "B" and mins <= 0:
         mins = 60
-    from engine.chrono_commit import commit_time_skip_via_plan
+    from engine.chrono_commit import commit_chrono_advance, commit_time_skip_via_plan
 
+    if source == "slash_pass":
+        plan = {"kind": "exact_minutes", "minutes_passed": mins, "label": label}
+        return commit_chrono_advance(context, plan, source=source)
     est = {
         "minutes_passed": mins,
         "weekday": weekday,

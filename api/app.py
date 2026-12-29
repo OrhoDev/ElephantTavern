@@ -30,7 +30,7 @@ from api.routers import (
 )
 from api.pairing_gate import PairingMiddleware
 from engine.keys import get_key, load_keys
-from engine.paths import ensure_data_layout, frontend_dist_dir, resource_root
+from engine.paths import ensure_data_layout, frontend_dist_dir
 
 
 def _check_key_configuration() -> None:
@@ -89,10 +89,12 @@ def _run_startup() -> None:
     _check_key_configuration()
 
     try:
+        from engine.library.bulk_import import repair_demo_techniques
         from engine.library_ops import ensure_library, run_library_migration
 
         ensure_library()
         run_library_migration()
+        repair_demo_techniques()
     except Exception as ex:
         print(f"[library] migration failed: {ex}")
     try:

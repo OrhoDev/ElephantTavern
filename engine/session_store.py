@@ -325,7 +325,8 @@ def _extract_narration_from_turn_entry(entry: Dict[str, Any]) -> str:
             sp = p.get("speaker") or ""
             tx = p.get("text") or ""
             parts.append(f'{sp}: "{tx}"')
-    return "\n".join(x for x in parts if x).strip()
+    # Text the player typed over a turn has no panels.
+    return "\n".join(x for x in parts if x).strip() or str(entry.get("narration_text") or "").strip()
 
 
 def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True) -> str:
@@ -498,6 +499,12 @@ def load_session(session_id: str) -> Optional[Dict[str, Any]]:
         return {"metadata": meta, "context": ctx, "turn_log": tl}
     finally:
         conn.close()
+
+
+def _like_contains(text: str) -> str:
+    """Pattern for ``LIKE ? ESCAPE '\\'`` that matches ``text`` literally anywhere."""
+    escaped = str(text).replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
 def _clip_preview(text: Any, limit: int = 80) -> str:
@@ -944,7 +951,7 @@ def search_turns(query: str, limit: int = 25) -> List[Dict[str, Any]]:
         return [dict(r) for r in cur.fetchall()]
     except sqlite3.OperationalError:
         # Fallback: substring search (no FTS syntax issues)
-        like = f"%{tokens[0].replace('%', '\\%').replace('_', '\\_')}%"
+        like = _like_contains(tokens[0])
         cur = conn.execute(
             """
             SELECT session_id, turn_no,
@@ -1035,7 +1042,7 @@ def search_session_turns(
                 distinctive = stem
         if len(distinctive) < 5:
             return []
-        like = f"%{distinctive.replace('%', '\\%').replace('_', '\\_')}%"
+        like = _like_contains(distinctive)
         cur = conn.execute(
             """
             SELECT turn_no,

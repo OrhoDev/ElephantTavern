@@ -408,8 +408,8 @@ RAG blob:
   block after history, not a second attribute dump.
 
 Episodic memory, session recall, and intent witnessed memory all exclude the turns
-already quoted in `<history>` (`history_window_turn_numbers` counts **player beats**
-actually sitting in the live list after epoch compact — not a second sliding
+already quoted in `<history>` (`history_window_turn_numbers` counts the beats, Continue
+included, that were really sent after epoch compact and trimming — not a second sliding
 `history_turns` clip), so the model never receives the same beat twice. Mid-session
 turns outside that list remain episodic-eligible (no “dead zone” between history
 and SQLite). See [`NARRATOR_HISTORY_PREFIX.md`](NARRATOR_HISTORY_PREFIX.md).
@@ -479,9 +479,11 @@ condition — and Python decides whether that resolves against authored content:
   are not transfers. Analyst `location.current` on the session player follows
   `scene` via that same writer. This does not write
   `worlds/*/locations.json`. Occupancy still refuses to invent people.
-- `spawn_entity` is applied by occupancy, `/spawn`, or replay — not the extractor.
-  `despawn_entity` is applied by `/remove`, God Mode, site-travel cast drop, or
-  replay of an already stored op — not by exit-prose regex.
+- `spawn_entity` is applied by occupancy, `/spawn`, `<present>`, replay, or a checked
+  analyst `cast` row. `despawn_entity` is applied by `/remove`, God Mode, site-travel
+  cast drop, replay, or a checked `cast` row — never by exit-prose regex.
+  A `cast` row counts only when its quote is in the finished narration
+  (`keep_shown_cast_changes`), so the player's line alone never brings anybody in.
   Unresolved spawn names are dropped; the play path does not mint entities.
 
 ### Occupancy encounters

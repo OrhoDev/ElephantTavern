@@ -46,6 +46,7 @@ class ApplyCtx:
     rel_batch: List[Dict[str, Any]]
     applied_ops: List[Dict[str, Any]]
     vitals_applied: Dict[str, Set[str]]
+    replay: bool = False
 
 
 def _analyst_complete_agenda_allowlist(
@@ -95,7 +96,7 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
         if not target_char:
             return
         changed, kinds = apply_vitals_delta(
-            target_char, change, context, turn_events=turn_events
+            target_char, change, context, turn_events=turn_events, replay=ctx.replay
         )
         if not changed:
             change["committed"] = False
@@ -458,7 +459,7 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
         entity_ref = str(change.get("entity_id") or "").strip()
         origin = str(change.get("presence_origin") or "spawn").strip() or "spawn"
         ok, spawned_name = add_entity_to_active_scene(
-            entity_ref, context, origin=origin
+            entity_ref, context, origin=origin, raise_dead=change.get("raise_dead") is True
         )
         if not ok:
             change["committed"] = False

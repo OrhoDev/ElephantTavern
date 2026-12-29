@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 
 from engine.narration_panels import (
     build_narration_schema,

@@ -73,7 +73,7 @@ def test_vitals_delta_applied_in_memory(ese):
             persist_changes=True,
             social_mode=False,
         )
-    assert ese.guild_officer_kesh["state"]["stats"]["hp"] == 85
+    assert 80 <= ese.guild_officer_kesh["state"]["stats"]["hp"] <= 88
     assert "hp" in out["vitals_applied"].get("guild officer kesh", [])
     mock_log.assert_called()
     ledger_call = [c for c in mock_log.call_args_list if c.kwargs.get("event_type") == "ese_ledger"]

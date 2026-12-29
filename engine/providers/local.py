@@ -113,7 +113,6 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
 
 async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **kwargs):
     import json
-    import asyncio
     global _OLLAMA_STATUS
     if few_shot:
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
@@ -137,31 +136,32 @@ async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tok
         payload["format"] = ollama_format_payload(schema)
     base_url = str(kwargs.get("base_url") or "")
 
-    try:
-        def _get_stream():
-            return requests.post(
-                _generate_url(base_url),
-                json=payload,
-                stream=True,
-                timeout=REQUEST_TIMEOUT,
-            )
-            
-        response = await asyncio.to_thread(_get_stream)
+    def _open():
+        response = requests.post(
+            _generate_url(base_url),
+            json=payload,
+            stream=True,
+            timeout=REQUEST_TIMEOUT,
+        )
         response.raise_for_status()
-        
-        for line in response.iter_lines():
-            if line:
-                decoded = line.decode('utf-8')
-                try:
-                    data = json.loads(decoded)
-                    chunk = data.get("response", "")
-                    if chunk:
-                        yield chunk
-                    if data.get("done"):
-                        break
-                except json.JSONDecodeError:
-                    pass
-            await asyncio.sleep(0)
+        return response
+
+    from engine.providers.stream_lines import iter_lines_off_loop
+
+    try:
+        async for line in iter_lines_off_loop(_open):
+            try:
+                data = json.loads(line.decode('utf-8'))
+            except json.JSONDecodeError:
+                continue
+            if data.get("error"):
+                raise RuntimeError(str(data["error"]))
+            chunk = data.get("response", "")
+            if chunk:
+                yield chunk
+            if data.get("done"):
+                return
+        raise requests.exceptions.ConnectionError("stream ended before the reply was done")
     except Exception as e:
         if _OLLAMA_STATUS is not False:
             _log.debug("Ollama stream unreachable (%s).", type(e).__name__)

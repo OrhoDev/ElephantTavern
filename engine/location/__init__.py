@@ -5,6 +5,7 @@ from engine.location.display import (
     format_location_display,
     off_scene_location_clause,
     scene_display_from_context,
+    split_arrivals,
 )
 from engine.location.roster import (
     build_roster_location_map,
@@ -84,6 +85,7 @@ __all__ = [
     "text_names_site",
     "same_site",
     "scene_display_from_context",
+    "split_arrivals",
     "should_skip_location_transfer",
     "site_key",
 ]

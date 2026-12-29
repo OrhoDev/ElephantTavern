@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from itertools import zip_longest
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from engine.memory.retrieval_bm25 import (
@@ -13,6 +14,7 @@ from engine.memory.retrieval_bm25 import (
     exclude_turn_numbers,
 )
 from engine.memory.retrieval_fuse import (
+    add_meaning_matches,
     candidate_limit,
     fuse_episodic_hits,
     prepare_episodic_lane,
@@ -130,8 +132,12 @@ def expand_milestone_hits_to_turns(hits: List[Dict[str, Any]] | None) -> List[Di
 def _filter_scene_public_rows(
     rows: list[dict] | None,
     scene_names: list[str] | None,
+    also_allow: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
-    """Drop private episodic hits when a scene roster is supplied."""
+    """Drop private episodic hits when a scene roster is supplied.
+
+    ``also_allow`` is the caller's exception, for beats it will label.
+    """
     if scene_names is None:
         return list(rows or [])
     from engine.witness_utils import event_is_scene_public
@@ -140,6 +146,7 @@ def _filter_scene_public_rows(
         r
         for r in (rows or [])
         if event_is_scene_public(r.get("witnesses_json"), scene_names)
+        or (also_allow is not None and also_allow(r))
     ]
 
 
@@ -358,12 +365,17 @@ def _retrieve_memory_context_legacy_fill(
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
     context: Optional[dict] = None,
+    also_allow: Callable[[dict], bool] | None = None,
 ) -> list[dict]:
     from engine.memory.retrieval import search_events_bm25
 
     semantic_text = str(semantic_query or "").strip() or str(query or "")
     results: list[dict] = []
     seen_ids: set = set()
+
+    def _shareable(rows: list) -> list:
+        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names, also_allow), exclude_turn_nos)
+
     semantic: list[dict] = []
     bm25: list[dict] = []
 
@@ -372,6 +384,7 @@ def _retrieve_memory_context_legacy_fill(
     if _has_episodic_scope(session_id, session_scope):
         # Over-fetch before scene-public filter so later arrivals do not empty the pool.
         _pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
+        _pool += len(set(exclude_turn_nos or ()))
         bm25_raw = prepare_episodic_lane(
             search_events_bm25(
                 query,
@@ -383,7 +396,7 @@ def _retrieve_memory_context_legacy_fill(
             )
         )
         bm25_pre = len(bm25_raw or [])
-        bm25 = _filter_scene_public_rows(bm25_raw, scene_names)[:limit_per_source]
+        bm25 = _shareable(bm25_raw)[:limit_per_source]
         for r in bm25:
             key = _episodic_fuse_id(r)
             if key is None or key in seen_ids:
@@ -410,9 +423,7 @@ def _retrieve_memory_context_legacy_fill(
                 )
             )
             semantic_pre = len(semantic_raw or [])
-            semantic = _filter_scene_public_rows(semantic_raw, scene_names)[
-                :limit_per_source
-            ]
+            semantic = _shareable(semantic_raw)[:limit_per_source]
             for r in semantic:
                 key = _episodic_fuse_id(r)
                 if key is None or key in seen_ids:
@@ -448,6 +459,35 @@ def _retrieve_memory_context_legacy_fill(
     return results[:total_limit]
 
 
+def _keyword_rows(query: str, session_id: int | None, *, limit: int, current_turn: Optional[int],
+                  decay_rate: float, session_scope: Sequence[Any] | None) -> list[dict]:
+    """Keyword hits, alternating between the recency-weighted order and the plain one.
+
+    Weighted alone, a perfect match from hundreds of turns ago sits below any recent
+    turn that shares one common word with the question.
+    """
+    from engine.memory.retrieval import search_events_bm25
+
+    def _search(**kw: Any) -> list[dict]:
+        return search_events_bm25(
+            query, session_id, limit=limit, current_turn=current_turn, session_scope=session_scope, **kw
+        ) or []
+
+    for extra in ({}, {"any_word": True}):
+        weighted = _search(decay_rate=decay_rate, **extra)
+        plain = _search(decay_rate=0.0, **extra) if current_turn is not None and decay_rate else []
+        out: list[dict] = []
+        seen: set = set()
+        for pair in zip_longest(weighted, plain):
+            for row in pair:
+                if row is not None and row.get("id") not in seen:
+                    seen.add(row.get("id"))
+                    out.append(row)
+        if out:
+            return out[:limit]
+    return []
+
+
 def retrieve_memory_context(
     query: str,
     session_id: int | None = None,
@@ -467,6 +507,8 @@ def retrieve_memory_context(
     allow_embed: bool = True,
     semantic_query: Optional[str] = None,
     context: Optional[dict] = None,
+    also_allow: Callable[[dict], bool] | None = None,
+    meaning_extra: int = 0,
 ) -> list[dict]:
     """
     Rank-fused episodic retrieval: always-run BM25 + semantic, then optional graph.
@@ -484,7 +526,11 @@ def retrieve_memory_context(
     avoid duplicating the same edges in `<memory_context>`.
 
     ``scene_names`` restricts episodic hits to scene-public rows (legacy NULL
-    witnesses, or every current scene member listed). Graph hits are unfiltered.
+    witnesses, or every current scene member listed). ``also_allow`` lets the
+    caller admit a row it will label. Graph hits are unfiltered.
+
+    ``meaning_extra`` adds that many scenes on top of ``total_limit``, the closest by
+    meaning that did not make the cut.
 
     ``session_scope`` carries branch lineage so a forked playthrough still reads
     the ancestor turns it inherited; without it only ``session_id`` is searched.
@@ -492,7 +538,6 @@ def retrieve_memory_context(
     cannot dump every save into the narrator prompt. Graph fill still runs.
     """
     from engine.memory.entity_aliases import expand_query_with_entity_aliases
-    from engine.memory.retrieval import search_events_bm25
 
     query = expand_query_with_entity_aliases(query, context)
     if semantic_query:
@@ -516,15 +561,23 @@ def retrieve_memory_context(
             allow_embed=allow_embed,
             semantic_query=semantic_query,
             context=context,
+            also_allow=also_allow,
         )
 
     semantic_text = str(semantic_query or "").strip() or str(query or "")
+    # Turns already in <history> leave before the cut, or they fill every slot and
+    # are then thrown away.
     pool = candidate_limit(limit_per_source=limit_per_source, total_limit=total_limit)
+    pool += len(set(exclude_turn_nos or ()))
+
+    def _shareable(rows: list) -> list:
+        return exclude_turn_numbers(_filter_scene_public_rows(rows, scene_names, also_allow), exclude_turn_nos)
+
     bm25_pre = 0
     semantic_pre = 0
     if _has_episodic_scope(session_id, session_scope):
         bm25_raw = prepare_episodic_lane(
-            search_events_bm25(
+            _keyword_rows(
                 query,
                 session_id,
                 limit=pool,
@@ -534,7 +587,7 @@ def retrieve_memory_context(
             )
         )
         bm25_pre = len(bm25_raw or [])
-        bm25 = _filter_scene_public_rows(bm25_raw, scene_names)
+        bm25 = _shareable(bm25_raw)
         semantic_raw = prepare_episodic_lane(
             _filter_semantic(
                 _search_semantic_safe(
@@ -546,7 +599,7 @@ def retrieve_memory_context(
             )
         )
         semantic_pre = len(semantic_raw or [])
-        semantic = _filter_scene_public_rows(semantic_raw, scene_names)
+        semantic = _shareable(semantic_raw)
         entity_raw: list[dict] = []
         try:
             from engine.memory.mentions import search_events_by_mentions
@@ -563,7 +616,7 @@ def retrieve_memory_context(
             )
         except Exception:
             entity_raw = []
-        entity = _filter_scene_public_rows(entity_raw, scene_names)
+        entity = _shareable(entity_raw)
         # Cap stays 1 (distractor flood guard); shortlist over-fetch + rerank
         # reorder paraphrase needles without admitting extra semantic-only wrongs.
         results = fuse_episodic_hits(
@@ -602,8 +655,19 @@ def retrieve_memory_context(
             total_limit=total_limit,
             session_id=session_id,
         )
-    results = exclude_turn_numbers(results, exclude_turn_nos)
-    return results[:total_limit]
+    results = exclude_turn_numbers(results, exclude_turn_nos)[:total_limit]
+    if meaning_extra <= 0:
+        return results
+    from engine.memory.turn_notes import search_turn_notes
+
+    notes = search_turn_notes(
+        semantic_text, session_id, limit=pool, config=config,
+        session_scope=session_scope, current_turn=current_turn,
+    )
+    found = add_meaning_matches(results, semantic, meaning_extra, _shareable(notes))
+    # The note says which part of a long turn to quote.
+    note_of = {row["id"]: row["note"] for row in notes}
+    return [{**row, "note": note_of.get(row.get("id"), "")} for row in found]
 
 
 def broaden_memory_query(plan: Dict[str, Any]) -> str:

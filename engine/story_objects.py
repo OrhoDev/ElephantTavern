@@ -24,7 +24,6 @@ HOLDS = "holds"
 RECENT_TURNS = 4
 MAX_CARDS = 6
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
 _ALIAS_KEY_RE = re.compile(r"^alias\.[a-z0-9][a-z0-9_-]{0,40}$")
 DETAIL_PREFIX = "detail."
 MAX_DETAILS = 3
@@ -39,8 +38,9 @@ def is_story_object_attribute(key: str) -> bool:
 
 
 def _slug(token: str) -> str:
-    raw = _SLUG_RE.sub("-", str(token or "").strip().lower()).strip("-")
-    return (raw[:48] or "item")
+    from engine.inventory import ascii_slug
+
+    return ascii_slug(token) or "item"
 
 
 def _session_id(context: Optional[dict]) -> Optional[int]:
@@ -277,8 +277,13 @@ def ensure_item_card(
     shown_label = str(label or slug or catalog_id).strip()
     if shown_label:
         found, flag = resolve_story_object_target(shown_label, context)
-        if found and flag == "":
-            if catalog_id and not _current_attrs(found, sid).get("catalog_id"):
+        filed = str(
+            (_current_attrs(found, sid).get("catalog_id") or {}).get("value") or ""
+        ) if found else ""
+        # A letter opener is not the letter: a card already filed under another
+        # item keeps that item.
+        if found and flag == "" and not (catalog_id and filed and filed != str(catalog_id).strip()):
+            if catalog_id and not filed:
                 from engine.memory.attributes import set_attribute
 
                 set_attribute(
@@ -419,10 +424,21 @@ _MATERIAL_WORDS = frozenset({
     "gold", "silver", "brass", "iron", "bone", "wooden", "wood", "glass",
     "copper", "steel", "bronze", "leather", "cloth", "stone", "ivory",
 })
+# "a strip of cloth and": the word after the material is not always a thing.
+_NOT_A_PROP = frozenset(
+    "and but nor yet then than while when where was were are has had have that this these those there "
+    "from with into onto over under for off out about against along around before after again still "
+    "his her its their our your who which can could will would should may might must not all too very "
+    "just only now here down away back".split()
+)
 _GIFT_ALIAS_RE = re.compile(r"(?i)\bgift(?:s|ed|ing)?\b")
+_METALS = "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
 _MATERIAL_PROP_RE = re.compile(
-    r"(?i)\b(" + "|".join(sorted(_MATERIAL_WORDS, key=len, reverse=True))
-    + r")\s+([^\W\d_]{3,})\b"
+    r"(?i)\b(" + _METALS + r")\s+([^\W\d_]{3,})\b"
+)
+_NOT_THIS_METAL_RE = re.compile(
+    r"(?i)\b(?:not|never|no\s+longer|rather\s+than|instead\s+of|\w+n['\u2019]t)\s+(?:\w+\s+){0,3}?"
+    r"(?:" + _METALS + r")\b(?:\s+(?:or|nor)\s+(?:" + _METALS + r")\b)*"
 )
 _MATERIAL_CORRECTION_RE = re.compile(
     r"(?i)\b(?:turn(?:s|ed)?\s+out|actually|isn['\u2019]?t|is\s+not)\b"
@@ -457,7 +473,7 @@ def _material_prop_labels(text: str) -> List[tuple[str, str]]:
     for match in _MATERIAL_PROP_RE.finditer(str(text or "")):
         material = match.group(1).lower()
         noun = match.group(2).lower()
-        if noun in _MATERIAL_WORDS or noun in _ALIAS_ARTICLES or bare_mint_token(noun):
+        if noun in _NOT_A_PROP or noun in _MATERIAL_WORDS or noun in _ALIAS_ARTICLES or bare_mint_token(noun):
             continue
         label = f"{material} {noun}"
         if label in seen or bare_mint_token(label):
@@ -480,20 +496,31 @@ def bind_beat_props(context: dict, *, turn_number: int = 0) -> bool:
     narration = str(context.get("_turn_narration") or "")
     wrote = False
     sid = _session_id(context)
-    for label, material in _material_prop_labels(user):
+    # The ledger already said what these are made of this turn. It read the
+    # whole beat, so this word match does not overrule it.
+    settled = {
+        int(card["id"])
+        for card in load_cards(context)
+        if turn_number
+        and (card["attrs"].get("material") or {}).get("turn_number") == int(turn_number)
+    }
+    for label, material in _material_prop_labels(_NOT_THIS_METAL_RE.sub(" ", user)):
         if not _phrase_in(narration, label):
             continue
         eid = ensure_item_card(
             context, slug=label, label=label, turn_number=turn_number,
         )
+        if not eid or int(eid) in settled:
+            continue
         current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
-        if eid and current.casefold() != material and set_card_fact(
+        if current.casefold() != material and set_card_fact(
             context, int(eid), "material", material,
             turn_number=turn_number, source="system",
         ):
             wrote = True
     materials = [
-        word for word in re.findall(r"[^\W\d_]+", user.casefold())
+        word
+        for word in re.findall(r"[^\W\d_]+", _NOT_THIS_METAL_RE.sub(" ", user).casefold())
         if word in _MATERIAL_WORDS
     ]
     if not materials or not _MATERIAL_CORRECTION_RE.search(user):
@@ -503,11 +530,15 @@ def bind_beat_props(context: dict, *, turn_number: int = 0) -> bool:
     if len(named) != 1:
         return wrote
     eid = next(iter(named))
+    if int(eid) in settled:
+        return wrote
     current = str((_current_attrs(int(eid), sid).get("material") or {}).get("value") or "")
-    if current.casefold() == materials[-1]:
+    # The metal it already has is the one being corrected, not the correction.
+    changed = {word for word in materials if word != current.casefold()}
+    if len(changed) != 1:
         return wrote
     if set_card_fact(
-        context, int(eid), "material", materials[-1],
+        context, int(eid), "material", changed.pop(),
         turn_number=turn_number, source="system",
     ):
         wrote = True
@@ -571,6 +602,26 @@ def resolve_story_object_target(entity_name: str, context: dict) -> tuple[Option
     return None, "entity_not_in_session"
 
 
+def catalog_id_for_name(context: Optional[dict], name: str) -> str:
+    """The catalog id behind a card's current name, or one of its aliases."""
+    if not isinstance(context, dict):
+        return ""
+    from engine.inventory import item_key
+
+    def _key(text: str) -> str:
+        return item_key(re.sub(r"(?i)^(?:the|an?)\s+", "", str(text or "").strip()))
+
+    needle = _key(name)
+    if not needle:
+        return ""
+    found = {
+        card["catalog_id"]
+        for card in load_cards(context)
+        if card["catalog_id"] and needle in {_key(phrase) for phrase in _card_match_phrases(card)}
+    }
+    return found.pop() if len(found) == 1 else ""
+
+
 def _holder_entity(context: dict, char: dict) -> Optional[int]:
     name = str((char or {}).get("name") or "").strip()
     world = _world_id(context)
@@ -586,6 +637,7 @@ def _holder_entity(context: dict, char: dict) -> Optional[int]:
 
 _BARE_MINT = frozenset({"pay", "take", "key", "ring", "item", "this"})
 _ALIAS_ARTICLES = frozenset({"a", "an", "the"})
+MAX_ALIAS_WORDS = 5
 
 
 def bare_mint_token(token: str) -> bool:
@@ -597,11 +649,12 @@ def bare_mint_token(token: str) -> bool:
 
 def alias_attribute_key(phrase: str) -> str:
     """``the gift`` -> ``alias.gift``. Empty when the phrase is not a usable alias."""
-    words = [
-        w for w in re.findall(r"[a-z0-9]+", str(phrase or "").strip().lower())
-        if w not in _ALIAS_ARTICLES
-    ]
-    slug = "-".join(words)[:40]
+    from engine.inventory import ascii_slug
+
+    words = [w for w in str(phrase or "").strip().lower().split() if w not in _ALIAS_ARTICLES]
+    if len(words) > MAX_ALIAS_WORDS or re.search(r"[;:!?]|[.,]\s", str(phrase or "").strip()):
+        return ""  # a sentence about the thing, not a name for it
+    slug = ascii_slug(" ".join(words), limit=40)
     key = f"{ALIAS_PREFIX}{slug}" if slug else ""
     if not key or not _ALIAS_KEY_RE.match(key) or bare_mint_token(slug.replace("-", " ")):
         return ""
@@ -616,7 +669,8 @@ def retarget_knowledge_to_card(
     """Move a knowledge claim that names a card onto that card.
 
     Object identity does not stay on the character. Facts that do not name a
-    card in this session stay ``knowledge.*``.
+    card in this session stay ``knowledge.*``. The whole topic or value has to be
+    the card's name: a map maker is not the map.
     """
     key = str(attribute or "").strip()
     if not key.lower().startswith("knowledge.") or not isinstance(context, dict):
@@ -640,7 +694,7 @@ def retarget_knowledge_to_card(
             cat = str(card.get("catalog_id") or "").strip().lower()
             if cat and needle == cat:
                 return card
-        return _unique_card_for_phrase(needle, cards)
+        return None
 
     by_topic = _match(topic.replace("_", " "))
     by_value = _match(value)
@@ -679,6 +733,7 @@ def _close_holds(
     *,
     subject_id: Optional[int] = None,
     keep_subject: Optional[int] = None,
+    turn_number: Optional[int] = None,
 ) -> None:
     """Supersede current ``holds`` rows so a release is not a live edge.
 
@@ -710,10 +765,10 @@ def _close_holds(
                 """
                 INSERT INTO relations (
                     subject_id, predicate, object_id, strength, valence,
-                    visibility, source, session_id, created_at
-                ) VALUES (?, ?, ?, 0, 'neutral', 'public', 'system', ?, ?)
+                    visibility, source, session_id, created_at, source_turn
+                ) VALUES (?, ?, ?, 0, 'neutral', 'public', 'system', ?, ?, ?)
                 """,
-                (int(row["subject_id"]), HOLDS, int(object_id), int(session_id), now),
+                (int(row["subject_id"]), HOLDS, int(object_id), int(session_id), now, turn_number),
             )
             closing = int(cur.lastrowid)
             conn.execute(
@@ -762,6 +817,8 @@ def sync_pocket_card(
         subject = _holder_entity(context, holder)
         if not eid or not subject:
             return
+        # Dated, so a rewind or a new take knows which hand-overs to undo.
+        turn = int(turn_number or 0) or None
         if held:
             from engine.memory.attributes import set_relation
 
@@ -773,13 +830,66 @@ def sync_pocket_card(
                 valence="neutral",
                 source="system",
                 session_id=sid,
+                source_turn=turn,
             )
-            _close_holds(sid, eid, keep_subject=subject)
+            _close_holds(sid, eid, keep_subject=subject, turn_number=turn)
             _bind_gift_alias(context, eid, turn_number=turn_number)
         else:
-            _close_holds(sid, eid, subject_id=subject)
+            _close_holds(sid, eid, subject_id=subject, turn_number=turn)
     except Exception as ex:
         logger.warning("story-object pocket sync skipped: %s", ex)
+
+
+def _names_a_person_or_place(context: dict, name: str) -> bool:
+    from engine.context import get_active_character
+    from engine.memory.identity import get_entity_id_by_name
+
+    if get_active_character(context, name):
+        return True
+    eid = get_entity_id_by_name(name, world_id=_world_id(context)) if name else None
+    return bool(eid) and _entity_type(int(eid)) not in CARD_TYPES
+
+
+def restore_turn_cards(context: dict, ops: Sequence[dict], *, turn_number: int = 0) -> None:
+    """Rebuild the cards a turn wrote, from its applied ops and its text.
+
+    Applying an op writes the card as a side effect, so replaying stored ops into
+    SQLite leaves the pocket right and the card missing. The pocket in ``context``
+    already reflects the turn; it decides who holds what.
+    """
+    from engine.context import get_active_character
+    from engine.inventory import item_qty
+    from engine.session_items import effective_items_catalog
+
+    catalog = effective_items_catalog(context)
+    for op in ops:
+        if not isinstance(op, dict) or op.get("type") != "attribute":
+            continue
+        key = str(op.get("attribute") or op.get("key") or "").strip()
+        entity = str(op.get("entity") or "").strip()
+        item_id = str(op.get("item_id") or "").strip()
+        if key.lower().startswith("inventory.") and item_id and entity:
+            holder = get_active_character(context, entity)
+            row = catalog.get(item_id) if isinstance(catalog, dict) else None
+            sync_pocket_card(
+                context,
+                holder=holder or {"name": entity},
+                catalog_id=item_id,
+                label=str((row or {}).get("name") or item_id),
+                held=bool(item_qty(holder, item_id) if holder else op.get("new_value")),
+                turn_number=turn_number,
+            )
+        elif is_story_object_attribute(key):
+            if _names_a_person_or_place(context, entity):
+                continue  # A nickname. It is already on file with the person.
+            label = str(op.get("_ensure_card_label") or entity).strip()
+            card = ensure_item_card(context, slug=label, label=label, turn_number=turn_number) if label else None
+            if card:
+                set_card_fact(context, card, key, op.get("new_value"), turn_number=turn_number)
+    from engine.memory.entity_aliases import bind_beat_entity_aliases
+
+    bind_beat_props(context, turn_number=turn_number)
+    bind_beat_entity_aliases(context, turn_number=turn_number)
 
 
 def _holders(session_id: int) -> Dict[int, str]:

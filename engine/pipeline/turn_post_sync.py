@@ -9,7 +9,6 @@ from typing import Any, Dict, List, Optional
 
 from engine import llm_debug
 from engine.analyst import execute_analyst_pipeline
-from engine.chat import handle_command
 from engine.context import (
     _update_seen_techniques,
     advance_chrono,
@@ -356,6 +355,12 @@ class PostSyncStages:
                 "turn_events": tc.turn_events,
             },
         )
+        from engine.presence.arrival import cast_in_doubt
+
+        cast_doubt = not is_character_dm and cast_in_doubt(
+            tc.context, tc.user_input, tc.final_output
+        )
+        tc.diagnostics["cast_in_doubt"] = cast_doubt
         tc.diagnostics["analyst_material"] = {
             "hit": material_hit,
             "reason": material_reason,
@@ -372,12 +377,13 @@ class PostSyncStages:
             (systems.get("social_stage") is not False)
             and take_is_speech
             and not material_hit
+            and not cast_doubt
             and str(tc.context.get("_dpr_mode") or "").lower() == "social"
         )
         skip_analyst, analyst_reason = _should_skip_analyst(
             systems,
             fast_path_eligible=fast_path_eligible,
-            material_change=material_hit,
+            material_change=material_hit or cast_doubt,
             continuation_turn=is_continuation_turn(tc.context),
             command_mode=bool(tc.diagnostics.get("command_mode")),
             same_turn_regen=bool(tc.context.get("_analyst_regen")),
@@ -465,7 +471,7 @@ class PostSyncStages:
                 ledger=ledger,
             )
             try:
-                raw, p_tok, c_tok, status = await llm_ask(
+                raw, p_tok, c_tok, _status = await llm_ask(
                     "narrator",
                     prompt,
                     system=system,
@@ -474,7 +480,8 @@ class PostSyncStages:
                     max_tokens=REPAIR_MAX_TOKENS,
                 )
             except Exception as ex:
-                raw, p_tok, c_tok, status = "", 0, 0, type(ex).__name__
+                tc.diagnostics["ledger_repair_error"] = type(ex).__name__
+                raw, p_tok, c_tok = "", 0, 0
             tc.turn_p_tokens += int(p_tok or 0)
             tc.turn_c_tokens += int(c_tok or 0)
             repaired = peel_repair_reply(raw, tc.context.get("characters"))
@@ -536,6 +543,7 @@ class PostSyncStages:
                     "lost": line_count,
                 }
             ledger_summary = dict(ledger_summary)
+            tc.diagnostics["narrator_ledger_ops"] = ledger_summary.pop("ops", [])
             missed = unrecorded_sentences(
                 tc.user_input,
                 tc.final_output,
@@ -553,6 +561,7 @@ class PostSyncStages:
                 moved=scene_committed_this_turn(tc.context),
                 lost=int(ledger_summary.get("lost") or 0),
                 prop_unbound=prop_unbound,
+                cast_doubt=cast_doubt,
             )
             ledger_summary["signal"] = material_reason
             ledger_summary["missed"] = len(missed)
@@ -834,7 +843,7 @@ class PostSyncStages:
         roster = tc.context.get("characters") if isinstance(tc.context, dict) else None
         for char in roster or []:
             try:
-                tick_cooldowns(char)
+                tick_cooldowns(char, tc.technique_charge_snapshots)
                 if not isinstance(char, dict):
                     continue
                 state = char.get("state") if isinstance(char.get("state"), dict) else {}

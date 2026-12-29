@@ -2,7 +2,6 @@
 
 import json
 
-import pytest
 
 # Patch-merge contract used by WorldEditor draft saves.
 

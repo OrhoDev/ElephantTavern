@@ -35,7 +35,9 @@ Character DM keeps occupancy off (one-character roster) while sandbox Lane R
 stays on. Optional starting scenarios split **first_message** (player-visible opening,
 replacing `intro_message` when set) from **context** (sticky narrator oil in the
 volatile prompt tail until the first live-history epoch compact). Legacy single
-`scenario` blobs fill both. They are never auto-applied on Talk/Play.
+`scenario` blobs fill both. The opening on screen (Talk greeting, `intro_message`, or
+first_message) is the first `<history>` row (`opening_history`), left out while the same
+text is the scenario block; `intro_message` is never sent as a world rule. They are never auto-applied on Talk/Play.
 
 ## Architect seed ingest
 
@@ -228,9 +230,14 @@ placeholder names such as `Roster Name` are ignored. No `<present>`
 tags leaves the company unchanged. A present list that resolves to nobody
 also leaves the company unchanged. Tags while the place stays are who remains:
 listing keeps them, omitting one removes them. On a real site change, an
-explicit `<present>` list is who came. A session companion already with the
-player stays on that list unless this line leaves them (`leave X`, `without X`,
-`X stays`, `X, hold the room`). A local of the site being left is taken
+explicit `<present>` list is who came, and it is final: a companion it leaves off
+stays behind, unless they speak after the place tag. A list with nobody on it who
+can travel counts as no list. The player corrects it with `/spawn "X"` (someone who was travelling
+along does so again) or `/remove "X"`. Somebody removed stays out until the player names them or moves to
+another site. Somebody the player brought and left behind waits there: that place replaces the
+home and work on their card until the story records another one, they are found
+there without a chance roll, and a companion is one again. With no list, a line that leaves somebody
+(`leave X`, `without X`, `X stays`, `X, hold the room`) still does. A local of the site being left is taken
 off that list unless the player brought them on this line or on an earlier
 beat that did not change the site (`with X`, `bring X`, `I and X`, or
 `X, come with`). The list is who traveled; workplace locals at the new site
@@ -240,9 +247,10 @@ speech tag after the place tag keeps a session companion who was already on
 the roster, and keeps a local of the site being left only when the player
 brought them on this line or on an earlier beat that did not change the site.
 That hold lasts until the next committed site change, and a line that leaves
-them behind clears it. An explicit list does not gain anyone from the hold.
-It does not summon someone who was off the roster, and an
-explicit list ignores it. Speech tags are checked again after that roster is final, so
+them behind clears it. On a real site change `<present>none</present>` is the
+narrator saying nobody came, so companions stay behind; on a stay it changes
+nothing. An explicit list does not gain anyone from the hold.
+It does not summon someone who was off the roster. Speech tags are checked again after that roster is final, so
 a person who did not remain does not keep a line in the beat. An unclosed
 speech tag for that person drops through the end of its paragraph. Narration
 between two speech tags for that same person drops with them, except a
@@ -663,7 +671,13 @@ the stripped closed block that was committed.
 A closed block commits on the request path. Python applies a line only when
 this beat named that change: a take needs the whole object name and a
 hand-over, an object fact needs that subject named this turn, and opening a
-promise needs every content word of its quote. An alias line is
+promise needs every content word of its quote. A take and a drop of the same
+thing in one block are one hand-over: when the giver really carries it, both
+apply however the beat worded it (`toss`, `slide`, "the compass" for the silver
+compass). When only the take is written, the previous holder's row is released
+too. A drop needs the beat to say the thing, or the player to say `it`. Part of
+a stack moves unless the beat says all of it. A catalogue item two people can
+both own moves only when the beat shows the giver giving it. An alias line is
 `fact "sister gift" alias "the gift"` and commits as `alias.gift` when the
 card already exists and this beat named the subject or the alias phrase.
 It does not mint a new card from a bare `this` or from an unbound alias.
@@ -671,6 +685,9 @@ A person or place alias is the same grammar on the existing entity:
 `fact Ren Carver alias "the locksmith"` writes `alias.locksmith` on Ren,
 not `knowledge.alias`. The beat still has to name the person or place, or
 the alias phrase. Python refuses a bare `this` and another roster name.
+A name binds to the exact roster name first, then to the one person who shares
+whole words with it, so `Ren` is never Renata. A ledger fact about a person
+stays on that person even when its value mentions a card.
 If the ledger closes as `none` and one sentence uniquely names that person
 or place and the title, Python still writes the alias. A unique job fact
 does the same.
@@ -683,7 +700,10 @@ the narration repeats that phrase, and the ledger closes as `none`, Python
 still writes the card and the material. A later player correction that
 names the card and the new metal updates that material. If the label
 contains the old metal, Python rewrites it to the new metal and keeps the
-old name as an alias. Keeping or breaking a promise
+old name as an alias. A metal the player denies ("gold, not silver") is not
+the correction, and a material the ledger wrote this turn wins. Two promises
+between the same people are one only when one wording contains the other.
+Keeping or breaking a promise
 already on file may close that same line when this beat shows the fulfillment.
 The player's name may stand in for `I`, `me`, or `my`. Python does not mint
 a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
@@ -740,9 +760,16 @@ and then lost a slot are stored in `analyst_archive_items`, not as events.
 They are proposals: replay, episodic search, and the narrator prompt do not
 read them. Keep re-validates one narrative row (attribute, relation, milestone,
 secret discovery, lore invalidation) and applies it through the ledger at the
-current turn. Combat, vitals, time skips, spawns, and itinerary stay in the
+current turn. Keep and Undo answer 409 while an extract is running (the worker's
+snapshot would overwrite the click), and both write the active take, the save and a
+checkpoint. Undo restores the value the undone row replaced. Combat, vitals, time skips, spawns, and itinerary stay in the
 archive with no Keep. Dismiss records a decision only. The bulk-validator LLM runs only when
 `systems.analyst_strict` is on. There is no pre-extract durable gate.
+
+Providers in plain JSON mode (DeepSeek, Qwen, most Groq models) are not sent the
+JSON Schema, so `describe_schema_in_messages` writes the field names into the system
+message, and `spread_change_item` reads the common other spellings of a fact
+(`path`, `"knowledge.home"`, a nested `knowledge` object).
 
 Before extract, `_should_skip_analyst` skips a slash command that never
 narrated (`command_mode`), an explicit Analyst-off freeze (`ledger_frozen`,
@@ -814,7 +841,8 @@ on the same turn, live commit also requires `analyst_generation` and `_regen_non
 to match, so regenerate, rewind, load, init, and an edit of that prose still discard
 the old take. Jobs that arrive while a worker is busy wait in a short FIFO. A
 generation bump drops queued jobs for the take the player is on; earlier beats stay
-queued. If the player has flipped to another take of the same turn, the worker still
+queued. A finishing worker hands its gate to the next queued job (`holding_job`), so
+the player's next line never starts between the two. If the player has flipped to another take of the same turn, the worker still
 writes diagnostics and the post-analyst snapshot onto **that draft's slot**
 (`drafts[i]` + `_runtime.draft_contexts[i]`) and does not merge live SQLite. Slot
 writes abort on session swap or a missing draft index, not because the player sent
@@ -827,7 +855,7 @@ extract of a different draft is invalidated with `analyst_generation` before the
 empty turn-N purge, so that job cannot commit the previous take onto the selected
 draft. Rewind uses that same slot. When the anchor turn has
 ``draft_contexts`` or a draft overlay, Python installs that context and purges
-later rows; it does not reconstruct the turn from checkpoints. Replay remains
+later rows. A pruned turn starts from its nearest checkpoint. Replay remains
 only for a legacy anchor with neither snapshot nor overlay, and a replay failure
 aborts the rewind. Durable saves keep ``turn_log[..]._runtime`` for recent turns (same window
 as live RAM retention) so each draft slot restores from disk; older turns fall back to
@@ -835,17 +863,19 @@ as live RAM retention) so each draft slot restores from disk; older turns fall b
 to invalidate a different take's in-flight extract before an empty ledger replace. God Mode, character patch, and simulation play prefs bump after a Python write
 and do not wait for idle. A successful canon slash (`/rel`, `/place`,
 `/combat`) bumps the same way when command-mode persist commits the God helper write. Editing the latest turn's stored prose also bumps so an
-in-flight extract of the old text cannot merge. Before a *live* commit it purges durable writes for that
-exact turn (`purge_session_memory_at_turn`) so regenerate drafts replace prior
-same-turn analyst state instead of stacking milestones. That purge runs
-**before** the replacement draft's extractor as well as at persist, so Known Schema
-does not still show the discarded draft's `location.current`. Player
+in-flight extract of the old text cannot merge. Regenerate purges durable writes for that
+exact turn (`purge_session_memory_at_turn`) **before** the replacement draft runs, so drafts
+replace prior same-turn state instead of stacking milestones and Known Schema
+does not still show the discarded draft's `location.current`. The worker itself does not
+purge: rows already on the turn are this take's narrator ledger and story cards. Player
 `location.current` that is a restatement of live scene, or a new place the turn
 prose never established (travel language or an everyday place noun), is not
 committed — otherwise a regen that mentioned a door keeps the HUD there on the
 next take that never left the burger joint. Rewind, load, init,
 branch, and regenerate bump `analyst_generation`. `persist_changes=False` is not a dry run of
-live state: it still mutates the snapshot. Treating it as “no writes” without the
+live state: it still mutates the snapshot. A take whose extract never finished (the app
+closed, or the player left) is relaunched on load by `resume_pending_extract`
+(`api/deferred_analyst.py`); only the latest turn is resumed. Treating it as “no writes” without the
 identity gate would not close rewind/regen races.
 
 The analyst receives (ingest message, not the narrator prompt):
@@ -871,13 +901,16 @@ relations, milestones, `secret_discover` (authored or session-secret audiences),
 the narrator, play payloads, and logs). A `secret_discover` whose id is not
 already in the catalog is stored as `secret_invent` when the body was spoken
 this turn. A `secret_invent` whose body is not that spoken cipher takes
-the cipher the player quoted this turn, or the one cipher-like phrase spoken
+the phrase the player quoted this turn in a line with a code or a plea for secrecy
+("tell no one", which is not stored with it; a code quoted inside the phrase is part
+of it), or the one cipher-like phrase spoken
 when the player quoted none. A turn that spoke no cipher and no quoted secret
 stores none. A spoken sentence that is not that cipher is dropped
 (`not_spoken_cipher`). A proposed body that was not spoken this turn
 and is not that cipher is dropped. If the player quoted one cipher to one
 named NPC and the extract missed it, Python stores that cipher as a session
-secret for that NPC. A later restatement that differs only by punctuation
+secret for that NPC and the player who said it. Quoted speech with no cipher shape
+and no secrecy word in the line is dialogue, not a secret. A later restatement that differs only by punctuation
 stays the same session secret. A multi-sentence spoken paragraph, or a body
 longer than 32 words, is not a session secret. `about` may be a world character id even when
 that person is off stage. Contractions and two-part description hyphens do
@@ -887,7 +920,8 @@ per-turn invent cap keeps a usable body ahead of a short one. A material turn
 whose proposals all fail normalization is extracted once more. `lore_invalidate`
 (NCE mute by catalog id), agenda completion when agendas exist, a one-bit
 `combat_state` (emit only when the beat clearly starts or ends a fight), and
-itinerary/time skips. It does not propose `spawn_entity` or `despawn_entity`.
+itinerary/time skips. It reports who arrived or left as a `cast` row (below), not as
+`spawn_entity` or `despawn_entity`.
 Freeform `knowledge.*` attributes are not secret discovery. A
 `knowledge.<person>` note whose value names the current scene does not commit
 while that person is absent from the present cast (`absent_whereabouts`). A
@@ -905,7 +939,12 @@ turn does not clear `combat_active`. `/combat off` and an explicit analyst
 lock still ends on a peaceful turn. After extract, the pipeline injects arrival
 `spawn_entity` only when the analyst set that NPC's `location.current` to the
 live scene and the turn names them (`engine/presence/arrival.py`). Arrival verbs
-do not spawn anyone.
+do not spawn anyone. A `cast` row (`entity`, `move: arrived|left`, `quote`) becomes
+`spawn_entity` / `despawn_entity` only when `keep_shown_cast_changes` finds the quote
+in the narration outside other people's speech and the turn names the person. The
+player's line is never evidence. Someone added this way becomes a witness of that turn.
+`cast_in_doubt` opens the analyst on a beat its ledger would otherwise close: somebody
+off stage was named, or the prose has somebody leaving.
 A milestone alone cannot join or clear cast. Post-narration combat sync
 runs on every turn (including deferred analyst) and holds sticky
 `combat_active` while the op list is empty. End-of-turn session hygiene
@@ -942,7 +981,7 @@ Its remit is durable state (place, clock, relations, possession,
 knowledge, rare climactic milestones) plus residual vitals. Character mood
 is not stored. Turns stay verbatim in `events` (`type=turn`) and can be
 quoted later; tone stays in that text. Same-site
-walk-away prose does not clear the roster. "I head out" without a committed
+walk-away prose does not clear the roster by itself. "I head out" without a committed
 site change does not clear the cast. Site travel drops occupancy locals and spawns who were not brought along.
 People already with the player stay. `/remove` and God Mode call `remove_entity_from_active_scene`. Arrivals,
 party logistics, and mild social tension are
@@ -953,7 +992,9 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   same step, `sync_pocket_card` (pocket plus story card). A gain leaves that
   character as the only current holder. A loss supersedes that holder's edge
   instead of leaving a strength-0 row. An Analyst or ledger `holds` relation
-  is refused (`holds_is_pocket`). A catalog id applies
+  is refused (`holds_is_pocket`). `known_item_id` gives the one id for whatever
+  the line called the item: holder's pocket, catalogs, a card's current or
+  former name, then other pockets. A catalog id applies
   with no regex. An unknown concrete id is registered as a `session-*` row when
   emergent inventory is on, then the card is created. `pay`, `take`, `key`,
   `ring`, and `this` alone do not mint (`item_not_material`). When the
@@ -971,6 +1012,8 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
 - `resources.<id>` sets an attached bar. The value is clamped into that bar's
   minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
   non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.
+  A severity is a range (`system_math.damage_tiers`, `engine/vitals_apply.py`). Python rolls inside it once and
+  stores the result on the ledger row as `hp_rolled`; replay uses that number again.
   A `vitals_delta` with no severity still applies when the line states a damage
   or healing number for that character.
   Attaching a bar on a world mid-session fills missing current/max on the live
@@ -1002,7 +1045,7 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   under the parent. Python registers sites on
   `context["session_locations"]` and moves the live scene; it does not write
   `locations.json`. Occupancy still only injects catalogued occupants.
-- `spawn_entity` is not an extractor type. Python injects it after a committed
+- `spawn_entity` is not an extractor type; a `cast` row is. Python injects it after a committed
   `location.current` when the turn names that person (`engine/presence/arrival.py`),
   and occupancy or `/spawn` may schedule `context["_turn_allowed_spawns"]`.
   A narrator `<present>` tag is the same spawn path for roster names the beat
@@ -1010,7 +1053,7 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
   roster names already in the player line are attached the same way. Prose
   arrival alone without a place commit is not enough. Unresolved names are
   dropped (`entity_not_in_scene`); the play path does not mint entities.
-  `despawn_entity` stays a command / site-travel path, not an extract proposal.
+  `despawn_entity` comes from a command, site travel, or a checked `cast` row.
   `combat_state` from the extractor is a boolean proposal; Python still owns
   sticky apply.
 
@@ -1081,7 +1124,10 @@ Primary code: `api/routers/play.py` (`/turn/suggest`), `engine/player_suggest.py
 - Task-specific chains.
 - Provider/model fallback.
 - Sync and streaming requests.
-- Per-provider cooldowns.
+- Per-provider cooldowns. A local server is never skipped for being unreachable, so a
+  retry works as soon as the player restarts it.
+- An error, not a blank prompt, when a model's window cannot hold any of the story.
+- Provider streams read off the event loop (`engine/providers/stream_lines.py`).
 - Capability tiers.
 - Structured narration helpers.
 - Diagnostics and route reporting.
@@ -1205,7 +1251,7 @@ itinerary stops — use Analyst `complete_stop` when a stop is actually finished
 Set `memory_retrieval_mode: legacy_fill` (world config or token economy) to restore
 BM25-first fill. Retrieved episodic text remains untrusted prompt data. Each hit is
 pasted **raw** up to `episodic_snippet_max_chars` from the Models token budget (default
-1200), not a paraphrase or rolling summary.
+1600), not a paraphrase or rolling summary.
 
 `<memory_context>` may open with `[FACTS]` before `[EPISODIC]`. A spoken
 off-scene name adds a short packet from that person's Studio card:
@@ -1357,7 +1403,9 @@ go to zero to “save context.” There are no off/moderate/aggressive prompt pr
 legacy `system_runtime.token_economy` preset strings are ignored. Large API windows
 honor the saved Models token budget (`history_turns`, `prompt_total_max_chars`,
 `waterfall_tier1_history_chars`, `episodic_snippet_max_chars`); packing only shrinks
-those caps when the primary model window is ≤8192.
+those caps when the primary model window is ≤8192. Stored budgets that still hold all four
+0.9 defaults for total, history, lore and memory take the current defaults
+(`load_budget_config`); a budget with any other number stays as saved.
 
 Ollama `num_ctx` is requested per call from packed prompt size, snapped to 2k/4k/8k/16k
 buckets, and clamped to the model’s usable window (not a hardcoded 4096).
@@ -1368,7 +1416,11 @@ on the assembled narrator **user** message. The system prompt is a separate requ
 field and is not counted. When truncation is required, the cap cuts on block
 boundaries so tags stay balanced. `<turn_frame>` is kept intact;
 `<now>`, `<offscene_relations>`, `<active_entities>`, and `<logic_constraints>`
-outrank `<history>`. Diagnostics under `prompt_budget` report original/final lengths,
+outrank `<history>`. Before that cut, `join_and_cap_prompt` renders `<memory_context>`
+again in a smaller size, so that old scenes give way to the running one: up to 60% of the
+room left goes to `<history>`, the rest to memory. The ceiling used here
+(`narrator_prompt_room`) reserves the same reply size as the final per-model check
+(`fit_prompt_for_hop`). Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
@@ -1542,7 +1594,7 @@ That shrink is already partly done: item grants, status effects, technique costs
 scene occupancy (including arrivals), clock skips, and sticky combat mode are Python
 decisions. The extractor focuses on interpretation — relations, knowledge,
 agenda, lore — plus residual vitals. Leaving a site drops non-travelers in occupancy;
-same-site exit prose does not despawn.
+same-site exit prose does not despawn unless the analyst can quote it.
 
 ## Observability
 

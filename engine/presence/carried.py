@@ -3,10 +3,11 @@
 The live roster row is a copy of the authored card. Leaving drops that row.
 This record is the save-scoped copy that arrives with them next time.
 
-The pocket and unlocked techniques come back as they were. Pools with a
-ceiling (HP, energy, resource bars), cooldowns, status effects, and conditions
-heal across turns spent away and are fully recovered after five turns.
+The pocket and unlocked techniques come back as they were. HP, energy,
+cooldowns, status effects, and conditions heal across turns spent away and are
+fully recovered after five turns. A resource bar settles at its authored start.
 A God-mode write replaces the stored numbers and starts that clock over.
+Somebody ``/dead`` took out stays out until the player spawns them again.
 """
 
 from __future__ import annotations
@@ -29,6 +30,63 @@ def remember_departure(context: Dict[str, Any], character: Dict[str, Any]) -> No
     _put(context, character, record)
 
 
+def note_left_behind(context: Dict[str, Any], character: Dict[str, Any], *, companion: bool) -> None:
+    """The player moved on without them, and they wait where they were left."""
+    record = _get(context, character)
+    if isinstance(record, dict) and record.get("away"):
+        record["left_behind"] = True
+        record["companion"] = companion
+
+
+def note_sent_away(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    """The player took them out of the scene with ``/remove``."""
+    record = _get(context, character)
+    if isinstance(record, dict) and record.get("away"):
+        record["sent_away"] = True
+        record["companion"] = character.get("_presence_origin") == "session"
+
+
+def note_dead(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    """``/dead`` took them out. Unlike ``/remove``, moving on does not end it."""
+    record = _get(context, character)
+    if isinstance(record, dict) and record.get("away"):
+        record["dead"] = True
+
+
+def forget_dead(context: Dict[str, Any], character: Dict[str, Any]) -> None:
+    record = _get(context, character)
+    if isinstance(record, dict):
+        record.pop("dead", None)
+
+
+def is_dead_away(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "dead")
+
+
+def forget_sent_away(context: Dict[str, Any]) -> None:
+    """The player moved on. ``/remove`` was about the scene they left."""
+    for record in (context.get(CARRIED_SHEETS_KEY) or {}).values():
+        if isinstance(record, dict):
+            record.pop("sent_away", None)
+
+
+def _away_and(context: Dict[str, Any], character: Any, mark: str) -> bool:
+    record = _get(context, character) if isinstance(character, dict) else None
+    return isinstance(record, dict) and bool(record.get("away") and record.get(mark))
+
+
+def was_left_behind(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "left_behind")
+
+
+def was_sent_away(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "sent_away")
+
+
+def was_companion(context: Dict[str, Any], character: Any) -> bool:
+    return _away_and(context, character, "companion")
+
+
 def apply_carried_sheet(context: Dict[str, Any], character: Dict[str, Any]) -> bool:
     """Overlay a stored sheet onto a character who just entered the roster.
 
@@ -48,9 +106,13 @@ def apply_carried_sheet(context: Dict[str, Any], character: Dict[str, Any]) -> b
         state["unlocked_techniques"] = copy.deepcopy(unlocked)
     stored_stats = record.get("stats")
     if isinstance(stored_stats, dict):
-        state["stats"] = _recovered_stats(stored_stats, turns)
+        state["stats"] = _recovered_stats(stored_stats, turns, _bar_starts(context))
+        if record.get("dead"):
+            state["stats"]["hp"] = state["stats"].get("max_hp") or 1
     state["cooldowns"] = _recovered_counts(record.get("cooldowns") or {}, turns)
     state["status_effects"] = _recovered_status(record.get("status_effects") or {}, turns)
+    if record.get("status_adjusted"):
+        state["status_adjusted"] = copy.deepcopy(record["status_adjusted"])
     if turns >= RECOVERY_TURNS:
         state["conditions"] = []
     else:
@@ -273,6 +335,7 @@ def _capture(character: Dict[str, Any]) -> Dict[str, Any]:
         "stats": copy.deepcopy(stats) if isinstance(stats, dict) else {},
         "cooldowns": copy.deepcopy(cooldowns) if isinstance(cooldowns, dict) else {},
         "status_effects": copy.deepcopy(status) if isinstance(status, dict) else {},
+        "status_adjusted": copy.deepcopy(state.get("status_adjusted") or {}),
         "conditions": copy.deepcopy(conditions) if isinstance(conditions, list) else [],
     }
 
@@ -290,11 +353,19 @@ def _install_exact(character: Dict[str, Any], record: Dict[str, Any]) -> None:
         state["cooldowns"] = copy.deepcopy(record["cooldowns"])
     if isinstance(record.get("status_effects"), dict):
         state["status_effects"] = copy.deepcopy(record["status_effects"])
+    if record.get("status_adjusted"):
+        state["status_adjusted"] = copy.deepcopy(record["status_adjusted"])
     if isinstance(record.get("conditions"), list):
         state["conditions"] = copy.deepcopy(record["conditions"])
 
 
-def _recovered_stats(stats: Dict[str, Any], turns: int) -> Dict[str, Any]:
+def _bar_starts(context: Dict[str, Any]) -> Dict[str, Any]:
+    from engine.resource_bars import bars_from_context
+
+    return {bar["stat_key"]: bar["start"] for bar in bars_from_context(context)}
+
+
+def _recovered_stats(stats: Dict[str, Any], turns: int, bar_starts: Dict[str, Any]) -> Dict[str, Any]:
     healed = copy.deepcopy(stats)
     if turns <= 0:
         return healed
@@ -303,11 +374,11 @@ def _recovered_stats(stats: Dict[str, Any], turns: int) -> Dict[str, Any]:
         token = str(key)
         if token.startswith("max_") or token.startswith("min_"):
             continue
-        ceiling = _as_number(healed.get(f"max_{token}"))
+        rest = _as_number(bar_starts.get(token, healed.get(f"max_{token}")))
         current = _as_number(value)
-        if ceiling is None or current is None:
+        if rest is None or current is None:
             continue
-        blended = current + (ceiling - current) * frac
+        blended = current + (rest - current) * frac
         if isinstance(value, int) and not isinstance(value, bool):
             healed[key] = int(round(blended))
         else:
@@ -453,6 +524,9 @@ def _put(context: Dict[str, Any], character: Dict[str, Any], record: Dict[str, A
     aliases = _aliases(character, context)
     if not aliases:
         return
+    before = _get(context, character)
+    if record.get("away") and isinstance(before, dict) and before.get("dead"):
+        record["dead"] = True
     bucket = _bucket(context)
     primary = aliases[0]
     for alias in aliases[1:]:

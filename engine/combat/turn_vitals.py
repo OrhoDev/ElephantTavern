@@ -27,14 +27,14 @@ def _combat_turn_active(tc: Any) -> bool:
 
 
 def _technique_severity(tech_key: str, catalog: Optional[Dict[str, Any]]) -> str:
-    """Catalog impact tier. Normalization drops these fields, so read the raw block."""
+    """The authored damage level, or ``""`` when the technique has none."""
     entry = lookup_technique_entry(tech_key, catalog)
     raw = entry.get("mechanics") if isinstance(entry, dict) else None
     mech = raw if isinstance(raw, dict) else {}
     sev = str(mech.get("impact_severity") or mech.get("damage_tier") or "").strip().lower()
     if sev in ("minor", "medium", "major", "fatal", "none"):
-        return sev if sev != "none" else "medium"
-    return "medium"
+        return sev
+    return ""
 
 
 def _resolve_character(context: Dict[str, Any], spec: str) -> Optional[Dict[str, Any]]:
@@ -193,6 +193,8 @@ def _apply_vitals_row(
 ) -> bool:
     from engine.vitals_apply import apply_vitals_delta
 
+    if severity in ("", "none"):
+        return False
     delta = {
         "entity": str(character.get("name") or ""),
         "impact_severity": severity,
@@ -210,7 +212,11 @@ def _apply_vitals_row(
 
 
 def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
-    """Apply named-technique and NPC-intent vitals in memory. Returns diagnostics payload."""
+    """Apply named-technique and NPC-intent vitals in memory. Returns diagnostics payload.
+
+    A technique with a damage level rolls inside that level's range, whoever uses it.
+    One without a level only hurts through ``/use``: naming it in a sentence is not a hit.
+    """
     out: Dict[str, Any] = {"applied": [], "skipped": "not_combat"}
     if not _combat_turn_active(tc):
         return out
@@ -225,6 +231,8 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
         target = _infer_player_attack_target(tc)
         if target:
             sev = _technique_severity(str(tc.tech_name), catalog)
+            if not sev and getattr(tc, "tech_by_command", False):
+                sev = "medium"
             name_key = str(target.get("name") or "").strip().lower()
             if name_key and name_key not in applied_entities:
                 if _apply_vitals_row(target, sev, context, turn_events, vitals_applied):
@@ -258,7 +266,7 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
         action = str(row.get("action") or row.get("do") or "").strip()
         if not action or NPC_TECHNIQUE_ABORT_ACTION in action:
             continue
-        target_spec = str(row.get("target_id") or row.get("at") or "").strip()
+        target_spec = str(row.get("target") or row.get("target_id") or row.get("at") or "").strip()
         if not target_spec:
             continue
         victim = _resolve_character(context, target_spec)
@@ -274,7 +282,7 @@ def resolve_and_apply_combat_vitals(tc: Any) -> Dict[str, Any]:
         if not name_key or name_key in applied_entities:
             continue
         tech_key = _technique_named_in_action(action, catalog)
-        severity = _technique_severity(tech_key, catalog) if tech_key else "medium"
+        severity = _technique_severity(tech_key, catalog) if tech_key else ""
         if _apply_vitals_row(victim, severity, context, turn_events, vitals_applied):
             applied_entities.add(name_key)
             out["applied"].append(

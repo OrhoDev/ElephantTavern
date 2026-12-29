@@ -20,7 +20,7 @@ import httpx
 import requests
 
 from engine.embedding_bundled import BUNDLED_MODEL_ID, bundled_model_ready, embed_bundled
-from engine.keys import get_key, get_ollama_base_url, ollama_url
+from engine.keys import get_key, get_ollama_base_url
 
 logger = logging.getLogger(__name__)
 

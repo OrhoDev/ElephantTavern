@@ -249,6 +249,12 @@ def mark_analyst_idle(job_id: Optional[int] = None) -> None:
             _ANALYST_JOB_GENERATION = None
 
 
+def analyst_gate_held_by(job_id: Optional[int]) -> bool:
+    """True when ``job_id`` is the worker that currently keeps the gate closed."""
+    with _ANALYST_JOB_LOCK:
+        return job_id is not None and job_id == _ANALYST_JOB_SEQ and not _ANALYST_IDLE.is_set()
+
+
 def analyst_worker_busy() -> bool:
     """True while a deferred-analyst thread holds the idle gate."""
     return not _ANALYST_IDLE.is_set()
@@ -422,6 +428,33 @@ def deepcopy_context(ctx: Dict[str, Any]) -> Dict[str, Any]:
     out = _rehydrate_runtime_context(cloned)
     if standalone and out.get("state_manager") is not None:
         out["standalone"] = True
+    return out
+
+
+def copy_turn_runtime(runtime: Any) -> Any:
+    """Rollback copy of a turn runtime. Its contexts hold the live StateManager,
+    which cannot be deep-copied."""
+    if not isinstance(runtime, dict):
+        return copy.deepcopy(runtime)
+    out = {
+        key: copy.deepcopy(value)
+        for key, value in runtime.items()
+        if key not in ("pre_context", "draft_contexts")
+    }
+
+    def _context(ctx: Any) -> Any:
+        if not isinstance(ctx, dict):
+            return copy.deepcopy(ctx)
+        cloned = copy.deepcopy({k: v for k, v in ctx.items() if k != "state_manager"})
+        if "state_manager" in ctx:
+            cloned["state_manager"] = ctx["state_manager"]
+        return cloned
+
+    if "pre_context" in runtime:
+        out["pre_context"] = _context(runtime["pre_context"])
+    if "draft_contexts" in runtime:
+        drafts = runtime["draft_contexts"]
+        out["draft_contexts"] = [_context(c) for c in drafts] if isinstance(drafts, list) else drafts
     return out
 
 

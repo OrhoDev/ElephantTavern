@@ -149,6 +149,28 @@ def replace_turn_episodic_event(
             context=context,
         )
 
+def edit_turn_quote(session_id: int, turn_number: int, content: str, context: Optional[Dict] = None) -> int:
+    """New words for a turn that is already on file. Who heard it does not change."""
+    ensure_schema()
+    conn = _connect()
+    try:
+        row = conn.execute(
+            """
+            SELECT witnesses_json FROM events
+            WHERE session_id = ? AND turn_number = ? AND type = 'turn'
+            ORDER BY id DESC LIMIT 1
+            """,
+            (int(session_id), int(turn_number)),
+        ).fetchone()
+    finally:
+        conn.close()
+    if row is None:
+        return 0
+    witnesses = json.loads(row["witnesses_json"] or "[]")
+    return replace_turn_episodic_event(
+        session_id, turn_number, content, witnesses=witnesses, context=context
+    )
+
 def _memory_tier_for_event(
     event_type: str,
     *,
@@ -191,8 +213,11 @@ def insert_episodic(session_id: str, content: str, turn_number: int, keywords: s
         sid_int = _stable_event_id_from_string(sid_raw)
     return log_event(sid_int, turn_number, 'action', content)
 
-def count_episodic_for_session(session_id: str) -> int:
-    """How many episodic rows exist for this memory session id (maps to `events`)."""
+def count_episodic_for_session(session_id: str, *, upto_turn: Optional[int] = None) -> int:
+    """How many episodic rows exist for this memory session id (maps to `events`).
+
+    ``upto_turn`` counts played-turn quotes only, up to and including that turn.
+    """
     sid_raw = (session_id or "").strip()
     if not sid_raw:
         return 0
@@ -203,10 +228,11 @@ def count_episodic_for_session(session_id: str) -> int:
     ensure_schema()
     conn = _connect()
     try:
-        row = conn.execute(
-            "SELECT COUNT(*) AS n FROM events WHERE session_id = ?",
-            (sid_int,),
-        ).fetchone()
+        sql, params = "SELECT COUNT(*) AS n FROM events WHERE session_id = ?", [sid_int]
+        if upto_turn is not None:
+            sql += " AND type = 'turn' AND turn_number <= ?"
+            params.append(int(upto_turn))
+        row = conn.execute(sql, params).fetchone()
         return int(row["n"] if row is not None else 0)
     finally:
         conn.close()
@@ -372,188 +398,19 @@ def clone_session_memory_upto(
     src_context: Optional[dict] = None,
     dst_context: Optional[dict] = None,
 ) -> None:
-    """Copy episodic events through ``max_turn`` into a new branch memory session."""
+    """Give a new branch its own copy of what the parent remembered at ``max_turn``."""
+    from engine.memory.session_copy import copy_session_memory
+
     src = normalize_memory_event_id(src_sid, src_context)
     dst = normalize_memory_event_id(dst_sid, dst_context)
-    if not src or not dst or src == dst:
-        return
-    max_turn = int(max_turn)
-    ensure_schema()
-    conn = _connect()
-    try:
-        conn.execute(
-            """
-            INSERT INTO events (
-                session_id, turn_number, world_clock, type, content,
-                extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at
-            )
-            SELECT ?, turn_number, world_clock, type, content,
-                   extractions_json, injected_state_json, is_milestone, witnesses_json, memory_tier, created_at
-            FROM events
-            WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?
-            """,
-            (dst, src, max_turn),
-        )
+    copy_session_memory(
+        src,
+        dst,
+        int(max_turn),
+        src_world=(src_context or {}).get("sandbox_world_id"),
+        dst_context=dst_context,
+    )
 
-        # The bulk copy above writes events rows directly, and events_fts has no insert
-        # trigger — without this backfill the branch inherits its history for replay but
-        # is invisible to BM25, so lexical recall of pre-fork turns silently returns nothing.
-        conn.execute(
-            """
-            INSERT INTO events_fts(rowid, content)
-            SELECT e.id, e.content
-            FROM events e
-            WHERE e.session_id = ?
-              AND COALESCE(e.content, '') != ''
-              AND e.id NOT IN (SELECT rowid FROM events_fts)
-            """,
-            (dst,),
-        )
-
-        # ── 2. Active attributes at the fork point ────────────────────────────
-        # "Active at max_turn" = the most-recent row per (entity_id, key) that
-        # was written at or before max_turn and is not superseded by any row
-        # that was also written at or before max_turn.
-        cur_attrs = conn.execute(
-            """
-            SELECT a.entity_id, a.key, a.value, a.value_type, a.confidence, a.source
-            FROM attributes a
-            WHERE a.session_id = ?
-              AND COALESCE(a.turn_number, 0) <= ?
-              AND NOT EXISTS (
-                  SELECT 1 FROM attributes s
-                  WHERE s.session_id = a.session_id
-                    AND s.entity_id = a.entity_id
-                    AND s.key = a.key
-                    AND s.id != a.id
-                    AND COALESCE(s.turn_number, 0) <= ?
-                    AND s.id > a.id
-              )
-              AND a.value != ''
-            """,
-            (src, max_turn, max_turn),
-        )
-        attr_rows = cur_attrs.fetchall()
-        ts_now = int(datetime.now().timestamp())
-        for ar in attr_rows:
-            # Insert fresh row for the branch - no superseded_by chain to carry over
-            conn.execute(
-                """
-                INSERT INTO attributes
-                    (entity_id, key, value, value_type, confidence, source,
-                     session_id, turn_number, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    ar["entity_id"], ar["key"], ar["value"], ar["value_type"],
-                    ar["confidence"], ar["source"],
-                    dst, max_turn, ts_now,
-                ),
-            )
-
-        cur_ev = conn.execute(
-            "SELECT MAX(created_at) AS ts FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) <= ?",
-            (src, max_turn),
-        )
-        rel_cutoff_row = cur_ev.fetchone()
-        rel_cutoff = rel_cutoff_row["ts"] if rel_cutoff_row and rel_cutoff_row["ts"] is not None else None
-        if rel_cutoff is not None:
-            cur_rels = conn.execute(
-                """
-                SELECT subject_id, predicate, object_id, strength, valence, memo, source, visibility, source_turn
-                FROM relations
-                WHERE session_id = ?
-                  AND superseded_by IS NULL
-                  AND COALESCE(created_at, 0) <= ?
-                """,
-                (src, rel_cutoff),
-            )
-        else:
-            cur_rels = conn.execute(
-                """
-                SELECT subject_id, predicate, object_id, strength, valence, memo, source, visibility, source_turn
-                FROM relations
-                WHERE session_id = ?
-                  AND superseded_by IS NULL
-                """,
-                (src,),
-            )
-        for rr in cur_rels.fetchall():
-            conn.execute(
-                """
-                INSERT INTO relations
-                    (subject_id, predicate, object_id, strength, valence,
-                     memo, source, session_id, created_at, visibility, source_turn)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    rr["subject_id"], rr["predicate"], rr["object_id"],
-                    rr["strength"], rr["valence"], rr["memo"], rr["source"],
-                    dst, ts_now, rr["visibility"] or "public", rr["source_turn"],
-                ),
-            )
-
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO event_embeddings (event_id, embedding, model, created_at)
-            SELECT dst.id, ee.embedding, ee.model, ee.created_at
-            FROM events dst
-            JOIN events src
-              ON src.session_id = ?
-             AND dst.session_id = ?
-             AND COALESCE(src.turn_number, 0) = COALESCE(dst.turn_number, 0)
-             AND src.type = dst.type
-             AND src.content = dst.content
-            JOIN event_embeddings ee ON ee.event_id = src.id
-            """,
-            (src, dst),
-        )
-        try:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO event_vec (rowid, embedding)
-                SELECT dst.id, ev.embedding
-                FROM events dst
-                JOIN events src
-                  ON src.session_id = ?
-                 AND dst.session_id = ?
-                 AND COALESCE(src.turn_number, 0) = COALESCE(dst.turn_number, 0)
-                 AND src.type = dst.type
-                 AND src.content = dst.content
-                JOIN event_vec ev ON ev.rowid = src.id
-                """,
-                (src, dst),
-            )
-        except Exception:
-            pass
-
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO agenda_session_state
-                (session_id, agenda_id, status, resolved_turn, resolved_at)
-            SELECT ?, agenda_id,
-                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN 'active' ELSE status END,
-                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN NULL ELSE resolved_turn END,
-                   CASE WHEN COALESCE(resolved_turn, 0) > ? THEN NULL ELSE resolved_at END
-            FROM agenda_session_state
-            WHERE session_id = ?
-            """,
-            (dst, max_turn, max_turn, max_turn, src),
-        )
-
-        try:
-            from engine.memory.mentions import rebuild_session_mentions
-
-            rebuild_session_mentions(dst, dst_context, conn=conn)
-        except Exception:
-            logger.debug("branch mention rebuild skipped for session %s", dst, exc_info=True)
-
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
 
 def rebind_session_memory(old_sid: str, new_sid: str):
     """
