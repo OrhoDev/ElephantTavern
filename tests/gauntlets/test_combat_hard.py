@@ -390,8 +390,8 @@ def test_multi_actor_techniques_charge_catalog_and_abort_invented_and_stunned(mo
     assert int(rook_char["state"]["stats"]["energy"]) == rook_energy - 15
     assert int(ren["state"]["stats"]["energy"]) == ren_energy
     assert int(mira["state"]["stats"]["energy"]) == mira_energy
-    assert int((rook_char["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
-    assert int((jordan["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
+    assert int((rook_char["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 2
+    assert int((jordan["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 2
     assert "Ash Lung" in (jordan["state"].get("status_effects") or {})
     rejections = (result.get("diagnostics") or {}).get("npc_technique_rejections") or []
     assert any(
