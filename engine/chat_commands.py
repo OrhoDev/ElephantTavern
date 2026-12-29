@@ -689,7 +689,7 @@ def handle_command(cmd_input, context, turn_events=None):
     """Processes commands and optionally appends UI events"""
     state = context["state_manager"]
     parts = cmd_input.split(" ", 1)
-    command = parts[0]
+    command = parts[0].lower()
     rest = parts[1].strip() if len(parts) > 1 else ""
 
     from engine.extensions.host import dispatch_command
@@ -697,7 +697,14 @@ def handle_command(cmd_input, context, turn_events=None):
     if dispatch_command(command, rest, context, turn_events):
         return
 
-    from engine.chat_command_registry import dispatch_registry_command
+    from engine.chat_command_registry import COMMAND_REGISTRY, dispatch_registry_command
 
+    if command not in COMMAND_REGISTRY:
+        if turn_events is not None:
+            turn_events.append({
+                "type": "system",
+                "text": f"There is no {command} command. Type /help for the list.",
+            })
+        return
     if dispatch_registry_command(command, rest, context, state, turn_events):
         return

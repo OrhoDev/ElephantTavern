@@ -1,6 +1,8 @@
 from engine.inventory import (
     add_item,
+    effective_inventory_for_character,
     ensure_state_inventory,
+    format_carried_items_detail,
     format_inventory_for_prompt,
     humanize_item_slug,
     item_prompt_label,
@@ -114,3 +116,15 @@ def test_ensure_state_inventory_refreshes_image_from_catalog():
     }
     ensure_state_inventory(char, catalog)
     assert char["state"]["inventory"][0]["image"] == catalog["ember-salt-vial"]["image"]
+
+
+def test_an_emptied_pocket_is_not_refilled_from_the_card():
+    chit = {"id": "guild-toll-chit", "name": "Guild toll chit", "description": "Stamped."}
+    catalog = {"guild-toll-chit": chit}
+    jordan = {"name": "Jordan", "inventory": [{"id": "guild-toll-chit"}], "state": {"inventory": []}}
+    assert effective_inventory_for_character(jordan, catalog=catalog) == []
+    assert format_carried_items_detail([jordan], catalog) == ""
+
+    never_played = {"name": "Jordan", "inventory": [{"id": "guild-toll-chit"}], "state": {}}
+    assert effective_inventory_for_character(never_played, catalog=catalog)
+    assert format_carried_items_detail([never_played], catalog)

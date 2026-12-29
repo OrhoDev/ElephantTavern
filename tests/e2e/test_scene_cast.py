@@ -165,3 +165,24 @@ def test_somebody_spawned_waits_too_and_is_in_one_place(app):
     assert "Mira Ashford" in cast(app.settle())
     assert "Mira Ashford" not in walk("Ember Market"), "their card says they work here, but they were left at the gate"
     assert "Mira Ashford" in walk("Crossing Gate")
+
+
+def test_the_dead_do_not_wait_where_they_died(app):
+    app.play_world()
+    app.turn("/dead Ren Carver")
+    walk = lambda place, who=ALONE: cast(say(app, f"I walk to {place}.", WALK.format(place=place, who=who)))  # noqa: E731
+    walk("Ember Market")
+    for _ in range(4):
+        say(app, "I wait.", "The stalls close one by one.")
+    named = "<present>Ren Carver</present>\n"
+    assert "Ren Carver" not in walk("Crossing Gate", named)
+    sid = app.get("/session/live")["session_id"]
+    app.restart()
+    app.post("/load", {"session_id": sid})
+    shows = report("arrived", "Ren Carver picked up the handcart")
+    assert "Ren Carver" not in cast(say(app, "I call for Ren Carver.", WALKS_OFF, shows))
+
+    live = app.turn("/spawn Ren Carver")
+    ren = next(c for c in live["characters"] if c["name"] == "Ren Carver")
+    assert ren["state"]["stats"]["hp"] == ren["state"]["stats"]["max_hp"]
+    assert "Incapacitated" not in ren["state"]["conditions"]

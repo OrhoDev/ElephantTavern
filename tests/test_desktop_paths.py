@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from engine.paths import data_root, ensure_data_layout, resource_root
@@ -102,3 +103,80 @@ def test_desktop_disables_openapi(monkeypatch, tmp_path):
     assert "/docs" not in paths
     assert "/redoc" not in paths
     assert "/openapi.json" not in paths
+
+
+def _demo_install(monkeypatch, tmp_path):
+    """The bundle a desktop build carries, and an empty data folder next to it."""
+    import shutil
+
+    from engine import library_io, paths
+
+    repo = resource_root()
+    bundle, data = tmp_path / "bundle", tmp_path / "data"
+    shutil.copytree(repo / "library", bundle / "library")
+    shutil.copytree(repo / "worlds" / "ashfall_crossing", bundle / "worlds" / "ashfall_crossing")
+    shutil.copy2(repo / "elephantavern.json", bundle)
+    monkeypatch.setattr(paths, "is_frozen", lambda: True)
+    monkeypatch.setattr(paths, "resource_root", lambda: bundle)
+    monkeypatch.setattr(paths, "data_root", lambda: data)
+    for name, rel in {
+        "META_FILE": "elephantavern.json",
+        "WORLDS_DIR": "worlds",
+        "LIBRARY_DIR": "library",
+        "TECHNIQUES_FILE": "library/techniques.json",
+        "TRACKS_DIR": "library/tracks",
+        "TRACKS_META_FILE": "library/tracks/metadata.json",
+        "ITEMS_FILE": "library/items.json",
+        "STATUS_FILE": "library/status.json",
+    }.items():
+        monkeypatch.setattr(library_io, name, data / rel)
+    return data
+
+
+def _demo_list(data):
+    return json.loads((data / "worlds/ashfall_crossing/config.json").read_text(encoding="utf-8"))["techniques"]
+
+
+def test_first_desktop_launch_keeps_the_demo_techniques(monkeypatch, tmp_path):
+    from engine.library.bulk_import import run_library_migration
+
+    data = _demo_install(monkeypatch, tmp_path)
+    ensure_data_layout()
+    run_library_migration()
+    assert _demo_list(data) == ["ember-lance", "ash-veil", "rite-of-unbinding", "caldera-sprint"]
+
+
+def test_a_0_9_install_gets_its_demo_techniques_back_once(monkeypatch, tmp_path):
+    from engine.library.bulk_import import repair_demo_techniques, run_library_migration
+
+    data = _demo_install(monkeypatch, tmp_path)
+    ensure_data_layout()
+    library = data / "library" / "techniques.json"
+    entries = json.loads(library.read_text(encoding="utf-8"))
+    for entry in entries.values():  # as 0.9 shipped them
+        entry.get("mechanics", {}).pop("impact_severity", None)
+    entries["ash-veil"]["description"] = "My own veil."
+    library.write_text(json.dumps(entries), encoding="utf-8")
+    (data / "elephantavern.json").unlink()
+    run_library_migration()
+    assert _demo_list(data) == ["ember-lance-2"], "the damage"
+
+    repair_demo_techniques()
+    ids = _demo_list(data)
+    assert {"ember-lance", "ash-veil", "caldera-sprint", "ember-lance-2"} == set(ids)
+    entries = json.loads(library.read_text(encoding="utf-8"))
+    assert entries["ash-veil"]["description"] == "My own veil."
+    assert "impact_severity" not in entries["ash-veil"]["mechanics"]
+    assert entries["caldera-sprint"]["mechanics"]["impact_severity"] == "none"
+
+    config = data / "worlds/ashfall_crossing/config.json"
+    cfg = json.loads(config.read_text(encoding="utf-8"))
+    cfg["techniques"] = ["ash-veil"]
+    config.write_text(json.dumps(cfg), encoding="utf-8")
+    repair_demo_techniques()
+    assert _demo_list(data) == ["ash-veil"], "the player's own choice from here on"
+
+
+def test_the_desktop_bundle_carries_the_library_marker():
+    source = (resource_root() / "desktop" / "pyi_common.py").read_text(encoding="utf-8")
+    assert '"elephantavern.json"' in source

@@ -96,6 +96,10 @@ def ensure_data_layout() -> Path:
 
     if is_frozen():
         res = resource_root()
+        if not (root / "library").exists():
+            # The bundled library is already in the current layout. Without this
+            # marker the one-time library migration rewrites the showcase world.
+            _copy_tree_if_missing(res / "elephantavern.json", root / "elephantavern.json")
         _copy_tree_if_missing(res / "library", root / "library")
         for wid in _SEED_WORLDS:
             _copy_missing_files(res / "worlds" / wid, root / "worlds" / wid)

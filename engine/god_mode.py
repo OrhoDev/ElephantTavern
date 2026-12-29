@@ -393,7 +393,7 @@ def _apply_spawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str
     name = str(op.get("name") or op.get("entity") or "").strip()
     if not name:
         return False, "spawn name required"
-    ok, spawned = add_entity_to_active_scene(name, context)
+    ok, spawned = add_entity_to_active_scene(name, context, raise_dead=True)
     if ok:
         return True, spawned or name
     if spawned:

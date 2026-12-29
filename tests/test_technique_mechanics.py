@@ -336,3 +336,17 @@ def test_tick_cooldowns_skips_a_bad_row_and_counts_the_rest():
     assert broken["state"]["cooldowns"]["guard"] == 1
     assert later["state"]["cooldowns"]["ember-lance"] == 1
     assert "state" not in bare
+
+
+def test_cooldown_counts_the_turns_after_the_use():
+    for turns in (1, 2):
+        catalog = {"dash": {"id": "dash", "name": "Dash", "mechanics": {"cooldown": turns}}}
+        actor = _actor(techniques=("dash",))
+        blocked = 0
+        before = snapshot_technique_charge_state(actor)
+        assert commit_technique_use(actor, "dash", {}, catalog=catalog)[0]
+        tick_cooldowns(actor, [(actor, before)])
+        while technique_use_blocker(actor, "dash", {}, catalog=catalog):
+            blocked += 1
+            tick_cooldowns(actor)
+        assert blocked == turns

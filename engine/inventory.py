@@ -247,7 +247,7 @@ def effective_inventory_for_character(
     import json
 
     st = (char.get("state") or {}).get("inventory")
-    if isinstance(st, list) and st:
+    if isinstance(st, list):  # an empty pocket is empty, not a cue to reload the card
         return [resolve_item_input(x, catalog) for x in st]
     top = default_inventory_list(char, catalog)
     if top:
@@ -415,7 +415,9 @@ def format_carried_items_detail(
             lines.append(f"{label} (shared stash): {blurb}")
 
     for char in characters:
-        inv = (char.get("state") or {}).get("inventory") or char.get("inventory") or []
+        inv = (char.get("state") or {}).get("inventory")
+        if inv is None:
+            inv = char.get("inventory")
         if not isinstance(inv, list):
             continue
         cname = str(char.get("name") or "?")
