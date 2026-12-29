@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { FieldLabel } from './StudioHint';
@@ -18,12 +18,17 @@ export default function QuickWorldCreate({
     onDeploy,
     onMore,
     onCancel,
+    onDirtyChange,
 }) {
     const [name, setName] = useState('');
     const [setting, setSetting] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [created, setCreated] = useState(null);
+    const dirty = !created && Boolean(name.trim() || setting.trim());
+    useEffect(() => {
+        onDirtyChange?.(dirty);
+    }, [dirty, onDirtyChange]);
 
     const save = async () => {
         const display = name.trim();

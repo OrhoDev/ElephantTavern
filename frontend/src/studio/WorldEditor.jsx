@@ -189,6 +189,8 @@ export default function WorldEditor({
     const [mechanics, setMechanics] = useState(false);
     const [lore, setLore] = useState(true);
     const [schemaRows, setSchemaRows] = useState([]);
+    // The saved world has fields, so an emptied list must be sent too.
+    const hadSchemaRef = useRef(false);
     const [techniques, setTechniques] = useState({});
     const [techniqueIds, setTechniqueIds] = useState([]);
     const [items, setItems] = useState({});
@@ -205,6 +207,7 @@ export default function WorldEditor({
     const [locationSuggest, setLocationSuggest] = useState([]);
     const [characterSuggest, setCharacterSuggest] = useState([]);
     const [pendingCharacterProvision, setPendingCharacterProvision] = useState([]);
+    const provisionedCharKeysRef = useRef(new WeakMap());
     const [applyArchitectBusy] = useState(false);
     const [schemaSuggest, setSchemaSuggest] = useState([]);
     const [schemaBanner] = useState('');
@@ -304,6 +307,7 @@ export default function WorldEditor({
         setMechanics(d.config?.mechanics === true);
         setLore(true);
         setSchemaRows(Array.isArray(d.config?.character_schema) ? d.config.character_schema : []);
+        hadSchemaRef.current = Boolean(d.config?.character_schema?.length);
         setTechniques(d.techniques && typeof d.techniques === 'object' ? d.techniques : {});
         setSeed(worldSeedFromRules(d.world_rules));
         setTracks(Array.isArray(d.tracks) ? d.tracks : []);
@@ -733,7 +737,7 @@ export default function WorldEditor({
             if (!silent) notify?.(await hardRulesRes.text() || 'Could not save hard rules', 'error');
             return false;
         }
-        if (schemaRows.some((r) => String(r.name || '').trim())) {
+        if (hadSchemaRef.current || schemaRows.some((r) => String(r.name || '').trim())) {
             const schemaRes = await fetch(`${base}/api/studio/world/schema`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -746,6 +750,7 @@ export default function WorldEditor({
                 if (!silent) notify?.(await schemaRes.text() || 'Could not save character schema', 'error');
                 return false;
             }
+            hadSchemaRef.current = schemaRows.some((r) => String(r.name || '').trim());
         }
 
         let provisionPartial = false;
@@ -969,12 +974,15 @@ export default function WorldEditor({
                 .trim()
                 .toLowerCase()
                 .replace(/[^a-z0-9]+/g, '_')
-                .replace(/^_|_$/g, '');
-            if (!key) continue;
+                .replace(/^_|_$/g, '') || 'character';
+            if (!String(row?.name || '').trim()) continue;
+            // Saved by an earlier attempt that failed further on: update that card.
+            const savedKey = provisionedCharKeysRef.current.get(row);
             const saved = await saveCharacterRecord({
                 apiBase: base,
                 worldId: 'standalone',
-                charKey: key,
+                charKey: savedKey || key,
+                create: !savedKey,
                 character: {
                     type: 'character',
                     name: row.name,
@@ -988,7 +996,9 @@ export default function WorldEditor({
                 if (!silent) notify?.(saved.errorText || `Could not save character ${row.name}`, 'error');
                 return false;
             }
-            if (!castIds.includes(key)) castIds.push(key);
+            const finalKey = savedKey || saved.charKey;
+            provisionedCharKeysRef.current.set(row, finalKey);
+            if (!castIds.includes(finalKey)) castIds.push(finalKey);
         }
 
         for (const cid of baseline.worldCharIds) {

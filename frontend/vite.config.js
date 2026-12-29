@@ -62,8 +62,9 @@ export default defineConfig({
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
         xfwd: true,
-        timeout: 180000,
-        proxyTimeout: 180000,
+        // As long as the client waits for a silent model (TURN_IDLE_MS).
+        timeout: 600000,
+        proxyTimeout: 600000,
       },
     },
   },

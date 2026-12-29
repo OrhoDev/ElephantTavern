@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { useNotifications } from '../../context/NotificationContext';
@@ -24,6 +24,7 @@ export default function QuickCharacterCreate({
     onMore,
     onRequestImport,
     onCancel,
+    onDirtyChange,
 }) {
     const { notify } = useNotifications();
     const [name, setName] = useState('');
@@ -35,14 +36,22 @@ export default function QuickCharacterCreate({
     const [busy, setBusy] = useState(false);
     const [saved, setSaved] = useState(null);
 
-    const charKey = saved?.charId || slugify(name);
+    // The final key is only known after the first save, and the name may belong to
+    // someone already: a picture chosen before that is filed under its own key.
+    const [draftPortraitKey] = useState(() => `new_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+
+    const formSnap = JSON.stringify([name, tagline, description, greeting, portrait, triples]);
+    const [savedSnap, setSavedSnap] = useState(formSnap);
+    const dirty = formSnap !== savedSnap;
+    useEffect(() => {
+        onDirtyChange?.(dirty);
+    }, [dirty, onDirtyChange]);
 
     const save = async () => {
         const trimmed = name.trim();
         if (!trimmed || busy) return;
         setBusy(true);
         try {
-            const key = slugify(trimmed);
             const body = buildCharacterSaveBody({
                 type: isPersona ? 'persona' : 'character',
                 name: trimmed,
@@ -59,8 +68,9 @@ export default function QuickCharacterCreate({
             const result = await saveCharacterRecord({
                 apiBase,
                 worldId: 'standalone',
-                charKey: key,
+                charKey: saved?.charId || slugify(trimmed),
                 character: body,
+                create: !saved,
             });
             if (!result.ok) {
                 notify(result.errorText || 'Could not save', 'error');
@@ -68,12 +78,13 @@ export default function QuickCharacterCreate({
             }
             const info = {
                 worldId: 'standalone',
-                charId: key,
+                charId: saved?.charId || result.charKey,
                 charName: trimmed,
                 portrait,
                 isPersona,
             };
             setSaved(info);
+            setSavedSnap(formSnap);
             onSaved?.(info);
             notify(isPersona ? 'Persona created' : 'Character created', 'success');
         } catch (err) {
@@ -92,7 +103,7 @@ export default function QuickCharacterCreate({
                 <PortraitUpload
                     apiBase={apiBase}
                     worldId="standalone"
-                    charId={charKey}
+                    charId={saved?.charId || draftPortraitKey}
                     portraitUrl={portrait}
                     name={name}
                     onPortraitSaved={setPortrait}

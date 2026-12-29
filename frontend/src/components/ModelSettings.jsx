@@ -286,6 +286,8 @@ function AssignmentRow({
     onRefreshCatalog,
 }) {
     const provider = String(a.provider || 'ollama');
+    // Text as typed: parsing it back on every key would eat the comma.
+    const [orAltText, setOrAltText] = useState(null);
     const presets = modelPresetsForProvider(config, provider, task);
     const model = String(a.model || '');
     const catalogEntry = catalog || null;
@@ -396,8 +398,12 @@ function AssignmentRow({
                     <span className="et-ms-assign-rank et-ms-assign-rank--muted">OR alts</span>
                     <input
                         className="et-ms-input et-ms-input--model et-ms-or-alt-input"
-                        value={orAltSlugsFromAssignment(a).join(', ')}
-                        onChange={(e) => onChange(assignmentWithOrAltText(a, e.target.value))}
+                        value={orAltText ?? orAltSlugsFromAssignment(a).join(', ')}
+                        onChange={(e) => {
+                            setOrAltText(e.target.value);
+                            onChange(assignmentWithOrAltText(a, e.target.value));
+                        }}
+                        onBlur={() => setOrAltText(null)}
                         placeholder="comma-separated slugs (same request)"
                         spellCheck={false}
                     />
@@ -619,8 +625,20 @@ function ApiKeysSection({ apiBase, onKeysChanged, onTestResult, hideTitle = fals
     };
 
     const clearKey = async (keyName) => {
-        await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
-        setConfirmClear(null);
+        setSaveError('');
+        try {
+            const r = await fetch(`${apiBase}/api/keys/${keyName}`, { method: 'DELETE' });
+            if (!r.ok) {
+                const d = await r.json().catch(() => ({}));
+                throw new Error(d.detail || 'Could not clear API key');
+            }
+        } catch (err) {
+            setSaveError(err?.message || 'Could not clear API key');
+            notify(err?.message || 'Could not clear API key', 'error');
+            return;
+        } finally {
+            setConfirmClear(null);
+        }
         await load();
         notify('API key cleared', 'success');
     };

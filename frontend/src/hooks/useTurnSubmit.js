@@ -9,6 +9,7 @@ import { isOocSlashCommand } from '../utils/ooc';
 import { API_BASE } from '../utils/apiBase';
 import { describeApiError, errorFromResponseBody, isUserAbortError } from '../utils/apiError';
 import { isDeferredAnalystDiagnostics } from '../utils/analystPending';
+import { joinDraft, writeDraft, writeSentMessage } from '../utils/composerDrafts';
 import {
     captureScrollAnchor,
     restoreScrollAnchor,
@@ -58,6 +59,7 @@ export function useTurnSubmit({
     loading,
     setLoading,
     sessionId,
+    sessionIdRef,
     scene,
     turnCount,
     turns,
@@ -105,6 +107,8 @@ export function useTurnSubmit({
         setParameterSuggestions,
         continuation = false,
         user_input: userInputOverride,
+        // A rating: it never shows in the chat or the composer, and a failure is thrown.
+        quiet = false,
     } = {}) => {
         if (e?.preventDefault) e.preventDefault();
         if (loading || turnAbortRef.current) return;
@@ -115,16 +119,29 @@ export function useTurnSubmit({
         if (!isContinuation && !cur) return;
         if (turnAbortRef.current) return;
         const turnReq = beginTurnRequest();
+        const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
         const hadSessionId = Boolean(sessionId);
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
         setAnalystPending(false);
-        if (!isContinuation) {
+        if (!isContinuation && !quiet) {
             lastSuggestionRef.current = '';
             avoidedSuggestionsRef.current = [];
-            setInput('');
+            writeSentMessage(sessionId, cur);
+            // Text the player is still typing stays when the line came from elsewhere.
+            if (userInputOverride == null) setInput('');
         }
+        const returnMessage = () => {
+            if (isContinuation || quiet) return;
+            const text = joinDraft(cur, inputRef.current);
+            writeDraft(sessionId, text);
+            setInput(text);
+        };
+        const dropPendingRow = () => {
+            setTurns((prev) => prev.filter((row) => !(row?._pending && row._requestId === requestId)));
+        };
+        let quietError = null;
         let streamTurnIndex = null;
         const lastBeforeSend = turns[turns.length - 1];
         const reuseLastSlot = Boolean(lastBeforeSend && (lastBeforeSend.isError || lastBeforeSend._pending));
@@ -140,6 +157,7 @@ export function useTurnSubmit({
                     ? turnCount + 1
                     : (reuseLast ? last.turn : prev.length + 1),
                 _pending: true,
+                _requestId: requestId,
             };
             const stripped = prev.map((row) => (
                 Array.isArray(row?.story_choices) && row.story_choices.length
@@ -197,6 +215,10 @@ export function useTurnSubmit({
             }
             const turnIsContinuation = Boolean(isContinuation || data?.continuation);
             if (data.error) {
+                if (quiet) {
+                    quietError = new Error(data.error);
+                    return;
+                }
                 replaceOrAppendTurn({
                     isError: true,
                     text: data.error,
@@ -204,7 +226,7 @@ export function useTurnSubmit({
                     continuation: turnIsContinuation,
                 });
                 if (data.diagnostics) setLastDiagnostics(data.diagnostics);
-                if (!isContinuation) setInput(cur);
+                returnMessage();
                 return;
             }
             if (data.blocked) {
@@ -333,7 +355,6 @@ export function useTurnSubmit({
             applySmartMusic(data);
         };
 
-        const requestId = (crypto.randomUUID?.() ?? `turn-${Date.now()}-${Math.random()}`);
         // Set only after sync_complete/error (or a JSON body) has been applied once.
         let streamTerminal = false;
 
@@ -355,6 +376,7 @@ export function useTurnSubmit({
 
         const runTurnRequest = async (useStream) => {
             streamTerminal = false;
+            turnReq.keepAlive();
             const res = await fetch(`${API_BASE}/api/turn`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -379,6 +401,7 @@ export function useTurnSubmit({
             }
             const delivered = await consumeTurnNdjsonStream(res.body.getReader(), {
                 extractStreamingNarration,
+                onActivity: turnReq.keepAlive,
                 onStreamText: (text) => {
                     if (streamTerminal) return;
                     setTurns((prev) => {
@@ -512,14 +535,25 @@ export function useTurnSubmit({
             } else {
                 await runTurnRequest(false);
             }
+            if (quietError) throw quietError;
         } catch (err) {
-            if (!turnReq.isCurrent()) return;
+            if (!turnReq.isCurrent()) {
+                // Another chat is being opened. If that fails, this one is still on screen.
+                // Once it has gone, the stored copy waits for the player to come back.
+                if (sessionIdRef.current === sessionId) {
+                    dropPendingRow();
+                    returnMessage();
+                    writeSentMessage(sessionId, '');
+                }
+                return;
+            }
+            if (quiet) {
+                dropPendingRow();
+                throw err;
+            }
             if (isUserAbortError(err)) {
-                setTurns((prev) => {
-                    if (streamTurnIndex === null || streamTurnIndex >= prev.length) return prev;
-                    return prev.filter((_, i) => i !== streamTurnIndex);
-                });
-                if (!isContinuation) setInput(cur);
+                dropPendingRow();
+                returnMessage();
                 return;
             }
             const busy = Boolean(err?.busy);
@@ -529,7 +563,7 @@ export function useTurnSubmit({
                     err,
                     "Couldn't reach the API. Is the backend running?",
                 );
-            if (!isContinuation) setInput(cur);
+            returnMessage();
             setTurns((prev) => {
                 const errTurn = {
                     isError: true,
@@ -546,11 +580,15 @@ export function useTurnSubmit({
             });
         } finally {
             turnReq.dispose();
-            if (turnReq.isCurrent()) setLoading(false);
+            if (turnReq.isCurrent()) {
+                writeSentMessage(sessionId, '');
+                setLoading(false);
+            }
         }
     }, [
         loading,
         sessionId,
+        sessionIdRef,
         scene,
         turnCount,
         turns,

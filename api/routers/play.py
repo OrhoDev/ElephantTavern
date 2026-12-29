@@ -7,7 +7,7 @@ import random
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, field_validator
 
@@ -111,6 +111,28 @@ async def _cancel_pipeline_producer(producer: asyncio.Task) -> None:
         await producer
     except asyncio.CancelledError:
         pass
+
+
+async def _run_while_connected(pipeline: Any, http: Optional[Request]) -> Dict[str, Any]:
+    """Plain JSON turn: Stop or a closed tab ends the run, as it already does for a stream."""
+    if http is None:
+        return await pipeline.run()
+
+    async def _client_left():
+        # Request.is_disconnected() never sees it behind the app's HTTP middleware.
+        while (await http.receive()).get("type") != "http.disconnect":
+            pass
+
+    task = asyncio.create_task(pipeline.run())
+    left = asyncio.create_task(_client_left())
+    try:
+        await asyncio.wait({task, left}, return_when=asyncio.FIRST_COMPLETED)
+        if left.done() and left.exception() is None:
+            raise HTTPException(status_code=499, detail="The request was cancelled")
+        return await task
+    finally:
+        left.cancel()
+        await _cancel_pipeline_producer(task)
 
 
 def _purge_turn_rows(ctx: Any, turn_no: int, stage: str) -> None:
@@ -566,7 +588,7 @@ async def story_choices(req: StoryChoicesRequest):
 
 
 @router.post("/turn")
-async def play_turn(req: TurnRequest):
+async def play_turn(req: TurnRequest, http: Request = None):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     ui = str(req.user_input or "").strip()
@@ -591,7 +613,7 @@ async def play_turn(req: TurnRequest):
         raise HTTPException(status_code=409, detail=str(ex))
     release_here = True
     try:
-        response = await _play_turn_locked(req)
+        response = await _play_turn_locked(req, http)
         if req.stream:
             # The response generator has not run yet; it owns the guard from here and
             # releases it once the turn is persisted.
@@ -606,7 +628,7 @@ async def _replay_completed_turn(payload: Dict[str, Any]):
     yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
 
 
-async def _play_turn_locked(req: TurnRequest):
+async def _play_turn_locked(req: TurnRequest, http: Optional[Request] = None):
     if GAME_SESSION.get("studio_dirty"):
         try:
             from engine.studio.world_authoring import reload_game_session_state_from_disk
@@ -645,8 +667,8 @@ async def _play_turn_locked(req: TurnRequest):
     if not req.stream:
         pipeline = TurnPipeline(user_input, ctx, defer_analyst=_play_defer_analyst(ctx))
         try:
-            turn_data = await pipeline.run()
-        except asyncio.CancelledError:
+            turn_data = await _run_while_connected(pipeline, http)
+        except (asyncio.CancelledError, HTTPException):
             _rollback_uncommitted_turn(False, rollback_ctx)
             raise
         payload = _persist_turn_from_data(
@@ -714,14 +736,14 @@ async def _play_turn_locked(req: TurnRequest):
 
 
 @router.post("/turn/regenerate")
-async def regenerate_turn(req: TurnRegenerateRequest):
+async def regenerate_turn(req: TurnRegenerateRequest, http: Request = None):
     if "context" not in GAME_SESSION:
         raise HTTPException(status_code=400, detail="Game not initialized")
     require_inference_backend()
     await _acquire_session_mutation_for_regenerate()
     release_here = True
     try:
-        response = await _regenerate_turn_locked(req)
+        response = await _regenerate_turn_locked(req, http)
         if req.stream:
             # Stream generator owns the guard until the draft is persisted.
             release_here = False
@@ -776,10 +798,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
         user_input = str(req.user_input).strip()
         if not user_input:
             raise HTTPException(status_code=400, detail="Edited user message cannot be empty")
-        latest_entry["user_input"] = user_input
-        runtime["user_input"] = user_input
-        latest_entry["_runtime"] = _clone_runtime_dict(runtime)
-        GAME_SESSION["latest_turn_runtime"] = runtime
+        # Stored by _finalize_regenerate: a failed run must leave the old line in place.
     else:
         user_input = str(runtime.get("user_input") or latest_entry.get("user_input") or "").strip()
 
@@ -893,10 +912,16 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     return user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt
 
 
-def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_attempt):
+def _finalize_regenerate(
+    turn_data, *, base_ctx, runtime, latest_entry, regen_attempt, edited_input=None
+):
     """Commit a regenerate draft + launch deferred analyst. Returns public payload."""
     if "error" in turn_data:
         raise HTTPException(status_code=500, detail=turn_data["error"])
+
+    if edited_input is not None:
+        latest_entry["user_input"] = edited_input
+        runtime["user_input"] = edited_input
 
     deferred_payload = None
     diagnostics = turn_data.get("diagnostics")
@@ -957,8 +982,9 @@ def _finalize_regenerate(turn_data, *, base_ctx, runtime, latest_entry, regen_at
     return attach_persist_failures(payload, turn_no)
 
 
-async def _regenerate_turn_locked(req: TurnRegenerateRequest):
+async def _regenerate_turn_locked(req: TurnRegenerateRequest, http: Optional[Request] = None):
     user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt = _prepare_regenerate(req)
+    edited_input = user_input if req.user_input is not None else None
     # The rerun must neither retrieve nor replay the discarded take's rows for this turn.
     _purge_turn_rows(
         GAME_SESSION.get("context"), int(latest_entry.get("turn") or 0), "regenerate_purge"
@@ -978,13 +1004,14 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
         )
         committed = False
         try:
-            turn_data = await pipeline.run()
+            turn_data = await _run_while_connected(pipeline, http)
             payload = _finalize_regenerate(
                 turn_data,
                 base_ctx=base_ctx,
                 runtime=runtime,
                 latest_entry=latest_entry,
                 regen_attempt=regen_attempt,
+                edited_input=edited_input,
             )
             committed = True
             return payload
@@ -1028,6 +1055,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest):
                             runtime=runtime,
                             latest_entry=latest_entry,
                             regen_attempt=regen_attempt,
+                            edited_input=edited_input,
                         )
                         committed = True
                         yield json.dumps({"type": "sync_complete", **payload}, ensure_ascii=False) + "\n"
