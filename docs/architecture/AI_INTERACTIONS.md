@@ -1403,7 +1403,9 @@ go to zero to “save context.” There are no off/moderate/aggressive prompt pr
 legacy `system_runtime.token_economy` preset strings are ignored. Large API windows
 honor the saved Models token budget (`history_turns`, `prompt_total_max_chars`,
 `waterfall_tier1_history_chars`, `episodic_snippet_max_chars`); packing only shrinks
-those caps when the primary model window is ≤8192.
+those caps when the primary model window is ≤8192. Stored budgets that still hold all four
+0.9 defaults for total, history, lore and memory take the current defaults
+(`load_budget_config`); a budget with any other number stays as saved.
 
 Ollama `num_ctx` is requested per call from packed prompt size, snapped to 2k/4k/8k/16k
 buckets, and clamped to the model’s usable window (not a hardcoded 4096).
@@ -1414,7 +1416,11 @@ on the assembled narrator **user** message. The system prompt is a separate requ
 field and is not counted. When truncation is required, the cap cuts on block
 boundaries so tags stay balanced. `<turn_frame>` is kept intact;
 `<now>`, `<offscene_relations>`, `<active_entities>`, and `<logic_constraints>`
-outrank `<history>`. Diagnostics under `prompt_budget` report original/final lengths,
+outrank `<history>`. Before that cut, `join_and_cap_prompt` renders `<memory_context>`
+again in a smaller size, so that old scenes give way to the running one: up to 60% of the
+room left goes to `<history>`, the rest to memory. The ceiling used here
+(`narrator_prompt_room`) reserves the same reply size as the final per-model check
+(`fit_prompt_for_hop`). Diagnostics under `prompt_budget` report original/final lengths,
 omitted characters, estimated final tokens, truncation strategy, and reason.
 
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at

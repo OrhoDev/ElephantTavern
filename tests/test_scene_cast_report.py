@@ -194,3 +194,21 @@ def test_a_late_arrival_joins_only_if_the_place_is_still_the_same(ctx, scene, jo
     op = {"type": "spawn_entity", "entity_id": "mira_ashford", "source": "analyst_cast", "committed": True}
     _apply_committed_ledger_to_live(ctx, {"ese_ledger": {"applied_ops": [op]}}, turn_no=7, started_scene="Crossing Gate")
     assert ("Mira Ashford" in [c["name"] for c in ctx["characters"]]) is joins
+
+
+def test_a_large_model_reads_all_ten_turns_of_the_running_scene(remembered):
+    from engine.context import build_prompt
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+
+    sid = resolve_memory_event_id(remembered)
+    wait = "The queue shuffles up by one and the scribes keep stamping chits. " * 17
+    for turn in range(41, 51):
+        remembered["history"] += [f"Jordan Reed: I count bell {turn}, and wait by the carts.", f"Bell {turn} rings. {wait}"]
+    for turn in range(10, 30):
+        replace_turn_episodic_event(sid, turn, f"Narrator: Mira hides copper lamp {turn}. {wait}",
+                                    witnesses=["Jordan Reed", "Mira Ashford"], context=remembered)
+    remembered["turn_count"] = 50
+    told = build_prompt(remembered, "Mira, where is the copper lamp?")
+    assert [t for t in range(41, 51) if f"Bell {t} rings" in told] == list(range(41, 51))
+    assert "copper lamp" in re.search(r"<memory_context>.*", told, re.S).group(0)
+    assert "omitted by hard prompt cap" not in told

@@ -162,7 +162,11 @@ def packet_subjects_for_turn(
 
 
 def build_subject_query(player_line: str, subjects: Sequence[str]) -> str:
-    """Player line plus the resolved names. Scene prose stays out of this string."""
+    """Player line plus the people it means but does not name.
+
+    Scene prose stays out of this string, and so does the rest of a name the player
+    already used: "my mare, Ren? Ren Carver" finds what Ren said, not the mare.
+    """
     line = " ".join(str(player_line or "").split())
     extras: List[str] = []
     lowered = line.lower()
@@ -170,7 +174,7 @@ def build_subject_query(player_line: str, subjects: Sequence[str]) -> str:
         token = str(name or "").strip()
         if not token:
             continue
-        if token.lower() in lowered:
+        if token.lower() in lowered or names_in_text(line, [token]):
             continue
         extras.append(token)
     return " ".join(part for part in [line, *extras] if part).strip()

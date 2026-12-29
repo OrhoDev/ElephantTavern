@@ -1,10 +1,14 @@
 """Final XML join, turn frame, and hard-cap."""
 
-from typing import Any
+from typing import Any, Callable
 
 from engine.continuation import is_continuation_turn
 from engine.context.prompts.assemble_plan import _forbidden_speak_line
 from engine.context.prompts.blocks import _narrator_social_scene
+
+
+# When not everything fits: how much of the room left is for the running scene. Memory gets the rest.
+_SCENE_SHARE = 0.6
 
 
 def join_and_cap_prompt(
@@ -19,6 +23,7 @@ def join_and_cap_prompt(
     immediate_lore_text: str,
     mechanics_block: str,
     memory_block: str,
+    render_memory: Callable[[int], str],
     recall_block: str,
     char_text: str,
     live_roster_text: str,
@@ -187,7 +192,19 @@ turn={turn_count}
             or 24000
         ),
     )
-    prompt_cap = narrator_user_char_cap(raw_cap, str(context.get("system") or ""))
+    from engine.model_context import narrator_prompt_room
+
+    system_prompt = str(context.get("system") or "")
+    prompt_cap = narrator_user_char_cap(raw_cap, system_prompt)
+    window_room = narrator_prompt_room(context, system_prompt)
+    if window_room:
+        prompt_cap = min(prompt_cap, window_room)
+    if memory_block and len(assembled_prompt) > prompt_cap:
+        room = prompt_cap - (len(assembled_prompt) - len(memory_block) - len(hist)) - 120
+        memory_room = max(room - len(hist), int(room * (1 - _SCENE_SHARE)))
+        if memory_room < len(memory_block):
+            smaller = render_memory(memory_room) if memory_room >= 400 else ""
+            assembled_prompt = assembled_prompt.replace(memory_block, smaller, 1)
     final_prompt, hard_cap_debug = hard_cap_prompt(assembled_prompt, prompt_cap)
     hard_cap_debug["system_chars"] = len(str(context.get("system") or ""))
     # Memory search skips the turns <history> shows. When beats were trimmed to fit,

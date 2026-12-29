@@ -343,16 +343,16 @@ def assemble_memory_recall(
             _note = f" ({'; '.join(_notes)})" if _notes else ""
             _quotes[turn_no] = (f"- Turn {turn_no}{_note}: ", cleaned, _about)
 
-        def _quote_line(turn_no: int, cap: int) -> str:
-            label, text, about = _quotes[turn_no]
+        def _quote_line(quote: tuple[str, str, str], cap: int) -> str:
+            label, text, about = quote
             text = _truncate_at_word_boundary(excerpt_for_question(text, about, cap), cap)
             return label + neutralize_prompt_markup(text)
     else:
         _quotes = {}
 
-    _memory_parts: list[str] = []
+    _facts_part = ""
     if _fact_lines:
-        _memory_parts.append(
+        _facts_part = (
             "[FACTS]\n"
             "The name before the arrow is whose record the line is.\n"
             "Those lines are that person's public record for this beat. "
@@ -361,8 +361,11 @@ def assemble_memory_recall(
             "character cards already in this prompt.\n"
             + "\n".join(_fact_lines)
         )
+    _known: list[str] = []
+    _witness_block = ""
     if _mem_session:
         from engine.ledger_view import known_facts_for_prompt
+        from engine.world_events.recall import witnessed_section
 
         _known = [
             f"- {neutralize_prompt_markup(line)}"
@@ -370,43 +373,41 @@ def assemble_memory_recall(
                 context, [*_fact_scene_names, *_fact_subjects], scene_names=_fact_scene_names
             )
         ]
-        if te.get("memory_context_max_chars") is not None:
-            _fact_room = int(int(te["memory_context_max_chars"]) * _FACT_SHARE)
-            while len(_known) > 1 and sum(len(line) + 1 for line in _known) > _fact_room:
-                _known.pop()
-        if _known:
-            _memory_parts.append(
-                "[ESTABLISHED]\nWhat play has already settled about these people. "
-                "It still holds; do not contradict it.\n" + "\n".join(_known)
-            )
-    _witness_block = ""
-    if _mem_session:
-        from engine.world_events.recall import witnessed_section
-
         _witness_block = witnessed_section(context, _fact_scene_names) or ""
-    _mem_char_cap = te.get("memory_context_max_chars")
-    if _quotes and _mem_char_cap is not None:
-        # Shorter quotes before fewer scenes. Then the least relevant scene goes, not the newest.
-        _room = int(_mem_char_cap) - len("\n".join([*_memory_parts, _witness_block])) - 60
-        for turn_no in [*reversed(_best_first), None]:
-            _labels = sum(len(label) + 1 for label, _text, _about in _quotes.values())
-            _lengths = [min(len(text), _snippet_cap) for _label, text, _about in _quotes.values()]
-            _fits = _fair_cap(_lengths, _room - _labels)
-            if turn_no is None or len(_quotes) < 2 or _fits >= min(_MIN_QUOTE_CHARS, max(_lengths)):
-                break
-            _quotes.pop(turn_no, None)
-        _snippet_cap = min(_snippet_cap, max(_MIN_QUOTE_CHARS, _fits))
-    if _quotes:
-        _memory_parts.append("[EPISODIC]\n" + "\n".join(_quote_line(t, _snippet_cap) for t in _quotes))
-    if _witness_block:
-        _memory_parts.append(_witness_block)
-    if _memory_parts:
-        memory_block = "<memory_context>\n" + "\n".join(_memory_parts) + "\n</memory_context>\n"
-    else:
-        memory_block = ""
 
-    if _mem_char_cap is not None and (memory_block or "").strip():
-        memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
+    def _render_memory(cap: int | None) -> str:
+        """The memory block in at most ``cap`` characters."""
+        known, quotes = list(_known), dict(_quotes)
+        parts = [_facts_part] if _facts_part else []
+        if cap is not None:
+            while len(known) > 1 and sum(len(line) + 1 for line in known) > int(cap * _FACT_SHARE):
+                known.pop()
+        if known:
+            parts.append(
+                "[ESTABLISHED]\nWhat play has already settled about these people. "
+                "It still holds; do not contradict it.\n" + "\n".join(known)
+            )
+        if quotes:
+            longest = _snippet_cap
+            if cap is not None:
+                # Shorter quotes before fewer scenes. Then the least relevant scene goes, not the newest.
+                room = cap - len("\n".join([*parts, _witness_block])) - 60
+                for turn_no in [*reversed(_best_first), None]:
+                    labels = sum(len(label) + 1 for label, _text, _about in quotes.values())
+                    lengths = [min(len(text), _snippet_cap) for _label, text, _about in quotes.values()]
+                    fits = _fair_cap(lengths, room - labels)
+                    if turn_no is None or len(quotes) < 2 or fits >= min(_MIN_QUOTE_CHARS, max(lengths)):
+                        break
+                    quotes.pop(turn_no, None)
+                longest = min(_snippet_cap, max(_MIN_QUOTE_CHARS, fits))
+            parts.append("[EPISODIC]\n" + "\n".join(_quote_line(q, longest) for q in quotes.values()))
+        if _witness_block:
+            parts.append(_witness_block)
+        block = "<memory_context>\n" + "\n".join(parts) + "\n</memory_context>\n" if parts else ""
+        return _clamp_plain_text(block, cap) if cap is not None and block.strip() else block
+
+    _mem_char_cap = te.get("memory_context_max_chars")
+    memory_block = _render_memory(None if _mem_char_cap is None else int(_mem_char_cap))
 
     mech_proc_extra = ""
     mem_dbg = {
@@ -591,6 +592,7 @@ def assemble_memory_recall(
 
     return {
         "memory_block": memory_block,
+        "render_memory": _render_memory,
         "recall_block": recall_block,
         "mechanics_block": mechanics_block,
         "allowed_for_user": allowed_for_user,

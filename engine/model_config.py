@@ -695,9 +695,10 @@ class TokenBudgetConfig:
     # between techniques, NCE, and session memory.
     # Defaults target paid APIs. Window packing in engine/model_context.py
     # shrinks the same shares for small local models without skipping stages.
-    prompt_total_max_chars: int = 30000
+    prompt_total_max_chars: int = 46000
     waterfall_dialogue_chars: int = 800
-    waterfall_tier1_history_chars: int = 2000
+    # Ten turns of ordinary length. Less, and the hard cap cuts the running scene.
+    waterfall_tier1_history_chars: int = 16000
     waterfall_technique_share: float = 0.15
     waterfall_nce_share: float = 0.55
     waterfall_memory_share: float = 0.45
@@ -705,6 +706,14 @@ class TokenBudgetConfig:
 
 
 DEFAULT_BUDGET = TokenBudgetConfig()
+
+# What 0.9 stored when somebody saved the budget screen without touching these.
+_BUDGET_DEFAULTS_0_9 = {
+    "prompt_total_max_chars": 24000,
+    "waterfall_tier1_history_chars": 2000,
+    "waterfall_nce_share": 0.70,
+    "waterfall_memory_share": 0.30,
+}
 
 # Embedding provider config (global default - worlds may override via config.json rag)
 
@@ -1061,6 +1070,8 @@ def load_budget_config() -> TokenBudgetConfig:
             conn.close()
         if row:
             data = json.loads(row["config_json"])
+            if all(data.get(k) == v for k, v in _BUDGET_DEFAULTS_0_9.items()):
+                data = {k: v for k, v in data.items() if k not in _BUDGET_DEFAULTS_0_9}
             return TokenBudgetConfig(**{k: v for k, v in data.items() if hasattr(TokenBudgetConfig, k)})
     except Exception as e:
         logger.warning(f"[model_config] Could not load budget config: {e}")

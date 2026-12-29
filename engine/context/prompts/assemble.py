@@ -129,6 +129,7 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         immediate_lore_text=immediate_lore_text,
         mechanics_block=mechanics_block,
         memory_block=memory_block,
+        render_memory=mem["render_memory"],
         recall_block=recall_block,
         char_text=prof["char_text"],
         live_roster_text=prof.get("live_roster_text") or "",
