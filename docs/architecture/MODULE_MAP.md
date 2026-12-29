@@ -119,6 +119,8 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Episodic retrieval | `engine/memory/retrieval.py` | Barrel over fuse/bm25/semantic/mentions/… |
 | Turn notes | `engine/memory/turn_notes.py` | Up to six plain sentences per finished turn, each with its own vector in `event_notes`. Written in the background with the analyst's model. The scene search uses them to find turns. |
 | Lasting facts | `engine/memory/lasting_facts.py` | Marks the notes that stay true, and lets the analyst's model pick the ones a message calls for. Shown as `[LASTING]`. |
+| Is this right? | `engine/memory/check_reply.py` | Names the notes one reply contradicts, when the player asks. |
+| Corrected memories | `engine/memory/note_fixes.py` | The player rewords or forgets a note, or forgets a scene, for this chat. |
 | Entity mentions | `engine/memory/mentions.py` | Derived `event_mentions` index. Known phrases only. Injection still uses the turn quote. |
 | Person and place aliases | `engine/memory/entity_aliases.py` | Authored and session aliases for characters and locations. A unique beat pairing can bind a title. Query expansion appends the canonical name. |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |

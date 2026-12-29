@@ -172,7 +172,9 @@ def assemble_memory_recall(
         except (TypeError, ValueError):
             _mem_turn = None
 
-        _hist_exclude = history_window_turn_numbers(context)
+        from engine.memory.note_fixes import corrections, forgotten_turns
+
+        _hist_exclude = set(history_window_turn_numbers(context)) | forgotten_turns(_mem_sid_int, _mem_scope or None)
         _mem_total = max(_mem_k_i, 5)
         _primary = str(retrieval_plan.get("primary_query") or "").strip()
         _recent_q = str(_mem_query or "").strip()
@@ -355,7 +357,13 @@ def assemble_memory_recall(
 
     # (turn, line), most useful first
     _lasting_lines = [
-        (int(row["turn_number"]), _turn_label(row) + neutralize_prompt_markup(row["fact"])) for row in _lasting
+        (
+            int(row["turn_number"]),
+            _turn_label(row)
+            + neutralize_prompt_markup(row["fact"])
+            + (" (Corrected by the player: this is the true version.)" if row.get("edited") else ""),
+        )
+        for row in _lasting
     ]
     if _injectable:
         try:
@@ -365,6 +373,7 @@ def assemble_memory_recall(
         _snippet_cap = max(220, _snippet_cap)
         from engine.memory.quote_scrub import excerpt_for_question, scrub_retrieved_quote
 
+        _corrected = corrections(row.get("id") for row in _injectable.values())
         # (label, text, what to cut it around), oldest first
         _quotes: dict[int, tuple[str, str, str]] = {}
         for turn_no in sorted(_injectable.keys()):
@@ -376,7 +385,11 @@ def assemble_memory_recall(
             )
             if not cleaned:
                 continue
-            _quotes[turn_no] = (_turn_label(_injectable[turn_no]), cleaned, _about)
+            _fixes = _corrected.get(int(_injectable[turn_no].get("id") or 0))
+            _label = _turn_label(_injectable[turn_no])
+            if _fixes:
+                _label += f"(Corrected by the player, and this wins over the quote: {neutralize_prompt_markup(' '.join(_fixes))}) "
+            _quotes[turn_no] = (_label, cleaned, _about)
 
         def _quote_line(quote: tuple[str, str, str], cap: int) -> str:
             label, text, about = quote
@@ -496,6 +509,10 @@ def assemble_memory_recall(
         "semantic_candidates": int(_mem_lane_dbg.get("semantic_candidates") or 0),
         "fused_count": int(_mem_lane_dbg.get("fused_count") or 0),
         "bm25_hits": len(_mem_hits),
+        "lasting": [
+            {"note_id": row["note_id"], "turn_number": row["turn_number"], "text": row["fact"]}
+            for row in _lasting[:12]
+        ],
         "hits": [
             {
                 "id": r.get("id"),

@@ -187,7 +187,7 @@ Click the **pencil icon** on your player action (user message) to edit what you 
 
 ### When the model gets it wrong
 
-The narrator can describe the wrong place, cast, clock, or stance. The sentence is prose. Simulation truth is the live context and SQLite, and Python is what writes those. Tone stays in the text; it is not a stored stat. A slash command does not spend a narration turn. The same edits are in the left rail: **God** (crown) opens **Sandbox** — turn on **Unlock edits**.
+The narrator can describe the wrong place, cast, clock, or stance. The sentence is prose. Simulation truth is the live context and SQLite, and Python is what writes those. Tone stays in the text; it is not a stored stat. Not sure? The **check mark** under a reply asks a small model whether it goes against anything this chat remembers. It costs one small request, only when you press it, and changes nothing by itself. A slash command does not spend a narration turn. The same edits are in the left rail: **God** (crown) opens **Sandbox** — turn on **Unlock edits**.
 
 | What looks wrong | What writes the truth |
 |------------------|------------------------|
@@ -199,6 +199,7 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 | How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
 | Combat flag | `/combat on` or `/combat off` |
 | Tone | Edit the narration, or regenerate. Tone stays in the text |
+| A remembered fact, or an old scene that should not come back | **Logs** → *Earlier in this chat* lists what the narrator was reminded of for that reply. **Correct** rewords a fact, **Forget** drops it, and **Forget this scene** keeps an old scene out until you allow it again. Only this chat changes: a branch has its own copy |
 | The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write place, stance, cast, clock, and vitals directly |
 
 `/rel`, `/place`, and `/combat` drop an in-flight analyst from the previous narration after they apply, so that extract cannot merge back over the edit. Sandbox does the same for every control in that panel.

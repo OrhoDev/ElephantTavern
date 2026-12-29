@@ -2270,6 +2270,55 @@
       color: var(--text);
   }
 
+  .app-shell--play .diag-snippet__body.is-forgotten {
+      text-decoration: line-through;
+      color: var(--text-muted);
+  }
+
+  .app-shell--play .et-reply-check {
+      margin-top: 0.35rem;
+      padding: 0.5rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.9rem;
+      line-height: 1.45;
+      color: var(--text-secondary);
+  }
+
+  .app-shell--play .et-reply-check p {
+      margin: 0;
+  }
+
+  .app-shell--play .et-reply-check__clash {
+      margin-top: 0.5rem;
+  }
+
+  .app-shell--play .et-reply-check .diag-snippet :is(p, strong, span, button, textarea) {
+      font-size: 0.85rem;
+  }
+
+  .app-shell--play .et-reply-check__said {
+      color: var(--text);
+  }
+
+  .app-shell--play .et-memory-actions {
+      display: flex;
+      gap: 0.75rem;
+  }
+
+  .app-shell--play .et-memory-fix {
+      width: 100%;
+      padding: 0.35rem 0.45rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.72rem;
+      line-height: 1.4;
+      resize: vertical;
+  }
+
   .app-shell--play .diag-summary__mode {
       font-size: 0.78rem;
       font-weight: 600;

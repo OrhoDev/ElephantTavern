@@ -181,7 +181,7 @@ def lasting_facts(
             dict(row)
             for row in conn.execute(
                 f"""
-                SELECT n.id AS note_id, n.content AS fact, n.about, e.id, e.turn_number, e.content, e.witnesses_json
+                SELECT n.id AS note_id, n.content AS fact, n.about, n.edited, e.id, e.turn_number, e.content, e.witnesses_json
                 FROM event_notes n JOIN events e ON e.id = n.event_id
                 WHERE n.about != '' AND e.type = 'turn' {scope_sql} {cap_sql}
                 ORDER BY e.turn_number DESC, n.id DESC
@@ -210,7 +210,7 @@ def lasting_facts(
                     dict(row)
                     for row in conn.execute(
                         f"""
-                        SELECT n.id AS note_id, n.content AS fact, '' AS about,
+                        SELECT n.id AS note_id, n.content AS fact, '' AS about, n.edited,
                                e.id, e.turn_number, e.content, e.witnesses_json
                         FROM event_notes n JOIN events e ON e.id = n.event_id
                         WHERE n.model = ? AND length(n.embedding) = ? AND n.content != ''

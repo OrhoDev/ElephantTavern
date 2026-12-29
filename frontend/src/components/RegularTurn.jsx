@@ -42,6 +42,7 @@ import { SpeakerHigh, Square } from '@phosphor-icons/react';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import PinMessageButton from './play/PinMessageButton';
 import StyleFeedbackButtons from './play/StyleFeedbackButtons';
+import ReplyCheck from './play/ReplyCheck';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import {
     aiCardPortraitRole,
@@ -553,6 +554,8 @@ export default function RegularTurn({
 
     const [aiBubbleEditOpen, setAiBubbleEditOpen] = useState(false);
     const [aiBubbleDraft, setAiBubbleDraft] = useState('');
+    // The draft being checked. Another draft is another reply.
+    const [checkedDraft, setCheckedDraft] = useState(null);
     const aiBubbleTextareaRef = useRef(null);
     const draftControls = messageEdit?.draftControls || null;
     const draftSwipe = useDraftSwipe({
@@ -771,6 +774,8 @@ export default function RegularTurn({
         const showEmptyStreamSpinner = !displayError && isStreamingTurn && blocks.length === 0;
         const showPendingSpinner = !displayError && !isStreamingTurn && turn?._pending && (loading || messageEdit?.busy);
         const turnNo = turn?.turn ?? turn?.turn_count;
+        const draftNo = Number(turn?.active_draft_index) || 0;
+        const checking = checkedDraft === draftNo && blocks.length > 0 && !loading && !messageEdit?.busy;
         const aiPinText = blocksToEditablePlain(aiBlocksFromTurn(turn));
         const showTimeline = !errorText && (onRewindTurn || onBranchTurn);
         const showBubbleActions = !displayError && (onCopyMessage || onDeleteTurn);
@@ -1334,6 +1339,20 @@ export default function RegularTurn({
                                                     : <SpeakerHigh size={16} weight="bold" className="et-draft-icon" aria-hidden />}
                                             </GhostButton>
                                         ) : null}
+                                        {blocks.length > 0 && turnNo > 1 ? (
+                                            <GhostButton
+                                                type="button"
+                                                className="et-msg-pencil__btn et-draft-btn et-draft-btn--icon"
+                                                disabled={!!loading || !!messageEdit?.busy}
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => setCheckedDraft(checking ? null : draftNo)}
+                                                title={checking ? 'Close the check' : 'Is this right? Check it against memory'}
+                                                aria-label={checking ? 'Close the memory check' : 'Check this reply against memory'}
+                                                aria-pressed={checking}
+                                            >
+                                                <Icons.CheckCircle className="et-draft-icon" aria-hidden />
+                                            </GhostButton>
+                                        ) : null}
                                         {messageEdit?.canEditAi && !aiBubbleEditOpen ? (
                                             <GhostButton
                                                 type="button"
@@ -1351,6 +1370,7 @@ export default function RegularTurn({
                                     ) : null}
                                 </div>
                             ) : null}
+                            {checking ? <ReplyCheck turnNo={turnNo} /> : null}
                         </div>
                     </div>
                 ) : null}

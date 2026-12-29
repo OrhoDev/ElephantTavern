@@ -347,7 +347,9 @@ def ensure_schema() -> None:
                 embedding   BLOB NOT NULL,
                 model       TEXT NOT NULL,
                 -- Who a lasting fact is about, '' for any other note, NULL until sorted (lasting_facts.py).
-                about       TEXT
+                about       TEXT,
+                -- 1 when the player reworded or forgot it (note_fixes.py).
+                edited      INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_event_notes_event_id ON event_notes(event_id);
 
@@ -449,9 +451,11 @@ def ensure_schema() -> None:
         except sqlite3.OperationalError:
             pass  # column likely exists already
 
-        if "about" not in {row[1] for row in conn.execute("PRAGMA table_info(event_notes)")}:
-            conn.execute("ALTER TABLE event_notes ADD COLUMN about TEXT")
-            conn.commit()
+        note_columns = {row[1] for row in conn.execute("PRAGMA table_info(event_notes)")}
+        for column, kind in (("about", "TEXT"), ("edited", "INTEGER NOT NULL DEFAULT 0")):
+            if column not in note_columns:
+                conn.execute(f"ALTER TABLE event_notes ADD COLUMN {column} {kind}")
+                conn.commit()
 
         try:
             conn.execute("ALTER TABLE events ADD COLUMN witnesses_json TEXT DEFAULT '[]'")

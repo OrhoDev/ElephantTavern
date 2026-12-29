@@ -249,6 +249,20 @@ Nobody waits for step 2 longer than six seconds. When it fails, is too slow, or 
 model runs on the player's own machine, the block lists the lasting facts closest to
 the message instead. The pick only chooses lines for the prompt. It writes nothing.
 
+**Is this right?** (`engine/memory/check_reply.py`, `POST /memory/check`). On request, the
+analyst's model reads one reply next to the lasting facts and the 60 closest notes from
+before it, and names the ones it contradicts. A row whose quote is not in the reply is
+dropped, and notes from scenes the player was not in are never shown. It writes nothing.
+
+**When a memory is wrong** (`engine/memory/note_fixes.py`). The player can reword or
+forget a note, or forget a scene, from the Logs panel (`PUT /memory/notes/{id}`,
+`PUT /memory/scenes/{id}`). A reworded note is marked as corrected in `[LASTING]`, and a
+quote from its scene carries the correction, because the scene's own text still says the
+old thing. A forgotten note keeps an empty row so it is not written again. A forgotten
+scene gets an empty row with the model `hidden`, and its turn joins the turns that no
+lane may return. These are `event_notes` rows, so they go with a replaced turn and a
+branch copies them.
+
 **When it does not fit.** With `memory_context_max_chars` set, the least relevant
 scene is left out. It used to be the newest.
 

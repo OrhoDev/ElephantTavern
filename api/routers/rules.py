@@ -386,6 +386,96 @@ def analyst_revert(body: AnalystRevertBody):
         release_session_mutation()
 
 
+class NoteFixBody(BaseModel):
+    text: str = ""
+
+
+class SceneForgetBody(BaseModel):
+    forgotten: bool = True
+
+
+def _memory_owner() -> tuple[Dict[str, Any], int]:
+    from engine.memory_store import resolve_memory_event_id
+
+    ctx = GAME_SESSION.get("context") if isinstance(GAME_SESSION.get("context"), dict) else None
+    sid = resolve_memory_event_id(ctx) if ctx else None
+    if not sid:
+        raise HTTPException(status_code=400, detail="No live session")
+    return ctx, int(sid)
+
+
+@router.get("/memory/remembered")
+def remembered(notes: str = "", scenes: str = ""):
+    """How the memories behind one reply stand now: what they say, and which are forgotten."""
+    from engine.memory.note_fixes import memory_state
+
+    _ctx, sid = _memory_owner()
+    ids = [[int(v) for v in raw.split(",") if v.strip().isdigit()] for raw in (notes, scenes)]
+    return memory_state(sid, *ids)
+
+
+def _fix_memory(what: str, change) -> Dict[str, Any]:
+    from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+
+    ctx, sid = _memory_owner()
+    try:
+        acquire_session_mutation(what)
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        if not change(ctx, sid):
+            raise HTTPException(status_code=404, detail="That memory is not in this chat any more.")
+        return {"status": "saved"}
+    finally:
+        release_session_mutation()
+
+
+@router.put("/memory/notes/{note_id}")
+def fix_memory_note(note_id: int, body: NoteFixBody):
+    """Reword one remembered fact. Empty text forgets it."""
+    from engine.memory.note_fixes import fix_note
+
+    return _fix_memory(
+        "memory fix",
+        lambda ctx, sid: fix_note(sid, note_id, body.text, getattr(ctx.get("state_manager"), "config", None)),
+    )
+
+
+@router.put("/memory/scenes/{event_id}")
+def forget_memory_scene(event_id: int, body: SceneForgetBody):
+    """Stop bringing one old scene back, or allow it again."""
+    from engine.memory.note_fixes import forget_scene
+
+    return _fix_memory("memory fix", lambda _ctx, sid: forget_scene(sid, event_id, body.forgotten))
+
+
+class ReplyCheckBody(BaseModel):
+    turn: int
+
+
+@router.post("/memory/check")
+def check_reply_against_memory(body: ReplyCheckBody):
+    """Is this right? Name the remembered facts one reply contradicts. Writes nothing."""
+    from engine.context.roster_labels import user_character_label_for_prompt
+    from engine.memory.check_reply import check_reply
+    from engine.memory.replay import episodic_retrieval_scope
+
+    ctx, sid = _memory_owner()
+    try:
+        result = check_reply(
+            sid,
+            body.turn,
+            player=str(user_character_label_for_prompt(ctx) or "").strip(),
+            config=getattr(ctx.get("state_manager"), "config", None),
+            session_scope=episodic_retrieval_scope(str(ctx.get("memory_session_id") or ""), ctx) or None,
+        )
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail="That reply has not been recorded yet, or is gone.") from ex
+    if result is None:
+        raise HTTPException(status_code=502, detail="The model gave no usable answer, so this reply was not checked. Try again.")
+    return result
+
+
 class ArchiveItemBody(BaseModel):
     source_session_id: int
     source_turn: int

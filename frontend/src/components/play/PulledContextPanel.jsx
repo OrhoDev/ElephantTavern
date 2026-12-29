@@ -1,6 +1,7 @@
 /** Compact “what fed this turn” view for the Logs wing. */
 
 import { useState } from 'react';
+import RememberedList from './RememberedList';
 import {
     parseActiveEntityCards,
     parseReferencedEntityLines,
@@ -87,6 +88,7 @@ export default function PulledContextPanel({
     const nceSelected = Array.isArray(nce.selected) ? nce.selected : [];
     const refHits = Array.isArray(ref.hits) ? ref.hits : [];
     const memoryHits = Array.isArray(memory.hits) ? memory.hits : [];
+    const lasting = Array.isArray(memory.lasting) ? memory.lasting : [];
     const recallHits = Array.isArray(recall.selected) ? recall.selected : [];
     const techHits = Array.isArray(retrieval.selected) ? retrieval.selected : [];
 
@@ -110,7 +112,7 @@ export default function PulledContextPanel({
 
     const hasScene = activeCards.length > 0;
     const hasTech = techHits.length > 0;
-    const hasMemory = memoryHits.length > 0 || Boolean(memoryBlock);
+    const hasMemory = memoryHits.length > 0 || lasting.length > 0 || Boolean(memoryBlock);
     const hasRecall = recallHits.length > 0;
     const hasNce = nceSelected.length > 0 || Boolean(immediateLore);
     const hasRef = refHits.length > 0 || referencedCards.length > 0;
@@ -141,14 +143,8 @@ export default function PulledContextPanel({
                         <p className="diag-meta wing-muted">Search was widened to find a match.</p>
                     ) : null}
                     <div className="diag-snippet-list">
-                        {memoryHits.map((hit, idx) => (
-                            <ExpandableSnippet
-                                key={`${hit.id || idx}-${hit.turn_number || 0}`}
-                                title={hit.turn_number != null ? `Turn ${hit.turn_number}` : (hit.type || 'Memory')}
-                                text={hit.snippet || ''}
-                            />
-                        ))}
-                        {!memoryHits.length && memoryBlock ? (
+                        <RememberedList facts={lasting} scenes={memoryHits} />
+                        {!memoryHits.length && !lasting.length && memoryBlock ? (
                             <ExpandableSnippet title="What came back" text={memoryBlock} previewLen={120} />
                         ) : null}
                     </div>
