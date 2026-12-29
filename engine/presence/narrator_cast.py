@@ -90,11 +90,13 @@ def roster_names_mentioned_in_text(
 
 
 def kept_out_by_player(context: Dict[str, Any], world_key: str, name: str) -> bool:
-    """True when ``/remove`` took them out of this scene and the player has not named them since."""
-    from engine.presence.carried import was_sent_away
+    """True after ``/dead``, or ``/remove`` when the player has not named them since."""
+    from engine.presence.carried import is_dead_away, was_sent_away
 
     sm = context.get("state_manager")
     record = sm.get_character(world_key) if sm is not None else None
+    if is_dead_away(context, record):
+        return True
     return was_sent_away(context, record) and not _player_named_display(context, name)
 
 

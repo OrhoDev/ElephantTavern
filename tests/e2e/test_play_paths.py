@@ -85,3 +85,12 @@ def test_a_crash_right_after_a_turn_loses_nothing(app):
     loaded = app.post("/load", {"session_id": sid})
     assert "bell rings twice" in str(loaded)
     assert app.turn("I wait.")["turn_count"] == 3
+
+
+def test_the_demo_techniques_work_on_a_fresh_install(app):
+    app.play_world()
+    app.turn("I use Caldera Sprint to get past Ren Carver.")
+    live = app.settle()
+    sheets = {c["name"]: c["state"] for c in live["characters"]}
+    assert sheets["Jordan Reed"]["cooldowns"] == {"caldera-sprint": 1}
+    assert sheets["Ren Carver"]["stats"]["hp"] == 100, "running past somebody does not hurt them"

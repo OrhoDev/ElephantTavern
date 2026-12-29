@@ -458,7 +458,7 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
         entity_ref = str(change.get("entity_id") or "").strip()
         origin = str(change.get("presence_origin") or "spawn").strip() or "spawn"
         ok, spawned_name = add_entity_to_active_scene(
-            entity_ref, context, origin=origin
+            entity_ref, context, origin=origin, raise_dead=change.get("raise_dead") is True
         )
         if not ok:
             change["committed"] = False

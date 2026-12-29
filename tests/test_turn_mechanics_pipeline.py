@@ -282,9 +282,9 @@ def test_named_technique_turn_charges_energy_cooldown_and_applies_status(monkeyp
     jordan = _char(ctx, "jordan")
     stats = jordan["state"]["stats"]
     assert int(stats["energy"]) == start_energy - 15
-    # Charge sets cooldown 2; post-sync decrements it on the same turn.
+    # Cooldown 2 locks the two turns after this one.
     cds = jordan["state"].get("cooldowns") or {}
-    assert int(cds.get("ember-lance") or 0) == 1
+    assert int(cds.get("ember-lance") or 0) == 2
     statuses = jordan["state"].get("status_effects") or {}
     assert "Ash Lung" in statuses
     # Same-turn status tick applies the DoT once.
@@ -336,7 +336,7 @@ def test_ash_lung_ticks_again_on_a_second_wait_turn(monkeypatch):
     statuses = jordan["state"].get("status_effects") or {}
     assert int(stats["hp"]) == start_hp - 8
     assert int(statuses["Ash Lung"]) == 1
-    assert "ember-lance" not in (jordan["state"].get("cooldowns") or {})
+    assert (jordan["state"].get("cooldowns") or {}).get("ember-lance") == 1
     assert mock_ask.await_count == 2
 
 
@@ -494,8 +494,8 @@ def test_full_turn_rejects_unknown_npc_technique_and_charges_catalog_use():
     rook = _char(ctx, "rook")
     assert int(ren["state"]["stats"]["energy"]) == ren_energy
     assert int(rook["state"]["stats"]["energy"]) == rook_energy - 15
-    # Charge 2, same-turn tick to 1.
-    assert int((rook["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 1
+    # Cooldown 2 locks the two turns after this one.
+    assert int((rook["state"].get("cooldowns") or {}).get("ember-lance") or 0) == 2
     rejections = (result.get("diagnostics") or {}).get("npc_technique_rejections") or []
     assert any(
         r.get("npc") == "Ren Carver" and r.get("reason") == "unknown_technique"

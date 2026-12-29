@@ -24,7 +24,7 @@ CHAT_TASKS = ("narrator", "analyst", "classifier", "referee", "intent")
 def seed_data_dir(data: Path) -> None:
     """What a first launch of the desktop build puts in the data folder."""
     tracked = subprocess.check_output(
-        ["git", "ls-files", "library", "worlds/ashfall_crossing"], cwd=ROOT, text=True
+        ["git", "ls-files", "elephantavern.json", "library", "worlds/ashfall_crossing"], cwd=ROOT, text=True
     ).splitlines()
     for rel in tracked:
         target = data / rel

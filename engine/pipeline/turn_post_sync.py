@@ -843,7 +843,7 @@ class PostSyncStages:
         roster = tc.context.get("characters") if isinstance(tc.context, dict) else None
         for char in roster or []:
             try:
-                tick_cooldowns(char)
+                tick_cooldowns(char, tc.technique_charge_snapshots)
                 if not isinstance(char, dict):
                     continue
                 state = char.get("state") if isinstance(char.get("state"), dict) else {}
