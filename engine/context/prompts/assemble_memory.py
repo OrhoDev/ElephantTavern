@@ -29,6 +29,11 @@ _MEANING_EXTRA = 4
 # When memory is tight: the shortest useful quote, and the most settled facts may take.
 _MIN_QUOTE_CHARS = 300
 _FACT_SHARE = 0.35
+# Lasting facts from old turns, the closest first: about 15 lines, on top of the memory cap.
+# A list of 5,000 inside the cap cost old scenes their room: 74 instead of 80 of 86 ordinary
+# questions, for 32 instead of 30 of 46 about personal facts.
+_LASTING_CHARS = 1500
+_LASTING_SHARE = 0.15
 
 
 def _fair_cap(lengths: list[int], room: int) -> int:
@@ -137,6 +142,7 @@ def assemble_memory_recall(
     _mem_lane_dbg: dict = {}
     _mem_sid_int = None
     _scene_names: list[str] = []
+    _lasting: list[dict] = []
     _best_first: list[int] = []
     _hist_exclude: set = set()
     if _mem_session:
@@ -309,9 +315,44 @@ def assemble_memory_recall(
                 if _second_injectable:
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
+        from engine.memory.lasting_facts import lasting_facts
+        from engine.memory.retrieval_prompt import _filter_scene_public_rows, exclude_turn_numbers
+
+        _lasting = exclude_turn_numbers(
+            _filter_scene_public_rows(
+                lasting_facts(
+                    _mem_sid_int,
+                    query=_semantic_current or _used_query,
+                    people=[_player_label, *_scene_names, *_fact_subjects],
+                    config=_mem_cfg,
+                    session_scope=_mem_scope or None,
+                    current_turn=_mem_turn,
+                ),
+                _scene_names,
+                _player_remembers,
+            ),
+            _hist_exclude,
+        )
         _best_first = [int(row["turn_number"]) for row in _injectable.values()]
         _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
 
+    def _turn_label(row: dict) -> str:
+        """The turn, and who here missed it. The player may bring it up; they cannot."""
+        from engine.witness_utils import absent_from_event, told_in_confidence
+
+        notes = []
+        missed = absent_from_event(row.get("witnesses_json"), _scene_names)
+        if missed:
+            notes.append(f"{', '.join(missed)} not present and has not heard this")
+        if told_in_confidence(row.get("content"), context):
+            notes.append("said in confidence, only to the person addressed")
+        extra = f" ({'; '.join(notes)})" if notes else ""
+        return f"- Turn {row['turn_number']}{extra}: "
+
+    # (turn, line), most useful first
+    _lasting_lines = [
+        (int(row["turn_number"]), _turn_label(row) + neutralize_prompt_markup(row["fact"])) for row in _lasting
+    ]
     if _injectable:
         try:
             _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1600)
@@ -331,17 +372,7 @@ def assemble_memory_recall(
             )
             if not cleaned:
                 continue
-            # A beat somebody here missed. The player may bring it up; they cannot.
-            from engine.witness_utils import absent_from_event, told_in_confidence
-
-            _notes = []
-            _missed = absent_from_event(_injectable[turn_no].get("witnesses_json"), _scene_names)
-            if _missed:
-                _notes.append(f"{', '.join(_missed)} not present and has not heard this")
-            if told_in_confidence(_injectable[turn_no].get("content"), context):
-                _notes.append("said in confidence, only to the person addressed")
-            _note = f" ({'; '.join(_notes)})" if _notes else ""
-            _quotes[turn_no] = (f"- Turn {turn_no}{_note}: ", cleaned, _about)
+            _quotes[turn_no] = (_turn_label(_injectable[turn_no]), cleaned, _about)
 
         def _quote_line(quote: tuple[str, str, str], cap: int) -> str:
             label, text, about = quote
@@ -375,6 +406,16 @@ def assemble_memory_recall(
         ]
         _witness_block = witnessed_section(context, _fact_scene_names) or ""
 
+    def _closest_facts(room: int) -> list[tuple[int, str]]:
+        kept: list[tuple[int, str]] = []
+        room = min(room, _LASTING_CHARS)
+        for turn_no, line in _lasting_lines:
+            room -= len(line) + 1
+            if room < 0:
+                break
+            kept.append((turn_no, line))
+        return kept
+
     def _render_memory(cap: int | None) -> str:
         """The memory block in at most ``cap`` characters."""
         known, quotes = list(_known), dict(_quotes)
@@ -386,6 +427,12 @@ def assemble_memory_recall(
             parts.append(
                 "[ESTABLISHED]\nWhat play has already settled about these people. "
                 "It still holds; do not contradict it.\n" + "\n".join(known)
+            )
+        lasting = _closest_facts(_LASTING_CHARS if cap is None else int(cap * _LASTING_SHARE))
+        if lasting:
+            parts.append(
+                "[LASTING]\nSaid or settled earlier, oldest first. It still holds unless a later line changes it.\n"
+                + "\n".join(line for _turn, line in sorted(lasting, key=lambda item: item[0]))
             )
         if quotes:
             longest = _snippet_cap
@@ -407,7 +454,10 @@ def assemble_memory_recall(
         return _clamp_plain_text(block, cap) if cap is not None and block.strip() else block
 
     _mem_char_cap = te.get("memory_context_max_chars")
-    memory_block = _render_memory(None if _mem_char_cap is None else int(_mem_char_cap))
+    if _mem_char_cap is not None:
+        _mem_char_cap = int(_mem_char_cap)
+        _mem_char_cap += sum(len(line) + 1 for _turn, line in _closest_facts(int(_mem_char_cap * _LASTING_SHARE)))
+    memory_block = _render_memory(_mem_char_cap)
 
     mech_proc_extra = ""
     mem_dbg = {

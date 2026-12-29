@@ -345,7 +345,9 @@ def ensure_schema() -> None:
                 event_id    INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
                 content     TEXT NOT NULL,
                 embedding   BLOB NOT NULL,
-                model       TEXT NOT NULL
+                model       TEXT NOT NULL,
+                -- Who a lasting fact is about, '' for any other note, NULL until sorted (lasting_facts.py).
+                about       TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_event_notes_event_id ON event_notes(event_id);
 
@@ -446,6 +448,10 @@ def ensure_schema() -> None:
             conn.commit()
         except sqlite3.OperationalError:
             pass  # column likely exists already
+
+        if "about" not in {row[1] for row in conn.execute("PRAGMA table_info(event_notes)")}:
+            conn.execute("ALTER TABLE event_notes ADD COLUMN about TEXT")
+            conn.commit()
 
         try:
             conn.execute("ALTER TABLE events ADD COLUMN witnesses_json TEXT DEFAULT '[]'")

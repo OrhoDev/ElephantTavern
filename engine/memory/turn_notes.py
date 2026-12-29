@@ -177,6 +177,7 @@ def schedule_turn_notes(context: Any) -> bool:
     """Write missing notes in the background. The newest turn waits: it may be regenerated."""
     if not isinstance(context, dict) or not context.get("memory_embeddings_enabled"):
         return False
+    from engine.memory.lasting_facts import sort_new_notes
     from engine.memory_store import resolve_memory_event_id
 
     sid = resolve_memory_event_id(context)
@@ -187,10 +188,12 @@ def schedule_turn_notes(context: Any) -> bool:
 
     def _run() -> None:
         try:
-            write_missing_notes(
-                int(sid), turn, config=config,
-                keep_going=lambda: int(context.get("turn_count") or 0) == turn,
-            )
+            def _still_this_turn() -> bool:
+                return int(context.get("turn_count") or 0) == turn
+
+            write_missing_notes(int(sid), turn, config=config, keep_going=_still_this_turn)
+            if _still_this_turn():
+                sort_new_notes(int(sid), turn)
         except Exception as exc:
             logger.warning("Memory notes stopped: %s", exc)
         finally:

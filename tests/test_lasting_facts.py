@@ -1,0 +1,180 @@
+"""Lasting facts from old turns are listed in the prompt, whatever words the player uses."""
+
+import json
+import re
+
+import pytest
+
+from engine.memory import lasting_facts as lf
+from engine.memory.events import log_event
+from engine.memory.identity import normalize_memory_event_id
+from engine.memory.replay import purge_session_memory_after_turn
+from engine.memory.schema import get_db_connection
+from engine.memory.session_copy import copy_session_memory
+from tests.helpers.prompt_ctx import ashfallish_ctx
+
+FACT = "Jordan Reed's real name is Jordan Marrow."
+
+
+@pytest.fixture
+def ctx(monkeypatch):
+    c = ashfallish_ctx()
+    names = ("Jordan Reed", "Ren Carver", "Mira Ashford")
+    monkeypatch.setattr(c["state_manager"], "characters", {n: {"name": n, "state": {}} for n in names})
+    c["characters"] = [{"name": n, "character_id": n.lower().replace(" ", "_"), "state": {}} for n in names[:2]]
+    return c
+
+
+def _note(sid, turn, *notes):
+    conn = get_db_connection()
+    with conn:
+        event = conn.execute(
+            "SELECT id FROM events WHERE session_id = ? AND turn_number = ? AND type = 'turn'", (sid, turn)
+        ).fetchone()[0]
+        conn.executemany(
+            "INSERT INTO event_notes (event_id, content, embedding, model) VALUES (?, ?, X'', '')",
+            [(event, note) for note in notes],
+        )
+    conn.close()
+
+
+def _pick_names(lines):
+    """A model that calls every note about a real name lasting."""
+    return json.dumps({"lasting": [
+        {"n": int(line.split(" | ")[0]), "who": "Jordan Reed"} for line in lines.splitlines() if "real name" in line
+    ]})
+
+
+@pytest.fixture
+def story():
+    sid = normalize_memory_event_id("lasting-facts-story")
+    for turn in range(1, 31):
+        log_event(sid, turn, "turn", f"They walked on, day {turn}.", witnesses=["Jordan Reed", "Mira Ashford"])
+        _note(sid, turn, FACT if turn == 4 else f"Mira counted the carts on day {turn}.")
+    return sid
+
+
+def _facts(sid, **kw):
+    return [(row["turn_number"], row["fact"]) for row in lf.lasting_facts(sid, **kw)]
+
+
+def test_notes_are_sorted_in_batches_and_only_once(story):
+    asked = []
+
+    def ask(lines):
+        asked.append(lines)
+        return _pick_names(lines)
+
+    assert lf.sort_new_notes(story, 10, ask=ask) == 0, "nine notes are not worth a request"
+    assert lf.sort_new_notes(story, 30, ask=ask) == 29, "the newest turn may still be regenerated"
+    assert lf.sort_new_notes(story, 30, ask=ask) == 0
+    assert len(asked) == 1
+    assert _facts(story) == [(4, FACT)]
+
+
+def test_an_unusable_answer_is_tried_again(story):
+    assert lf.sort_new_notes(story, 30, ask=lambda _l: "Sorry, no.") == 0
+    assert lf.sort_new_notes(story, 30, ask=_pick_names) == 29
+
+
+def test_rewind_and_branch_take_the_fact_along(story):
+    lf.sort_new_notes(story, 30, ask=_pick_names)
+    branch = normalize_memory_event_id("lasting-facts-branch")
+    copy_session_memory(story, branch, 10)
+    assert _facts(branch) == [(4, FACT)]
+    purge_session_memory_after_turn(story, 3)
+    assert _facts(story) == []
+    assert _facts(branch) == [(4, FACT)]
+
+
+@pytest.mark.parametrize("answer, picked", [
+    ('{"lasting": [{"n": 2, "who": " Mira  Ashford "}, {"n": 9, "who": "X"}, {"n": 1}, "no"]}', {2: "Mira Ashford"}),
+    ('{"lasting": []}', {}),
+    ('{"lasting": null}', None),
+    ("[]", None),
+    ("", None),
+])
+def test_only_a_real_answer_counts(answer, picked):
+    assert lf.parse_lasting(answer, 3) == picked
+
+
+def test_a_database_from_1_0_gets_the_column_and_keeps_its_notes(story, monkeypatch):
+    import engine.memory_store as store
+    from engine.memory.schema import ensure_schema
+
+    conn = get_db_connection()
+    conn.executescript(
+        """
+        CREATE TABLE notes_1_0 (
+            id INTEGER PRIMARY KEY,
+            event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+            content TEXT NOT NULL, embedding BLOB NOT NULL, model TEXT NOT NULL
+        );
+        INSERT INTO notes_1_0 SELECT id, event_id, content, embedding, model FROM event_notes;
+        DROP TABLE event_notes;
+        ALTER TABLE notes_1_0 RENAME TO event_notes;
+        """
+    )
+    conn.close()
+    monkeypatch.setattr(store, "_schema_ready", False)
+    ensure_schema()
+    assert lf.sort_new_notes(story, 30, ask=_pick_names) == 29
+    assert _facts(story) == [(4, FACT)]
+
+
+@pytest.fixture
+def told(ctx):
+    """Jordan told Ren one thing and Mira another, long ago."""
+    from engine.memory_store import ensure_memory_event_id, replace_turn_episodic_event, resolve_memory_event_id
+
+    ctx["memory_session_id"] = "lasting-facts-prompt"
+    ensure_memory_event_id(ctx)
+    sid = resolve_memory_event_id(ctx)
+    for turn, who, note in (
+        (3, "Ren Carver", "Jordan Reed is allergic to walnuts."),
+        (4, "Mira Ashford", "Jordan Reed is afraid of deep water."),
+    ):
+        replace_turn_episodic_event(
+            sid, turn, f"Narrator: They talk by the carts, day {turn}.", witnesses=["Jordan Reed", who], context=ctx
+        )
+        _note(sid, turn, note)
+    conn = get_db_connection()
+    with conn:
+        conn.execute("UPDATE event_notes SET about = 'Jordan Reed' WHERE content LIKE 'Jordan Reed is%'")
+    conn.close()
+    ctx["turn_count"] = 60
+    return ctx
+
+
+def _listed(ctx, line):
+    from engine.context import build_prompt
+
+    found = re.search(r"\[LASTING\].*?(?=\n\[|\n</memory_context>)", build_prompt(ctx, line), re.S)
+    return found.group(0) if found else ""
+
+
+def test_the_prompt_lists_what_the_person_here_was_told_and_nothing_else(told):
+    listed = _listed(told, "Ren, you're cooking tonight.")
+    assert "- Turn 3: Jordan Reed is allergic to walnuts." in listed
+    assert "deep water" not in listed, "only Mira heard that"
+
+
+def test_someone_who_missed_it_is_named_next_to_the_fact(told):
+    told["characters"].append({"name": "Mira Ashford", "character_id": "mira_ashford", "state": {}})
+    listed = _listed(told, "Shall we eat?")
+    assert "- Turn 3 (Mira Ashford not present and has not heard this): Jordan Reed is allergic" in listed
+    assert "- Turn 4 (Ren Carver not present and has not heard this): Jordan Reed is afraid" in listed
+
+
+def test_the_list_stays_short_and_does_not_take_room_from_old_scenes(told):
+    from engine.context.prompts.assemble_memory import _LASTING_CHARS
+    from engine.memory_store import resolve_memory_event_id
+
+    before = _listed(told, "Shall we eat?")
+    _note(resolve_memory_event_id(told), 3, *(f"Jordan Reed is owed {n} silver by a cousin." for n in range(200)))
+    conn = get_db_connection()
+    with conn:
+        conn.execute("UPDATE event_notes SET about = 'Jordan Reed' WHERE content LIKE 'Jordan Reed is%'")
+    conn.close()
+    listed = _listed(told, "Shall we eat?")
+    assert len(before) < len(listed) < _LASTING_CHARS + 200

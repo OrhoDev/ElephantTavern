@@ -126,8 +126,8 @@ def copy_session_memory(
             pairs,
         )
         conn.executemany(
-            "INSERT INTO event_notes (event_id, content, embedding, model) "
-            "SELECT ?, content, embedding, model FROM event_notes WHERE event_id = ? ORDER BY id",
+            "INSERT INTO event_notes (event_id, content, embedding, model, about) "
+            "SELECT ?, content, embedding, model, about FROM event_notes WHERE event_id = ? ORDER BY id",
             pairs,
         )
         try:
