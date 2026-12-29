@@ -65,8 +65,12 @@ def add_entity_to_active_scene(
     context: Dict[str, Any],
     *,
     origin: str = "spawn",
+    raise_dead: bool = False,
 ) -> Tuple[bool, Optional[str]]:
-    """Append a world character to context['characters'] (same effect as /spawn)."""
+    """Append a world character to context['characters'] (same effect as /spawn).
+
+    Somebody ``/dead`` took out is refused unless the player asked for them.
+    """
     sm = context.get("state_manager")
     key = resolve_world_entity_key(entity_ref, context)
     if not sm or not key:
@@ -76,9 +80,11 @@ def add_entity_to_active_scene(
         return False, None
     if is_entity_in_active_scene(key, context):
         return False, str(char.get("name") or key)
-    row = copy.deepcopy(char)
-    from engine.presence.carried import apply_carried_sheet, was_companion
+    from engine.presence.carried import apply_carried_sheet, is_dead_away, was_companion
 
+    if is_dead_away(context, char) and not raise_dead:
+        return False, None
+    row = copy.deepcopy(char)
     if origin:
         # A companion who was away is a companion again, however they come back.
         row["_presence_origin"] = "session" if was_companion(context, row) else str(origin)

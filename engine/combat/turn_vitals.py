@@ -27,13 +27,13 @@ def _combat_turn_active(tc: Any) -> bool:
 
 
 def _technique_severity(tech_key: str, catalog: Optional[Dict[str, Any]]) -> str:
-    """Catalog impact tier. Normalization drops these fields, so read the raw block."""
+    """Catalog impact tier. An authored ``none`` never hurts anyone."""
     entry = lookup_technique_entry(tech_key, catalog)
     raw = entry.get("mechanics") if isinstance(entry, dict) else None
     mech = raw if isinstance(raw, dict) else {}
     sev = str(mech.get("impact_severity") or mech.get("damage_tier") or "").strip().lower()
     if sev in ("minor", "medium", "major", "fatal", "none"):
-        return sev if sev != "none" else "medium"
+        return sev
     return "medium"
 
 
@@ -193,6 +193,8 @@ def _apply_vitals_row(
 ) -> bool:
     from engine.vitals_apply import apply_vitals_delta
 
+    if severity == "none":
+        return False
     delta = {
         "entity": str(character.get("name") or ""),
         "impact_severity": severity,

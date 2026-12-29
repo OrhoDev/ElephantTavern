@@ -10,6 +10,7 @@ from engine import library_io as lib_io
 from engine.library_io import (
     TRACK_AUDIO_EXT,
     _load_world_config,
+    _read_json,
     _read_meta,
     _save_world_config,
     _write_json,
@@ -535,3 +536,51 @@ def run_library_migration() -> bool:
     _write_meta(meta)
     print(f"[library] Migration complete: {len(all_techniques)} technique(s), {len(all_tracks_meta)} track(s)")
     return True
+
+
+def repair_demo_techniques() -> List[str]:
+    """Give the showcase world back the techniques a 0.9 first launch dropped.
+
+    That launch ran ``run_library_migration`` on a world already in the current
+    layout, which left its technique list with one stray copy and a ``.bak``
+    file. Runs once. Adds only ids the shipped characters know, keeps every
+    entry already listed, and never writes over an edited library technique.
+    """
+    from engine.paths import _SEED_WORLDS, resource_root
+
+    meta = _read_meta()
+    if meta.get("demo_techniques_repaired"):
+        return []
+    shipped = _read_json(resource_root() / "library" / "techniques.json")
+    library = _load_all_techniques()
+    restored: List[str] = []
+    damaged = False
+    for world_id in _SEED_WORLDS:
+        if not (lib_io.WORLDS_DIR / world_id / "techniques.json.bak").is_file():
+            continue
+        damaged = True
+        known: List[str] = []
+        for path in sorted((resource_root() / "worlds" / world_id / "characters").glob("*.json")):
+            card = _read_json(resource_root() / "library" / "characters" / path.name)
+            known.extend(str(tid) for tid in card.get("base_techniques") or [])
+        cfg = _load_world_config(world_id)
+        listed = list(cfg.get("techniques") or [])
+        missing = [t for t in dict.fromkeys(known) if t in library and t not in listed]
+        if missing:
+            cfg["techniques"] = missing + listed
+            _save_world_config(world_id, cfg)
+            restored.extend(missing)
+    if not damaged:
+        return []
+    # 0.9 shipped these without a severity. Fill it in where nothing else changed.
+    for tid, entry in shipped.items():
+        new_mech = entry.get("mechanics") or {}
+        old_mech = {k: v for k, v in new_mech.items() if k != "impact_severity"}
+        if library.get(tid) == {**entry, "mechanics": old_mech}:
+            library[tid] = entry
+    _save_all_techniques(library)
+    meta["demo_techniques_repaired"] = True
+    _write_meta(meta)
+    if restored:
+        print(f"[library] Restored demo technique(s): {', '.join(restored)}")
+    return restored

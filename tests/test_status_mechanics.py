@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from engine.status_mechanics import (
     apply_status_to_character,
     normalize_mechanics,
@@ -186,3 +188,23 @@ def test_bleeding_tick_to_zero_leaves_incapacitated_and_bleeding(monkeypatch):
     assert living["state"]["stats"]["hp"] == 3
     assert living["state"]["conditions"] == ["Bleeding"]
     assert "Bleeding" in living["state"]["status_effects"]
+
+
+@pytest.mark.parametrize("delta, start, during", [(-20, 5, 0), (20, 100, 100), (-20, 60, 40)])
+@pytest.mark.parametrize("cleared", [True, False])
+def test_an_adjust_gives_back_only_what_it_took(monkeypatch, delta, start, during, cleared):
+    import engine.status_mechanics as sm
+
+    entry = {"id": "hexed", "name": "Hexed", "mechanics": {"adjust": {"stat": "hp", "delta": delta}, "duration_default": 1}}
+    monkeypatch.setattr(sm, "lookup_status_entry", lambda _k: entry)
+    char = {"name": "Ren", "state": {"stats": {"hp": start, "max_hp": 100}, "status_effects": {}, "conditions": []}}
+    apply_status_to_character(char, "Hexed")
+    assert char["state"]["stats"]["hp"] == during
+    assert ("Incapacitated" in char["state"]["conditions"]) == (during == 0)
+    if cleared:
+        sm.remove_status_from_character(char, "Hexed")
+    else:
+        tick_character_statuses(char)
+    assert char["state"]["stats"]["hp"] == start
+    assert char["state"]["conditions"] == []
+    assert "status_adjusted" not in char["state"]

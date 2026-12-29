@@ -342,7 +342,7 @@ def patch_character_state(body: CharacterPatchBody):
             if not any(c.get("name", "").lower() == key.lower() for c in ctx["characters"]):
                 from engine.presence import add_entity_to_active_scene
 
-                add_entity_to_active_scene(key, ctx)
+                add_entity_to_active_scene(key, ctx, raise_dead=True)
         else:
             target = get_active_character(ctx, key)
             updates = {}

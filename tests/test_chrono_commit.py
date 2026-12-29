@@ -161,3 +161,31 @@ def test_advance_chrono_honors_opt_in_five_minute_rate():
     res = advance_chrono(ctx, turns=1)
     assert res["minutes"] == 9 * 60 + 5
     assert res["day"] == 5
+
+
+def test_pass_adds_exactly_that_much_every_time():
+    from engine.analyst import commit_time_skip
+
+    for start, span, day, clock in (
+        (9 * 60, 30, 1, 9 * 60 + 30),
+        (22 * 60, 8 * 60, 2, 6 * 60),
+        (20 * 60, 30 * 60, 3, 2 * 60),
+    ):
+        ctx = _ctx(minutes=start, day=1)
+        assert commit_time_skip(ctx, span, source="slash_pass")
+        assert (ctx["chrono"]["day"], ctx["chrono"]["minutes"]) == (day, clock)
+
+    ctx = _ctx(minutes=600, day=1)
+    commit_time_skip(ctx, 30, source="slash_pass")
+    commit_time_skip(ctx, 30, source="slash_pass")
+    assert ctx["chrono"]["minutes"] == 660, "twice before the next turn counts twice"
+
+
+def test_minutes_past_midnight_reach_the_next_day():
+    for plan in (
+        {"kind": "legacy_minutes", "minutes_passed": 120},
+        {"kind": "add_days", "day_delta": 0, "minute_delta": 120},
+    ):
+        ctx = _ctx(minutes=23 * 60, day=1)
+        commit_chrono_advance(ctx, plan)
+        assert ctx["chrono"]["day"] == 2

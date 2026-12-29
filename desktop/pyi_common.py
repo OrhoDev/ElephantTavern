@@ -25,6 +25,7 @@ def build_datas(root: Path) -> list[tuple[str, str]]:
     datas: list[tuple[str, str]] = [
         (str(root / "frontend" / "dist"), "frontend/dist"),
         (str(root / ".env.example"), "."),
+        (str(root / "elephantavern.json"), "."),
         (str(root / "engine" / "prompts"), "engine/prompts"),
     ]
     for name in PUBLIC_LIBRARY_FILES:

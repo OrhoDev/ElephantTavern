@@ -6,7 +6,8 @@ Library (and world-merged) technique entries may include::
       "energy_cost": 15,       # integer energy drain (0 = free)
       "cooldown": 2,           # turns of cooldown after use
       "applies_status": "",    # optional status id/name to apply on use
-      "requires_technique": "" # optional technique id/name that must be unlocked
+      "requires_technique": "", # optional technique id/name that must be unlocked
+      "impact_severity": "none" # optional: none, minor, medium, major, fatal
     }
 
 Legacy worlds without mechanics still use ``system_math.ability_tiers``.
@@ -99,6 +100,9 @@ def normalize_mechanics(raw: Any) -> Dict[str, Any]:
     base["cooldown"] = max(0, min(cd, 99))
     base["applies_status"] = str(raw.get("applies_status") or "").strip()
     base["requires_technique"] = str(raw.get("requires_technique") or "").strip()
+    severity = str(raw.get("impact_severity") or raw.get("damage_tier") or "").strip().lower()
+    if severity in ("none", "minor", "medium", "major", "fatal"):
+        base["impact_severity"] = severity
     return base
 
 
@@ -372,8 +376,12 @@ def technique_use_blocker(
     return None
 
 
-def tick_cooldowns(character: Any) -> None:
+def tick_cooldowns(character: Any, charges: Sequence[Tuple[Any, Dict[str, Any]]] = ()) -> None:
     """Count down one turn of cooldowns. A bad row is left as it is.
+
+    ``charges`` are this turn's ``(character, state before the use)`` snapshots.
+    A cooldown that began this turn is not counted down yet: it locks the turns
+    after the use.
 
     Missing state, a non-dict cooldown map, or a value that is not an integer
     does not raise. The caller can still advance the clock.
@@ -386,7 +394,10 @@ def tick_cooldowns(character: Any) -> None:
     cds = state.get("cooldowns")
     if not isinstance(cds, dict):
         return
+    before = next((snap for who, snap in charges if who is character), None)
     for tech in list(cds.keys()):
+        if before is not None and tech not in (before.get("cooldowns") or {}):
+            continue
         raw = cds.get(tech)
         if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
             continue
