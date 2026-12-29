@@ -204,11 +204,12 @@ def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
         tag_label = m.group(1)
         open_end = m.end()
         close_m = speaker_close_re(tag_label).search(raw, open_end)
-        if close_m:
+        next_open = open_re.search(raw, open_end)
+        # A close after the next speaker's tag belongs to that later line.
+        if close_m and not (next_open and next_open.start() < close_m.start()):
             out.append(raw[m.start() : close_m.end()])
             pos = close_m.end()
             continue
-        next_open = open_re.search(raw, open_end)
         end = next_open.start() if next_open else length
         inner = raw[open_end:end]
         cut = _narration_resumes_after(inner, roster)

@@ -78,8 +78,9 @@ def repair_prompt(
     name_line = ", ".join(names) if names else "the live roster"
     draft = draft_ledger_lines(ledger)
     draft_block = "\n".join(draft) if draft else "(none yet)"
-    receiver = names[1] if len(names) > 1 else (names[0] if names else "Exact display name")
-    giver = names[0] if names else receiver
+    # People who are not in the story: a copied example then names nobody on the
+    # roster and is refused, instead of becoming a promise between two real people.
+    giver, receiver = "Person One", "Person Two"
     system = (
         "Write only one closed <ledger> for this beat. "
         "The block is this beat's lasting changes, at most six lines. "
@@ -96,6 +97,7 @@ Prose:
 Draft lines already written:
 {draft_block}
 
+The lines below only show the form. Person One, Person Two and their things are not in this story.
 Hand-over — take for who receives it, drop for who gives it:
 item {receiver} "silver compass" take
 item {giver} "silver compass" drop
@@ -312,6 +314,21 @@ def _repair_character_fact_said(context: Optional[Dict[str, Any]], row: Dict[str
     return _fully_named_in_turn(str(row.get("value") or ""), turn_text, player)
 
 
+def _repair_thing_named(context: Optional[Dict[str, Any]], row: Dict[str, Any]) -> bool:
+    """A repair may only record a thing this beat named."""
+    kind = str(row.get("kind") or "")
+    if kind == "item":
+        label = _item_label(row)
+    elif kind == "fact" and not row.get("character"):
+        label = str(row.get("subject") or "")
+    else:
+        return True
+    turn_text = _repair_turn_text(context)
+    if not turn_text.strip():
+        return True
+    return _fully_named_in_turn(label, turn_text, _player_name(context) if isinstance(context, dict) else "")
+
+
 def prepare_repaired_ledger(
     draft: Optional[Dict[str, Any]],
     repaired: Optional[Dict[str, Any]],
@@ -341,6 +358,8 @@ def prepare_repaired_ledger(
         if isinstance(context, dict) and _row_already_on_file(context, row):
             continue
         if str(row.get("kind") or "") == "fact" and not _repair_character_fact_said(context, row):
+            continue
+        if not _repair_thing_named(context, row):
             continue
         kept.append(row)
     if kept:

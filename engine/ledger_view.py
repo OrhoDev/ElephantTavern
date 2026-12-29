@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 
@@ -114,23 +115,35 @@ def _relations(ctx: dict) -> List[Dict[str, Any]]:
     return out[:24]
 
 
-def known_facts_for_prompt(ctx: dict, names: List[str], limit: int = 12) -> List[str]:
+def _repeats_a_secret(value: Any, secret_words: List[set]) -> bool:
+    """Most of this value's words are inside one secret."""
+    words = {w for w in re.findall(r"\w+", str(value or "").lower()) if len(w) > 3}
+    return any(len(words & body) >= 3 and len(words & body) >= 0.6 * len(words) for body in secret_words)
+
+
+def known_facts_for_prompt(ctx: dict, names: List[str], limit: int = 24) -> List[str]:
     """``knowledge.*`` rows about these people, newest first, as plain lines.
 
-    A topic named after an authored secret stays out: that body has its own rules
-    about who may hear it.
+    A fact that is an authored secret, or that repeats a live one, stays out: the
+    secret's own line says who may know it. Passing conditions come last, so where
+    somebody stood this morning does not push out where they were born.
     """
-    from engine.secrets import authored_secrets
+    from engine.secrets import authored_secrets, live_secrets
 
     hidden = {str(s["id"]).lower() for s in authored_secrets(ctx)}
+    secret_words = [set(re.findall(r"\w+", str(s.get("body") or "").lower())) for s in live_secrets(ctx)]
     wanted = {str(n).strip().lower() for n in names if str(n).strip()}
     if not wanted:
         return []
-    return [
-        f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}"
+    rows = [
+        row
         for row in _knowledge(ctx, limit=200)
-        if str(row["entity"]).lower() in wanted and str(row["topic"]).lower() not in hidden
-    ][:limit]
+        if str(row["entity"]).lower() in wanted
+        and str(row["topic"]).lower() not in hidden
+        and not _repeats_a_secret(row["value"], secret_words)
+    ]
+    rows.sort(key=lambda row: str(row["topic"]).lower() == "condition")
+    return [f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}" for row in rows[:limit]]
 
 
 def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:

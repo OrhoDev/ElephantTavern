@@ -471,8 +471,7 @@ def _titles_for_host(sentence: str, host_phrase: str) -> List[str]:
     patterns = (
         # ``is the locksmith``. ``is not here`` and ``is tired`` are not titles.
         rf"(?i){host}\s+is\s+(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}})",
-        rf"(?i){host},\s+(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}})",
-        rf"(?i)(?:a|an|the)\s+([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){{0,3}}),\s+{host}",
+        # A comma is not a title either: "Down the lane, Ren waited."
         # ``Ren called the guards`` is not a title either.
         rf"(?i)(?:\b(?:is|was|are|were|be|been|being|also|once|formerly|now)\s+called|\bknown\s+as)\s+{_TITLE_RE}",
     )

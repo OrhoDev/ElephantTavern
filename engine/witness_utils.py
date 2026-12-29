@@ -276,6 +276,30 @@ def told_in_confidence(content: Any, context: Optional[dict]) -> bool:
     )
 
 
+def event_shared_with_present(
+    witnesses_json: Any,
+    scene_names: Optional[Iterable[str]],
+    *,
+    player: str,
+) -> bool:
+    """The player was there with somebody who is still here.
+
+    Somebody new on stage does not make those two forget it. The caller has to say
+    next to the quote who was not there.
+    """
+    parsed = coerce_witnesses_field(witnesses_json)
+    if not parsed or not str(player or "").strip():
+        return False
+    was_there = _witness_set(parsed)
+    if not _entity_in_witnesses(player, was_there):
+        return False
+    me = _witness_set([player])
+    return any(
+        _entity_in_witnesses(name, was_there) and not _entity_in_witnesses(name, me)
+        for name in normalize_witness_names(list(scene_names or []))
+    )
+
+
 def absent_from_event(witnesses_json: Any, scene_names: Optional[Iterable[str]]) -> List[str]:
     """People on stage now who were not at that beat."""
     parsed = coerce_witnesses_field(witnesses_json)

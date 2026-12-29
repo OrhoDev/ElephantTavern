@@ -109,6 +109,26 @@ def test_a_scene_with_somebody_away_stays_out_until_named(remembered):
     assert "forty feet" not in _memory(remembered, "I ask Mira about rope.")
 
 
+def test_a_newcomer_does_not_erase_what_two_others_share(remembered):
+    ren = {"name": "Ren Carver", "character_id": "ren_carver", "state": {}}
+    remembered["characters"].append(ren)
+    from engine.memory_store import replace_turn_episodic_event, resolve_memory_event_id
+
+    sid = resolve_memory_event_id(remembered)
+    here = ["Jordan Reed", "Ren Carver"]
+    replace_turn_episodic_event(sid, 6, "Narrator: Ren hangs the rope by the Guild gate.",
+                                witnesses=[*here, "Guild Officer Kesh"], context=remembered)
+    replace_turn_episodic_event(sid, 7, "Jordan Reed: I whisper that the rope was stolen. Narrator: Ren frowns.",
+                                witnesses=[*here, "Mira Ashford"], context=remembered)
+    shown = _memory(remembered, "Ren, what about that rope?")
+    lines = {n: next((r for r in shown.splitlines() if r.startswith(f"- Turn {n} ") or r.startswith(f"- Turn {n}:")), "")
+             for n in (3, 4, 6, 7)}
+    for turn in (3, 6):  # seen by two who are here, with and without somebody who left
+        assert "(Mira Ashford not present and has not heard this)" in lines[turn]
+    assert not lines[4] or "said in confidence" in lines[4]
+    assert "said in confidence" in lines[7] and "not present" not in lines[7]
+
+
 @pytest.mark.parametrize("scene, joins", [("Crossing Gate", True), ("Ember Market", False)])
 def test_a_late_arrival_joins_only_if_the_place_is_still_the_same(ctx, scene, joins):
     from api.deferred_analyst import _apply_committed_ledger_to_live
