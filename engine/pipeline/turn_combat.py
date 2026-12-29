@@ -110,6 +110,7 @@ class CombatStages:
         is_combat, tech_name = is_combat_move(tc.user_input, tc.context)
         if use_tid:
             is_combat, tech_name = True, use_tid
+            tc.tech_by_command = True
         tc.is_combat = is_combat
         tc.tech_name = tech_name
         systems = tc.context.get("systems") or {}

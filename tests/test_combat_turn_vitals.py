@@ -137,7 +137,7 @@ def test_named_target_among_two_npcs_damages_only_the_named_npc():
 
 
 def test_npc_catalog_technique_severity_is_not_always_medium():
-    def _strike(action, catalog, *, hp=40):
+    def _strike(action, catalog, *, hp=40, field="target"):
         victim = _living("Rook", "rook", hp)
         tc = _tc("wait", [_player(), _living("Alice", "alice"), victim], dpr_mode="combat")
         tc.state.techniques_catalog = catalog
@@ -147,7 +147,7 @@ def test_npc_catalog_technique_severity_is_not_always_medium():
                     "actor_name": "Alice",
                     "actor_id": "alice",
                     "action": action,
-                    "target_id": "Rook",
+                    field: "Rook",
                 }
             ]
         }
@@ -184,14 +184,26 @@ def test_npc_catalog_technique_severity_is_not_always_medium():
             }
         },
     )
-    assert minor_hp == 35
+    assert 32 <= minor_hp <= 37
     assert fatal_hp == 0
-    assert plain_hp == 25
+    assert plain_hp == 40 and not plain_applied, "no damage level, no damage"
     assert minor_applied[0]["severity"] == "minor"
     assert fatal_applied[0]["severity"] == "fatal"
-    assert plain_applied[0]["severity"] == "medium"
-    assert minor_hp != plain_hp
-    assert fatal_hp != plain_hp
+    punch_hp, punch_applied = _strike("punches Rook", {})
+    assert punch_hp == 40 and not punch_applied
+
+
+def test_a_technique_without_a_level_only_hurts_through_use():
+    for by_command, hits in ((False, False), (True, True)):
+        rook = _living("Rook", "rook")
+        tc = _tc("I use Shoulder Shove on Rook.", [_player(), rook], is_combat=True, tech_name="shoulder-shove")
+        tc.state.techniques_catalog = {
+            "shoulder-shove": {"id": "shoulder-shove", "name": "Shoulder Shove", "mechanics": {"energy_cost": 0}}
+        }
+        tc.tech_by_command = by_command
+        resolve_and_apply_combat_vitals(tc)
+        hp = rook["state"]["stats"]["hp"]
+        assert (20 <= hp <= 28) if hits else hp == 40
 
 
 def test_a_named_punch_applies_no_python_hp():

@@ -327,7 +327,7 @@ def test_hp_authority_analyst_wins_over_ghost_prose_does_not():
     assert "error" not in first
     rook_char = char_by(ctx, "rook")
     # Analyst medium vitals only. A punch does not deal Python HP.
-    assert int(rook_char["state"]["stats"]["hp"]) == start_hp - 15
+    assert int(rook_char["state"]["stats"]["hp"]) in range(start_hp - 20, start_hp - 11)
     py = (first.get("diagnostics") or {}).get("python_vitals") or {}
     assert not py.get("applied")
 

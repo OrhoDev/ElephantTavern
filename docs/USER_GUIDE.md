@@ -277,7 +277,7 @@ A blank block is omitted. **Reset** restores the shipped text. On a small model,
 
 ## 5. Combat and Techniques
 
-A known technique name in your message, or `/use TechniqueName`, is a technique use. A punch, kick, or the word "attack" is not.
+A known technique name in your message, or `/use TechniqueName`, is a technique use. A punch, kick, or the word "attack" is not. If the technique has a damage level, a hit on somebody you name rolls a random number in that level's range. Without a level, only `/use` does damage.
 
 **When the use is allowed, the engine:**
 1. Checks that your character has the technique (base or unlocked).

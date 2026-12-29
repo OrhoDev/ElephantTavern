@@ -874,6 +874,15 @@ def studio_world_settings(body: StudioWorldSettingsBody):
         for key in ("health_stat", "energy_stat", "base_max_health", "base_max_energy", "ability_tiers", "trait_overrides"):
             if key in body.system_math:
                 sm[key] = body.system_math[key]
+        if isinstance(body.system_math.get("damage_tiers"), dict):
+            from engine.vitals_apply import damage_range
+
+            tiers = dict(sm.get("damage_tiers") or {})
+            for level in ("minor", "medium", "major"):
+                span = damage_range(body.system_math["damage_tiers"].get(level))
+                if span:
+                    tiers[level] = list(span)
+            sm["damage_tiers"] = tiers
         cfg["system_math"] = sm
     if isinstance(body.nce, dict):
         from engine.nce.models import NceConfig

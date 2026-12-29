@@ -1,6 +1,7 @@
 """Deterministic HP/energy/condition application from analyst vitals_delta extractions."""
 from __future__ import annotations
 
+import random
 import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -11,18 +12,32 @@ from engine.status_mechanics import (
     status_is_known,
 )
 
-DEFAULT_DAMAGE_TIERS = {
-    "minor": 5,
-    "medium": 15,
-    "major": 30,
+# Lowest and highest roll per damage level. ``fatal`` takes whatever is left.
+DEFAULT_DAMAGE_TIERS: Dict[str, Optional[Tuple[int, int]]] = {
+    "minor": (3, 8),
+    "medium": (12, 20),
+    "major": (25, 40),
     "fatal": None,
-    "none": 0,
+    "none": (0, 0),
 }
 
 _VALID_SEVERITIES = frozenset({"minor", "medium", "major", "fatal", "none"})
 
 
-def damage_tiers_from_context(context: Optional[dict]) -> Dict[str, Optional[int]]:
+def damage_range(raw: Any) -> Optional[Tuple[int, int]]:
+    """``[12, 20]`` as a range. A single number, as older worlds have, always rolls itself."""
+    pair = raw if isinstance(raw, (list, tuple)) else [raw, raw]
+    if len(pair) != 2 or any(isinstance(v, bool) for v in pair):
+        return None
+    try:
+        low, high = sorted(max(0, int(v)) for v in pair)
+    except (TypeError, ValueError):
+        return None
+    return low, high
+
+
+def damage_tiers_from_context(context: Optional[dict]) -> Dict[str, Optional[Tuple[int, int]]]:
+    """``{level: (lowest, highest)}`` for this world."""
     sm = (context or {}).get("state_manager")
     cfg = getattr(sm, "config", None) if sm is not None else None
     math = (cfg or {}).get("system_math") or {} if isinstance(cfg, dict) else {}
@@ -36,10 +51,7 @@ def damage_tiers_from_context(context: Optional[dict]) -> Dict[str, Optional[int
             if v is None:
                 out[key] = None
             else:
-                try:
-                    out[key] = int(v)
-                except (TypeError, ValueError):
-                    pass
+                out[key] = damage_range(v) or out[key]
     return out
 
 
@@ -176,6 +188,7 @@ def _seed_hp_from_attribute(character: dict, context: Optional[dict]) -> Optiona
 
 
 def severity_to_hp_delta(severity: str, character: dict, context: Optional[dict]) -> int:
+    """One roll inside the level's range, as a loss."""
     sev = str(severity or "none").strip().lower()
     if sev not in _VALID_SEVERITIES or sev in ("none",):
         return 0
@@ -186,8 +199,8 @@ def severity_to_hp_delta(severity: str, character: dict, context: Optional[dict]
             return -int(stats.get("hp", 0))
         except (TypeError, ValueError):
             return 0
-    val = tiers.get(sev, 0)
-    return -int(val) if val else 0
+    span = tiers.get(sev)
+    return -random.randint(*span) if span else 0
 
 
 def _norm_condition(val: Any) -> Optional[str]:
@@ -202,9 +215,13 @@ def apply_vitals_delta(
     delta: dict,
     context: Optional[dict],
     turn_events: Optional[List[dict]] = None,
+    *,
+    replay: bool = False,
 ) -> Tuple[bool, Set[str]]:
     """
     Apply vitals_delta to in-memory character state.
+    The HP change is written to the delta as ``hp_rolled``. ``replay`` uses that number
+    again, so rebuilding a story from its ledger never rolls a second time.
     Returns (changed, applied_kinds) where kinds are hp, ce, condition subsets.
 
     Kinds the character has no stat for are left untouched and reported on the
@@ -220,11 +237,16 @@ def apply_vitals_delta(
     name = str(character.get("name") or delta.get("entity") or "")
 
     severity = str(delta.get("impact_severity") or "none").strip().lower()
-    stated = stated_hp_delta(context, character)
-    if stated is not None:
+    rolled = delta.pop("hp_rolled", None)  # only the engine writes it
+    stated = None if replay else stated_hp_delta(context, character)
+    if replay and isinstance(rolled, int):
+        hp_delta = rolled
+    elif stated is not None:
         hp_delta = stated
     else:
         hp_delta = severity_to_hp_delta(severity, character, context)
+    if hp_delta:
+        delta["hp_rolled"] = hp_delta
     if hp_delta != 0 and "hp" not in stats:
         seeded = _seed_hp_from_attribute(character, context)
         if seeded is not None:
