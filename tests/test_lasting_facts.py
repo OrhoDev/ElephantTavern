@@ -72,9 +72,13 @@ def test_notes_are_sorted_in_batches_and_only_once(story):
     assert _facts(story) == [(4, FACT)]
 
 
-def test_an_unusable_answer_is_tried_again(story):
-    assert lf.sort_new_notes(story, 30, ask=lambda _l: "Sorry, no.") == 0
-    assert lf.sort_new_notes(story, 30, ask=_pick_names) == 29
+def test_an_unusable_answer_is_tried_again_later(story):
+    asked = []
+    useless = lambda lines: asked.append(lines) or ""  # noqa: E731
+    assert lf.sort_new_notes(story, 30, ask=useless) == 0
+    assert lf.sort_new_notes(story, 31, ask=useless) == 0
+    assert len(asked) == 1, "a model that cannot do it is not paid on every turn"
+    assert lf.sort_new_notes(story, 40, ask=_pick_names) == 30
 
 
 def test_rewind_and_branch_take_the_fact_along(story):

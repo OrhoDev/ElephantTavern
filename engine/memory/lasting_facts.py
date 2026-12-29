@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 NOTES_PER_REQUEST = 30
 _WORTH_ASKING = 20
 _ANSWER_TOKENS = 1200
+_PAUSE_TURNS = 10  # after an answer nobody could use
 _MAX_NAME_CHARS = 80
 
 # Other notes the picking model reads next to the lasting ones.
@@ -105,10 +106,17 @@ def parse_lasting(answer: str, count: int) -> Optional[Dict[int, str]]:
     return picked
 
 
+# Story → the turn its last request failed on.
+_failed_on: Dict[int, int] = {}
+
+
 def sort_new_notes(
     session_id: int, before_turn: int, *, ask: Optional[Callable[[str], str]] = None
 ) -> int:
     """Label the newest unsorted notes, once enough are waiting. Returns how many."""
+    failed = _failed_on.get(int(session_id))
+    if failed is not None and 0 <= int(before_turn) - failed < _PAUSE_TURNS:
+        return 0
     conn = get_db_connection()
     try:
         rows = conn.execute(
@@ -128,7 +136,10 @@ def sort_new_notes(
     lines = "\n".join(f"{i} | {row['turn_number']} | {row['content']}" for i, row in enumerate(rows, 1))
     picked = parse_lasting((ask or _ask)(lines), len(rows))
     if picked is None:
-        return 0  # tried again after the next turn
+        _failed_on[int(session_id)] = int(before_turn)
+        logger.warning("Sorting notes: no usable answer. Trying again in %d turns.", _PAUSE_TURNS)
+        return 0
+    _failed_on.pop(int(session_id), None)
     conn = get_db_connection()
     try:
         with conn:

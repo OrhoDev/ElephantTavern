@@ -112,7 +112,7 @@ def _apply_deepseek_thinking(params: dict, *, provider: str, kwargs: dict) -> No
 
 
 # Below this a model that thinks first spends the whole budget and answers nothing.
-_ROOM_TO_THINK_TOKENS = 512
+_ROOM_TO_THINK_TOKENS = 1200
 
 
 def _apply_openrouter_deepseek_thinking(params: dict, *, provider: str) -> None:

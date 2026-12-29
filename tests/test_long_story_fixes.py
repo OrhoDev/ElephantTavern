@@ -117,6 +117,9 @@ def test_short_jobs_do_not_think_on_deepseek_through_openrouter():
         return params.get("extra_body")
 
     assert extra("deepseek/deepseek-v4.1-flash", 220) == {"reasoning": {"enabled": False}}
+    from engine.memory.lasting_facts import _ANSWER_TOKENS
+
+    assert extra("deepseek/deepseek-v4.1-flash", _ANSWER_TOKENS) == {"reasoning": {"enabled": False}}
     assert extra("deepseek/deepseek-v4.1-flash", 2816) is None
     assert extra("deepseek/deepseek-r1", 220) is None
     assert extra("mistralai/mistral-small", 220) is None
