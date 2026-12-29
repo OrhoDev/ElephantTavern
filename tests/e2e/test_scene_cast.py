@@ -198,3 +198,13 @@ def test_somebody_spawned_is_not_reported_at_the_place_they_left(app):
     told = [r["prompt"] for r in app.mock.requests if r["kind"] == "narration"][-1]
     assert "Ren Carver is here now, no longer at Crossing Gate." in told
     assert "Ren Carver is currently in" not in told
+
+
+def test_the_narrator_is_told_where_somebody_was_left(app):
+    app.play_world()
+    say(app, "I tell Ren to wait and walk to the market.", WALK.format(place="Ember Market", who=ALONE))
+    say(app, "I walk back to the gate and find Ren.", WALK.format(place="Crossing Gate", who=""))
+    asked = [r for r in app.mock.requests if r["kind"] == "narration"][-1]
+    told = asked["prompt"]
+    assert "Ren Carver — Not in this scene. Last known place: Crossing Gate" in told
+    assert "may be met there" in asked["system"]

@@ -198,7 +198,8 @@ def _output_contract_narration(
             'Python commits location strictly from this field.\n'
             '- present: omit when company is unchanged. On a stay, list everyone still with the '
             'player so omitted names leave. On a move, list who leaves with the player. A local of '
-            'the place in <now> stays off that list unless the player asked them to come. Omitting '
+            'the place in <now> stays off that list unless the player asked them to come. Someone '
+            'already at the new place may be met there and is listed too. Omitting '
             'present on a move keeps the people already with the player. Use exact roster names only.\n'
         )
     scene_tag = ""
@@ -211,7 +212,8 @@ def _output_contract_narration(
             "updates location from that tag alone. Omit the tag while the beat stays there.\n"
             "On a move, after the place tag, one <present>Roster Name</present> per person who "
             "leaves with the player. A local of the place in <now> stays off that list unless "
-            "the player asked them to come. Omitting <present> on a move keeps the people already "
+            "the player asked them to come. Someone already at the new place, such as a person last "
+            "left there, may be met there: list them too. Omitting <present> on a move keeps the people already "
             "with the player. When the player goes without them, write <present>none</present>. "
             "On a stay, list everyone still with the player. Dialogue alone does "
             "not add a character to the cast. Use exact roster names only.\n"
