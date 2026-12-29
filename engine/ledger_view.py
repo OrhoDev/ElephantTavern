@@ -152,7 +152,9 @@ def known_facts_for_prompt(
     A fact that is an authored secret, or that repeats a live one, stays out: the
     secret's own line says who may know it. Passing conditions come last, so where
     somebody stood this morning does not push out where they were born. With
-    ``scene_names``, a fact names whoever here was not there when it came up.
+    ``scene_names``, a fact names whoever here was not there when it came up, and one
+    that only the player knows stays out: beside a note that Ren has not heard it, the
+    model still let Ren say it.
     """
     from engine.memory.campaign_facts import clip_fact_text
     from engine.secrets import authored_secrets, live_secrets
@@ -170,14 +172,28 @@ def known_facts_for_prompt(
         and not _repeats_a_secret(row["value"], secret_words)
     ]
     rows.sort(key=lambda row: str(row["topic"]).lower() == "condition")
-    rows = rows[:limit]
     missed = _who_missed(ctx, rows, list(scene_names or []))
+    rows = [row for row in rows if not _only_the_player_knows(ctx, row, missed, list(scene_names or []))][:limit]
     lines = []
     for row in rows:
         absent = [n for n in missed.get(int(row["turn"] or 0), []) if n.lower() != str(row["entity"]).lower()]
         note = f" ({', '.join(absent)} not present and has not heard this)" if absent else ""
         lines.append(clip_fact_text(f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}") + note)
     return lines
+
+
+def _only_the_player_knows(
+    ctx: dict, row: Dict[str, Any], missed: Dict[int, List[str]], scene_names: List[str]
+) -> bool:
+    """Nobody else on stage was there. A condition can be seen, and an absent person was asked about."""
+    from engine.context.roster_labels import user_character_label_for_prompt
+
+    here = {n.strip().lower() for n in scene_names if n.strip()}
+    subject = str(row["entity"]).lower()
+    others = here - {str(user_character_label_for_prompt(ctx) or "").strip().lower()}
+    if not others or subject not in here or subject in others or str(row["topic"]).lower() == "condition":
+        return False
+    return others <= {n.lower() for n in missed.get(int(row["turn"] or 0), [])}
 
 
 def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:

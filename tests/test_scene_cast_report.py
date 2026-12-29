@@ -140,8 +140,11 @@ def test_a_settled_fact_says_who_was_not_there(remembered):
         eid = create_entity(who, "character", world_id=world)
         set_attribute(eid, f"knowledge.{topic}", value, "text", session_id=sid, turn_number=8)
     lines = _memory(remembered, "Mira, any news?").splitlines()
-    assert "- Jordan Reed, sister: Odalys, lost at Hollow Ford (Mira Ashford not present and has not heard this)" in lines
     assert "- Mira Ashford, job: rim scout" in lines, "she knows her own job"
+    assert not any("Odalys" in line for line in lines), "only the player knows, so nobody here can let it slip"
+    remembered["characters"].append({"name": "Ren Carver", "character_id": "ren_carver", "state": {}})
+    lines = _memory(remembered, "Any news?").splitlines()
+    assert "- Jordan Reed, sister: Odalys, lost at Hollow Ford (Mira Ashford not present and has not heard this)" in lines
 
 
 def test_when_memory_does_not_fit_the_least_relevant_scene_goes(remembered):
