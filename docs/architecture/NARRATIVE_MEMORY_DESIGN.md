@@ -25,7 +25,7 @@ Live code: `engine/memory/`, `engine/secrets.py`, `engine/session_store.py`,
    Analyst/God must not dual-write relationship flavor.
 3. **Guarded secrets.** `narrator_secret_lines` returns one string, and
    `engine/context/prompts/` wraps it as `<known_secrets>`. Player/`world`
-   audiences stay **Known secrets**. A scene NPC audience without the player
+   audiences stay **Known secrets**, each line naming who here knows it and who must not. A scene NPC audience without the player
    gets a hide-brief **without the body**, grouped by who in the scene
    shares that fact, so the one mouth can write concealment. Social turns skip
    intent. When intent already runs (combat, 2+ actors) it may see the body
@@ -123,8 +123,9 @@ was there (`scene ⊆ witnesses`), when it was a multi-person beat among people
 still present (cast may have grown — Jordan+Ren plant survives Mira joining), or
 when a solo witness is alone on stage. A solo aside while extras are present
 stays private; departed witnesses drop the row from shared Lane B (they still
-recall via `retrieve_witnessed_episodic`). The player naming somebody who is away
-brings back their shared scenes, labelled; see `EPISODIC_RETRIEVAL.md`.
+recall via `retrieve_witnessed_episodic`). Scenes the player shared with somebody
+still here, or with somebody away whom the player names, come back labelled with who
+missed them; see `EPISODIC_RETRIEVAL.md`.
 
 `recall_hits_for_prompt` is the only session-recall gap-fill path. Narrator
 assembly passes the Lane B turns plus the `<history>` window as
