@@ -1,7 +1,8 @@
 """Session context create, history, and pending-turn commit."""
 
-from typing import Optional
+import re
 import uuid
+from typing import Optional
 
 from engine.message_format import format_episodic_turn_content
 from engine.context.prompts import compose_narrator_brief, resolve_token_economy
@@ -364,6 +365,40 @@ def commit_episodic_for_pending_turn(context) -> bool:
         return False
 
 
+def _history_row_of_turn(
+    context, turn_log: Optional[list], turn_number: int, narration: str, user_input: Optional[str]
+) -> Optional[int]:
+    """Index of a turn's narrator row in ``<history>``, or None when that is not certain.
+
+    Counted from the end, because old rows are trimmed from the front. The row holds
+    the reply as the model wrote it (speech tags, ledger) and the log holds it as
+    shown, so the words are compared, not the text.
+    """
+    from engine.message_format import without_ledger_block
+
+    history = context.get("history") if isinstance(context.get("history"), list) else []
+    pending = context.get("_pending_turn") if isinstance(context.get("_pending_turn"), dict) else {}
+    row = len(history) - 1
+    for entry in reversed(turn_log or []):
+        turn = int(entry.get("turn") or 0)
+        if turn == turn_number:
+            break
+        if turn != int(pending.get("turn_number") or 0):
+            row -= 2 if str(entry.get("user_input") or "").strip() else 1
+    else:
+        return None
+    line = str(user_input or "").strip()
+    if row < (1 if line else 0) or not all(isinstance(r, dict) for r in history):
+        return None
+    if history[row].get("role") != "narrator":
+        return None
+    if line and history[row - 1] != {"role": "player", "content": line}:
+        return None
+    said = re.findall(r"\w+", without_ledger_block(history[row].get("content")).lower())
+    shown = re.findall(r"\w+", str(narration or "").lower())
+    return row if shown and len(set(shown) & set(said)) >= 0.9 * len(set(shown)) else None
+
+
 def edit_remembered_turn(
     context,
     turn_number: int,
@@ -371,6 +406,8 @@ def edit_remembered_turn(
     old_narration: str = "",
     narration: Optional[str] = None,
     user_input: Optional[str] = None,
+    old_user_input: Optional[str] = None,
+    turn_log: Optional[list] = None,
 ) -> None:
     """The player rewrote a turn's text. The narrator reads it from three places:
     the held latest turn, ``<history>``, and the quote on file."""
@@ -387,21 +424,22 @@ def edit_remembered_turn(
             pending["user_input"] = str(user_input).strip()
         commit_episodic_for_pending_turn(context)
         return
-    if narration is None:
-        return
-    from engine.turn_history import ingest_narrator_turn
+    from engine.turn_history import ingest_narrator_turn, ingest_player_turn
 
-    was = ingest_narrator_turn(str(old_narration or "").strip())
     history = context.get("history") if isinstance(context.get("history"), list) else []
-    for i in range(len(history) - 1, -1, -1):
-        if history[i] == was:
-            history[i] = ingest_narrator_turn(str(narration).strip())
-            break
+    row = _history_row_of_turn(context, turn_log, int(turn_number), old_narration, old_user_input)
+    if row is not None:
+        if narration is not None:
+            history[row] = ingest_narrator_turn(str(narration).strip())
+        if user_input is not None and str(old_user_input or "").strip():
+            history[row - 1] = ingest_player_turn(user_input)
     sid = resolve_memory_event_id(context)
     if not sid or (context.get("systems") or {}).get("memory") is False:
         return
     content = format_episodic_turn_content(
-        user_character_label_for_prompt(context), str(user_input or "").strip(), str(narration).strip()
+        user_character_label_for_prompt(context),
+        str((old_user_input if user_input is None else user_input) or "").strip(),
+        str(old_narration if narration is None else narration).strip(),
     )
     enqueue_event_embedding(context, edit_turn_quote(sid, int(turn_number), content, context), content)
 

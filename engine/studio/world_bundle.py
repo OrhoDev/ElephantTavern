@@ -19,6 +19,10 @@ from engine.studio.world_authoring import load_config
 
 TRACKS_META_FILE = data_root() / "library" / "tracks" / "metadata.json"
 ETW_VERSION = 1
+# A world carries its music, and one track may be 80 MB. Still capped, so a small
+# archive cannot unpack into a full disk.
+MAX_WORLD_FILE = 100 * 1024 * 1024
+MAX_WORLD_BUNDLE = 500 * 1024 * 1024
 
 
 def _resolve_import_dest(target_world_id: Optional[str], source_wid: str) -> tuple[Path, str]:
@@ -120,6 +124,14 @@ def export_world_bundle(world_id: str, out_path: Path) -> Path:
                 "dependencies/tracks_metadata.json",
                 json.dumps(deps["tracks"], indent=2, ensure_ascii=False),
             )
+    with zipfile.ZipFile(out_path, "r") as zf:
+        try:
+            _reject_unsafe_archive(zf)
+        except ValueError as exc:
+            raise ValueError(
+                f"This world is too big to import again, so it was not exported. {exc} "
+                f"A world can hold {MAX_WORLD_BUNDLE // 1024**2} MB, with music."
+            ) from exc
     return out_path
 
 
@@ -128,44 +140,80 @@ def _merge_dependency_file(
     incoming: Dict[str, Any],
     *,
     skip_existing: bool = True,
-) -> List[str]:
-    """Import dependency entries; return list of imported IDs."""
+) -> tuple[List[str], List[str]]:
+    """Import dependency entries; return imported IDs, and IDs where a different
+    entry was already here and stayed."""
     ensure_library()
     current = _read_json(target_path)
     imported: List[str] = []
+    kept: List[str] = []
     for key, val in (incoming or {}).items():
         kid = str(key).strip()
         if not kid:
             continue
         if skip_existing and kid in current:
+            if current[kid] != val:
+                kept.append(kid)
             continue
         current[kid] = val
         imported.append(kid)
     if imported:
         write_json_atomic(target_path, current)
-    return imported
+    return imported, kept
 
 
-def _import_characters_deps(incoming: Dict[str, Any]) -> List[str]:
+def _pin_bundled_character(world_src: Path, lib_id: str, bundled: Dict[str, Any]) -> bool:
+    """Give the imported world its own copy of a card this library has differently.
+
+    Written as a world override, so neither the library card nor the world changes
+    the other. False when no entry file links to the card.
+    """
+    pinned = False
+    for path in (world_src / "characters").glob("*.json"):
+        entry = _read_json(path)
+        if not isinstance(entry, dict) or entry.get("is_override"):
+            continue
+        link = cs.resolve_link_target(entry, path.stem)
+        if (link or (path.stem if cs.is_world_stub_entry(entry) else "")) != lib_id:
+            continue
+        card = cs.apply_character_patch(bundled, entry.get("_patch") or {})
+        write_json_atomic(path, {**card, "is_override": True})
+        pinned = True
+    return pinned
+
+
+def _import_characters_deps(
+    incoming: Dict[str, Any], world_src: Path
+) -> tuple[List[str], List[str], List[str]]:
+    """Return imported IDs, IDs the world got its own copy of, and IDs kept as they were."""
     imported: List[str] = []
+    pinned: List[str] = []
+    kept: List[str] = []
     for key, val in (incoming or {}).items():
         cid = str(key).strip()
         if not cid or not isinstance(val, dict):
             continue
-        if cs.load_library_character(cid):
+        mine = cs.load_library_character(cid)
+        if mine:
+            bundled = cs.sync_character_relationship_fields(cs.fold_personality(val))
+            if mine != bundled:
+                if _pin_bundled_character(world_src, cid, bundled):
+                    pinned.append(cid)
+                elif (world_src / "characters.json").is_file():
+                    kept.append(cid)  # old one-file cast: its links read the library card
             continue
         cs.save_library_character(cid, val)
         imported.append(cid)
-    return imported
+    return imported, pinned, kept
 
 
 def _reject_unsafe_archive(zf: zipfile.ZipFile) -> None:
-    """Same member, path, and uncompressed-size checks as chat archives."""
+    """Same member, path, and uncompressed-size checks as chat archives, sized for a world."""
     from engine.chat_import import ChatImportError
     from engine.importing.chat_archives import _assert_zip_safe
 
     try:
-        _assert_zip_safe(zf)
+        _assert_zip_safe(zf, max_file=MAX_WORLD_FILE, max_total=MAX_WORLD_BUNDLE)
     except ChatImportError as exc:
         raise ValueError(str(exc)) from exc
 
@@ -294,7 +342,8 @@ def import_world_bundle(
         source_wid = str(manifest.get("world_id") or "").strip().lower()
         dest, wid = _resolve_import_dest(target_world_id, source_wid)
         _restore_interrupted_replace(dest)
-        if dest.exists() and not overwrite_world:
+        # Opening a chat of a world that is not here leaves a folder without a config.
+        if (dest / "config.json").is_file() and not overwrite_world:
             raise FileExistsError(wid)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -309,22 +358,26 @@ def import_world_bundle(
             item_imported: List[str] = []
             char_imported: List[str] = []
             track_imported: List[str] = []
+            char_pinned: List[str] = []
+            kept: Dict[str, List[str]] = {"techniques": [], "items": [], "characters": [], "tracks": []}
 
             tech_file = deps_dir / "techniques.json"
             if tech_file.is_file():
-                tech_imported = _merge_dependency_file(TECHNIQUES_FILE, json.loads(tech_file.read_text(encoding="utf-8")))
+                tech_imported, kept["techniques"] = _merge_dependency_file(TECHNIQUES_FILE, json.loads(tech_file.read_text(encoding="utf-8")))
 
             items_file = deps_dir / "items.json"
             if items_file.is_file():
-                item_imported = _merge_dependency_file(ITEMS_FILE, json.loads(items_file.read_text(encoding="utf-8")))
+                item_imported, kept["items"] = _merge_dependency_file(ITEMS_FILE, json.loads(items_file.read_text(encoding="utf-8")))
 
             chars_file = deps_dir / "characters.json"
             if chars_file.is_file():
-                char_imported = _import_characters_deps(json.loads(chars_file.read_text(encoding="utf-8")))
+                char_imported, char_pinned, kept["characters"] = _import_characters_deps(
+                    json.loads(chars_file.read_text(encoding="utf-8")), world_src
+                )
 
             tracks_file = deps_dir / "tracks_metadata.json"
             if tracks_file.is_file():
-                track_imported = _merge_dependency_file(
+                track_imported, kept["tracks"] = _merge_dependency_file(
                     TRACKS_META_FILE,
                     json.loads(tracks_file.read_text(encoding="utf-8")),
                 )
@@ -342,4 +395,7 @@ def import_world_bundle(
             "characters": char_imported,
             "tracks": track_imported,
         },
+        # Same id, different content: the library entry on this computer stayed.
+        "world_copies": char_pinned,
+        "kept": kept,
     }

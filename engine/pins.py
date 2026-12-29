@@ -66,6 +66,22 @@ def _same_pin(row: Dict[str, Any], turn: int, role: str) -> bool:
     return int(row.get("turn") or 0) == int(turn) and str(row.get("role") or "") == role
 
 
+def carry_pins(source: dict, target: dict, *, last_turn: int, other_take: bool = False) -> None:
+    """Put the player's pins from ``source`` on a restored context.
+
+    A pin leaves with its turn. With ``other_take``, the reply of ``last_turn`` is a
+    different one, so the pins on that reply are the restored take's own.
+    """
+    def is_reply(row: Dict[str, Any]) -> bool:
+        return row["turn"] == last_turn and row["role"] == "narrator" and last_turn > 0
+
+    pins = [p for p in normalize_pins(source.get("important")) if p["turn"] <= last_turn]
+    if other_take:
+        pins = [p for p in pins if not is_reply(p)]
+        pins += [p for p in normalize_pins(target.get("important")) if is_reply(p)]
+    target["important"] = pins
+
+
 def toggle_pin(
     context: dict,
     *,

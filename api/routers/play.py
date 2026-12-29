@@ -63,6 +63,7 @@ from engine.context import save_session
 from engine.context.runtime import get_active_character
 from engine.memory.session_copy import carry_session_identity
 from engine.narration_panels import validate_patched_panels
+from engine.pins import carry_pins
 from engine.play_profile import defer_analyst_for_systems, enable_strict_analyst_runtime
 from engine.session_store import replace_session_turn_index
 from engine.turn_numbering import sync_turn_count_from_turn_log
@@ -779,6 +780,7 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     live_for_prefs = GAME_SESSION.get("context")
     if isinstance(live_for_prefs, dict):
         overlay_session_scoped_prefs(live_for_prefs, base_ctx)
+        carry_pins(live_for_prefs, base_ctx, last_turn=latest_turn_no, other_take=True)
         carry_session_identity(live_for_prefs, base_ctx)
     ui_inference = GAME_SESSION.get("inference")
     if isinstance(ui_inference, dict):
@@ -912,6 +914,14 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     return user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt
 
 
+def _reindex_turns(sid: str, turn_log: list) -> None:
+    """Search and the timeline follow the take on screen. The take is already saved."""
+    try:
+        replace_session_turn_index(sid, turn_log)
+    except Exception as ex:
+        record_persist_failure("turn_index", int(turn_log[-1].get("turn") or 0), ex)
+
+
 def _finalize_regenerate(
     turn_data, *, base_ctx, runtime, latest_entry, regen_attempt, edited_input=None
 ):
@@ -963,6 +973,8 @@ def _finalize_regenerate(
     # Same gate as a normal turn. A failed first save must not block a regenerate
     # that did save, and a failed regenerate save must not let the analyst write.
     latest_entry["durable_save"] = bool(sid)
+    if sid:
+        _reindex_turns(sid, turn_log)
     # Same enrich as persist_turn_from_data: sanitize roster (vitals/portraits) from the
     # new draft's live context so the HUD can apply sync HP/energy before deferred analyst.
     payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
@@ -1239,6 +1251,8 @@ def _remember_text_edit(ctx: Dict[str, Any], entry: Dict[str, Any], prior: Dict[
         "old_narration": _entry_plain_text(prior),
         "narration": narration if text_changed else None,
         "user_input": entry.get("user_input") if body.user_input is not None else None,
+        "old_user_input": prior.get("user_input"),
+        "turn_log": GAME_SESSION.get("turn_log"),
     }
     try:
         edit_remembered_turn(ctx, turn_no, **edit)
@@ -1253,8 +1267,10 @@ def _remember_text_edit(ctx: Dict[str, Any], entry: Dict[str, Any], prior: Dict[
                 drafts[idx]["_pending_turn"] = copy.deepcopy(held)
                 GAME_SESSION["latest_turn_runtime"] = None
                 _coerce_latest_runtime(entry)
-            elif isinstance(snap, dict) and edit["narration"] is not None:
-                snap["narration"] = edit["narration"]
+            elif isinstance(snap, dict):
+                for key in ("narration", "user_input"):
+                    if edit[key] is not None and not (key == "user_input" and entry.get("continuation")):
+                        snap[key] = edit[key]
     except Exception as ex:
         record_persist_failure("text_edit_memory", turn_no, ex, ctx)
 
@@ -1356,6 +1372,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
     if isinstance(live, dict):
         if isinstance(prefs_source, dict):
             overlay_session_scoped_prefs(prefs_source, live)
+            carry_pins(prefs_source, live, last_turn=latest_turn_no, other_take=True)
             carry_session_identity(prefs_source, live)
         live["_analyst_generation"] = gen
 
@@ -1420,6 +1437,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
             prior_ctx["_analyst_generation"] = current_analyst_generation()
             set_game_session_context(prior_ctx)
         raise HTTPException(status_code=500, detail="Could not save the selected draft")
+    _reindex_turns(sid, turn_log)
     write_mechanical_command_checkpoint(GAME_SESSION.get("context") or {})
     payload = _enrich_turn_payload(_public_turn_payload(latest_entry), sid)
     payload["pending_analyst"] = analyst_pending_for_live()

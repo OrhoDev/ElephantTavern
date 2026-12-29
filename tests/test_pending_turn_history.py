@@ -59,3 +59,35 @@ def test_pending_turn_survives_save_session(tmp_path, monkeypatch):
     assert "_last_retrieval_debug" not in restored
     assert "system" not in restored
     assert restored.get("scene") == "kitchen"
+
+
+def _edit(ctx, turn, log):
+    from engine.context.session_lifecycle import edit_remembered_turn
+
+    edit_remembered_turn(
+        ctx, turn, old_narration=log[turn - 1]["text"], narration="Edited.",
+        old_user_input=log[turn - 1]["user_input"], turn_log=log,
+    )
+
+
+def test_an_edit_reaches_only_the_history_row_of_that_turn():
+    log = [{"turn": n, "user_input": "I wait.", "text": f"Ren: \"Again.\"\n\nBell {n}."} for n in (1, 2, 3)]
+    rows = [
+        row for n in (1, 2, 3) for row in (
+            {"role": "player", "content": "I wait."},
+            {"role": "narrator", "content": f"<Ren>Again.</> Bell {n}.\n<ledger>\nnone\n</ledger>"},
+        )
+    ]
+    ctx = _minimal_ctx(history=[dict(r) for r in rows], systems={"memory": False})
+    _edit(ctx, 2, log)
+    assert [r["content"] for r in ctx["history"]][3] == "Edited."
+    assert [r for i, r in enumerate(ctx["history"]) if i != 3] == [r for i, r in enumerate(rows) if i != 3]
+
+    trimmed = _minimal_ctx(history=[dict(r) for r in rows[2:]], systems={"memory": False})
+    _edit(trimmed, 1, log)
+    assert trimmed["history"] == rows[2:], "turn 1 is no longer there"
+
+    odd = [*rows[:4], {"role": "narrator", "content": "Something else."}, *rows[4:]]
+    unsure = _minimal_ctx(history=[dict(r) for r in odd], systems={"memory": False})
+    _edit(unsure, 2, log)
+    assert unsure["history"] == odd
