@@ -134,8 +134,8 @@ def test_now_read_asks_for_the_place_tag_when_the_line_names_another_site():
     assert "The line names Ember Market." in held
     assert "Open with the place tag for Ember Market" in held
     assert "The previous beat did not move the place." not in held
-    assert "Mira Ashford works at Ember Market and is not in this scene." in held
-    assert "This beat does not bring that person in." in held
+    assert "Found at Ember Market as a rule, or last seen there: Mira Ashford." in held
+    assert "you decide whether they are in" in held
     assert "here only if this beat opens with the place tag" not in held
 
 
