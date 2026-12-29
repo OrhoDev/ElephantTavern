@@ -121,13 +121,40 @@ def _repeats_a_secret(value: Any, secret_words: List[set]) -> bool:
     return any(len(words & body) >= 3 and len(words & body) >= 0.6 * len(words) for body in secret_words)
 
 
-def known_facts_for_prompt(ctx: dict, names: List[str], limit: int = 24) -> List[str]:
+def _who_missed(ctx: dict, rows: List[Dict[str, Any]], scene_names: List[str]) -> Dict[int, List[str]]:
+    """``{turn: people on stage who were not there}`` for the turns these facts came from."""
+    from engine.memory.schema import _connect
+    from engine.story_objects import _session_id
+    from engine.witness_utils import absent_from_event
+
+    turns = sorted({int(row["turn"] or 0) for row in rows} - {0})
+    if not turns or not scene_names:
+        return {}
+    conn = _connect()
+    try:
+        found = conn.execute(
+            "SELECT turn_number, witnesses_json FROM events WHERE session_id = ? AND type = 'turn' "
+            f"AND turn_number IN ({','.join('?' * len(turns))})",
+            (int(_session_id(ctx) or 0), *turns),
+        ).fetchall()
+    except Exception:
+        return {}
+    finally:
+        conn.close()
+    return {int(row["turn_number"]): absent_from_event(row["witnesses_json"], scene_names) for row in found}
+
+
+def known_facts_for_prompt(
+    ctx: dict, names: List[str], limit: int = 24, *, scene_names: Optional[List[str]] = None
+) -> List[str]:
     """``knowledge.*`` rows about these people, newest first, as plain lines.
 
     A fact that is an authored secret, or that repeats a live one, stays out: the
     secret's own line says who may know it. Passing conditions come last, so where
-    somebody stood this morning does not push out where they were born.
+    somebody stood this morning does not push out where they were born. With
+    ``scene_names``, a fact names whoever here was not there when it came up.
     """
+    from engine.memory.campaign_facts import clip_fact_text
     from engine.secrets import authored_secrets, live_secrets
 
     hidden = {str(s["id"]).lower() for s in authored_secrets(ctx)}
@@ -143,7 +170,14 @@ def known_facts_for_prompt(ctx: dict, names: List[str], limit: int = 24) -> List
         and not _repeats_a_secret(row["value"], secret_words)
     ]
     rows.sort(key=lambda row: str(row["topic"]).lower() == "condition")
-    return [f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}" for row in rows[:limit]]
+    rows = rows[:limit]
+    missed = _who_missed(ctx, rows, list(scene_names or []))
+    lines = []
+    for row in rows:
+        absent = [n for n in missed.get(int(row["turn"] or 0), []) if n.lower() != str(row["entity"]).lower()]
+        note = f" ({', '.join(absent)} not present and has not heard this)" if absent else ""
+        lines.append(clip_fact_text(f"{row['entity']}, {str(row['topic']).replace('_', ' ')}: {row['value']}") + note)
+    return lines
 
 
 def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:

@@ -330,6 +330,34 @@ def rerank_episodic_shortlist(
     return [row for _, _, row in scored[:cap]]
 
 
+def add_meaning_matches(
+    results: Sequence[Dict[str, Any]],
+    semantic_rows: Sequence[Dict[str, Any]] | None,
+    extra: int,
+    note_rows: Sequence[Dict[str, Any]] | None = None,
+) -> List[Dict[str, Any]]:
+    """Append the ``extra`` closest scenes by meaning that the cut left out.
+
+    Half of them come from notes about single facts, the rest from whole scenes.
+
+    Any shared word outranks a scene that only means the same thing, so a question
+    asked in other words lost the right scene after the search had found it.
+    """
+    out = list(results or [])
+    have = {_episodic_fuse_id(row) for row in out}
+    target = len(out) + max(0, int(extra or 0))
+    for rows, stop in ((note_rows, target - int(extra or 0) // 2), (semantic_rows, target)):
+        for row in rows or []:
+            if len(out) >= stop:
+                break
+            key = _episodic_fuse_id(row)
+            if key is None or key in have:
+                continue
+            have.add(key)
+            out.append({**row, "source": "semantic"})
+    return out
+
+
 def _window_row_key(row: Dict[str, Any]) -> str:
     turn = row.get("turn_number")
     if turn is not None and str(turn).strip() != "":

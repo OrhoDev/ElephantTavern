@@ -15,15 +15,11 @@ def enqueue_event_embedding(context, event_id, content) -> None:
     text = str(content or "").strip()
     if not text:
         return
-    import threading
     from engine.memory.retrieval import _embed_and_store_event
+    from engine.memory.schema import spawn_db_thread
 
     sm_cfg = getattr(context.get("state_manager"), "config", None)
-    threading.Thread(
-        target=_embed_and_store_event,
-        args=(event_id, text, sm_cfg),
-        daemon=True,
-    ).start()
+    spawn_db_thread(lambda: _embed_and_store_event(event_id, text, sm_cfg), name="event-embed")
 
 
 _embedding_sessions: set = set()

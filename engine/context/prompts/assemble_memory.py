@@ -22,6 +22,11 @@ from engine.memory.campaign_facts import (
     roster_names,
 )
 
+# Scenes found by meaning alone that keyword matches would crowd out: two through
+# their notes, two as whole scenes. Reworded questions with the right scene in the
+# prompt went from 25 to 58 of 85 at 114 turns, and from 7 to 14 of 20 at 1,000.
+_MEANING_EXTRA = 4
+
 
 def assemble_memory_recall(
     *,
@@ -118,6 +123,7 @@ def assemble_memory_recall(
     _mem_lane_dbg: dict = {}
     _mem_sid_int = None
     _scene_names: list[str] = []
+    _best_first: list[int] = []
     _hist_exclude: set = set()
     if _mem_session:
         from engine.memory.retrieval import (
@@ -203,6 +209,7 @@ def assemble_memory_recall(
                 semantic_query=semantic_query,
                 context=context,
                 also_allow=_player_remembers,
+                meaning_extra=_MEANING_EXTRA if allow_embed else 0,
             )
 
         _current_dbg: dict = {}
@@ -234,10 +241,11 @@ def assemble_memory_recall(
                 rows.append(by_turn[turn_no])
             return rows
 
+        _current_rows = _injectable_rows(_current_hits)
         _mem_hits = merge_retrieval_windows(
-            _injectable_rows(_current_hits),
+            _current_rows,
             _injectable_rows(_recent_hits),
-            total_limit=_mem_total,
+            total_limit=max(_mem_total, len(_current_rows)),
         )
         _mem_lane_dbg.update(_current_dbg)
         _mem_lane_dbg["lineage_segments"] = len(_mem_scope)
@@ -287,17 +295,18 @@ def assemble_memory_recall(
                 if _second_injectable:
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
+        _best_first = [int(row["turn_number"]) for row in _injectable.values()]
         _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
 
     if _injectable:
         try:
-            _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1200)
+            _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1600)
         except (TypeError, ValueError):
-            _snippet_cap = 1200
+            _snippet_cap = 1600
         _snippet_cap = max(220, _snippet_cap)
         from engine.memory.quote_scrub import excerpt_for_question, scrub_retrieved_quote
 
-        _epi_lines = []
+        _epi_by_turn: dict[int, str] = {}
         for turn_no in sorted(_injectable.keys()):
             cleaned = scrub_retrieved_quote(
                 str(_injectable[turn_no].get("content") or ""),
@@ -318,9 +327,9 @@ def assemble_memory_recall(
             if told_in_confidence(_injectable[turn_no].get("content"), context):
                 _notes.append("said in confidence, only to the person addressed")
             _note = f" ({'; '.join(_notes)})" if _notes else ""
-            _epi_lines.append(f"- Turn {turn_no}{_note}: {shown}")
+            _epi_by_turn[turn_no] = f"- Turn {turn_no}{_note}: {shown}"
     else:
-        _epi_lines = []
+        _epi_by_turn = {}
 
     _memory_parts: list[str] = []
     if _fact_lines:
@@ -337,28 +346,38 @@ def assemble_memory_recall(
         from engine.ledger_view import known_facts_for_prompt
 
         _known = [
-            f"- {neutralize_prompt_markup(clip_fact_text(line))}"
-            for line in known_facts_for_prompt(context, [*_fact_scene_names, *_fact_subjects])
+            f"- {neutralize_prompt_markup(line)}"
+            for line in known_facts_for_prompt(
+                context, [*_fact_scene_names, *_fact_subjects], scene_names=_fact_scene_names
+            )
         ]
         if _known:
             _memory_parts.append(
                 "[ESTABLISHED]\nWhat play has already settled about these people. "
                 "It still holds; do not contradict it.\n" + "\n".join(_known)
             )
-    if _epi_lines:
-        _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_lines))
+    _witness_block = ""
     if _mem_session:
         from engine.world_events.recall import witnessed_section
 
-        _witness_block = witnessed_section(context, _fact_scene_names)
-        if _witness_block:
-            _memory_parts.append(_witness_block)
+        _witness_block = witnessed_section(context, _fact_scene_names) or ""
+    _mem_char_cap = te.get("memory_context_max_chars")
+    if _epi_by_turn and _mem_char_cap is not None:
+        # Too long for this model: leave out the least relevant scene, not the newest.
+        _room = int(_mem_char_cap) - len("\n".join([*_memory_parts, _witness_block])) - 60
+        for turn_no in reversed(_best_first):
+            if len(_epi_by_turn) < 2 or sum(len(line) + 1 for line in _epi_by_turn.values()) <= _room:
+                break
+            _epi_by_turn.pop(turn_no, None)
+    if _epi_by_turn:
+        _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_by_turn.values()))
+    if _witness_block:
+        _memory_parts.append(_witness_block)
     if _memory_parts:
         memory_block = "<memory_context>\n" + "\n".join(_memory_parts) + "\n</memory_context>\n"
     else:
         memory_block = ""
 
-    _mem_char_cap = te.get("memory_context_max_chars")
     if _mem_char_cap is not None and (memory_block or "").strip():
         memory_block = _clamp_plain_text(memory_block, int(_mem_char_cap))
 

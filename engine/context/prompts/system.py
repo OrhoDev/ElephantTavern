@@ -95,7 +95,7 @@ def apply_token_budget(context: dict) -> None:
     compact_live_history(context)
 
     try:
-        snippet_cap = int(getattr(budget, "episodic_snippet_max_chars", 1200) or 1200)
+        snippet_cap = int(getattr(budget, "episodic_snippet_max_chars", 1600) or 1600)
     except (TypeError, ValueError):
         snippet_cap = 1200
     te["episodic_snippet_max_chars"] = max(220, snippet_cap)

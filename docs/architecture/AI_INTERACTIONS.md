@@ -1247,7 +1247,7 @@ itinerary stops — use Analyst `complete_stop` when a stop is actually finished
 Set `memory_retrieval_mode: legacy_fill` (world config or token economy) to restore
 BM25-first fill. Retrieved episodic text remains untrusted prompt data. Each hit is
 pasted **raw** up to `episodic_snippet_max_chars` from the Models token budget (default
-1200), not a paraphrase or rolling summary.
+1600), not a paraphrase or rolling summary.
 
 `<memory_context>` may open with `[FACTS]` before `[EPISODIC]`. A spoken
 off-scene name adds a short packet from that person's Studio card:

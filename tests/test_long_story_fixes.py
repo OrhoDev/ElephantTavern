@@ -153,3 +153,18 @@ def test_a_place_before_a_comma_is_not_a_nickname(fresh_db):
     ren = create_entity("Ren Carver", "character", world_id="test")
     sid = normalize_memory_event_id(ctx["memory_session_id"], ctx)
     assert not [k for k in get_active_attributes(int(ren), session_id=sid) if k.startswith("alias.")]
+
+
+def test_scenes_found_by_meaning_are_added_after_the_cut():
+    from engine.memory.retrieval_fuse import add_meaning_matches
+
+    def rows(*turns):
+        return [{"id": n, "session_id": 1, "turn_number": n, "type": "turn", "content": f"t{n}"} for n in turns]
+
+    def turns(found):
+        return [row["turn_number"] for row in found]
+
+    kept = rows(1, 2, 3)
+    assert turns(add_meaning_matches(kept, rows(2, 9, 8, 7, 6), 4, rows(3, 5, 9, 4))) == [1, 2, 3, 5, 9, 8, 7]
+    assert turns(add_meaning_matches(kept, rows(9, 8, 7), 2)) == [1, 2, 3, 9, 8]  # no notes yet
+    assert add_meaning_matches(kept, rows(9), 0, rows(8)) == kept
