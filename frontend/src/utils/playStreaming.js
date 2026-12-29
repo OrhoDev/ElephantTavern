@@ -54,6 +54,7 @@ export function applyStreamPhaseToTurn(prevTurn, evt) {
  *   onStatus?: (evt: object) => void,
  *   onContentReady?: (evt: object) => void,
  *   onPanels?: (panels: object[]) => void,
+ *   onActivity?: () => void,
  *   onComplete?: (evt: object) => void,
  *   extractStreamingNarration?: (raw: string) => string,
  * }} handlers
@@ -120,6 +121,7 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
     while (true) {
         const { done, value } = await reader.read();
         if (done) break;
+        handlers.onActivity?.();
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';

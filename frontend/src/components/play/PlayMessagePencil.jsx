@@ -1,5 +1,5 @@
 import './playMessagePencil.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GhostButton from '../ui/GhostButton';
 import PinMessageButton from './PinMessageButton';
 import StyleFeedbackButtons from './StyleFeedbackButtons';
@@ -7,6 +7,7 @@ import PrimaryButton from '../ui/PrimaryButton';
 import { Icons } from '../ui/Icons';
 import { applyAutoPairKeyDown } from '../../utils/autoPairMarkers';
 import { aiBlocksFromTurn, blocksToEditablePlain } from '../../utils/turnEditing';
+import { isImeComposing } from '../../utils/imeEvent';
 import { usePlayPreferences } from '../../context/PlayPreferencesProvider';
 
 export function useSyncUserOverrideRef(overrideRef, editOpen, draftText, canonicalUser) {
@@ -42,12 +43,16 @@ export default function PlayMessagePencil({
     const [copied, setCopied] = useState(false);
     const [userDraft, setUserDraft] = useState('');
     const [aiDraft, setAiDraft] = useState('');
+    const failedEditRef = useRef('');
 
     const aiBlocks = useMemo(() => (turn ? aiBlocksFromTurn(turn) : []), [turn]);
     const aiPlain = useMemo(() => blocksToEditablePlain(aiBlocks), [aiBlocks]);
 
     useEffect(() => {
-        if (role === 'user' && open) setUserDraft(canonUserInput);
+        if (role === 'user' && open) {
+            setUserDraft(failedEditRef.current || canonUserInput);
+            failedEditRef.current = '';
+        }
     }, [role, open, canonUserInput]);
 
     useEffect(() => {
@@ -66,7 +71,11 @@ export default function PlayMessagePencil({
         const trimmed = String(userDraft ?? '').trim();
         if (!trimmed || busy) return;
         close();
-        await onRegenerateUser?.({ user_input: trimmed });
+        // The reply failed: hand the edited wording back instead of dropping it.
+        if (await onRegenerateUser?.({ user_input: trimmed }) === false) {
+            failedEditRef.current = trimmed;
+            setOpen(true);
+        }
     }, [userDraft, onRegenerateUser, close, busy]);
 
     const handleAiSave = useCallback(async () => {
@@ -77,6 +86,7 @@ export default function PlayMessagePencil({
     }, [aiDraft, onPatchAiPanels, close, busy]);
 
     const onEditKeyDown = useCallback((e) => {
+        if (isImeComposing(e)) return;
         const paired = applyAutoPairKeyDown(e, {
             markers: proseMarkers,
             setValue: role === 'user' ? setUserDraft : setAiDraft,

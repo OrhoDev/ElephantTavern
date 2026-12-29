@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import { expandDialoguePlaceholders } from '../utils/dialoguePlaceholders';
 import { extractStreamingNarration } from '../utils/streamNarration';
 import { getStreamNarrationEnabled, consumeTurnNdjsonStream, applyStreamPhaseToTurn } from '../utils/playStreaming';
@@ -17,6 +17,7 @@ import {
 import { isOocSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
+import { readDraft, recoverSentMessage, withoutMessage, writeDraft } from '../utils/composerDrafts';
 
 import { useSession } from '../context/SessionProvider';
 import { API_BASE } from '../utils/apiBase';
@@ -175,6 +176,22 @@ export function useChatState({
     const [globalInventory, setGlobalInventory] = useState([]);
 
     const [sessionId, setSessionId] = useState(null);
+    const sessionIdRef = useRef(sessionId);
+    sessionIdRef.current = sessionId;
+    // Composer text belongs to one chat: store it as it changes, swap it when the chat does.
+    const draftSessionRef = useRef(sessionId);
+    useLayoutEffect(() => {
+        const before = draftSessionRef.current;
+        if (before === sessionId) {
+            writeDraft(sessionId, input);
+            return;
+        }
+        draftSessionRef.current = sessionId;
+        // A chat that only now got its id keeps what is already typed.
+        const next = readDraft(sessionId) || (before ? '' : inputRef.current);
+        writeDraft(sessionId, next);
+        setInput(next);
+    }, [sessionId, input, setInput]);
     const [chatMode, setChatMode] = useState('');
     const [targetCharacterId, setTargetCharacterId] = useState('');
     const [savedSessions, setSavedSessions] = useState([]);
@@ -249,6 +266,7 @@ export function useChatState({
             const out = [...prev];
             const merged = { ...out[targetIdx], ...normalized };
             delete merged._pending;
+            delete merged._requestId;
             delete merged._isStreaming;
             delete merged._streamPhase;
             delete merged._streamStatus;
@@ -290,6 +308,7 @@ export function useChatState({
         loading,
         setLoading,
         sessionId,
+        sessionIdRef,
         scene,
         turnCount,
         turns,
@@ -338,7 +357,7 @@ export function useChatState({
         });
         try {
             const cmd = undo ? `/${kind} ${turnNo} undo` : `/${kind} ${turnNo}`;
-            await submitTurn(null, { user_input: cmd });
+            await submitTurn(null, { user_input: cmd, quiet: true });
         } catch (err) {
             setStyleFeedbackByTurn((prev) => {
                 const next = { ...prev };
@@ -347,7 +366,7 @@ export function useChatState({
                 else delete next[turnNo];
                 return next;
             });
-            onNotify?.(describeApiError(err, 'Could not save style feedback.'), 'error');
+            if (!isUserAbortError(err)) onNotify?.(describeApiError(err, 'Could not save style feedback.'), 'error');
         }
     }, [loading, submitTurn, onNotify, styleFeedbackByTurn]);
 
@@ -451,6 +470,7 @@ export function useChatState({
                     setSceneDisplay,
                 );
                 setTurnCount(data.turn_count || 0);
+                recoverSentMessage(sid, (data.turn_log || []).at(-1)?.user_input);
                 setSessionId(sid);
                 const indexRows = Array.isArray(data.turn_index) ? data.turn_index : [];
                 setTurnLog(indexRows.length ? indexRows : (data.turn_log || []));
@@ -906,7 +926,7 @@ export function useChatState({
         latestUserPromptOverrideRef.current = null;
         lastSuggestionRef.current = '';
         avoidedSuggestionsRef.current = [];
-        setInput('');
+        setInput(withoutMessage(inputRef.current, nextUserInput));
 
         // Failed turns were never persisted server-side — retry via a fresh /turn.
         // Keep the error slot until submitTurn replaces it; do not slice first or
@@ -926,6 +946,7 @@ export function useChatState({
 
         regenInFlightRef.current = true;
         const turnReq = beginTurnRequest();
+        const regenId = `regen-${Date.now()}-${Math.random()}`;
         setLoading(true);
         setPlayTurnProof(emptyTurnProof());
         clearAnalystPoll();
@@ -963,6 +984,7 @@ export function useChatState({
                 ...stripPlaceReceipt(t),
                 user_input: nextUserInput,
                 _pending: true,
+                _requestId: regenId,
                 providerError: undefined,
             };
             if (Array.isArray(t?.drafts) && t.drafts.length > 0) {
@@ -977,6 +999,7 @@ export function useChatState({
         try {
             const wantStream = getStreamNarrationEnabled();
             const runRegen = async (useStream) => {
+                turnReq.keepAlive();
                 const res = await fetch(`${API_BASE}/api/turn/regenerate`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -1008,6 +1031,7 @@ export function useChatState({
                 let streamError = null;
                 await consumeTurnNdjsonStream(res.body.getReader(), {
                     extractStreamingNarration,
+                    onActivity: turnReq.keepAlive,
                     onStreamText: (text) => {
                         setTurns((prev) => {
                             const idx = prev.length - 1;
@@ -1128,30 +1152,30 @@ export function useChatState({
                 await runRegen(false);
             }
             void refreshStoryChoicesRef.current();
+            return true;
         } catch (err) {
-            if (!turnReq.isCurrent()) return;
-            if (isUserAbortError(err) || err?.busy) {
-                if (turnSnapshot) {
-                    setTurns((prev) => {
-                        const idx = prev.length - 1;
-                        if (idx < 0) return prev;
-                        const out = [...prev];
-                        out[idx] = turnSnapshot;
-                        return out;
-                    });
-                }
-                return;
-            }
-            const detail = describeApiError(err, 'Regenerate failed.');
-            if (turnSnapshot) {
+            const showOldReply = (extra) => {
                 setTurns((prev) => {
                     const idx = prev.length - 1;
-                    if (idx < 0) return prev;
+                    if (idx < 0 || prev[idx]?._requestId !== regenId) return prev;
                     const out = [...prev];
-                    out[idx] = { ...turnSnapshot, providerError: detail };
+                    out[idx] = { ...turnSnapshot, ...extra };
                     return out;
                 });
+            };
+            if (!turnReq.isCurrent()) {
+                showOldReply();
+                return undefined;
             }
+            if (isUserAbortError(err)) {
+                showOldReply();
+            } else if (err?.busy) {
+                showOldReply();
+                onNotify?.(describeApiError(err, 'Wait for the current turn to finish, then try again.'), 'error');
+            } else {
+                showOldReply({ providerError: describeApiError(err, 'Regenerate failed.') });
+            }
+            return false;
         } finally {
             regenInFlightRef.current = false;
             turnReq.dispose();
@@ -1166,6 +1190,7 @@ export function useChatState({
         pollSessionLiveAfterAnalyst,
         clearAnalystPoll,
         beginTurnRequest,
+        onNotify,
     ]);
 
     const patchLatestTurn = useCallback(async (patchBody) => {
@@ -1518,7 +1543,6 @@ export function useChatState({
     } = useTimelineOps({
         loading,
         setLoading,
-        setInput,
         setCharacters,
         setScene,
         setSceneDisplay,
