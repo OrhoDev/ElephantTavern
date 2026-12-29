@@ -143,6 +143,7 @@ def assemble_memory_recall(
     _mem_sid_int = None
     _scene_names: list[str] = []
     _lasting: list[dict] = []
+    _picked: list[dict] | None = None
     _best_first: list[int] = []
     _hist_exclude: set = set()
     if _mem_session:
@@ -315,7 +316,7 @@ def assemble_memory_recall(
                 if _second_injectable:
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
-        from engine.memory.lasting_facts import lasting_facts
+        from engine.memory.lasting_facts import CLOSE_NOTES, lasting_facts, pick_needed
         from engine.memory.retrieval_prompt import _filter_scene_public_rows, exclude_turn_numbers
 
         _lasting = exclude_turn_numbers(
@@ -327,12 +328,15 @@ def assemble_memory_recall(
                     config=_mem_cfg,
                     session_scope=_mem_scope or None,
                     current_turn=_mem_turn,
+                    close_notes=0 if _cont else CLOSE_NOTES,
                 ),
                 _scene_names,
                 _player_remembers,
             ),
             _hist_exclude,
         )
+        _picked = None if _cont else pick_needed(str(user_input or ""), _lasting)
+        _lasting = [row for row in _lasting if row["about"]] if _picked is None else _picked
         _best_first = [int(row["turn_number"]) for row in _injectable.values()]
         _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
 
@@ -430,8 +434,15 @@ def assemble_memory_recall(
             )
         lasting = _closest_facts(_LASTING_CHARS if cap is None else int(cap * _LASTING_SHARE))
         if lasting:
+            use = (
+                "" if _picked is None else
+                " The player's message touches on these. Someone here who knows one answers from it and "
+                "says it plainly, in their own voice, instead of hinting, guessing, or asking for it again. "
+                "A line marked not present or in confidence stays unknown to whoever the mark leaves out."
+            )
             parts.append(
-                "[LASTING]\nSaid or settled earlier, oldest first. It still holds unless a later line changes it.\n"
+                "[LASTING]\nSaid or settled earlier, oldest first. It still holds unless a later line changes it."
+                + use + "\n"
                 + "\n".join(line for _turn, line in sorted(lasting, key=lambda item: item[0]))
             )
         if quotes:

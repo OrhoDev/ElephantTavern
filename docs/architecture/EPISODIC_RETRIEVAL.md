@@ -225,14 +225,29 @@ is mostly scenery, which is why whole-scene search fades as a story grows. After
 the Analyst is done, `schedule_turn_notes` asks the same model for up to six notes
 for the newest turns that have none, three turns at a time, so an older story
 catches up as it is played. The latest turn waits, because it may be regenerated.
-`event_notes` rows are children of the turn row and go with it. A note is never
-shown to the narrator and cannot widen who may hear a scene: the hit becomes the
-turn, and the turn passes the same witness rule. Without an embedder there are no
-notes and no extra calls.
+`event_notes` rows are children of the turn row and go with it. A note cannot widen
+who may hear a scene: it passes the witness rule of its turn. Without an embedder
+there are no notes and no extra calls.
 
 Right scene in the prompt, asked with no shared key word, on real replies from a
 114-turn story: 25 of 85 before, 62 after. In the 1,000-turn scripted story: 7 of 20
 before, 15 after.
+
+**Facts this message calls for** (`engine/memory/lasting_facts.py`). "You're cooking
+tonight. Anything you must not put in my bowl?" resembles nothing in "Jordan is
+allergic to walnuts", by words or by meaning. Two steps cover that:
+
+1. In the background, `sort_new_notes` marks the few notes that stay true after the
+   scene (family, debts, injuries, promises), about 25 notes per request.
+   `event_notes.about` holds the person; NULL is not sorted yet, empty is not lasting.
+2. Before the reply, `pick_needed` shows the analyst's model every lasting fact plus
+   the 60 notes closest to the message, already cut to what the people here may know.
+   It names at most six, and those are the `[LASTING]` block, at most 1,500 characters
+   on top of the memory cap.
+
+Nobody waits for step 2 longer than six seconds. When it fails, is too slow, or the
+model runs on the player's own machine, the block lists the lasting facts closest to
+the message instead. The pick only chooses lines for the prompt. It writes nothing.
 
 **When it does not fit.** With `memory_context_max_chars` set, the least relevant
 scene is left out. It used to be the newest.

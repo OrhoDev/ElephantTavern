@@ -178,3 +178,92 @@ def test_the_list_stays_short_and_does_not_take_room_from_old_scenes(told):
     conn.close()
     listed = _listed(told, "Shall we eat?")
     assert len(before) < len(listed) < _LASTING_CHARS + 200
+
+
+def _vectors(monkeypatch):
+    """Every note and every message gets the same vector, so all notes are close."""
+    from engine.memory.vec_index import pack_f32
+
+    conn = get_db_connection()
+    with conn:
+        conn.execute("UPDATE event_notes SET embedding = ?, model = 'm'", (pack_f32([1.0, 0.0]),))
+    conn.close()
+    monkeypatch.setattr("engine.memory.retrieval.embed_text_with_meta", lambda *_a, **_k: ([1.0, 0.0], "m"))
+
+
+def _picker(monkeypatch, choose):
+    asked = []
+
+    def ask(prompt):
+        asked.append(prompt)
+        lines = [line for line in prompt.splitlines() if re.match(r"\d+\. ", line)]
+        return json.dumps({"pick": [int(x.split(".")[0]) for x in lines if choose in x]})
+
+    monkeypatch.setattr(lf, "_ask_pick", ask)
+    monkeypatch.setattr(lf, "_last_pick", ("", None))
+    return asked
+
+
+def test_the_model_picks_what_the_message_calls_for(told, monkeypatch):
+    from engine.memory_store import resolve_memory_event_id
+
+    _note(resolve_memory_event_id(told), 3, "Ren sold a lamp to a tall scribe.", "Ren hid the ladder.")
+    _vectors(monkeypatch)
+    asked = _picker(monkeypatch, "tall scribe")
+    listed = _listed(told, "Who bought the lamp?")
+    assert "- Turn 3: Ren sold a lamp to a tall scribe." in listed
+    assert "walnuts" not in listed and "ladder" not in listed
+    assert "answers from it" in listed
+    assert "Who bought the lamp?" in asked[0] and "walnuts" in asked[0]
+    assert "deep water" not in asked[0], "only Mira heard that"
+    _listed(told, "Who bought the lamp?")
+    assert len(asked) == 1, "the same prompt is not paid for twice"
+
+
+def test_nothing_is_listed_when_nothing_is_needed(told, monkeypatch):
+    _picker(monkeypatch, "no such fact")
+    assert _listed(told, "I wait.") == ""
+
+
+@pytest.mark.parametrize("answer", ["", "Sorry.", '{"pick": null}', None])
+def test_without_an_answer_the_closest_lasting_facts_are_listed(told, monkeypatch, answer):
+    from engine.memory_store import resolve_memory_event_id
+
+    _note(resolve_memory_event_id(told), 3, "Ren hid the ladder.")
+    _vectors(monkeypatch)
+
+    def ask(_prompt):
+        if answer is None:
+            raise RuntimeError("no connection")
+        return answer
+
+    monkeypatch.setattr(lf, "_ask_pick", ask)
+    listed = _listed(told, "Ren, you're cooking tonight.")
+    assert "walnuts" in listed and "ladder" not in listed
+    assert "answers from it" not in listed, "nobody checked that they fit this message"
+
+
+def test_a_slow_model_does_not_hold_up_the_reply(monkeypatch):
+    import threading
+
+    monkeypatch.setattr(lf, "_PICK_SECONDS", 0.05)
+    never = threading.Event()
+    assert lf.pick_needed("Hello?", [{"note_id": 1, "turn_number": 1, "fact": "x"}], ask=lambda _p: never.wait(5)) is None
+    never.set()
+
+
+@pytest.mark.parametrize("provider, asked", [("ollama", 0), ("local_openai", 0), ("openrouter", 1)])
+def test_only_a_model_online_is_asked(monkeypatch, provider, asked):
+    import engine.llm_router as router
+    from engine.model_config import FallbackChain, ModelAssignment
+
+    calls = []
+    chain = FallbackChain([ModelAssignment(provider=provider, model="some-model", max_tokens=0, temperature=0.1)])
+    monkeypatch.setattr(router, "get_routing_config", lambda: {"analyst": chain})
+    monkeypatch.setattr(router, "ask_sync", lambda *a, **_k: calls.append(a) or ('{"pick": [1]}', 1, 1, ""))
+    assert lf._ask_pick("facts") == ('{"pick": [1]}' if asked else "")
+    assert len(calls) == asked
+
+
+def test_picks_are_real_numbers_once_each():
+    assert lf.parse_picks('{"pick": [3, 1, 3, 9, 0]}', 4) == [3, 1]

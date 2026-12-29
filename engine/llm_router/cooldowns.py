@@ -22,6 +22,11 @@ _ACCOUNT_LOCKOUT_S = 24 * 60 * 60
 _ACCOUNT_KINDS = frozenset({"auth", "billing"})
 _LOCAL_PROVIDERS = frozenset({"ollama", "local_openai"})
 
+
+def is_local_provider(provider: object) -> bool:
+    """True for a model that runs on the player's own machine."""
+    return str(provider or "").strip().lower() in _LOCAL_PROVIDERS
+
 _COOLDOWN_UNTIL: Dict[str, float] = {}
 _COOLDOWN_KIND: Dict[str, str] = {}
 
