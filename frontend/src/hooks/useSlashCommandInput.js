@@ -5,6 +5,7 @@ import {
     getSlashArgContext,
     replaceSlashArg,
 } from '../utils/slashSuggestions';
+import { isImeComposing } from '../utils/imeEvent';
 
 function scrollActiveRowIntoList(root, index) {
     if (!root) return;
@@ -216,6 +217,7 @@ export function useSlashCommandInput({
     ]);
 
     const handleInputKeyDown = useCallback((e, { loading, onSubmit, multilineEnter = false }) => {
+        if (isImeComposing(e)) return;
         if (e.key === 'Enter' && !e.shiftKey && !multilineEnter) {
             e.preventDefault();
             if (loading) return;

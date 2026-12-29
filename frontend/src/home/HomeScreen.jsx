@@ -1531,10 +1531,7 @@ function HomeScreen({
                     savedSessions={savedSessions}
                     onClose={() => setDeploy(null)}
                     onResumeSession={gatedLoadSession}
-                    onLaunchInit={(overrides) => {
-                        if (!ensureBackend()) return;
-                        launchFromHome(overrides);
-                    }}
+                    onLaunchInit={(overrides) => (ensureBackend() ? launchFromHome(overrides) : false)}
                     onEditWorld={onEditWorldInStudio}
                     onEditPersona={onEditPersonaInStudio}
                     onCreatePersona={onStudioForgePersona}
@@ -1549,10 +1546,7 @@ function HomeScreen({
                     savedSessions={savedSessions}
                     onClose={() => setDeploy(null)}
                     onResumeSession={gatedLoadSession}
-                    onLaunchInit={(overrides) => {
-                        if (!ensureBackend()) return;
-                        launchFromHome(overrides);
-                    }}
+                    onLaunchInit={(overrides) => (ensureBackend() ? launchFromHome(overrides) : false)}
                     onEditWorld={onEditWorldInStudio}
                     onEditPersona={onEditPersonaInStudio}
                     onCreatePersona={onStudioForgePersona}

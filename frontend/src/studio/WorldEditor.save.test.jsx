@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import { NotificationProvider } from '../context/NotificationContext';
+import WorldEditor from './WorldEditor';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const flush = async () => {
+    for (let i = 0; i < 12; i += 1) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+    }
+};
+
+async function open() {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const cast = [{ world_id: 'w1', char_id: 'mira', name: 'Mira' }];
+    await act(async () => root.render(
+        <NotificationProvider><WorldEditor apiBase="" worldId="w1" allCharacters={cast} notify={vi.fn()} /></NotificationProvider>,
+    ));
+    await flush();
+    const click = async (el) => { await act(async () => el.click()); await flush(); };
+    const buttons = (scope = host) => [...scope.querySelectorAll('button')];
+    const save = async () => {
+        await click(buttons().find((b) => /^Save/.test(b.textContent.trim())));
+        const confirm = [...document.querySelectorAll('.et-modal button')].at(-1);
+        if (confirm) await click(confirm);
+    };
+    const close = async () => { await act(async () => root.unmount()); host.remove(); };
+    return { host, click, buttons, save, close };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('a suggested character gets its own card, once, even when the first save fails later on', async () => {
+    const saves = [];
+    const links = [];
+    let linkOk = false;
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const path = String(url);
+        const sent = init?.method === 'POST' ? JSON.parse(init.body) : null;
+        if (path.endsWith('/analyst/world/stream')) {
+            const result = { suggested_characters: [{ name: 'Mira', personality: 'new' }] };
+            return new Response(`${JSON.stringify({ phase: 'done', result })}\n`);
+        }
+        if (path.endsWith('/character/save')) {
+            saves.push([sent.char_key, sent.create]);
+            return new Response(JSON.stringify({ status: 'saved', char_key: 'mira_2' }));
+        }
+        if (path.endsWith('/character/link')) {
+            links.push(sent.char_key);
+            return new Response('{}', { status: linkOk ? 200 : 500 });
+        }
+        const body = path.endsWith('/api/studio/world/w1')
+            ? { config: { world_name: 'W1' }, world_rules: {}, characters: ['mira'] }
+            : {};
+        return new Response(JSON.stringify(body));
+    }));
+    const { host, click, buttons, save, close } = await open();
+    const seed = host.querySelector('.et-studio-seed');
+    await click(seed.querySelector('.et-studio-seed__toggle'));
+    await act(async () => {
+        const box = seed.querySelector('textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, 'a harbour town');
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(buttons(seed).find((b) => /generate/i.test(b.textContent) && !b.classList.contains('et-studio-seed__toggle')));
+    await click(buttons().find((b) => /Stage character/.test(b.textContent + b.title + b.getAttribute('aria-label'))));
+    await save();
+    linkOk = true;
+    await save();
+    expect(saves).toEqual([['mira', true], ['mira_2', undefined]]);
+    expect(links).toEqual(['mira_2', 'mira_2']);
+    await close();
+});
+
+it('sends the emptied list when the last character field is deleted', async () => {
+    const schemas = [];
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const path = String(url);
+        if (path.endsWith('/world/schema')) schemas.push(JSON.parse(init.body).character_schema);
+        const body = path.endsWith('/api/studio/world/w1')
+            ? { config: { world_name: 'W1', character_schema: [{ name: 'guild', type: 'text', values: [] }] }, world_rules: {}, characters: ['mira'] }
+            : {};
+        return new Response(JSON.stringify(body));
+    }));
+    const { host, click, buttons, save, close } = await open();
+    for (const head of buttons().filter((b) => /Character schema/.test(b.textContent))) await click(head);
+    await click(buttons(host.querySelector('.et-studio-schema-list')).at(-1));
+    await save();
+    expect(schemas).toEqual([[]]);
+    await close();
+});

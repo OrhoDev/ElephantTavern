@@ -133,6 +133,8 @@ class StudioCharacterSaveBody(BaseModel):
     char_key: str
     character: Dict[str, Any]
     is_override: bool = False
+    # A new card: never write over an existing one, take the next free key instead.
+    create: bool = False
 
 
 class StudioPersonaProvisionBody(BaseModel):
@@ -320,6 +322,10 @@ def studio_save_character(body: StudioCharacterSaveBody):
     if w and w != "standalone" and not world_exists(w):
         raise HTTPException(status_code=404, detail=f"World '{body.world_id}' not found")
     key = validate_char_id(body.char_key or "")
+    if body.create:
+        from engine.studio.studio_character_import import allocate_unique_char_key
+
+        key = allocate_unique_char_key(w, key)
     try:
         save_studio_character(w, key, dict(body.character), is_override=body.is_override)
     except FileNotFoundError:

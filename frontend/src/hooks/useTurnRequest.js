@@ -1,9 +1,16 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 
-/** AbortSignal helper with timeout + optional parent abort linkage. */
-export function initFetchSignal(ms, parentSignal) {
+/**
+ * How long a turn may stay silent. Restarted by every piece of the reply, so a long
+ * reply is never cut. A slow local model can need minutes before its first word.
+ */
+const TURN_IDLE_MS = 600000;
+
+/** AbortSignal helper with timeout + optional parent abort linkage. `restart` winds the clock back. */
+export function initFetchSignal(ms, parentSignal, message = 'Init timed out') {
     const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(new DOMException('Init timed out', 'TimeoutError')), ms);
+    const arm = () => setTimeout(() => ac.abort(new DOMException(message, 'TimeoutError')), ms);
+    let timer = arm();
     const onParentAbort = () => ac.abort(parentSignal.reason);
     if (parentSignal) {
         if (parentSignal.aborted) onParentAbort();
@@ -11,6 +18,10 @@ export function initFetchSignal(ms, parentSignal) {
     }
     return {
         signal: ac.signal,
+        restart: () => {
+            clearTimeout(timer);
+            timer = arm();
+        },
         cancel: () => {
             clearTimeout(timer);
             if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
@@ -45,9 +56,14 @@ export function useTurnRequest({ abortSuggestRequest } = {}) {
         turnAbortRef.current = ac;
         const gen = ++turnReqGenRef.current;
         setGenerating(true);
-        const handle = initFetchSignal(180000, ac.signal);
+        const handle = initFetchSignal(
+            TURN_IDLE_MS,
+            ac.signal,
+            'The model sent nothing for 10 minutes, so this reply was stopped.',
+        );
         return {
             signal: handle.signal,
+            keepAlive: handle.restart,
             isCurrent: () => turnReqGenRef.current === gen,
             dispose: () => {
                 handle.cancel();
