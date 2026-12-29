@@ -369,8 +369,9 @@ def build_named_packets(
     context: Optional[dict],
     subjects: Sequence[str],
     scene_names: Sequence[str],
+    places: Optional[Dict[str, str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Short card for each named off-scene person, plus in-room ties to them."""
+    """Short card for each named off-scene person, where they are, and in-room ties to them."""
     scene = {str(name or "").strip().lower() for name in scene_names if str(name or "").strip()}
     chosen: List[str] = []
     for name in subjects:
@@ -387,6 +388,9 @@ def build_named_packets(
     for name in chosen:
         card = _find_card(characters, name)
         display = str((card or {}).get("name") or name).strip()
+        place = _clean((places or {}).get(display) or "")
+        if place:
+            packets.append({"text": f"{display} — Not in this scene. Last known place: {place}"})
         if isinstance(card, dict):
             packets.extend(_identity_rows(card))
         packets.extend(_own_relationship_rows(card, display, ledger))
@@ -435,7 +439,19 @@ def facts_for_prompt(
         context=context,
         subjects=subjects,
         scene_names=scene_names,
+        places=_known_places(state, context),
     )
+
+
+def _known_places(state: Any, context: dict) -> Dict[str, str]:
+    """Where each character was last put, so somebody left waiting can be found there."""
+    from engine.location import build_roster_location_map
+
+    try:
+        return build_roster_location_map(state, context)
+    except Exception as exc:
+        logger.warning("Last known places skipped: %s", exc)
+        return {}
 
 
 def clip_fact_text(text: str, limit: int = FACT_TEXT_MAX_CHARS) -> str:

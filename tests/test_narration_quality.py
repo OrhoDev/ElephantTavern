@@ -1,5 +1,7 @@
 """Narrator turn acceptance (min chars, salvage, truncated JSON)."""
 
+import pytest
+
 from engine.narration_quality import narration_turn_acceptance
 
 
@@ -215,3 +217,23 @@ def test_above_max_chars_clamped_not_rejected():
     )
     assert ok is True
     assert reason == ""
+
+
+STORY = (
+    "She nodded at the wick tray, still squared to the second upright, dark at the corners. The queue shuffled two "
+    "places forward and stalled again, and the woman under the next awning wiped a board that was already clean."
+)
+
+
+@pytest.mark.parametrize("notes", ["No tag. The beat opened here, so no scene_update. Correct.\n\n", "Final version:\n\n"])
+def test_a_reply_with_the_models_own_notes_is_rejected(notes):
+    ok, reason = narration_turn_acceptance(
+        _ctx_normal(), final_output=notes + STORY, raw_response=f"<scene_update>Ember Market</scene_update> {notes}{STORY}")
+    assert (ok, reason) == (False, "instruction_leak")
+
+
+def test_a_place_tag_and_ordinary_words_are_not_notes():
+    prose = STORY + " \"Final version: forty bundles, no more.\""
+    ok, reason = narration_turn_acceptance(
+        _ctx_normal(), final_output=prose, raw_response=f"<scene_update>Ember Market</scene_update>\n{prose}")
+    assert reason != "instruction_leak", reason
