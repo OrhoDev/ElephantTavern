@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from itertools import zip_longest
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 DEFAULT_RRF_K = 60
@@ -336,17 +337,20 @@ def add_meaning_matches(
     extra: int,
     note_rows: Sequence[Dict[str, Any]] | None = None,
 ) -> List[Dict[str, Any]]:
-    """Append the ``extra`` closest scenes by meaning that the cut left out.
+    """Add the ``extra`` closest scenes by meaning that the cut left out.
 
-    Half of them come from notes about single facts, the rest from whole scenes.
+    Half of them come from notes about single facts, the rest from whole scenes. They
+    alternate with the scenes that were kept, so neither kind goes first when the
+    prompt has no room for all of them.
 
     Any shared word outranks a scene that only means the same thing, so a question
     asked in other words lost the right scene after the search had found it.
     """
-    out = list(results or [])
-    have = {_episodic_fuse_id(row) for row in out}
-    target = len(out) + max(0, int(extra or 0))
-    for rows, stop in ((note_rows, target - int(extra or 0) // 2), (semantic_rows, target)):
+    kept = list(results or [])
+    have = {_episodic_fuse_id(row) for row in kept}
+    out: List[Dict[str, Any]] = []
+    target = max(0, int(extra or 0))
+    for rows, stop in ((note_rows, target - target // 2), (semantic_rows, target)):
         for row in rows or []:
             if len(out) >= stop:
                 break
@@ -355,7 +359,7 @@ def add_meaning_matches(
                 continue
             have.add(key)
             out.append({**row, "source": "semantic"})
-    return out
+    return [row for pair in zip_longest(kept, out) for row in pair if row is not None]
 
 
 def _window_row_key(row: Dict[str, Any]) -> str:

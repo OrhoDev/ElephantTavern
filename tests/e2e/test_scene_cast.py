@@ -186,3 +186,15 @@ def test_the_dead_do_not_wait_where_they_died(app):
     ren = next(c for c in live["characters"] if c["name"] == "Ren Carver")
     assert ren["state"]["stats"]["hp"] == ren["state"]["stats"]["max_hp"]
     assert "Incapacitated" not in ren["state"]["conditions"]
+
+
+def test_somebody_spawned_is_not_reported_at_the_place_they_left(app):
+    app.play_world()
+    say(app, "I walk to the market alone.", WALK.format(place="Ember Market", who=ALONE),
+        [{"type": "attribute", "entity": "Ren Carver", "attribute": "location.current", "new_value": "Crossing Gate",
+          "confidence": 0.9}])
+    app.turn('/spawn "Ren Carver"')
+    say(app, "I nod to Ren.", LULL)
+    told = [r["prompt"] for r in app.mock.requests if r["kind"] == "narration"][-1]
+    assert "Ren Carver is here now, no longer at Crossing Gate." in told
+    assert "Ren Carver is currently in" not in told

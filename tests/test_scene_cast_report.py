@@ -164,6 +164,28 @@ def test_when_memory_does_not_fit_the_least_relevant_scene_goes(remembered):
     assert "under the bell" in block and len(block) <= 1100
 
 
+def test_many_long_scenes_share_the_room_and_keep_the_part_that_matters(remembered, monkeypatch):
+    from engine.context.prompts import assemble_memory
+
+    ash = "Ash falls on the market boards. " * 40
+    facts = [f"Ren Carver, thing {n}: {'x' * 150}" for n in range(24)]
+    monkeypatch.setattr("engine.ledger_view.known_facts_for_prompt", lambda *_a, **_k: facts)
+    rows = [
+        {"id": n, "session_id": 1, "turn_number": n, "type": "turn", "witnesses_json": '["Jordan Reed", "Mira Ashford"]',
+         "content": f"Narrator: {ash}Mira names her sister number {n} Odalys. {ash}", "note": "Mira has a sister"}
+        for n in range(10, 17)
+    ]
+    monkeypatch.setattr("engine.memory.retrieval.retrieve_memory_context", lambda **_k: rows)
+    te = {**(remembered.get("token_economy") or {}), "memory_context_max_chars": 5500}
+    out = assemble_memory.assemble_memory_recall(
+        context=remembered, user_input="Is anybody in your family gone?", state=remembered["state_manager"],
+        active_sorted=remembered["characters"], te=te, waterfall=None, turn_count=40, pb_tick=lambda _s: None,
+        retrieval_plan={"primary_query": "anybody family gone", "memory_query": "anybody family gone", "recall_query": ""})
+    block = next(v for v in out.values() if isinstance(v, str) and "<memory_context>" in v)
+    assert [n for n in range(10, 17) if f"sister number {n} Odalys" in block] == list(range(10, 17))
+    assert 1 <= block.count("Ren Carver, thing") <= 12 and len(block) <= 5500
+
+
 @pytest.mark.parametrize("scene, joins", [("Crossing Gate", True), ("Ember Market", False)])
 def test_a_late_arrival_joins_only_if_the_place_is_still_the_same(ctx, scene, joins):
     from api.deferred_analyst import _apply_committed_ledger_to_live

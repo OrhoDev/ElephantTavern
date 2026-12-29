@@ -695,12 +695,12 @@ class TokenBudgetConfig:
     # between techniques, NCE, and session memory.
     # Defaults target paid APIs. Window packing in engine/model_context.py
     # shrinks the same shares for small local models without skipping stages.
-    prompt_total_max_chars: int = 24000
+    prompt_total_max_chars: int = 30000
     waterfall_dialogue_chars: int = 800
     waterfall_tier1_history_chars: int = 2000
     waterfall_technique_share: float = 0.15
-    waterfall_nce_share: float = 0.70
-    waterfall_memory_share: float = 0.30
+    waterfall_nce_share: float = 0.55
+    waterfall_memory_share: float = 0.45
     episodic_snippet_max_chars: int = 1600
 
 

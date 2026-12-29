@@ -14,6 +14,24 @@ def _parent_for_location(location: str, parent_map: Dict[str, str]) -> str:
     return str(parent_map.get(str(location or "").strip().lower()) or "").strip()
 
 
+def split_arrivals(
+    scene: str, char_locations: Dict[str, str], index: Dict[str, Dict[str, Any]]
+) -> tuple[Dict[str, str], Dict[str, str]]:
+    """``(places, came_from)`` for the people on stage.
+
+    Being on stage wins over a stored place somewhere else: ``/spawn`` or the story
+    brought them here, and nothing wrote that down yet.
+    """
+    from engine.location.tree import same_site
+
+    places: Dict[str, str] = {}
+    came_from: Dict[str, str] = {}
+    for name, place in char_locations.items():
+        elsewhere = bool(scene) and resolve_location_node(place, index) and not same_site(place, scene, index)
+        (came_from if elsewhere else places)[name] = place
+    return places, came_from
+
+
 def build_session_snapshot_text(
     scene: str,
     scene_characters: List[dict],

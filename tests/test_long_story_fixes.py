@@ -165,6 +165,6 @@ def test_scenes_found_by_meaning_are_added_after_the_cut():
         return [row["turn_number"] for row in found]
 
     kept = rows(1, 2, 3)
-    assert turns(add_meaning_matches(kept, rows(2, 9, 8, 7, 6), 4, rows(3, 5, 9, 4))) == [1, 2, 3, 5, 9, 8, 7]
-    assert turns(add_meaning_matches(kept, rows(9, 8, 7), 2)) == [1, 2, 3, 9, 8]  # no notes yet
+    assert turns(add_meaning_matches(kept, rows(2, 9, 8, 7, 6), 4, rows(3, 5, 9, 4))) == [1, 5, 2, 9, 3, 8, 7]
+    assert turns(add_meaning_matches(kept, rows(9, 8, 7), 2)) == [1, 9, 2, 8, 3]  # no notes yet
     assert add_meaning_matches(kept, rows(9), 0, rows(8)) == kept

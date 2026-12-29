@@ -127,6 +127,10 @@ the player's line names them (`event_shared_with_absent`). Beats told in confide
 get neither. Every quote somebody on stage missed is marked `(<name> not present
 and has not heard this)`, and one told in confidence says so (`told_in_confidence`). The token budget can drop the block even after a hit
 (`rag_min_score`, `episodic_snippet_max_chars`, memory share of the pack).
+When the memory share is tight, settled facts take at most 35% of it, quotes are
+shortened evenly down to 300 chars, and only then the least relevant scene goes
+(`assemble_memory.py`). Scenes found by words and by meaning alternate in rank, so
+neither kind is dropped first.
 
 **Narrator recall embeds the subject, not the previous scene.** The
 subject query is the player line plus who it is about: a name written in
@@ -166,7 +170,8 @@ order with the plain one (`_keyword_rows`): weighted alone, an exact answer from
 hundreds of turns ago ranks below any recent turn that shares a common word. When
 a short question finds nothing with every word, any word will do.
 
-**What is shown of a quote.** A turn longer than the snippet cap is cut around the
+**What is shown of a quote.** The closest turn note, if there is one, is added to the
+question for this. A turn longer than the snippet cap is cut around the
 sentence that answers the question (`excerpt_for_question`), not at the front. The
 scrub of old times and bonds spares a sentence the player is asking about. Quotes
 never carry the turn's `<ledger>` block.

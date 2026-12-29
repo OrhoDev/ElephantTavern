@@ -664,7 +664,10 @@ def retrieve_memory_context(
         semantic_text, session_id, limit=pool, config=config,
         session_scope=session_scope, current_turn=current_turn,
     )
-    return add_meaning_matches(results, semantic, meaning_extra, _shareable(notes))
+    found = add_meaning_matches(results, semantic, meaning_extra, _shareable(notes))
+    # The note says which part of a long turn to quote.
+    note_of = {row["id"]: row["note"] for row in notes}
+    return [{**row, "note": note_of.get(row.get("id"), "")} for row in found]
 
 
 def broaden_memory_query(plan: Dict[str, Any]) -> str:

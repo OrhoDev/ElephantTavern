@@ -26,6 +26,20 @@ from engine.memory.campaign_facts import (
 # their notes, two as whole scenes. Reworded questions with the right scene in the
 # prompt went from 25 to 58 of 85 at 114 turns, and from 7 to 14 of 20 at 1,000.
 _MEANING_EXTRA = 4
+# When memory is tight: the shortest useful quote, and the most settled facts may take.
+_MIN_QUOTE_CHARS = 300
+_FACT_SHARE = 0.35
+
+
+def _fair_cap(lengths: list[int], room: int) -> int:
+    """The longest any quote may be so that all of them fit. Short ones leave room."""
+    left, cap = room, 0
+    for count, length in zip(range(len(lengths), 0, -1), sorted(lengths)):
+        cap = left // count
+        if length > cap:
+            return cap
+        left -= length
+    return max(lengths, default=0)
 
 
 def assemble_memory_recall(
@@ -306,17 +320,17 @@ def assemble_memory_recall(
         _snippet_cap = max(220, _snippet_cap)
         from engine.memory.quote_scrub import excerpt_for_question, scrub_retrieved_quote
 
-        _epi_by_turn: dict[int, str] = {}
+        # (label, text, what to cut it around), oldest first
+        _quotes: dict[int, tuple[str, str, str]] = {}
         for turn_no in sorted(_injectable.keys()):
+            _about = f"{_used_query} {_injectable[turn_no].get('note') or ''}".strip()
             cleaned = scrub_retrieved_quote(
                 str(_injectable[turn_no].get("content") or ""),
                 context,
-                _used_query,
+                _about,
             )
             if not cleaned:
                 continue
-            cleaned = excerpt_for_question(cleaned, _used_query, _snippet_cap)
-            shown = neutralize_prompt_markup(_truncate_at_word_boundary(cleaned, _snippet_cap))
             # A beat somebody here missed. The player may bring it up; they cannot.
             from engine.witness_utils import absent_from_event, told_in_confidence
 
@@ -327,9 +341,14 @@ def assemble_memory_recall(
             if told_in_confidence(_injectable[turn_no].get("content"), context):
                 _notes.append("said in confidence, only to the person addressed")
             _note = f" ({'; '.join(_notes)})" if _notes else ""
-            _epi_by_turn[turn_no] = f"- Turn {turn_no}{_note}: {shown}"
+            _quotes[turn_no] = (f"- Turn {turn_no}{_note}: ", cleaned, _about)
+
+        def _quote_line(turn_no: int, cap: int) -> str:
+            label, text, about = _quotes[turn_no]
+            text = _truncate_at_word_boundary(excerpt_for_question(text, about, cap), cap)
+            return label + neutralize_prompt_markup(text)
     else:
-        _epi_by_turn = {}
+        _quotes = {}
 
     _memory_parts: list[str] = []
     if _fact_lines:
@@ -351,6 +370,10 @@ def assemble_memory_recall(
                 context, [*_fact_scene_names, *_fact_subjects], scene_names=_fact_scene_names
             )
         ]
+        if te.get("memory_context_max_chars") is not None:
+            _fact_room = int(int(te["memory_context_max_chars"]) * _FACT_SHARE)
+            while len(_known) > 1 and sum(len(line) + 1 for line in _known) > _fact_room:
+                _known.pop()
         if _known:
             _memory_parts.append(
                 "[ESTABLISHED]\nWhat play has already settled about these people. "
@@ -362,15 +385,19 @@ def assemble_memory_recall(
 
         _witness_block = witnessed_section(context, _fact_scene_names) or ""
     _mem_char_cap = te.get("memory_context_max_chars")
-    if _epi_by_turn and _mem_char_cap is not None:
-        # Too long for this model: leave out the least relevant scene, not the newest.
+    if _quotes and _mem_char_cap is not None:
+        # Shorter quotes before fewer scenes. Then the least relevant scene goes, not the newest.
         _room = int(_mem_char_cap) - len("\n".join([*_memory_parts, _witness_block])) - 60
-        for turn_no in reversed(_best_first):
-            if len(_epi_by_turn) < 2 or sum(len(line) + 1 for line in _epi_by_turn.values()) <= _room:
+        for turn_no in [*reversed(_best_first), None]:
+            _labels = sum(len(label) + 1 for label, _text, _about in _quotes.values())
+            _lengths = [min(len(text), _snippet_cap) for _label, text, _about in _quotes.values()]
+            _fits = _fair_cap(_lengths, _room - _labels)
+            if turn_no is None or len(_quotes) < 2 or _fits >= min(_MIN_QUOTE_CHARS, max(_lengths)):
                 break
-            _epi_by_turn.pop(turn_no, None)
-    if _epi_by_turn:
-        _memory_parts.append("[EPISODIC]\n" + "\n".join(_epi_by_turn.values()))
+            _quotes.pop(turn_no, None)
+        _snippet_cap = min(_snippet_cap, max(_MIN_QUOTE_CHARS, _fits))
+    if _quotes:
+        _memory_parts.append("[EPISODIC]\n" + "\n".join(_quote_line(t, _snippet_cap) for t in _quotes))
     if _witness_block:
         _memory_parts.append(_witness_block)
     if _memory_parts:
