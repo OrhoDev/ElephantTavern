@@ -17,6 +17,7 @@ from engine.memory_store import (
 )
 from engine.narration_panels.ledger_commit import commit_narrator_ledger
 from engine.narration_panels.ledger_tail import peel_ledger_tail
+from engine.presence.carried import apply_carried_sheet, remember_departure
 from engine.story_objects import load_cards
 
 WORLD = "identity-world"
@@ -127,6 +128,41 @@ def test_one_thing_is_not_in_two_pockets_when_only_the_take_is_written(fresh_db)
     _turn(ctx, "I give Ren the silver compass.", "Ren Carver takes the silver compass.",
           f'item {REN} "silver compass" take')
     assert (_pocket(ctx, JORDAN), _pocket(ctx, REN)) == ({}, {"Silver Compass": 1})
+
+
+def _leave(ctx, name):
+    gone = next(c for c in ctx["characters"] if c["name"] == name)
+    ctx["characters"].remove(gone)
+    remember_departure(ctx, gone)
+
+
+def _come_back(ctx, name):
+    char = {"name": name, "state": {"inventory": []}}
+    ctx["characters"].append(char)
+    apply_carried_sheet(ctx, char)
+
+
+def test_a_thing_taken_back_from_somebody_away_leaves_their_pocket(fresh_db):
+    ctx = _ctx()
+    _take(ctx, "brass compass")
+    _turn(ctx, "I hand Ren the brass compass.", "Ren Carver takes it.", *_hand_over("brass compass"))
+    _leave(ctx, REN)
+    _turn(ctx, "I need the brass compass back. I put the brass compass in my coat.",
+          "Jordan's coat closed over it.", f'item {JORDAN} "brass compass" take')
+    assert _pocket(ctx, JORDAN) == {"Brass Compass": 1}
+    _come_back(ctx, REN)
+    assert _pocket(ctx, REN) == {}
+    assert _cards(ctx) == {"Brass Compass": JORDAN}
+
+
+def test_a_common_item_stays_with_somebody_away(fresh_db):
+    mask = {"id": "ash-mask", "name": "Ash Mask", "qty": 1}
+    ctx = _ctx(pockets={REN: [mask]}, catalog={"ash-mask": dict(mask)})
+    _leave(ctx, REN)
+    _turn(ctx, "I take the ash mask from the shelf.", "Jordan pockets the ash mask.",
+          f'item {JORDAN} "ash mask" take')
+    _come_back(ctx, REN)
+    assert (_pocket(ctx, JORDAN), _pocket(ctx, REN)) == ({"Ash Mask": 1}, {"Ash Mask": 1})
 
 
 def test_taking_a_common_item_leaves_another_persons_alone(fresh_db):
