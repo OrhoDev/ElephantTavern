@@ -907,24 +907,14 @@ def _workers_at_the_named_place(ctx: dict) -> list[str]:
 
 
 def _worker_sentence(names: list[str], place: str) -> str:
+    """Who the player may run into there. The narrator decides, so neither answer is written here."""
     shown = [str(name).strip() for name in names if str(name).strip()]
     if not shown or not place:
         return ""
-    if len(shown) == 1:
-        who = shown[0]
-        verb = "works"
-        held_out = "This beat does not bring that person in."
-    elif len(shown) == 2:
-        who = f"{shown[0]} and {shown[1]}"
-        verb = "work"
-        held_out = "This beat does not bring them in."
-    else:
-        who = ", ".join(shown[:-1]) + f", and {shown[-1]}"
-        verb = "work"
-        held_out = "This beat does not bring them in."
+    who = " and ".join([", ".join(shown[:-1]), shown[-1]]) if len(shown) > 1 else shown[0]
     return (
-        f"{who} {verb} at {place} and {'is' if len(shown) == 1 else 'are'} not in this scene. "
-        f"{held_out}"
+        f"Found at {place} as a rule, or last seen there: {who}. If this beat opens there, "
+        "you decide whether they are in. Anyone who is gets a <present> line and can speak."
     )
 
 
