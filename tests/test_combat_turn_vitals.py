@@ -213,3 +213,15 @@ def test_a_named_punch_applies_no_python_hp():
     assert not out.get("applied")
     assert npc["state"]["stats"]["hp"] == start
     assert out.get("skipped") == "not_combat"
+
+
+def test_an_authored_none_severity_hurts_nobody():
+    from engine.combat.turn_vitals import _technique_severity
+    from engine.library_ops import get_technique
+    from engine.technique_mechanics import normalize_mechanics
+
+    catalog = {"ash-veil": {"id": "ash-veil", "mechanics": {"impact_severity": "none"}}}
+    assert _technique_severity("ash-veil", catalog) == "none"
+    assert normalize_mechanics({"impact_severity": "none"})["impact_severity"] == "none", "a Studio save keeps it"
+    for tid in ("ash-veil", "caldera-sprint"):
+        assert _technique_severity(tid, {tid: get_technique(tid)}) == "none"

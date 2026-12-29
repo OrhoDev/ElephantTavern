@@ -130,6 +130,18 @@ def _roster_people(state: Any) -> List[Dict[str, Any]]:
     return people
 
 
+def _dead_names(context: dict, state: Any) -> set:
+    """Casefolded names of people ``/dead`` took out of this story."""
+    from engine.presence.carried import is_dead_away
+
+    roster = getattr(state, "characters", None) or {}
+    return {
+        str(data.get("name") or cid or "").strip().casefold()
+        for cid, data in roster.items()
+        if is_dead_away(context, data)
+    }
+
+
 def _player_names(context: dict) -> List[str]:
     names: List[str] = []
     for key in ("user_character_label", "user_character"):
@@ -277,6 +289,9 @@ def run_offscreen_events(
             index = location_index_from_context(context)
         except Exception:
             index = {}
+    dead = _dead_names(context, state)
+    people = [person for person in people if person["name"].casefold() not in dead]
+    places = {k: v for k, v in (places or {}).items() if str(k).strip().casefold() not in dead}
     player_names = _player_names(context)
     scene_names = _scene_names(context)
     if rng is None:

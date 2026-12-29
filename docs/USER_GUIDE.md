@@ -106,9 +106,9 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/encounter [hint]` | Debug: run occupancy inject for this site (authored locals only) |
 | `/give "<Character>" "<Item ID or name>"` | Add an item to a character's inventory |
 | `/take "<Character>" "<Item>"` | Remove an item from inventory |
-| `/inv` or `/inventory` | Show your inventory |
+| `/inv` or `/inv <Character>` | Show what everyone in the scene carries, or one person |
 | `/ginv` | Show global inventory (shared items) |
-| `/gadd "<Item ID>" <quantity>` | Add to global inventory |
+| `/gadd "<Item name>"` | Add one to global inventory |
 | `/guse "<Item>"` | Consume a global item |
 
 **Health & conditions:**
@@ -119,7 +119,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/heal <amount> "<Character>"` | Restore HP |
 | `/stat energy <+/-amount> "<Character>"` | Adjust Stamina (`/stat energy +5 Kesh`) |
 | `/condition "<effect>" <turns> <character>` | Apply a status effect for N turns (`/condition "Stunned" 2 Kesh`) |
-| `/dead "<Character>"` | Drop to 0 HP and remove from the scene |
+| `/dead "<Character>"` | Drop to 0 HP and remove from the scene. They stay gone until you `/spawn` them, which brings them back at full HP |
 
 **Scene & timing:**
 

@@ -80,8 +80,10 @@ def _authored_belongs_at_site(
     return False
 
 
-def _is_available(record: Dict[str, Any]) -> bool:
-    if not isinstance(record, dict):
+def _is_available(record: Dict[str, Any], context: Dict[str, Any]) -> bool:
+    from engine.presence.carried import is_dead_away
+
+    if not isinstance(record, dict) or is_dead_away(context, record):
         return False
     if str(record.get("type") or "").strip().lower() == "persona":
         return False
@@ -142,7 +144,7 @@ def line_destination_workers(context: Dict[str, Any]) -> List[Tuple[str, str]]:
     whereabouts = _left_behind_whereabouts(context)
     found: List[Tuple[str, str]] = []
     for key, record in roster.items():
-        if not isinstance(record, dict) or not _is_available(record):
+        if not _is_available(record, context):
             continue
         if is_entity_in_active_scene(key, context):
             continue
@@ -196,7 +198,7 @@ def list_eligible_occupants(
     whereabouts = _left_behind_whereabouts(context)
     found: List[Tuple[str, str, Dict[str, Any]]] = []
     for key, record in roster.items():
-        if not _is_available(record):
+        if not _is_available(record, context):
             continue
         display = str(record.get("name") or key).strip()
         if not display:

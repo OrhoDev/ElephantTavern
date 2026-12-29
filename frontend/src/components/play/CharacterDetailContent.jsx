@@ -12,6 +12,7 @@ import {
     useCharacterSheet,
 } from '../hud/characterSheetUi';
 import { GOD_VALENCE_OPTIONS } from '../../constants/godMoods';
+import { addItemOp } from './godInventory';
 import { API_BASE } from '../../utils/apiBase';
 import { describeApiError, errorFromResponseBody } from '../../utils/apiError';
 
@@ -90,11 +91,10 @@ function GodRelationForm({ subject, godEdit }) {
     );
 }
 
-function GodInventoryForm({ subject, godEdit }) {
+function GodInventoryForm({ subject, items, godEdit }) {
     const [itemId, setItemId] = useState('');
     const [qty, setQty] = useState('1');
     if (!godEdit) return null;
-    const token = itemId.trim().toLowerCase().replace(/\s+/g, '_');
     return (
         <div className="et-god-row et-god-row--wrap">
             <input
@@ -114,14 +114,9 @@ function GodInventoryForm({ subject, godEdit }) {
             <GhostButton
                 type="button"
                 className="et-btn--sm"
-                disabled={!token}
+                disabled={!itemId.trim()}
                 onClick={() => {
-                    godEdit([{
-                        op: 'attribute',
-                        entity: subject,
-                        key: `inventory.${token}`,
-                        value: Math.max(1, Number(qty) || 1),
-                    }]);
+                    godEdit([addItemOp(subject, items, itemId, qty)]);
                     setItemId('');
                 }}
             >
@@ -566,7 +561,7 @@ export default function CharacterDetailContent({
                     />
                 </div>
                 {godMode && godEdit ? (
-                    <GodInventoryForm subject={character.name} godEdit={runGodEdit} />
+                    <GodInventoryForm subject={character.name} items={invList} godEdit={runGodEdit} />
                 ) : null}
             </DetailSection>
 

@@ -131,3 +131,44 @@ def test_merge_publishes_sheets_and_records_a_dropped_body(carried):
     assert live[CARRIED_SHEETS_KEY] == stored
     pocket = next(iter(stored.values()))["pocket"]
     assert pocket[0]["id"] == "house_key"
+
+
+def test_a_bar_settles_at_its_start_not_its_ceiling(carried, monkeypatch):
+    ctx, name = carried
+    bar = {"id": "heat", "stat_key": "heat", "start": 0, "minimum": 0, "maximum": 100, "bands": []}
+    monkeypatch.setattr("engine.resource_bars.bars_from_context", lambda _ctx: [bar])
+    _live(ctx, name)["state"]["stats"].update(heat=50, max_heat=100, min_heat=0)
+    _depart(ctx)
+    ctx["turn_count"] = 4 + RECOVERY_TURNS
+    stats = _return(ctx)["state"]["stats"]
+    assert stats["heat"] == 0
+    assert stats["hp"] == 100
+
+
+def test_a_status_that_travelled_still_gives_back_what_it_took(carried):
+    ctx, name = carried
+    _live(ctx, name)["state"]["status_adjusted"] = {"bleeding": -5}
+    _depart(ctx)
+    assert _return(ctx)["state"]["status_adjusted"] == {"bleeding": -5}
+
+
+def test_the_dead_stay_away_until_spawned(carried):
+    from engine.chat import handle_command
+    from engine.presence.carried import commit_absent_pocket, edit_absent_pocket, forget_sent_away
+    from engine.presence.occupancy import list_eligible_occupants
+
+    ctx, name = carried
+    handle_command(f"/dead {name}", ctx, [])
+    forget_sent_away(ctx)
+    ctx["turn_count"] = 4 + RECOVERY_TURNS
+    commit_absent_pocket(ctx, edit_absent_pocket(ctx, name))
+    assert SPAWN_ID not in [row[0] for row in list_eligible_occupants(ctx)]
+    assert SPAWN_ID not in [row[0] for row in list_eligible_occupants(ctx, hint=name)]
+    assert add_entity_to_active_scene(SPAWN_ID, ctx) == (False, None)
+
+    ok, _ = add_entity_to_active_scene(SPAWN_ID, ctx, raise_dead=True)
+    assert ok
+    assert _live(ctx, name)["state"]["stats"]["hp"] == 100
+    assert "Incapacitated" not in _live(ctx, name)["state"]["conditions"]
+    _depart(ctx)
+    assert add_entity_to_active_scene(SPAWN_ID, ctx)[0], "alive again, so they come and go"

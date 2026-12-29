@@ -945,3 +945,20 @@ def test_stored_beat_is_visible_to_one_witness_and_to_someone_later_told(tmp_pat
     assert row["type"] == "world_event"
     assert int(row["is_milestone"]) == 0
     assert "fought" in row["content"]
+
+
+def test_somebody_killed_in_play_has_no_off_screen_life():
+    context = _context()
+    context["carried_sheets"] = {"kesh": {"name": "Kesh", "away": True, "dead": True}}
+    rolled = {}
+    result = run_offscreen_events(
+        context,
+        ask=lambda _seed: "",
+        relations=_hostile(),
+        places=_places(),
+        recent=[],
+        log=lambda *_args, **_kwargs: 12,
+        stamp=lambda _ctx, places, **_kwargs: rolled.update(places),
+    )
+    assert "Kesh" not in rolled and "Mira" in rolled
+    assert "Kesh" not in str(result)

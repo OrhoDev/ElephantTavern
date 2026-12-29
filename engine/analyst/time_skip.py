@@ -1148,8 +1148,11 @@ def commit_time_skip(
         return None
     if tier == "B" and mins <= 0:
         mins = 60
-    from engine.chrono_commit import commit_time_skip_via_plan
+    from engine.chrono_commit import commit_chrono_advance, commit_time_skip_via_plan
 
+    if source == "slash_pass":
+        plan = {"kind": "exact_minutes", "minutes_passed": mins, "label": label}
+        return commit_chrono_advance(context, plan, source=source)
     est = {
         "minutes_passed": mins,
         "weekday": weekday,
