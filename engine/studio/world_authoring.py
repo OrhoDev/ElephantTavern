@@ -281,6 +281,7 @@ def studio_world_payload(world_id: str) -> Dict[str, Any]:
         "world_lore": load_world_lore_bundle(world_id),
         "locations": load_locations(world_id),
         "secrets": load_secrets(world_id),
+        "factions": load_factions(world_id),
         "starting_scenarios": load_scenarios(world_id),
         "hard_rules": load_hard_rules(world_id, hydrate_from_db=True),
         "characters": char_keys,
@@ -749,6 +750,31 @@ def save_secrets(world_id: str, secrets: Any) -> List[Dict[str, Any]]:
     rows = normalize_secrets_list(secrets)
     path = world_dir(world_id) / "secrets.json"
     write_json_atomic(path, {"secrets": rows})
+    return rows
+
+
+def load_factions(world_id: str) -> List[Dict[str, Any]]:
+    from engine.factions import normalize_factions_list
+
+    path = world_dir(world_id) / "factions.json"
+    if not path.is_file():
+        return []
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    return normalize_factions_list(data)
+
+
+def save_factions(world_id: str, factions: Any) -> List[Dict[str, Any]]:
+    from engine.factions import normalize_factions_list
+
+    rows = normalize_factions_list(factions)
+    path = world_dir(world_id) / "factions.json"
+    # A world that has none does not get an empty file.
+    if rows or path.is_file():
+        write_json_atomic(path, {"factions": rows})
     return rows
 
 

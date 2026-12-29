@@ -759,6 +759,16 @@ export const WORLD_JSON_EXAMPLES = {
     "characters": ["Guild Officer Kesh"]
   }
 ]`,
+    factions: `[
+  {
+    "name": "Ash Guild",
+    "description": "Runs the tolls and sells licenses.",
+    "goals": "Keep every road through the crossing under its seal.",
+    "members": ["Guild Officer Kesh"],
+    "allies": [],
+    "enemies": ["Cinder Church"]
+  }
+]`,
     secrets: `[
   {
     "id": "mira_ash_lung",

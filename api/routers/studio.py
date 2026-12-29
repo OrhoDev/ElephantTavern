@@ -95,6 +95,11 @@ class StudioWorldSecretsBody(BaseModel):
     secrets: List[Dict[str, Any]] = []
 
 
+class StudioWorldFactionsBody(BaseModel):
+    world_id: str
+    factions: List[Dict[str, Any]] = []
+
+
 class StudioWorldScenariosBody(BaseModel):
     world_id: str
     scenarios: List[Dict[str, Any]] = []
@@ -118,6 +123,7 @@ LoreSectionInput.model_rebuild()
 StudioWorldSaveBody.model_rebuild()
 StudioWorldLocationsBody.model_rebuild()
 StudioWorldSecretsBody.model_rebuild()
+StudioWorldFactionsBody.model_rebuild()
 StudioWorldScenariosBody.model_rebuild()
 StudioWorldHardRulesBody.model_rebuild()
 
@@ -1018,6 +1024,18 @@ def studio_world_save_secrets(body: StudioWorldSecretsBody):
     rows = save_secrets(w, list(body.secrets or []))
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "saved", "secrets": rows}
+
+
+@router.post("/world/factions")
+def studio_world_save_factions(body: StudioWorldFactionsBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_factions, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    rows = save_factions(w, list(body.factions or []))
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", "factions": rows}
 
 
 @router.post("/world/scenarios")

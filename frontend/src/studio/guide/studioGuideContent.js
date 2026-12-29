@@ -47,6 +47,7 @@ export const STUDIO_GUIDE_SECTIONS = [
             'Layers control what systems run: Mechanics gates combat, techniques, and vitals. Lore retrieval pulls matching world text into the narrator when topics come up.',
             'Narrator orders tell the model what this setting is, what to track, and how to write. Forbidden words block phrases you do not want. Combat labels rename magic, energy, and ultimates for prompts. Opening line is optional session-start copy.',
             'Lore sections are topic blocks (setting, factions, physics, and so on). Put names and keywords players will mention so retrieval can find them. Locations are optional rooms or sites for /location. Starting scenarios are Deploy presets with first message, narrator context, optional location, and cast. Hard rules are enforceable world constraints in hard_rules.json — write testable sentences, not vague tone notes; they are not lore.',
+            'Factions are groups with members, goals, allies, and enemies. The narrator reads about the factions of whoever is in the scene. Name a faction as the audience of a secret and every member knows it. Use {{user}} as a member when the player belongs.',
             'Link library characters into the world cast so Deploy can roster them. Link techniques, items, and tracks the world is allowed to use.',
         ],
     },

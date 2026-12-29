@@ -25,6 +25,7 @@ worlds/<world_slug>/
   config.json          # simulation law, math, linked library IDs
   world.json           # lore sections (NCE source)
   locations.json       # optional structured spatial nodes (rooms, areas)
+  factions.json        # optional groups: members, goals, allies, enemies
   scenarios.json       # optional starting scenario presets for deploy
   hard_rules.json      # optional world-scoped hard rules (synced to SQLite)
   nce_index.json       # COMPILED — do not hand-edit; regenerated on world save
@@ -257,6 +258,7 @@ Ids in `config.techniques`, `character.base_techniques`, and library must **matc
 | File | When to use |
 |------|-------------|
 | `locations.json` | Structured spatial nodes (rooms, areas with parent map) for multi-room scenes |
+| `factions.json` | Groups with members, goals, allies and enemies; a faction name works as a secret's audience |
 | `scenarios.json` | Opening presets; a picked scenario is the session starting message |
 | `hard_rules.json` | World-scoped hard rules (`{ "hard_rules": [{ "id"?, "text" }] }`); synced to SQLite on save/load |
 | `world_lore.json` | Lorebook entries with explicit `keys` for NCE |

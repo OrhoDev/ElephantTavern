@@ -158,7 +158,7 @@ export default function SecretsEditor({ secrets, onChange }) {
                                                     className="et-studio-input"
                                                     value={row.audiences || ''}
                                                     onChange={(e) => update(i, 'audiences', e.target.value)}
-                                                    placeholder="Ren Carver, world"
+                                                    placeholder="Ren Carver, a faction, or world"
                                                 />
                                             </label>
                                         </div>

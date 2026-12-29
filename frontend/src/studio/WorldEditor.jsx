@@ -6,6 +6,7 @@ import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import LocationsEditor from './components/LocationsEditor';
+import FactionsEditor, { normalizeFactionRows, serializeFactionsForSave } from './components/FactionsEditor';
 import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from './components/SecretsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
 import HardRulesEditor, { normalizeHardRuleFormRows } from './components/HardRulesEditor';
@@ -232,6 +233,7 @@ export default function WorldEditor({
     const [loreSections, setLoreSections] = useState([]);
     const [locationRows, setLocationRows] = useState([]);
     const [secretRows, setSecretRows] = useState([]);
+    const [factionRows, setFactionRows] = useState([]);
     const [scenarioRows, setScenarioRows] = useState([]);
     const [hardRuleRows, setHardRuleRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
@@ -330,6 +332,7 @@ export default function WorldEditor({
             _clientId: row?._clientId || row?.id || `loc-loaded-${i}`,
         })) : []);
         setSecretRows(normalizeSecretFormRows(d.secrets));
+        setFactionRows(normalizeFactionRows(d.factions));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
             first_message: String(row?.first_message || row?.scenario || row?.opening || '').trim(),
@@ -709,6 +712,18 @@ export default function WorldEditor({
             if (!silent) notify?.(await secretRes.text() || 'Could not save secrets', 'error');
             return false;
         }
+        const factionRes = await fetch(`${base}/api/studio/world/factions`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                world_id: wid,
+                factions: serializeFactionsForSave(factionRows),
+            }),
+        });
+        if (!factionRes.ok) {
+            if (!silent) notify?.(await factionRes.text() || 'Could not save factions', 'error');
+            return false;
+        }
         const scenarioRes = await fetch(`${base}/api/studio/world/scenarios`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1074,7 +1089,7 @@ export default function WorldEditor({
         return true;
     }, [
         base, worldId, isNewWorld, loadFailed, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, secretRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
+        locationRows, secretRows, factionRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, pendingCharacterProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
         schemaSuggest, techniqueSuggest, itemSuggest, locationSuggest, characterSuggest, reloadCatalogFromServer, onSchemaSaved,
@@ -2302,6 +2317,12 @@ export default function WorldEditor({
                 <LocationsEditor
                     locations={locationRows}
                     onChange={(rows) => { setLocationRows(rows); onDirtyChange?.(true); }}
+                />
+
+                <FactionsEditor
+                    factions={factionRows}
+                    onChange={(rows) => { setFactionRows(rows); onDirtyChange?.(true); }}
+                    roster={inWorldChars}
                 />
 
                 <SecretsEditor

@@ -271,6 +271,11 @@ def build_decision_prompt(context, user_input):
         enemies = ", ".join(npc.get("enemies", []))
         if enemies:
             lines.append(f"**Enemies:** {_clamp_plain_text(enemies, limits['enemies'])}")
+        from engine.factions import intent_faction_line
+
+        belongs = intent_faction_line(context, npc)
+        if belongs:
+            lines.append(f"**Belongs to:** {belongs}")
         from engine.authoring import expand_dialogue_placeholders as _expand_dp
 
         world_nm = getattr(context.get("state_manager"), "world_name", "") or ""

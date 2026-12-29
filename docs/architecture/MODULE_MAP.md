@@ -79,6 +79,7 @@ Do not put occupancy logic in `location/` or place-graph edits in `presence/`.
 |--------|---------|--------|
 | Who is on scene, arrivals, occupancy | `engine/presence/` | Cast / occupancy. Site travel drops non-travelers; `/remove` and God Mode despawn. `carried.py` keeps the pocket across leave/rejoin and heals pools over five turns |
 | Occupancy limits / cooldowns | `engine/presence/occupancy.py` | |
+| Factions: members, goals, allies, enemies, group secrets | `engine/factions.py` | `<factions>` prompt block, planner line, audience expansion. Authored in `worlds/<id>/factions.json` |
 | Arrival / commit / boundary | `arrival.py`, `commit.py`, `boundary.py`, `roster.py` | under `presence/`. No prose despawn or arrival-verb spawn |
 | Places, resolve, travel, scene snapshot text | `engine/location/` | Geography / place graph |
 | Narrator scene framing | `engine/location/narrator_scene.py` | |

@@ -33,6 +33,38 @@ def _coerce_type(val: Any, expected: str) -> bool:
     return isinstance(val, str) or val is None
 
 
+def _faction_issues(wid: str) -> List[Dict[str, Any]]:
+    from engine.factions import PLAYER_TOKEN
+    from engine.studio.world_authoring import load_factions
+
+    factions = load_factions(wid)
+    people: Set[str] = set()
+    for cid in cs.list_world_character_ids(wid):
+        card = cs.load_character(wid, cid)
+        people.add(str(cid).casefold())
+        if isinstance(card, dict):
+            people.add(str(card.get("name") or cid).strip().casefold())
+    groups = {str(f[key]).casefold() for f in factions for key in ("id", "name")}
+    out: List[Dict[str, Any]] = []
+
+    def _warn(code: str, message: str) -> None:
+        out.append(_issue(code, message, tab="world", severity="warning"))
+
+    for faction in factions:
+        name = faction["name"]
+        if name.casefold() == "world":
+            _warn("faction_name_reserved", "A faction is called 'World'. As a secret's audience, that word means everybody.")
+        elif name.casefold() in people:
+            _warn("faction_name_clash", f"'{name}' is both a faction and a character. A secret for '{name}' goes to the character only.")
+        for member in faction["members"]:
+            if member != PLAYER_TOKEN and member.casefold() not in people:
+                _warn("unknown_faction_member", f"Faction '{name}' lists '{member}', who is not a character in this world.")
+        for other in [*faction["allies"], *faction["enemies"]]:
+            if other.casefold() not in groups:
+                _warn("unknown_faction", f"Faction '{name}' names '{other}', which is not a faction in this world.")
+    return out
+
+
 def lint_world(world_id: str) -> Dict[str, Any]:
     """Validate entity resolution, character alignment, and schema types."""
     wid = (world_id or "").strip().lower()
@@ -178,6 +210,8 @@ def lint_world(world_id: str) -> Dict[str, Any]:
                             tab="schema",
                         )
                     )
+
+    issues.extend(_faction_issues(wid))
 
     errors = [i for i in issues if i.get("severity") == "error"]
     return {

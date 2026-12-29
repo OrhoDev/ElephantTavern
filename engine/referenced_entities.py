@@ -81,8 +81,22 @@ class ReferencedEntityIndex:
         idx._index_items(getattr(state, "items_catalog", None) or {})
         idx._index_statuses(getattr(state, "status_catalog", None) or {})
         idx._index_structured_locations(getattr(state, "locations", None) or [])
+        idx._index_factions(getattr(state, "factions", None) or [])
         idx._index_locations(getattr(state, "world_rules", None) or {})
         return idx
+
+    def _index_factions(self, factions: list) -> None:
+        from engine.factions import faction_summary
+
+        rows = [row for row in factions if isinstance(row, dict)] if isinstance(factions, list) else []
+        for row in rows:
+            self._add(
+                kind="faction",
+                entity_id=str(row["id"]),
+                names=[row["name"], row["id"]],
+                blurb=faction_summary(row, rows),
+                extra={"faction": row},
+            )
 
     def _add(
         self,
@@ -591,8 +605,11 @@ def build_referenced_entities_block(context: dict, scan_buffer: str) -> Tuple[st
     lexical = _lexical_match(scan, index, scene_chars, roster_locations, live_rows)
     fts = _fts_catalog_hits(state, scan, scene_techniques, top_k=3)
 
+    from engine.factions import factions_of
+
     merged: List[Dict[str, Any]] = []
-    seen: Set[str] = set()
+    # <factions> already describes the groups of the people in the scene.
+    seen: Set[str] = {f"faction::{f['id']}" for c in scene_chars for f in factions_of(context, c)}
     for h in lexical + fts:
         key = f"{h['kind']}::{h['id']}"
         if key in seen:

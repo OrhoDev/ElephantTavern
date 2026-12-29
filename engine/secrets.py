@@ -252,6 +252,10 @@ def authored_secrets(context: Optional[dict]) -> List[Dict[str, Any]]:
     for char in context.get("characters") or []:
         if isinstance(char, dict):
             _add(char.get("secrets"))
+    from engine.factions import expand_audiences
+
+    for secret in rows:
+        secret["audiences"] = expand_audiences(context, secret["audiences"])
     return rows
 
 

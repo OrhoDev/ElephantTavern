@@ -574,6 +574,14 @@ not unlock secret bodies. A `knowledge.<person>` note does not commit when that
 person is absent from the present cast and the value names the current scene. Legacy `knowledge.<secret_id>` extract rows normalize to
 `secret_discover` when the suffix matches an authored id.
 
+A faction name in `audiences` stands for its members. `authored_secrets` expands it
+through `engine/factions.py`, so every reader of the audience list sees people. A roster
+character with the same name is not expanded. Factions (`worlds/<id>/factions.json`) are
+authored and play never writes them. The narrator gets `<factions>` after history for the
+groups of the present cast, the planner gets one line per NPC, and other factions reach
+the prompt only as a `[faction]` row in `<referenced_entities>`. Character DM sandboxes
+do not copy them.
+
 A session-invented secret is not a rewrite of `secrets.json`. Analyst `secret_invent`
 proposes `{about, body, audiences}`; Python stores `{id, body, audiences, about}` on
 `context["_session_secrets"]` (checkpointed and merged like `_secret_discoveries`).

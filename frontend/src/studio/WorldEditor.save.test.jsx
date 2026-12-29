@@ -94,3 +94,28 @@ it('sends the emptied list when the last character field is deleted', async () =
     expect(schemas).toEqual([[]]);
     await close();
 });
+
+it('keeps a faction as it was and saves a new one', async () => {
+    const saved = [];
+    const guild = { id: 'ash_guild', name: 'Ash Guild', description: 'Runs the tolls', goals: 'Every road', members: ['Mira', '{{user}}'], allies: [], enemies: ['Cinder Church'] };
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const path = String(url);
+        if (path.endsWith('/world/factions')) saved.push(JSON.parse(init.body).factions);
+        const body = path.endsWith('/api/studio/world/w1')
+            ? { config: { world_name: 'W1' }, world_rules: {}, characters: ['mira'], factions: [guild] }
+            : {};
+        return new Response(JSON.stringify(body));
+    }));
+    const { click, buttons, save, close } = await open();
+    await click(buttons().find((b) => /^Factions/.test(b.textContent.trim())));
+    await click(buttons().find((b) => /Add faction/.test(b.textContent)));
+    const names = [...document.querySelectorAll('input[placeholder="Ash Guild"]')];
+    expect(names.map((n) => n.value)).toEqual(['Ash Guild', '']);
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(names[1], 'Free Companies');
+        names[1].dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await save();
+    expect(saved).toEqual([[guild, { name: 'Free Companies', description: '', goals: '', members: [], allies: [], enemies: [] }]]);
+    await close();
+});

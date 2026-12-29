@@ -128,6 +128,7 @@ def join_and_cap_prompt(
             f"{length_hint}\n"
         )
 
+    from engine.factions import narrator_faction_block
     from engine.private_knowledge import narrator_private_knowledge
     from engine.prompt_markup import prompt_xml_block
 
@@ -139,6 +140,8 @@ def join_and_cap_prompt(
         narrator_private_knowledge(context),
         trailing_newlines=1,
     )
+
+    factions_block = narrator_faction_block(context)
 
     if _narrator_social_scene(context):
         logic_body = ""
@@ -174,7 +177,7 @@ def join_and_cap_prompt(
 {hist}
 </history>
 
-{live_roster_text}{now_block}{starting_scenario_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
+{live_roster_text}{now_block}{starting_scenario_block}{factions_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
 turn={turn_count}
 <user_action>
 {user_action_block}

@@ -468,6 +468,36 @@ Optional spatial metadata for multi-room scenes. Define discrete rooms/areas so 
 
 Use for dungeons, mansions, towns, or any multi-room setting. Locations are **not** NCE-indexed; they are spatial state, not searchable lore.
 
+### Factions (`factions.json`)
+
+Optional groups that characters belong to. Studio: World editor → **Factions**.
+
+**File:** `worlds/<id>/factions.json`
+
+```json
+{
+  "factions": [
+    {
+      "id": "ash_guild",
+      "name": "Ash Guild",
+      "description": "Runs the tolls and sells licenses.",
+      "goals": "Keep every road through the crossing under its seal.",
+      "members": ["Guild Officer Kesh", "{{user}}"],
+      "allies": [],
+      "enemies": ["Cinder Church"]
+    }
+  ]
+}
+```
+
+- **Members** are character names or ids. `{{user}}` is whoever the player is.
+- **Allies** and **enemies** are other factions, and do not have to be mutual. If only one side lists the other, the narrator is told that it is one-sided.
+- **What the narrator sees:** the factions of people in the scene. A faction that is only mentioned gets one reference line.
+- **Secrets for a whole faction:** put the faction's name in a secret's `audiences` and every member knows it. Everything in this file is told openly, so hidden plans belong in Secrets.
+- A character with the same name as a faction wins: a secret for that name goes to the character only. The world check in Studio warns about this, and about names that do not exist.
+
+A faction never brings anyone into a scene. The `factions` lore section in `world.json` still works for history and background.
+
 ### Starting scenarios (`scenarios.json`)
 
 Optional opening presets players can pick from when deploying a world.
