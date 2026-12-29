@@ -33,17 +33,43 @@ def _coerce_type(val: Any, expected: str) -> bool:
     return isinstance(val, str) or val is None
 
 
-def _faction_issues(wid: str) -> List[Dict[str, Any]]:
-    from engine.factions import PLAYER_TOKEN
-    from engine.studio.world_authoring import load_factions
-
-    factions = load_factions(wid)
+def _people_tokens(wid: str) -> Set[str]:
     people: Set[str] = set()
     for cid in cs.list_world_character_ids(wid):
         card = cs.load_character(wid, cid)
         people.add(str(cid).casefold())
         if isinstance(card, dict):
             people.add(str(card.get("name") or cid).strip().casefold())
+    return people
+
+
+def _place_issues(wid: str) -> List[Dict[str, Any]]:
+    from engine.location.tree import loose_location_key
+    from engine.studio.world_authoring import load_locations
+
+    rows = load_locations(wid)
+    known = {loose_location_key(row[key]) for row in rows for key in ("id", "name")}
+    out: List[Dict[str, Any]] = []
+    for row in rows:
+        for label, target in [("sits inside", row["parent"]), *(("leads to", w["to"]) for w in row.get("leads_to") or [])]:
+            if target and loose_location_key(target) not in known:
+                out.append(
+                    _issue(
+                        "unknown_place",
+                        f"Location '{row['name']}' {label} '{target}', which is not a location in this world.",
+                        tab="world",
+                        severity="warning",
+                    )
+                )
+    return out
+
+
+def _faction_issues(wid: str) -> List[Dict[str, Any]]:
+    from engine.factions import PLAYER_TOKEN
+    from engine.studio.world_authoring import load_factions
+
+    factions = load_factions(wid)
+    people = _people_tokens(wid)
     groups = {str(f[key]).casefold() for f in factions for key in ("id", "name")}
     out: List[Dict[str, Any]] = []
 
@@ -212,6 +238,7 @@ def lint_world(world_id: str) -> Dict[str, Any]:
                     )
 
     issues.extend(_faction_issues(wid))
+    issues.extend(_place_issues(wid))
 
     errors = [i for i in issues if i.get("severity") == "error"]
     return {

@@ -5,7 +5,7 @@ import InteractiveItem from '../components/ui/InteractiveItem';
 import NarrativeSeed from './components/NarrativeSeed';
 import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
-import LocationsEditor from './components/LocationsEditor';
+import LocationsEditor, { normalizeLocationFormRows, serializeLocationsForSave } from './components/LocationsEditor';
 import FactionsEditor, { normalizeFactionRows, serializeFactionsForSave } from './components/FactionsEditor';
 import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from './components/SecretsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
@@ -327,10 +327,7 @@ export default function WorldEditor({
         const loadedSections = loreSectionsFromWorldRules(d.world_rules);
         setLoreSections(loadedSections);
         loadedLoreSectionKeysRef.current = loadedLoreSectionKeys(loadedSections);
-        setLocationRows(Array.isArray(d.locations) ? d.locations.map((row, i) => ({
-            ...row,
-            _clientId: row?._clientId || row?.id || `loc-loaded-${i}`,
-        })) : []);
+        setLocationRows(normalizeLocationFormRows(d.locations || []));
         setSecretRows(normalizeSecretFormRows(d.secrets));
         setFactionRows(normalizeFactionRows(d.factions));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
@@ -693,7 +690,7 @@ export default function WorldEditor({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 world_id: wid,
-                locations: locationRows.filter((row) => String(row.name || '').trim()),
+                locations: serializeLocationsForSave(locationRows),
             }),
         });
         if (!locRes.ok) {
@@ -2317,6 +2314,7 @@ export default function WorldEditor({
                 <LocationsEditor
                     locations={locationRows}
                     onChange={(rows) => { setLocationRows(rows); onDirtyChange?.(true); }}
+                    holders={[...factionRows, ...inWorldChars].map((row) => String(row.name || '').trim()).filter(Boolean)}
                 />
 
                 <FactionsEditor

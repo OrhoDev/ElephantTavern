@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
+def place_words(value: Any) -> List[str]:
+    """Lowercase words of a place name, in any alphabet. Accents and vowel signs stay."""
+    text = unicodedata.normalize("NFC", str(value or "").lower())
+    return "".join(ch if ch.isalnum() or unicodedata.category(ch)[0] == "M" else " " for ch in text).split()
+
+
 def loose_location_key(value: Any) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(value or "").lower())
+    return "".join(place_words(value))
 
 
 def _canonical_node_key(node: Dict[str, Any]) -> str:
@@ -42,7 +49,7 @@ def _catalog_key_ends_on_token(label: str, catalog_key: str) -> bool:
     if not catalog_key:
         return False
     acc = ""
-    for tok in re.findall(r"[a-z0-9]+", str(label or "").lower()):
+    for tok in place_words(label):
         acc += tok
         if acc == catalog_key:
             return True

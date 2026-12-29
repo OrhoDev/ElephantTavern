@@ -3190,7 +3190,8 @@
     min-width: 8rem;
 }
 
-.et-rel-field .et-suggest {
+.et-rel-field .et-suggest,
+.et-studio-field > .et-suggest {
     flex: 0 0 auto;
     width: 100%;
     min-width: 0;

@@ -141,3 +141,12 @@ def test_the_world_check_names_what_does_not_resolve(world, monkeypatch):
     assert [i["code"] for i in world_linter._faction_issues("w")] == [
         "unknown_faction_member", "unknown_faction", "faction_name_clash",
     ]
+
+
+def test_the_world_check_names_places_that_do_not_exist(world):
+    from engine.studio import world_linter
+
+    world_authoring.write_json_atomic(world / "locations.json", {"locations": [
+        {"name": "Yard", "parent": "Nowhere", "leads_to": ["yard", "Gone: up the hill"]},
+    ]})
+    assert [i["message"].split("'")[3] for i in world_linter._place_issues("w")] == ["Nowhere", "Gone"]

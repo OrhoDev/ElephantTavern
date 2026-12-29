@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from engine.location.tree import (
     location_index_from_context,
     loose_location_key,
+    place_words,
     resolve_location_node,
 )
 _MAX_SESSION_LOCATIONS = 40
@@ -120,7 +121,7 @@ def _normalize_travel_label(raw: str) -> str:
 
 
 def _session_location_id(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", str(name or "").strip().lower()).strip("-")[:48]
+    slug = "-".join(place_words(name))[:48].strip("-")
     return f"session:{slug or 'place'}"
 
 

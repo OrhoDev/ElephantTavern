@@ -462,7 +462,18 @@ Optional spatial metadata for multi-room scenes. Define discrete rooms/areas so 
 ]
 ```
 
-**Studio:** World editor → **Structured Locations** panel. Add/remove locations; edit name and description.
+The narrator reads the description of the place the scene is in, every turn. Four optional keys add to it:
+
+| Key | What it is | When the narrator sees it |
+|-----|------------|---------------------------|
+| `held_by` | A faction or a person | Always |
+| `house_rules` | What is allowed there | Always |
+| `after_dark` | What changes at night | Evening and night only |
+| `leads_to` | Ways out: `[{ "to": "Ember Market", "how": "ten minutes down the ramp" }]` | Always, from both ends |
+
+A room without its own uses the ones of the place around it. If the story changes a place, the story wins over what is written here. Put anything hidden about a place in Secrets.
+
+**Studio:** World editor → **Locations**. Click into a place to see all of its fields.
 
 **Runtime:** `/location "Kitchen"` sets `location.current` attribute in memory. Characters' location data persists across turns.
 

@@ -206,6 +206,8 @@ class ReferencedEntityIndex:
             self._add(kind="item", entity_id=str(iid), names=names, blurb=_trim(blurb, 120))
 
     def _index_structured_locations(self, locations: list) -> None:
+        from engine.location.place_facts import place_details_sentence
+
         for raw in locations or []:
             if not isinstance(raw, dict):
                 continue
@@ -220,6 +222,9 @@ class ReferencedEntityIndex:
                 blurb = _trim(f"{name} — part of {parent}", 220)
             else:
                 blurb = name
+            details = place_details_sentence(raw)
+            if details:
+                blurb = f"{blurb if blurb[-1] in '.!?…' else blurb + '.'} {details}"
             loc_id = str(raw.get("id") or name).strip() or name
             self._add(
                 kind="location",

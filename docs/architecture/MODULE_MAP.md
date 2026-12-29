@@ -83,6 +83,7 @@ Do not put occupancy logic in `location/` or place-graph edits in `presence/`.
 | Arrival / commit / boundary | `arrival.py`, `commit.py`, `boundary.py`, `roster.py` | under `presence/`. No prose despawn or arrival-verb spawn |
 | Places, resolve, travel, scene snapshot text | `engine/location/` | Geography / place graph |
 | Narrator scene framing | `engine/location/narrator_scene.py` | |
+| Authored facts about the current place | `engine/location/place_facts.py` | Description, holder, house rules, after dark, ways out |
 | Location travel | `engine/location/travel.py` | Distinct from presence travel helpers |
 
 If you need “can this NPC walk in?” start in **presence**. If you need “where is X / how do we describe the place?” start in **location**.

@@ -4,11 +4,38 @@ import GhostButton from '../../components/ui/GhostButton';
 import { Icons } from '../../components/ui/Icons';
 import { JsonToggleButton, JsonEditorPane } from './JsonPasteImport';
 import StudioPanelGroup from './StudioPanelGroup';
+import StudioSuggestInput from './StudioSuggestInput';
 import { useDebouncedEffect } from '../utils/useDebouncedEffect';
 import { jsonEditorValue, WORLD_JSON_EXAMPLES } from '../utils/_worldImport';
 
+const DETAIL_FIELDS = [
+    ['house_rules', 'House rules', 'Weapons stay with the doorman.'],
+    ['after_dark', 'After dark', 'The stalls close and the dog fights start.'],
+    ['leads_to', 'Ways out, one per line', 'Ember Market: ten minutes down the ramp'],
+];
+
 function emptyRow(clientId) {
-    return { _clientId: clientId, id: '', name: '', parent: '', description: '' };
+    return {
+        _clientId: clientId, id: '', name: '', parent: '', description: '',
+        held_by: '', house_rules: '', after_dark: '', leads_to: '',
+    };
+}
+
+/** Ways out are edited as lines: ``Place: how you get there``. */
+function waysToText(raw) {
+    if (!Array.isArray(raw)) return String(raw || '');
+    return raw.map((way) => (
+        way && typeof way === 'object' ? [way.to || way.name, way.how].filter(Boolean).join(': ') : String(way || '')
+    )).filter(Boolean).join('\n');
+}
+
+function textToWays(text) {
+    return String(text || '').split('\n').map((line) => {
+        const [to, ...how] = line.split(':');
+        const way = { to: to.trim() };
+        if (how.join(':').trim()) way.how = how.join(':').trim();
+        return way;
+    }).filter((way) => way.to);
 }
 
 function rowKey(row, index) {
@@ -52,14 +79,19 @@ function locationForest(locations) {
     return { roots, children };
 }
 
-function locationsForJson(rows) {
+export function serializeLocationsForSave(rows) {
     return (rows || [])
-        .map((row) => ({
-            id: String(row?.id || '').trim(),
-            name: String(row?.name || '').trim(),
-            parent: String(row?.parent || '').trim(),
-            description: String(row?.description || '').trim(),
-        }))
+        .map((row) => {
+            const out = {};
+            ['id', 'name', 'parent', 'description'].forEach((key) => { out[key] = String(row?.[key] || '').trim(); });
+            ['held_by', 'house_rules', 'after_dark'].forEach((key) => {
+                const text = String(row?.[key] || '').trim();
+                if (text) out[key] = text;
+            });
+            const ways = textToWays(row?.leads_to);
+            if (ways.length) out.leads_to = ways;
+            return out;
+        })
         .filter((row) => row.name);
 }
 
@@ -86,6 +118,10 @@ export function normalizeLocationFormRows(parsed) {
         name: String(row?.name || '').trim(),
         parent: String(row?.parent || '').trim(),
         description: String(row?.description || '').trim(),
+        held_by: String(row?.held_by || ''),
+        house_rules: String(row?.house_rules || ''),
+        after_dark: String(row?.after_dark || ''),
+        leads_to: waysToText(row?.leads_to),
     }));
 }
 
@@ -96,6 +132,7 @@ function LocationTreeRow({
     selectedKey,
     onSelect,
     parentNames,
+    holders,
     update,
     remove,
 }) {
@@ -157,6 +194,32 @@ function LocationTreeRow({
                         placeholder="A cramped galley with a window on the alley."
                     />
                 </label>
+                {selected ? (
+                    <>
+                        <div className="et-studio-field">
+                            <span className="et-studio-field__l">Held by</span>
+                            <StudioSuggestInput
+                                value={row.held_by || ''}
+                                onChange={(value) => update(index, 'held_by', value)}
+                                suggestions={holders}
+                                placeholder="A faction or a person"
+                                aria-label="Held by"
+                            />
+                        </div>
+                        {DETAIL_FIELDS.map(([field, label, placeholder]) => (
+                            <label key={field} className="et-studio-field">
+                                <span className="et-studio-field__l">{label}</span>
+                                <textarea
+                                    className="et-studio-textarea"
+                                    rows={2}
+                                    value={row[field] || ''}
+                                    onChange={(e) => update(index, field, e.target.value)}
+                                    placeholder={placeholder}
+                                />
+                            </label>
+                        ))}
+                    </>
+                ) : null}
             </div>
             <GhostButton
                 type="button"
@@ -178,6 +241,7 @@ function LocationTreeRow({
                             selectedKey={selectedKey}
                             onSelect={onSelect}
                             parentNames={parentNames}
+                            holders={holders}
                             update={update}
                             remove={remove}
                         />
@@ -188,7 +252,7 @@ function LocationTreeRow({
     );
 }
 
-export default function LocationsEditor({ locations, onChange }) {
+export default function LocationsEditor({ locations, onChange, holders = [] }) {
     const nextClientId = useRef(0);
     const [jsonMode, setJsonMode] = useState(false);
     const [jsonText, setJsonText] = useState('');
@@ -213,7 +277,7 @@ export default function LocationsEditor({ locations, onChange }) {
             setJsonMode(false);
             return;
         }
-        setJsonText(jsonEditorValue(locationsForJson(locations)));
+        setJsonText(jsonEditorValue(serializeLocationsForSave(locations)));
         setJsonErr('');
         setJsonMode(true);
     };
@@ -232,7 +296,7 @@ export default function LocationsEditor({ locations, onChange }) {
         <StudioPanelGroup
             title="Locations"
             mark="Optional"
-            hint="Places and parent sites."
+            hint="The narrator reads all of this when a scene is there. Click into a place for who holds it, its house rules, what changes after dark, and the ways out. A room without its own uses the ones of the place around it."
             defaultOpen={false}
             trail={locations?.length ? String(locations.length) : null}
             actions={<JsonToggleButton active={jsonMode} onClick={toggleJson} title="Edit locations.json" />}
@@ -260,6 +324,7 @@ export default function LocationsEditor({ locations, onChange }) {
                                     selectedKey={selectedKey}
                                     onSelect={setSelectedKey}
                                     parentNames={parentNames}
+                                    holders={holders}
                                     update={update}
                                     remove={remove}
                                 />

@@ -119,3 +119,24 @@ it('keeps a faction as it was and saves a new one', async () => {
     expect(saved).toEqual([[guild, { name: 'Free Companies', description: '', goals: '', members: [], allies: [], enemies: [] }]]);
     await close();
 });
+
+it('keeps the details of a place when the world is saved', async () => {
+    const saved = [];
+    const gate = {
+        id: 'gate', name: 'Gate', parent: '', description: 'Toll booths', held_by: 'Ash Guild', house_rules: 'No blades',
+        after_dark: 'Shut', leads_to: [{ to: 'Market', how: 'ramp: ten minutes' }, { to: 'Rim' }],
+    };
+    const plain = { id: 'market', name: 'Market', parent: '', description: '' };
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const path = String(url);
+        if (path.endsWith('/world/locations')) saved.push(JSON.parse(init.body).locations);
+        const body = path.endsWith('/api/studio/world/w1')
+            ? { config: { world_name: 'W1' }, world_rules: {}, characters: ['mira'], locations: [gate, plain] }
+            : {};
+        return new Response(JSON.stringify(body));
+    }));
+    const { save, close } = await open();
+    await save();
+    expect(saved).toEqual([[gate, plain]]);
+    await close();
+});

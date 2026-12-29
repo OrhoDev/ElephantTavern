@@ -747,7 +747,11 @@ export const WORLD_JSON_EXAMPLES = {
     "id": "crossing_gate",
     "name": "Crossing Gate",
     "parent": "",
-    "description": "Toll booths and Guild scribes."
+    "description": "Toll booths and Guild scribes.",
+    "held_by": "Ash Guild",
+    "house_rules": "No blade past the booths without a chit.",
+    "after_dark": "The gate shuts and the bell-ringer takes bribes.",
+    "leads_to": [{ "to": "Ember Market", "how": "ten minutes down the ramp" }]
   }
 ]`,
     scenarios: `[

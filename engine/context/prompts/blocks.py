@@ -966,6 +966,11 @@ def build_now_read(
     place = str(place_text or "").strip()
     if place:
         lines.append(place)
+    from engine.location.place_facts import current_place_text
+
+    about = current_place_text(ctx)
+    if about:
+        lines.append(about)
     clock = _time_line(ctx)
     if clock:
         lines.append(clock)

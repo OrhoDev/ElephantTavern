@@ -574,6 +574,12 @@ not unlock secret bodies. A `knowledge.<person>` note does not commit when that
 person is absent from the present cast and the value names the current scene. Legacy `knowledge.<secret_id>` extract rows normalize to
 `secret_discover` when the suffix matches an authored id.
 
+`<now>` carries what the author wrote about the current place: `current_place_text` in
+`engine/location/place_facts.py` reads the `locations.json` row (description, `held_by`,
+`house_rules`, `after_dark`, `leads_to`). A room inherits what it lacks from its parents,
+and `after_dark` follows the chat clock. These are facts about a place; they never move
+the scene or add anyone to it.
+
 A faction name in `audiences` stands for its members. `authored_secrets` expands it
 through `engine/factions.py`, so every reader of the audience list sees people. A roster
 character with the same name is not expanded. Factions (`worlds/<id>/factions.json`) are
