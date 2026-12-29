@@ -210,13 +210,13 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 Your session preserves a full history of turns. You can navigate, branch, or rewind at any point.
 
 ### Rewind to a turn
-Hover over any completed turn and click the **rewind icon**. This **loads that turn as the endpoint**—all future turns are discarded, and the next turn you take continues from that point. Analyst state is restored, but any hand-edits you made after that turn are gone.
+Hover over any completed turn and click the **rewind icon**. This **loads that turn as the endpoint**—all future turns are discarded, and the next turn you take continues from that point. Analyst state is restored, but any hand-edits you made after that turn are gone. Your settings (Look, systems, clock pace, model options) stay as they are now. Pins stay too, except those on discarded turns.
 
 ### Branch at a turn
 Hover over a turn and click the **branch icon**. This **saves the current session and forks a new branch** starting from that turn. The new session is labeled `<Original> (branch at turn N)`. Both branches keep their own history; branching from one does not affect the other.
 
 ### Delete a turn
-Click the **trash icon** on a turn to remove it. This **rewinds to the previous turn** and discards the deleted turn and all later turns.
+Click the **trash icon** on a turn to remove it. This **rewinds to the previous turn** and discards the deleted turn and all later turns. The opening stays.
 
 ### Park (leave & resume)
 At any point, click **Home** to leave play. Your session is auto-saved. When you return to the session card, it resumes from the last turn without losing progress. Parking is different from branching—there is only one "current" session per world, and resuming overwrites any changes made elsewhere.
@@ -345,7 +345,9 @@ The folder also holds `.env`, which contains your API keys. Do not share a backu
 ### Move one chat or one world
 
 - A chat: session header → **Export**, then import the JSON file on the other computer. Its memory comes with it. For a Talk chat that is everything. For Play in a world you made, move the world too.
-- A world: export it from Studio as an `.etw` file, then import that. Its characters come with it.
+- A world: export it from Studio as an `.etw` file, then import that. Its characters come with it, and its music when it is stored with the world. A world can hold 500 MB; a bigger one is not exported.
+  - If you already have a character with the same id but a different card, your card stays as it is and the imported world gets its own copy of the one it came with.
+  - A technique, item, or library track with the same id stays yours, and the imported world uses yours. The import message names them.
 
 ---
 

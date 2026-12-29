@@ -106,6 +106,8 @@ def _restore_live_session(previous: Dict[str, Any], new_state: Any) -> None:
     GAME_SESSION["session_id"] = previous.get("session_id")
     GAME_SESSION["session_label"] = previous.get("session_label")
     GAME_SESSION["latest_turn_runtime"] = previous.get("latest_turn_runtime")
+    if previous.get("context") is None:
+        GAME_SESSION.pop("context")  # nothing was open: routes test for the key
     prev_ctx = previous.get("context")
     prev_sm = prev_ctx.get("state_manager") if isinstance(prev_ctx, dict) else None
     if new_sm is not None and new_sm is not prev_sm:
@@ -123,6 +125,17 @@ def _retire_previous_state_manager(previous: Dict[str, Any], new_ctx: Dict[str, 
 
 
 def run_init_game(req: InitRequest):
+    previous = _snapshot_live_session()
+    try:
+        return _run_init_game(req)
+    except Exception:
+        # Refused half way: the open story must not be left with the new one's context.
+        if GAME_SESSION.get("context") is not previous.get("context"):
+            _restore_live_session(previous, None)
+        raise
+
+
+def _run_init_game(req: InitRequest):
     dm_mode = str(req.chat_mode or "").strip().lower()
     is_character_dm = dm_mode == "character_dm"
     standalone_mode = bool(req.standalone) and not is_character_dm
@@ -476,6 +489,9 @@ def run_init_game(req: InitRequest):
         }
         _ensure_turn_entry_drafts(bootstrap_entry)
         GAME_SESSION["turn_log"] = [bootstrap_entry]
+        from api.routers.session_timeline import opening_history
+
+        _ctx["history"] = opening_history(_ctx, [bootstrap_entry])
 
     try:
         init_sid = _autosave_game_session_turn_log()

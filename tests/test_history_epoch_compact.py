@@ -94,3 +94,10 @@ def test_narrator_render_uses_the_live_list_as_is():
     assert "p2" in text
     assert "p0" not in text
     assert "p1" not in text
+
+
+def test_compact_keeps_a_reply_with_its_player_line_after_an_opening():
+    ctx = _ctx(10, 5)
+    ctx["history"].insert(0, ingest_narrator_turn("opening"))
+    add_to_history(ctx, ingest_player_turn("p5"))
+    assert [r["content"] for r in ctx["history"]] == ["p3", "n3", "p4", "n4", "p5"]
