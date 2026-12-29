@@ -74,6 +74,7 @@ from engine.session_store import (
 from engine.timeline_ops import (
     branch_label,
     find_anchor_entry,
+    landing_turn,
     truncate_turn_log,
     validate_rewind_target,
 )
@@ -420,6 +421,10 @@ def post_session_pins(body: SessionPinsBody):
             )
         except ValueError as ex:
             raise HTTPException(status_code=400, detail=str(ex)) from ex
+        # A pin on this take's reply comes back when the player flips back to it.
+        from api.play_runtime import store_live_on_active_draft
+
+        store_live_on_active_draft(ctx)
         try:
             save_session(
                 ctx,
@@ -723,6 +728,7 @@ def branch_session(body: TimelineTurnBody):
                 "Refusing to branch from the live session state."
             ),
         )
+    max_turn = landing_turn(raw_log, max_turn)
     truncated = truncate_turn_log(raw_log, max_turn)
     live = GAME_SESSION["context"]
     parent_sid = str(GAME_SESSION.get("session_id") or "").strip()
@@ -889,6 +895,9 @@ def branch_session(body: TimelineTurnBody):
 def patch_saved_session(session_id: str, body: SessionPatchBody):
     """Rename / update metadata for a saved session."""
     if patch_session_metadata(session_id, label=body.label):
+        if str(GAME_SESSION.get("session_id") or "") == str(session_id):
+            # The open story. Its next autosave writes the label it holds.
+            GAME_SESSION["session_label"] = str(body.label or "").strip()
         return {"status": "updated"}
     raise HTTPException(status_code=404, detail="Session not found")
 

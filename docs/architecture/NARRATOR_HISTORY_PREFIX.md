@@ -17,7 +17,7 @@ and the opening scene would leave the model prompt.
 
 History **appends**. When it goes over the cap, `compact_live_history`
 drops a **chunk** of the oldest turns at once (about half the cap), then
-appending resumes.
+appending resumes. A reply is never kept without the player line it answers.
 
 That is one expensive turn, then many cheap ones. Dropped beats are not
 rewritten by an LLM. They already live in SQLite as episodic rows and can

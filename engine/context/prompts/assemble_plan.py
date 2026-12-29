@@ -7,6 +7,7 @@ from engine.context.prompts.blocks import _narrator_social_scene
 from engine.context.prompts.system import (
     _baseline_world_rules_text,
     _last_narrator_narration_string,
+    _norm_world_rule_key,
     social_world_rule_omit_keys,
 )
 
@@ -15,7 +16,9 @@ def _narrator_world_rules_text(state, context) -> str:
     rules = getattr(state, "world_rules", None)
     if not rules:
         return ""
-    omit = social_world_rule_omit_keys(rules) if _narrator_social_scene(context) else None
+    omit = social_world_rule_omit_keys(rules) if _narrator_social_scene(context) else frozenset()
+    # The opening is the first <history> row, and a start may have replaced it.
+    omit = omit | {_norm_world_rule_key("intro_message")}
     return _baseline_world_rules_text(state, omit_keys=omit)
 
 

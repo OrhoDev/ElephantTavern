@@ -432,7 +432,15 @@ that turn's ledger from the slot. A turn whose `_runtime` was pruned starts from
 nearest checkpoint at or before it, with that draft's own fields on top, never from the
 live context. Replay remains only for a legacy anchor with no slot, overlay or
 checkpoint, and a failure aborts the rewind. Session turn JSON and FTS are rebuilt
-separately.
+separately, also after a regenerate or a draft select.
+
+Turn numbers can skip, so a rewind or branch lands on the newest turn that is not later
+than the one asked for (`landing_turn`). Turn 0, the opening, is never removed.
+
+Settings and pins belong to the player, not to the snapshot: `keep_player_choices`
+(rewind, branch) and `overlay_session_scoped_prefs` + `carry_pins` (regenerate, draft
+select) copy them from the live context. A pin leaves with its turn; a pin on a reply
+belongs to that take.
 
 A stored snapshot carries the ids of the save it was taken in. Anything that installs
 one (rewind, regenerate, draft select, load) calls `carry_session_identity` first, or

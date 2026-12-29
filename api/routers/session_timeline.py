@@ -25,6 +25,7 @@ from engine.memory.session_copy import carry_session_identity
 from engine.session_store import replace_session_turn_index
 from engine.timeline_ops import (
     find_anchor_entry,
+    landing_turn,
     post_turn_snapshot_from_entry,
     rebuild_history_from_turn_log,
     truncate_event_log,
@@ -229,10 +230,27 @@ def settle_rewound_history(merged: Dict[str, Any], truncated: list) -> None:
     held = isinstance(pending, dict) and last > 0 and int(pending.get("turn_number") or 0) == last
     if not held:
         merged.pop("_pending_turn", None)
-    merged["history"] = rebuild_history_from_turn_log(
-        [e for e in truncated if int(e.get("turn") or 0) != last] if held else truncated,
+    merged["history"] = opening_history(merged, truncated) + rebuild_history_from_turn_log(
+        [e for e in truncated if not e.get("bootstrap") and not (held and int(e.get("turn") or 0) == last)],
         panels_to_text=_timeline_panels_to_text,
     )
+
+
+def opening_history(context: Dict[str, Any], turn_log: list) -> list:
+    """The opening on screen as the first ``<history>`` row, once.
+
+    Older clients send one text as both opening and ``<starting_scenario>``. While
+    that block is in the prompt, the opening is already there.
+    """
+    entries = [e for e in turn_log if isinstance(e, dict) and e.get("bootstrap")]
+    if context.get("starting_scenario_active") and str(context.get("starting_opening") or "").strip() == str(
+        context.get("starting_scenario") or ""
+    ).strip():
+        entries = [
+            {**e, "panels": [p for p in e.get("panels") or [] if p.get("subtype") != "world_intro"]}
+            for e in entries
+        ]
+    return rebuild_history_from_turn_log(entries, panels_to_text=_timeline_panels_to_text)
 
 
 # Story state a checkpoint leaves out when there was none yet. Without a snapshot the
@@ -250,6 +268,18 @@ _FUTURE_STATE_KEYS = (
 )
 
 
+def keep_player_choices(live: Dict[str, Any], merged: Dict[str, Any], truncated: list) -> None:
+    """Settings and pins are the player's. Going back in the story does not undo them."""
+    from api.routers.session_prefs import overlay_session_scoped_prefs
+    from engine.pins import carry_pins
+
+    overlay_session_scoped_prefs(live, merged)
+    carry_pins(live, merged, last_turn=int(truncated[-1].get("turn") or 0) if truncated else 0)
+    chosen = GAME_SESSION.get("inference")
+    if isinstance(chosen, dict) and chosen:
+        merged["inference"] = {**(merged.get("inference") or {}), **chosen}
+
+
 def merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, Any]], truncated: list) -> Dict[str, Any]:
     if isinstance(snap, dict):
         merged = copy.deepcopy({k: v for k, v in snap.items() if k != "state_manager"})
@@ -257,6 +287,7 @@ def merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, A
     else:
         merged = deepcopy_context(live)
     settle_rewound_history(merged, truncated)
+    keep_player_choices(live, merged, truncated)
     for keep in (
         "mode",
         "chat_mode",
@@ -293,23 +324,16 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
     ok, err = validate_rewind_target(raw_log, max_turn)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
-    anchor = None
-    truncated: list = []
-    if max_turn != 0:
-        anchor = find_anchor_entry(raw_log, max_turn)
-        if not anchor:
-            raise HTTPException(status_code=400, detail=f"Turn {max_turn} not found.")
-        truncated = truncate_turn_log(raw_log, max_turn)
+    max_turn = landing_turn(raw_log, max_turn)
+    truncated = truncate_turn_log(raw_log, max_turn)
+    anchor = find_anchor_entry(raw_log, max_turn) if max_turn != 0 else None
     live = GAME_SESSION["context"]
     sid = str(GAME_SESSION.get("session_id") or "").strip()
     slot = anchor_slot_context(anchor) if isinstance(anchor, dict) else None
     from engine.memory.policy import is_event_sourced_context
 
     if isinstance(slot, dict):
-        from api.routers.session_prefs import overlay_session_scoped_prefs
-
         merged = merge_snapshot_into_context(live, slot, truncated)
-        overlay_session_scoped_prefs(live, merged)
         merged["turn_count"] = int(max_turn)
         merged["event_log"] = truncate_event_log(
             merged.get("event_log") or live.get("event_log") or [],
@@ -330,6 +354,7 @@ def _timeline_apply_to_active(max_turn: int) -> Dict[str, Any]:
         try:
             apply_event_sourced_rewind(merged, save_session_id=sid, target_turn=max_turn)
             settle_rewound_history(merged, truncated)
+            keep_player_choices(live, merged, truncated)
         except MemoryTrimError as ex:
             logger.exception("event-sourced rewind trim failed")
             raise HTTPException(
