@@ -251,6 +251,22 @@ def park_absent_for_edit(context: Dict[str, Any], name: str) -> Optional[Dict[st
     return row
 
 
+def absent_pockets(context: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """What each person who left is still carrying, by lower-case name. Read only."""
+    here = {
+        str(c.get("name") or "").strip().lower()
+        for c in context.get("characters") or [] if isinstance(c, dict)
+    }
+    out: Dict[str, Dict[str, Any]] = {}
+    for record in (context.get(CARRIED_SHEETS_KEY) or {}).values():
+        if not isinstance(record, dict) or not record.get("away"):
+            continue
+        name = str(record.get("name") or "").strip()
+        if name and name.lower() not in here:
+            out[name.lower()] = {"name": name, "state": {"inventory": record.get("pocket") or []}}
+    return out
+
+
 def edit_absent_pocket(context: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
     """A detached copy of the body an off-scene character will walk back in with.
 

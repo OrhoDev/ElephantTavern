@@ -66,6 +66,10 @@ def _held_row(context: Dict[str, Any], holder: str, row: Dict[str, Any]) -> Opti
     from engine.inventory import pocket_row
 
     char = _character(context, holder)
+    if char is None:
+        from engine.presence.carried import absent_pockets
+
+        char = absent_pockets(context).get(str(holder or "").strip().lower())
     return pocket_row(char, row.get("item_id")) or pocket_row(char, _item_label(row))
 
 
@@ -158,9 +162,16 @@ def _gave_it(context: Dict[str, Any], giver: str, user_input: str, narration: st
 
 
 def _sole_other_holder(context: Dict[str, Any], taker: str, row: Dict[str, Any]) -> str:
+    """The one other person carrying this. A prop of this story may be with somebody away."""
+    from engine.presence.carried import absent_pockets
+
+    away = str(row.get("item_id") or "").lower().startswith("session-")
     holders = [
         str(char.get("name") or "")
-        for char in context.get("characters") or []
+        for char in [
+            *(context.get("characters") or []),
+            *(absent_pockets(context).values() if away else ()),
+        ]
         if isinstance(char, dict)
         and str(char.get("name") or "").strip().lower() != taker.strip().lower()
         and _held_row(context, str(char.get("name") or ""), row)
@@ -533,6 +544,15 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
         if eid:
             char_entities[int(eid)] = name
 
+    # Somebody away who just lost a thing to a person here.
+    target_entities = dict(char_entities)
+    for row in rows:
+        name = str(row.get("entity") or "") if row.get("_implied") else ""
+        if name and not _character(context, name):
+            eid = get_entity_id_by_name(name, world_id=world_id)
+            if eid:
+                target_entities[int(eid)] = name
+
     db_state: Dict[str, Any] = {}
     if char_entities:
         try:
@@ -593,7 +613,7 @@ def commit_narrator_ledger(context: Dict[str, Any], ledger: Dict[str, Any]) -> D
                 turn_witnesses=list(context.get("_turn_witnesses") or chars),
                 validation_status_for=_validation_status,
                 message=turn_text if ext.get("_ledger_asserted") else narration,
-                target_entities=dict(char_entities),
+                target_entities=target_entities,
                 db_state=db_state,
                 place_names=place_names,
                 resolve_offcast_arrival_location=lambda *a, **k: None,
