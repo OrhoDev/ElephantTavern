@@ -34,7 +34,7 @@ function slugifyPersonaName(name) {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '')
-        .slice(0, 48) || 'player';
+        .slice(0, 48);
 }
 
 function portraitUrlFor(entry, apiBase, worldId) {
@@ -123,6 +123,7 @@ export default function DeploymentPanel({
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [inlinePersonaName, setInlinePersonaName] = useState('');
     const [personaCreateBusy, setPersonaCreateBusy] = useState(false);
+    const [launching, setLaunching] = useState(false);
     const [personaCreateError, setPersonaCreateError] = useState('');
     const [startStoryDay, setStartStoryDay] = useState(1);
     const [startWeekday, setStartWeekday] = useState(0);
@@ -580,6 +581,17 @@ export default function DeploymentPanel({
         if (nm && isValidPlayerLabel(nm)) setPlayerName(nm);
     }, [mode, selectedPersona?.char_id, selectedPersona?.name]);
 
+    /** Close only once the chat has started, so a failed start keeps the form. */
+    const launch = async (overrides) => {
+        if (launching) return;
+        setLaunching(true);
+        try {
+            if (await onLaunchInit(overrides)) onClose();
+        } finally {
+            setLaunching(false);
+        }
+    };
+
     const startWorldSession = () => {
         const wid = String(world?.id || '').toLowerCase();
         const pcExcludeKey = pcSource === 'world_character' && selectedPc
@@ -621,7 +633,7 @@ export default function DeploymentPanel({
                 ...scenarioPatch,
                 ...atmosphereDeployPrefsPatch(),
             });
-            onLaunchInit({
+            void launch({
                 world: wid,
                 user_character: pcKey,
                 characters: [...new Set([pcKey, ...npcKeys].filter((k) => k !== pcKey))],
@@ -641,7 +653,6 @@ export default function DeploymentPanel({
                 play_profile: PROFILE_ADAPTIVE,
                 skipRosterCheck: true,
             });
-            onClose();
             return;
         }
 
@@ -654,7 +665,7 @@ export default function DeploymentPanel({
             ...scenarioPatch,
             ...atmosphereDeployPrefsPatch(),
         });
-        onLaunchInit({
+        void launch({
             world: wid,
             user_character: personaKey,
             characters: [...new Set([personaKey, ...npcKeys].filter(Boolean))],
@@ -675,7 +686,6 @@ export default function DeploymentPanel({
             play_profile: PROFILE_ADAPTIVE,
             skipRosterCheck: true,
         });
-        onClose();
     };
 
     const startCharacterSession = (dmLabelOverride) => {
@@ -686,7 +696,7 @@ export default function DeploymentPanel({
         const selectedPersonaKey = String(selectedPersona?.char_id || selectedPersona?.char_key || '').trim().toLowerCase();
         const targetKey = sourceTargetKey;
         if (!targetKey || !hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)) return;
-        const playerKey = selectedPersonaKey || slugifyPersonaName(trimmedPlayerName);
+        const playerKey = selectedPersonaKey || slugifyPersonaName(trimmedPlayerName) || 'player';
         if (!playerKey || ['you', 'player'].includes(playerKey)) return;
         const locationText = (selectedStructuredLocation || location).trim() || 'Open scene';
         const { opening: scenarioOpening, context: scenarioContext } = effectiveScenarioParts;
@@ -720,8 +730,7 @@ export default function DeploymentPanel({
         };
         saveDeployPrefs(sourceWorldId, atmosphereDeployPrefsPatch());
         persistTalkLaunch(overrides);
-        onLaunchInit(overrides);
-        onClose();
+        void launch(overrides);
     };
 
     const createInlinePersona = async (andLaunch = false) => {
@@ -732,7 +741,7 @@ export default function DeploymentPanel({
         }
         setPersonaCreateBusy(true);
         setPersonaCreateError('');
-        const charKey = slugifyPersonaName(nm);
+        const charKey = slugifyPersonaName(nm) || 'persona';
         try {
             const base = String(apiBase || '').replace(/\/$/, '');
             const res = await fetch(`${base}/api/studio/character/save`, {
@@ -747,6 +756,7 @@ export default function DeploymentPanel({
                         speech_style: 'Natural, conversational.',
                     },
                     is_override: false,
+                    create: true,
                 }),
             });
             if (!res.ok) {
@@ -770,7 +780,7 @@ export default function DeploymentPanel({
                     personaId: personaKey,
                     shellKey: null,
                 });
-                onLaunchInit({
+                await launch({
                     world: String(world?.id || '').toLowerCase(),
                     user_character: personaKey,
                     characters: [personaKey],
@@ -781,7 +791,6 @@ export default function DeploymentPanel({
                     play_profile: PROFILE_ADAPTIVE,
             skipRosterCheck: true,
         });
-        onClose();
             }
             return pid;
         } catch (err) {
@@ -1456,10 +1465,10 @@ export default function DeploymentPanel({
                                     )}
                                     <GhostButton
                                         type="button"
-                                        disabled={!canProceedWorld || personaCreateBusy}
+                                        disabled={launching || !canProceedWorld || personaCreateBusy}
                                         onClick={playWorldNowFromStep1}
                                     >
-                                        Play now
+                                        {launching ? 'Starting…' : 'Play now'}
                                     </GhostButton>
                                     <PrimaryButton
                                         type="button"
@@ -1494,10 +1503,10 @@ export default function DeploymentPanel({
                                     </GhostButton>
                                     <GhostButton
                                         type="button"
-                                        disabled={!canProceedWorld}
+                                        disabled={launching || !canProceedWorld}
                                         onClick={startWorldSession}
                                     >
-                                        Play now
+                                        {launching ? 'Starting…' : 'Play now'}
                                     </GhostButton>
                                     <PrimaryButton
                                         type="button"
@@ -1525,10 +1534,10 @@ export default function DeploymentPanel({
                                     </GhostButton>
                                     <PrimaryButton
                                         type="button"
-                                        disabled={!canProceedWorld}
+                                        disabled={launching || !canProceedWorld}
                                         onClick={startWorldSession}
                                     >
-                                        Play
+                                        {launching ? 'Starting…' : 'Play'}
                                     </PrimaryButton>
                                 </div>
                             </section>
@@ -1626,10 +1635,10 @@ export default function DeploymentPanel({
                                     <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
                                     <GhostButton
                                         type="button"
-                                        disabled={!hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
+                                        disabled={launching || !hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
                                         onClick={() => startCharacterSession(`${charLabel(persona)}, chat`)}
                                     >
-                                        Talk now
+                                        {launching ? 'Starting…' : 'Talk now'}
                                     </GhostButton>
                                     <PrimaryButton type="button" disabled={!hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)} onClick={goPersonaNext}>
                                         Next
@@ -1659,10 +1668,10 @@ export default function DeploymentPanel({
                                     <GhostButton type="button" onClick={goPersonaBack}>Back</GhostButton>
                                     <GhostButton
                                         type="button"
-                                        disabled={!hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
+                                        disabled={launching || !hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
                                         onClick={() => startCharacterSession()}
                                     >
-                                        Talk now
+                                        {launching ? 'Starting…' : 'Talk now'}
                                     </GhostButton>
                                     <PrimaryButton
                                         type="button"
@@ -1688,10 +1697,10 @@ export default function DeploymentPanel({
                                     <GhostButton type="button" onClick={goPersonaBack}>Back</GhostButton>
                                     <PrimaryButton
                                         type="button"
-                                        disabled={!hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
+                                        disabled={launching || !hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)}
                                         onClick={() => startCharacterSession()}
                                     >
-                                        Talk
+                                        {launching ? 'Starting…' : 'Talk'}
                                     </PrimaryButton>
                                 </div>
                             </section>

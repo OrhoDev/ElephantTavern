@@ -9,7 +9,6 @@ import { EMPTY_TURN_PAGINATION, normalizeTurnPagination } from '../utils/turnPag
 export function useTimelineOps({
     loading,
     setLoading,
-    setInput,
     setCharacters,
     setScene,
     setSceneDisplay,
@@ -117,7 +116,6 @@ export function useTimelineOps({
                     };
                 }
                 applyPlayPayload(data, data.session_id);
-                setInput('');
                 setIsSetup?.(true);
                 setNavActiveView?.('CHAT');
                 await refetchSessions();
@@ -128,7 +126,7 @@ export function useTimelineOps({
                 setLoading(false);
             }
         },
-        [applyPlayPayload, refetchSessions, setInput, setLoading, clearAnalystPoll],
+        [applyPlayPayload, refetchSessions, setLoading, clearAnalystPoll],
     );
 
     const rewindToTurn = useCallback(

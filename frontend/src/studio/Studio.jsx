@@ -41,6 +41,7 @@ function Studio({
     onLaunchInit,
     onCreatePersona,
     onPlayWorld,
+    onDirtyChange,
 }) {
     const { notify, confirm: modalConfirm } = useNotifications();
     const base = apiBase.replace(/\/$/, '');
@@ -372,6 +373,21 @@ function Studio({
         }
     }, [worldPick, worlds]);
 
+    // The shell asks before it leaves Studio; the browser asks before a reload or close.
+    useEffect(() => {
+        onDirtyChange?.(dirty);
+        if (!dirty) return undefined;
+        const ask = (e) => {
+            e.preventDefault();
+            e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', ask);
+        return () => {
+            window.removeEventListener('beforeunload', ask);
+            onDirtyChange?.(false);
+        };
+    }, [dirty, onDirtyChange]);
+
     const guard = async (fn) => {
         if (dirty) {
             const ok = await modalConfirm({
@@ -566,6 +582,7 @@ function Studio({
                 apiBase={apiBase}
                 isPersona={defaultType === 'persona'}
                 onSaved={() => { void refreshLists(); }}
+                onDirtyChange={setDirty}
                 onTalk={(info) => {
                     openCharacterDeploy({
                         worldId: info.worldId,
@@ -574,7 +591,7 @@ function Studio({
                         portrait: info.portrait,
                     });
                 }}
-                onMore={openSavedCharacter}
+                onMore={(info) => void guard(() => openSavedCharacter(info))}
                 onRequestImport={(preferredWorldId) => {
                     setCharacterImportWorld(preferredWorldId || 'standalone');
                     setCharacterImportOpen(true);
@@ -626,6 +643,7 @@ function Studio({
         main = (
             <QuickWorldCreate
                 apiBase={apiBase}
+                onDirtyChange={setDirty}
                 onCreated={() => {
                     _lastFetchTime = 0;
                     void refreshLists();
@@ -756,7 +774,7 @@ function Studio({
                     {narrow ? (
                         <BackLink
                             className="et-studio-back"
-                            onClick={() => setMobileBrowse(true)}
+                            onClick={() => void guard(() => setMobileBrowse(true))}
                         >
                             All entries
                         </BackLink>
@@ -868,10 +886,7 @@ function Studio({
                     catalog={catalog}
                     savedSessions={savedSessions}
                     onClose={() => setCharacterDeploy(null)}
-                    onLaunchInit={(overrides) => {
-                        onLaunchInit?.(overrides);
-                        setCharacterDeploy(null);
-                    }}
+                    onLaunchInit={onLaunchInit}
                     onCreatePersona={() => {
                         setCharacterDeploy(null);
                         onCreatePersona?.();
