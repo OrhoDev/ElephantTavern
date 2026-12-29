@@ -79,6 +79,7 @@ class TurnContextState:
     
     is_combat: bool = False
     tech_name: str = ""
+    tech_by_command: bool = False
     user_tech_summary: str = ""
     verdict: str = "VALID"
     tier: str = "downtime"

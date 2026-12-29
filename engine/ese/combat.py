@@ -64,8 +64,7 @@ def _vitals_signals_combat(change: Dict[str, Any], context: Dict[str, Any]) -> b
         return False
     severity = str(change.get("impact_severity") or "none").strip().lower()
     if severity not in ("none", ""):
-        hp_delta = severity_to_hp_delta(severity, target, context)
-        if hp_delta != 0:
+        if severity_to_hp_delta(severity, target, context) != 0:
             return True
     try:
         ce_delta = int(change.get("ce_delta") or 0)

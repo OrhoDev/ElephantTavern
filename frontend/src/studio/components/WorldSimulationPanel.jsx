@@ -10,6 +10,25 @@ import { jsonEditorValue, joinNarratorBrief, WORLD_JSON_EXAMPLES } from '../util
 
 const DEFAULT_TIER = { name: 'Standard', triggers: [''], cost: 10, cooldown: 0 };
 
+/** Lowest and highest roll per damage level. Same defaults as engine/vitals_apply.py. */
+const DAMAGE_LEVELS = [['minor', 'Minor', 3, 8], ['medium', 'Medium', 12, 20], ['major', 'Major', 25, 40]];
+
+function damageRangesFromConfig(saved) {
+    return Object.fromEntries(DAMAGE_LEVELS.map(([level, , low, high]) => {
+        const raw = saved?.[level];
+        if (Array.isArray(raw) && raw.length === 2) return [level, [...raw]];
+        return [level, typeof raw === 'number' ? [raw, raw] : [low, high]];
+    }));
+}
+
+function damageRangesToConfig(ranges) {
+    const full = damageRangesFromConfig(ranges);
+    return Object.fromEntries(DAMAGE_LEVELS.map(([level, , low, high]) => {
+        const pair = full[level].map((v, i) => (v === '' || !Number.isFinite(Number(v)) ? [low, high][i] : Math.max(0, Math.round(Number(v)))));
+        return [level, pair.sort((a, b) => a - b)];
+    }));
+}
+
 function barLabel(id, catalog) {
     const key = String(id || '').trim();
     if (!key) return '';
@@ -51,6 +70,7 @@ export function simulationFromConfig(cfg) {
         energyStat: sm.energy_stat || 'Energy',
         baseMaxHealth: sm.base_max_health ?? 100,
         baseMaxEnergy: sm.base_max_energy ?? 100,
+        damageRanges: damageRangesFromConfig(sm.damage_tiers),
         abilityTiers: Array.isArray(sm.ability_tiers) && sm.ability_tiers.length
             ? sm.ability_tiers
             : [{ ...DEFAULT_TIER }],
@@ -98,6 +118,7 @@ export function configPatchFromSimulation(sim) {
             energy_stat: sim.energyStat || 'Energy',
             base_max_health: Number(sim.baseMaxHealth) || 100,
             base_max_energy: Number(sim.baseMaxEnergy) || 100,
+            damage_tiers: damageRangesToConfig(sim.damageRanges),
             ability_tiers: tiers.length ? tiers : [{ ...DEFAULT_TIER }],
             trait_overrides: {},
         },
@@ -336,6 +357,30 @@ export default function WorldSimulationPanel({
                             <span className="et-studio-field__l">Base max energy</span>
                             <input className="et-studio-input et-studio-input--narrow" type="number" value={sim.baseMaxEnergy} onChange={(e) => set({ baseMaxEnergy: e.target.value })} />
                         </label>
+                    </div>
+                    <div className="et-studio-terminology-row">
+                        {DAMAGE_LEVELS.map(([level, label]) => (
+                            <div key={level} className="et-studio-field">
+                                <span className="et-studio-field__l">{`${label} damage`}</span>
+                                <div className="et-mech-flat__row" title="Each hit rolls a number in this range">
+                                    {['lowest', 'highest'].map((end, i) => (
+                                        <input
+                                            key={end}
+                                            type="number"
+                                            min={0}
+                                            className="et-studio-input et-mech-flat__num"
+                                            value={damageRangesFromConfig(sim.damageRanges)[level][i]}
+                                            aria-label={`${label} damage, ${end}`}
+                                            onChange={(e) => {
+                                                const ranges = damageRangesFromConfig(sim.damageRanges);
+                                                ranges[level][i] = e.target.value;
+                                                set({ damageRanges: ranges });
+                                            }}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                        ))}
                     </div>
                     <div className="et-studio-field">
                         <span className="et-studio-field__l">Bars</span>

@@ -16,10 +16,20 @@ function toDisplayUrl(apiBase, raw) {
     return `${apiBase.replace(/\/$/, '')}${path}`;
 }
 
+const DAMAGE_LEVELS = [
+    ['', 'Not set: only /use hurts'],
+    ['none', 'None'],
+    ['minor', 'Minor'],
+    ['medium', 'Medium'],
+    ['major', 'Major'],
+    ['fatal', 'Fatal'],
+];
+
 function emptyMechUi() {
     return {
         energyCost: 10,
         cooldown: 0,
+        damage: '',
         appliesStatus: '',
         requiresTechnique: '',
     };
@@ -33,6 +43,7 @@ function mechUiFromEntry(existing) {
     return {
         energyCost: Math.max(0, Number(m.energy_cost) || 0),
         cooldown: Math.max(0, Number(m.cooldown) || 0),
+        damage: String(m.impact_severity || m.damage_tier || ''),
         appliesStatus: String(m.applies_status || ''),
         requiresTechnique: String(m.requires_technique || ''),
     };
@@ -44,6 +55,8 @@ function mechToPayload(ui) {
         cooldown: Math.max(0, Number(ui.cooldown) || 0),
         applies_status: String(ui.appliesStatus || '').trim(),
         requires_technique: String(ui.requiresTechnique || '').trim(),
+        // Last and only when set, like the engine writes it: an untouched technique must compare equal.
+        ...(ui.damage ? { impact_severity: ui.damage } : {}),
     };
 }
 
@@ -454,6 +467,9 @@ export default function TechniqueModal({
         if (cd > 0) costBits.push(`${cd} turn cooldown`);
         else if (Number.isFinite(cd) && cd === 0) costBits.push('no cooldown');
         if (costBits.length) rows.push({ label: 'Costs', value: costBits.join(', ') });
+        if (mech.damage) {
+            rows.push({ label: 'Damage', value: DAMAGE_LEVELS.find(([v]) => v === mech.damage)?.[1] || mech.damage });
+        }
         if (mech.requiresTechnique.trim()) {
             rows.push({ label: 'Needs', value: mech.requiresTechnique.trim() });
         }
@@ -535,6 +551,20 @@ export default function TechniqueModal({
                                 aria-label="Cooldown"
                             />
                             <span className="et-mech-flat__unit">turn cooldown</span>
+                        </div>
+                        <div className="et-mech-flat__row">
+                            <span className="et-mech-flat__label">Damage</span>
+                            <select
+                                className="et-studio-input"
+                                value={mech.damage}
+                                onChange={(e) => patchMech({ damage: e.target.value })}
+                                aria-label="Damage level"
+                                title="Each hit rolls inside this level's range. The world sets the ranges."
+                            >
+                                {DAMAGE_LEVELS.map(([value, label]) => (
+                                    <option key={value} value={value}>{label}</option>
+                                ))}
+                            </select>
                         </div>
                         <div className="et-mech-flat__row">
                             <span className="et-mech-flat__label">Needs</span>

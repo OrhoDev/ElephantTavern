@@ -1012,6 +1012,8 @@ trivial milestone prose (`milestone_scene_chatter`). Concretely:
 - `resources.<id>` sets an attached bar. The value is clamped into that bar's
   minimum and maximum. An unknown id is dropped (`resource_not_attached`); a
   non-numeric value is dropped (`resource_not_numeric`). `vitals.*` stays rejected.
+  A severity is a range (`system_math.damage_tiers`, `engine/vitals_apply.py`). Python rolls inside it once and
+  stores the result on the ledger row as `hp_rolled`; replay uses that number again.
   A `vitals_delta` with no severity still applies when the line states a damage
   or healing number for that character.
   Attaching a bar on a world mid-session fills missing current/max on the live
