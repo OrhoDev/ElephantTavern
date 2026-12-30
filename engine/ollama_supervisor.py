@@ -286,6 +286,37 @@ def start_child() -> dict[str, Any]:
     return _spawn(binary, source)
 
 
+def resume_child() -> bool:
+    """Start our Ollama again if the model chosen in Setup lives in it. It closes together with the app.
+
+    Never downloads anything. True when it runs.
+    """
+    from urllib.parse import urlparse
+
+    from engine.local_state import acceptance, save_acceptance
+
+    row = acceptance()
+    ours = [
+        key
+        for who, key in (("provider", "base_url"), ("utility_provider", "utility_base_url"))
+        if row.get("ready")
+        and row.get(who) == "ollama"
+        and _FIRST_PORT <= (urlparse(str(row.get(key) or "")).port or 0) < _FIRST_PORT + 20
+    ]
+    binary, source = resolve_binary()
+    if not ours or binary is None:
+        return False
+    started = _spawn(binary, source)
+    if not started.get("ok"):
+        return False
+    if any(row[key] != started["base_url"] for key in ours):
+        save_acceptance({**row, **{key: started["base_url"] for key in ours}})
+    from engine.llm_router import invalidate_ollama_probe_cache
+
+    invalidate_ollama_probe_cache()
+    return True
+
+
 def stop_child() -> None:
     """Kill only a process we spawned. An official Ollama on 11434 is left alone."""
     global _PROC

@@ -1180,8 +1180,8 @@ of saved task chains. Local mode routes every pipeline task through Ollama
 (`llama3.1:8b` narrator/analyst, `llama3.2:3b` utility, `nomic-embed-text` embeddings)
 and ignores cloud keys until switched off. Settings still edit the stored cloud chain.
 Toggle: Settings → Models → Local mode (`POST /api/settings/models/routing-mode`).
-Ollama `num_ctx` is computed per request from the packed prompt (`engine/model_context.py`),
-snapped to a 2k/4k/8k/16k bucket, not hardcoded to 4096. When a machine smoke
+Ollama `num_ctx` is computed per request from the packed prompt (`engine/model_context.py`):
+8k, or 16k and more for longer prompts, and less only for a model that takes less. When a machine smoke
 test has recorded a loaded context for that model, the prompt budget and
 `num_ctx` are capped to the length the recall check survived. LM Studio and
 Kobold fix context in their own UI, so the cap comes from that record rather
@@ -1436,8 +1436,9 @@ those caps when the primary model window is ≤8192. Stored budgets that still h
 0.9 defaults for total, history, lore and memory take the current defaults
 (`load_budget_config`); a budget with any other number stays as saved.
 
-Ollama `num_ctx` is requested per call from packed prompt size, snapped to 2k/4k/8k/16k
-buckets, and clamped to the model’s usable window (not a hardcoded 4096).
+Ollama `num_ctx` is requested per call from packed prompt size: at least 8k,
+because a new size makes Ollama load the model again, then in larger steps, and never more
+than the model’s usable window.
 
 `engine.prompt_budget.hard_cap_prompt` enforces that fitted `prompt_total_max_chars` as a
 ceiling

@@ -177,13 +177,18 @@ _FAILURE_EXACT = {
 
 
 def _probe_ollama(timeout_s: float = 1.0) -> bool:
-    try:
-        import requests
+    import requests
 
-        r = requests.get(ollama_url("/api/tags"), timeout=(0.4, timeout_s))
-        return bool(r.ok)
-    except Exception:
-        return False
+    from engine.local_state import accepted_ollama_urls
+
+    # Requests go to the server chosen in Setup, so that is the one that has to answer.
+    for url in dict.fromkeys([*(f"{base}/api/tags" for base in accepted_ollama_urls()), ollama_url("/api/tags")]):
+        try:
+            if requests.get(url, timeout=(0.4, timeout_s)).ok:
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _ollama_available() -> bool:

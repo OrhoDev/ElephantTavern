@@ -54,7 +54,9 @@ _MODEL_WINDOW_HINTS: Tuple[Tuple[str, int], ...] = (
     ("gpt-oss-120b", 32768),
 )
 
-_OLLAMA_NUM_CTX_MIN = 2048
+# Ollama loads the model again whenever this number changes. Small jobs ask for what the
+# story needs, so one turn does not load it three times.
+_OLLAMA_NUM_CTX_MIN = 8192
 _OLLAMA_NUM_CTX_MAX = 32768
 _OLLAMA_CTX_BUCKETS = (2048, 4096, 8192, 16384, 32768)
 _GLOBAL_USER_CHAR_DEFAULT = 24000

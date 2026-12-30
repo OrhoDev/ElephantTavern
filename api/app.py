@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+import threading
 import os
 
 from fastapi import FastAPI, Request
@@ -116,6 +117,9 @@ def _run_startup() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     _run_startup()
+    from engine.ollama_supervisor import resume_child
+
+    threading.Thread(target=resume_child, name="resume-local-model", daemon=True).start()
     yield
     try:
         from engine.ollama_supervisor import stop_child
