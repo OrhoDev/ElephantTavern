@@ -14,6 +14,8 @@ import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from engine.memory.schema import get_db_connection, spawn_db_thread
+from engine.prompt_overrides import resolve_section
+from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +46,7 @@ def _ask(content: str) -> str:
     answer, _prompt_tokens, _completion_tokens, _status = ask_sync(
         "analyst",
         f"<turn>\n{content}\n</turn>",
-        system=_SYSTEM,
+        system=resolve_section("turn_notes", _SYSTEM),
         temperature=0.1,
         max_tokens=_ANSWER_TOKENS,
         json_schema=_SCHEMA,
@@ -200,10 +202,11 @@ def schedule_turn_notes(context: Any) -> bool:
 
             # First: the next reply should already know what the time that passed has changed.
             move_goals(context, keep_going=_still_this_turn)
-            sort_new_people(context, turn, keep_going=_still_this_turn)
-            if notes_on and _still_this_turn():
+            if knob("people.on"):
+                sort_new_people(context, turn, keep_going=_still_this_turn)
+            if notes_on and knob("notes.on") and _still_this_turn():
                 write_missing_notes(int(sid), turn, config=config, keep_going=_still_this_turn)
-            if notes_on and _still_this_turn():
+            if notes_on and knob("facts.on") and _still_this_turn():
                 sort_new_notes(int(sid), turn)
         except Exception as exc:
             logger.warning("Memory notes stopped: %s", exc)

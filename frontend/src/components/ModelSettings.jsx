@@ -1261,7 +1261,7 @@ const SETTINGS_TABS = [
     { id: 'models', label: 'Models' },
     { id: 'look', label: 'Look' },
     { id: 'writing', label: 'Writing' },
-    { id: 'prompts', label: 'Prompts' },
+    { id: 'prompts', label: 'Tuning' },
     { id: 'phone', label: 'Phone' },
 ];
 

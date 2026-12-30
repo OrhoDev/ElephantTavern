@@ -11,6 +11,7 @@ from engine.context.prompts.system import (
     _truncate_at_word_boundary,
 )
 from engine.message_format import neutralize_prompt_markup
+from engine.tuning import knob
 from engine.memory.campaign_facts import (
     build_subject_query,
     clip_fact_text,
@@ -28,7 +29,6 @@ from engine.memory.campaign_facts import (
 _MEANING_EXTRA = 4
 # When memory is tight: the shortest useful quote, and the most settled facts may take.
 _MIN_QUOTE_CHARS = 300
-_FACT_SHARE = 0.35
 # Lasting facts from old turns, the closest first: about 15 lines, on top of the memory cap.
 # A list of 5,000 inside the cap cost old scenes their room: 74 instead of 80 of 86 ordinary
 # questions, for 32 instead of 30 of 46 about personal facts.
@@ -337,7 +337,7 @@ def assemble_memory_recall(
             ),
             _hist_exclude,
         )
-        _picked = None if _cont else pick_needed(str(user_input or ""), _lasting)
+        _picked = None if _cont or not knob("picks.on") else pick_needed(str(user_input or ""), _lasting)
         _lasting = [row for row in _lasting if row["about"]] if _picked is None else _picked
         _best_first = [int(row["turn_number"]) for row in _injectable.values()]
         _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
@@ -439,7 +439,7 @@ def assemble_memory_recall(
         known, quotes = list(_known), dict(_quotes)
         parts = [_facts_part] if _facts_part else []
         if cap is not None:
-            while len(known) > 1 and sum(len(line) + 1 for line in known) > int(cap * _FACT_SHARE):
+            while len(known) > 1 and sum(len(line) + 1 for line in known) > int(cap * knob("facts.room")):
                 known.pop()
         if known:
             parts.append(

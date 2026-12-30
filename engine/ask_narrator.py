@@ -11,11 +11,12 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from engine.message_format import neutralize_prompt_markup
+from engine.prompt_overrides import resolve_section
+from engine.tuning import knob
 
 _MAX_QUESTION = 600
 _FACT_CHARS = 6000
 _LORE_CHARS = 3000
-_ANSWER_TOKENS = 800
 
 _SYSTEM = """You are the narrator of an ongoing roleplay story, answering the player outside the story.
 Answer the question from what is given: the last scenes, facts remembered from earlier turns, and pages about the world.
@@ -103,7 +104,7 @@ def build_prompt(context: dict, question: str, *, pages: List[Dict[str, Any]], e
 def _ask(prompt: str) -> str:
     from engine.llm_router import ask_sync
 
-    answer, _in, _out, _status = ask_sync("narrator", prompt, system=_SYSTEM, temperature=0.4, max_tokens=_ANSWER_TOKENS)
+    answer, _in, _out, _status = ask_sync("narrator", prompt, system=resolve_section("ask_narrator", _SYSTEM), temperature=knob("ask.wild"), max_tokens=knob("ask.long"))
     return str(answer or "")
 
 

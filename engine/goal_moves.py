@@ -18,6 +18,8 @@ import random
 from typing import Any, Callable, Dict, List, Optional
 
 from engine.memory.schema import get_db_connection
+from engine.prompt_overrides import resolve_section
+from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +27,7 @@ SOURCE = "goal_move"
 CLOCK_KEY = "goals.moved_at"  # story minutes, on this chat's own entity
 HOUR, DAY = 60, 24 * 60
 
-_MIN_ELAPSED = 8 * HOUR
 _NEARLY = 4  # this far along, a goal waits for a played scene
-_FORWARD_CHANCE = 0.6
-_NEWS_TURNS = 4
 _MAX_NEWS = 4
 _TEXT_CHARS = 260
 _ANSWER_TOKENS = 900
@@ -78,10 +77,11 @@ def how_long(minutes: int) -> str:
 
 
 def moves_for(minutes: int) -> int:
-    if minutes < _MIN_ELAPSED:
+    if minutes < knob("goals.hours") * HOUR:
         return 0
     days = minutes / DAY
-    return 1 if days < 2 else 2 if days < 7 else 3 if days < 30 else 4
+    wanted = 1 if days < 2 else 2 if days < 7 else 3 if days < 30 else 4 + int(days // 60)
+    return min(wanted, knob("goals.most"))
 
 
 def _last_moved(sid: int) -> Optional[int]:
@@ -208,7 +208,7 @@ def pick_moves(candidates: List[Dict[str, Any]], past: List[Dict[str, Any]], cou
     chosen: List[Dict[str, Any]] = []
     while pool and len(chosen) < count:
         row = rng.choices([r for _w, r in pool], [w for w, _r in pool])[0]
-        chosen.append({**row, "result": FORWARD if rng.random() < _FORWARD_CHANCE else SETBACK})
+        chosen.append({**row, "result": FORWARD if rng.random() < knob("goals.luck") else SETBACK})
         pool = [(w, r) for w, r in pool if r["who"] != row["who"]]
     return chosen
 
@@ -230,7 +230,7 @@ def _ask(prompt: str) -> str:
     from engine.llm_router import ask_sync
 
     answer, _prompt_tokens, _completion_tokens, _status = ask_sync(
-        "world_event", prompt, system=_SYSTEM, temperature=0.8, max_tokens=_ANSWER_TOKENS,
+        "world_event", prompt, system=resolve_section("goal_moves", _SYSTEM), temperature=knob("goals.wild"), max_tokens=_ANSWER_TOKENS,
         json_schema=_SCHEMA, json_schema_name="goal_moves", json_schema_strict=False,
     )
     return str(answer or "")
@@ -270,7 +270,7 @@ def _switched_on(context: Any) -> bool:
     from engine.dm_sandbox import is_character_dm_session
     from engine.world_events.run import offscreen_enabled
 
-    if not isinstance(context, dict) or is_character_dm_session(context):
+    if not knob("goals.on") or not isinstance(context, dict) or is_character_dm_session(context):
         return False
     systems = context.get("systems") if isinstance(context.get("systems"), dict) else {}
     return systems.get("world_events") is not False and context.get("world_events") is not False and offscreen_enabled(context)
@@ -352,7 +352,7 @@ def news_section(context: Optional[dict]) -> str:
         return ""
     sid = resolve_memory_event_id(context)
     turn = int(context.get("turn_count") or 0)
-    fresh = [m for m in past_moves(sid) if m.get("news") and 0 <= turn - m["turn"] <= _NEWS_TURNS] if sid else []
+    fresh = [m for m in past_moves(sid) if m.get("news") and 0 <= turn - m["turn"] <= knob("goals.news")] if sid else []
     if not fresh:
         return ""
     lines = "\n".join(f"- {m['news']}" for m in fresh[-_MAX_NEWS:])

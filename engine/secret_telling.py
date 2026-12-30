@@ -13,6 +13,7 @@ import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
+from engine.prompt_overrides import resolve_section
 from engine.secrets import (
     TELLING_NOW_KEY,
     character_is_audience,
@@ -23,6 +24,7 @@ from engine.secrets import (
     record_discovery,
     session_player_character,
 )
+from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
 
@@ -149,6 +151,8 @@ def parse_telling(answer: str, held: List[Held]) -> Optional[Tuple[Dict[str, Any
 
 
 def _due(context: dict, routing_config: Optional[dict]) -> bool:
+    if not knob("telling.on"):
+        return False
     from engine.llm_router import get_routing_config
     from engine.llm_router.cooldowns import is_local_provider
 
@@ -184,7 +188,7 @@ async def decide_telling(
     try:
         answer, p_tokens, c_tokens, _status = await asyncio.wait_for(
             ask(
-                "analyst", telling_prompt(context, message, held, player), system=_SYSTEM, routing_config=routing_config,
+                "analyst", telling_prompt(context, message, held, player), system=resolve_section("secret_telling", _SYSTEM), routing_config=routing_config,
                 temperature=0.1, max_tokens=_ANSWER_TOKENS, json_schema=_SCHEMA, json_schema_name="secret_telling",
                 json_schema_strict=False,
             ),

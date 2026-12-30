@@ -6,9 +6,9 @@ export const PROMPT_GUIDE_SECTIONS = [
         title: 'How the instructions stack',
         paragraphs: [
             'Play sends several instruction layers with every turn. They do different jobs, and editing one does not replace the others.',
-            'Settings → Prompts is the engine layer. It is the standing prose for the narrator, the NPC planner, the analyst that writes durable changes, and the Studio writer. It applies to every chat on this computer, starting with the next message you send. It does not rewrite turns that are already in the log.',
+            'Settings → Tuning is the engine layer. It is the standing prose for the narrator, the NPC planner, the analyst that writes durable changes, and the Studio writer. The Main set applies to every chat on this computer, and another set can be used in one world or in all Talk chats. A change counts from the next message you send. It does not rewrite turns that are already in the log.',
             'A world’s narrator orders (Studio, the world directive) come after the engine style block so they set voice for that world. Character personality, speech, and goals travel inside the turn, because the cast changes from scene to scene. Writing style, above this panel, only sets the signs you use for action, speech, and thought.',
-            'Talk uses the character sandbox’s own directive. It does not read these prompts.',
+            'Talk uses the character sandbox’s own directive, not the Narrator prompts. Memory, suggestions and questions to the narrator do read theirs.',
         ],
     },
     {
@@ -55,10 +55,18 @@ export const PROMPT_GUIDE_SECTIONS = [
         ],
     },
     {
+        id: 'jobs',
+        title: 'Memory, World, Writing help',
+        paragraphs: [
+            'Each of these is one small job beside the story: writing memory notes, picking old facts for your message, moving goals while time passes, working out who tells a secret, answering your questions, suggesting lines.',
+            'Most answer in JSON. Keep the last line of such a prompt as it is, or the job gives nothing. An emptied text goes back to the shipped one. To stop a job, use its switch under Numbers and switches.',
+        ],
+    },
+    {
         id: 'fixed',
         title: 'What stays fixed',
         paragraphs: [
-            'XML tags in the text, and {user_character}, stay as they are. They name the parts of the turn. The grey text under the editor is the reply shape, the planner JSON, or the analyst keys, and that stays fixed too.',
+            'XML tags in the text, and words in braces such as {user_character}, stay as they are. They name the parts of the turn. The grey text under the editor is the reply shape, the planner JSON, or the analyst keys, and that stays fixed too.',
             'A line in the editable text that fights a locked block loses. If the model still answers in the wrong shape, that turn uses the usual repair: narration is cleaned up, an NPC plan comes back empty, or nothing durable is saved.',
         ],
     },

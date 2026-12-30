@@ -22,6 +22,8 @@ import logging
 import re
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set
 
+from engine.prompt_overrides import resolve_section
+
 logger = logging.getLogger(__name__)
 
 COMPILE_SOURCE_MODEL = "model"
@@ -142,7 +144,7 @@ def compile_rule_text(
         raw, _p, _c, _s = ask_sync(
             "classifier",
             f"World rule:\n{text}",
-            system=_COMPILE_SYSTEM,
+            system=resolve_section("rule_compiler", _COMPILE_SYSTEM),
             routing_config=routing_config,
             temperature=0.0,
             max_tokens=256,

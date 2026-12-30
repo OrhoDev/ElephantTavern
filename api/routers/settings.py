@@ -584,35 +584,82 @@ def post_prose_markers(payload: dict):
 
 
 @router.get("/settings/prompt_overrides")
-def get_prompt_overrides(request: Request):
-    """Host-local prose overrides for the prompt library."""
+def get_prompt_overrides(request: Request, set: str = ""):
+    """Prompts and numbers of one tuning set. The empty id is the main set."""
     require_localhost(request)
     from engine.prompt_overrides import public_payload
 
-    return {"status": "ok", **public_payload()}
+    try:
+        return {"status": "ok", **public_payload(set)}
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
 
 
 @router.post("/settings/prompt_overrides")
 def post_prompt_overrides(payload: dict, request: Request):
-    """Save or reset one prompt section. Blank text omits that block."""
+    """Save or reset one prompt section or number. Blank text omits a story block."""
     require_localhost(request)
-    from engine.prompt_overrides import public_payload, reset_section, save_section
+    from engine.prompt_overrides import public_payload, reset_section, save_knob, save_section
 
     body = payload or {}
     section = str(body.get("section") or "").strip()
+    set_id = str(body.get("set") or "")
     try:
-        if body.get("reset"):
-            reset_section(section)
+        if body.get("knob"):
+            save_knob(str(body["knob"]), body.get("value"), set_id)
+        elif body.get("reset"):
+            reset_section(section, set_id)
         else:
             if "text" not in body:
                 raise ValueError("text required")
             text = body.get("text")
             if text is None:
                 text = ""
-            save_section(section, text)
+            save_section(section, text, set_id)
+        return {"status": "ok", **public_payload(set_id)}
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    return {"status": "ok", **public_payload()}
+
+
+@router.get("/settings/tuning/file")
+def get_tuning_file(request: Request, set: str = ""):
+    require_localhost(request)
+    from engine.prompt_overrides import export_set
+
+    try:
+        return export_set(set)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+
+@router.post("/settings/tuning/sets")
+def post_tuning_sets(payload: dict, request: Request):
+    """Make, load, rename, clear or delete a tuning set, or choose where it is used."""
+    require_localhost(request)
+    from engine import prompt_overrides as tuning
+
+    body = payload or {}
+    action, set_id, left_out = body.get("action"), str(body.get("set") or ""), []
+    try:
+        if action == "create":
+            set_id = tuning.create_set(body.get("name"), str(body.get("copy_of") or ""))
+        elif action == "load":
+            set_id, left_out = tuning.import_set(body.get("content"))
+        elif action == "rename":
+            tuning.rename_set(set_id, body.get("name"))
+        elif action == "clear":
+            tuning.clear_set(set_id)
+        elif action == "delete":
+            tuning.delete_set(set_id)
+            set_id = ""
+        elif action == "use":
+            tuning.use_set(str(body.get("world") or ""), set_id)
+            set_id = str(body.get("show") or set_id)
+        else:
+            raise ValueError("Unknown action")
+        return {"status": "ok", **tuning.public_payload(set_id), "left_out": left_out}
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
 
 
 def _open_data_folder(folder) -> bool:

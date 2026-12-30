@@ -13,6 +13,8 @@ import threading
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from engine.prompt_overrides import resolve_section
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_REFRESH_THRESHOLD = 3
@@ -345,7 +347,7 @@ def run_style_steering_refresh(
     try:
         content, _p, _c, status = caller(
             prompt,
-            SUMMARIZER_SYSTEM,
+            resolve_section("liked_style", SUMMARIZER_SYSTEM),
             json_schema=PREFER_SCHEMA,
             max_tokens=384,
             temperature=0.2,

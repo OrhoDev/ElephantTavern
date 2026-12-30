@@ -518,9 +518,13 @@ The prompt includes:
   `<output_contract>` and are not restated here.
 
 Live narrator and decision **system** texts are compiled from `engine/prompts/library.yaml`
-(`compile_system_prompt` and `get_decision_system_prompt`). Host Settings → Prompts
-stores prose overrides in SQLite `model_config` task `prompt_overrides`
-(`engine/prompt_overrides.py`). `get_prompt_library_section` overlays those rows on
+(`compile_system_prompt` and `get_decision_system_prompt`). Host Settings → Tuning
+stores tuning sets in SQLite `model_config` task `prompt_overrides`
+(`engine/prompt_overrides.py`): edited prompts plus the numbers and switches listed in
+`engine/tuning.py`. The main set applies everywhere; `worlds` maps a world, or `talk` for
+all Talk chats, to another set. `api/state.py` says which world is being played. Prompts of
+single jobs stay beside the job and are read with `resolve_section(id, shipped)`; code reads
+a number with `knob(id)` when it needs it, never at import time. `get_prompt_library_section` overlays those rows on
 the YAML: a missing key uses the shipped block, and a stored empty string omits it.
 Narrator reply tags, the decision JSON template (`intent_json_template_v2`), analyst
 attribute keys, and the time-skip JSON shape stay in Python and are appended around

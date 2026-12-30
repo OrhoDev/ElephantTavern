@@ -18,11 +18,13 @@ from engine.context.roster_labels import (
     user_character_label_for_prompt,
 )
 from engine.message_format import compose_prose_markers_prompt_block, load_prose_markers
+from engine.prompt_overrides import resolve_section
 from engine.turn_history import (
     ROLE_PLAYER,
     format_role_tagged_history,
     normalize_history_entry,
 )
+from engine.tuning import knob
 from engine.user_input_segments import (
     neutralize_prompt_markup,
     parse_user_input_segments,
@@ -37,10 +39,8 @@ SUGGEST_HISTORY_CHARS = 3600
 SUGGEST_PLAYER_STYLE_ENTRIES = 10
 SUGGEST_PLAYER_STYLE_CHARS = 2400
 SUGGEST_MAX_TOKENS = 320
-SUGGEST_CHOICE_COUNT = 3
 SUGGEST_CHOICE_MAX = 5
 SUGGEST_CHOICE_MAX_TOKENS = 480
-SUGGEST_TEMPERATURE = 0.95
 SUGGEST_REROLL_TEMPERATURE = 1.2
 SUGGEST_REROLL_PRESENCE_PENALTY = 0.45
 
@@ -165,7 +165,7 @@ def routing_for_suggest() -> dict:
                 "groq",
                 groq_model,
                 max_tokens=SUGGEST_MAX_TOKENS,
-                temperature=SUGGEST_TEMPERATURE,
+                temperature=knob("suggest.wild"),
             )
         )
     cfg["narrator"] = FallbackChain(assignments)
@@ -390,6 +390,12 @@ She walks off after naming a night later this week.
 </examples>"""
 
 
+_SUGGEST_GUIDE = (
+    "Write their natural next move or reply in the moment: answer someone who just spoke to them, "
+    "or follow through on what they already set in motion."
+)
+
+
 def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> str:
     player = str(snapshot.get("player_name") or "the player").strip() or "the player"
     markers = snapshot.get("markers")
@@ -399,7 +405,7 @@ def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> 
         f"You draft what {player} types next in the chat composer.",
         "",
         "# Instructions",
-        "Write their natural next move or reply in the moment: answer someone who just spoke to them, or follow through on what they already set in motion.",
+        resolve_section("suggest", _SUGGEST_GUIDE),
     ]
     if count:
         parts.append(
@@ -412,7 +418,9 @@ def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> 
         markers_block = compose_prose_markers_prompt_block(markers)
         if markers_block:
             parts.append(markers_block)
-    parts.extend(["", "# Examples", _SUGGEST_EXAMPLES])
+    examples = resolve_section("suggest_examples", _SUGGEST_EXAMPLES)
+    if examples:
+        parts.extend(["", "# Examples", examples])
     return "\n".join(parts)
 
 
@@ -598,7 +606,7 @@ async def generate_suggested_reply(
 
     avoided = _avoid_lines(avoid)
     seed = secrets.randbelow(2_147_483_646) + 1
-    temperature = SUGGEST_TEMPERATURE if not avoided else SUGGEST_REROLL_TEMPERATURE
+    temperature = knob("suggest.wild") if not avoided else max(knob("suggest.wild"), SUGGEST_REROLL_TEMPERATURE)
     system = build_suggest_system(snapshot)
     prompt = build_suggest_prompt(snapshot, draft, avoid=avoided, seed=seed)
     ask_kw: Dict[str, Any] = {
@@ -694,14 +702,14 @@ async def generate_story_choices(
 
     avoided = _avoid_lines(avoid)
     seed = secrets.randbelow(2_147_483_646) + 1
-    temperature = SUGGEST_TEMPERATURE if not avoided else SUGGEST_REROLL_TEMPERATURE
-    system = build_suggest_system(snapshot, choice_count=SUGGEST_CHOICE_COUNT)
+    temperature = knob("suggest.wild") if not avoided else max(knob("suggest.wild"), SUGGEST_REROLL_TEMPERATURE)
+    system = build_suggest_system(snapshot, choice_count=knob("suggest.count"))
     prompt = build_suggest_prompt(
         snapshot,
         "",
         avoid=avoided,
         seed=seed,
-        choice_count=SUGGEST_CHOICE_COUNT,
+        choice_count=knob("suggest.count"),
     )
     ask_kw: Dict[str, Any] = {
         "temperature": temperature,

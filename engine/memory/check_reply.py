@@ -10,6 +10,7 @@ import json
 from typing import Any, Callable, Dict, List, Optional
 
 from engine.memory.schema import get_db_connection
+from engine.prompt_overrides import resolve_section
 
 _CLOSE_NOTES = 60
 _READ_CHARS = 9000
@@ -48,7 +49,7 @@ def _ask(prompt: str) -> str:
     answer, _prompt_tokens, _completion_tokens, _status = ask_sync(
         "analyst",
         prompt,
-        system=_SYSTEM,
+        system=resolve_section("check_reply", _SYSTEM),
         temperature=0.1,
         max_tokens=_ANSWER_TOKENS,
         json_schema=_SCHEMA,

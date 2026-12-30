@@ -363,8 +363,8 @@ export const MODELS_GUIDE_STEPS = [
     },
     {
         id: 'models-prompts',
-        title: 'Prompts',
-        body: 'These blocks are the engine instructions for narration, NPC plans, and what gets saved as world state. The question mark on the editor explains each one. Tags in the text stay fixed. A change applies on the next message, in every chat on this computer.',
+        title: 'Tuning',
+        body: 'Every instruction the engine sends, and the numbers behind memory, people and the world. Change them for all chats, or make a set and use it in one world. Tags in the text stay fixed. A change applies on the next message.',
         target: 'settings-prompts',
         view: 'SETTINGS',
         placement: 'auto',

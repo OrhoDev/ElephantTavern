@@ -9,6 +9,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from fastapi import HTTPException
 
+from engine.prompt_overrides import TALK, set_world_source
 from engine.state_manager import StateManager
 
 from api.validators import default_world_slug as _default_world_slug
@@ -24,6 +25,16 @@ def get_game_context() -> Dict[str, Any]:
     if not ctx:
         raise HTTPException(status_code=400, detail="Game not initialized")
     return ctx
+
+
+def _world_being_played() -> str:
+    """For the tuning set of a world. Talk chats have a sandbox world each, so they count as one."""
+    manager = (GAME_SESSION.get("context") or {}).get("state_manager")
+    world = str(getattr(manager, "world_name", "") or "").strip().lower()
+    return TALK if world.startswith("dm_") else world
+
+
+set_world_source(_world_being_played)
 
 GLOBAL_STATUS: Dict[str, Any] = {"groq": "ACTIVE", "reset_time": ""}
 

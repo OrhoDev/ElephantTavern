@@ -259,16 +259,22 @@ These settings persist across saves for that world. **Sampling** (right rail) mi
 
 **Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. They apply to every chat on this engine, not one save, and take effect from the next line you send.
 
-## 4f. Prompts
+## 4f. Tuning: prompts, numbers and switches
 
-**Settings → Prompts** (host only, its own tab). The question mark at the bottom of the editor is the same explanation as this section. The form itself is the section list and the text. XML tags in the text, and `{user_character}`, cannot be edited. Grey text under the editor is the fixed reply shape, planner JSON, or analyst keys.
+**Settings → Tuning** (host only) holds every instruction the engine sends and the numbers behind it. A dot marks what you changed. **Show original** compares your text with the shipped one, and a note appears when an update changed the original of a prompt you edited; yours still counts.
 
-These blocks are the engine’s standing instructions. They apply to every chat on this computer, on the next message you send. They do not change turns already in the log, and they do not replace the other layers:
+**Numbers and switches** are grouped as Memory, People, World and Writing help. Switching a job off saves its requests: memory notes, lasting facts, picking facts before a reply, new people, secrets, and goals over time.
+
+**Tuning sets.** Main is used everywhere. **New from this** makes a copy with its own prompts and numbers, and **Use it in…** gives it to a world or to all Talk chats. Every other place stays on Main. Studio always follows Main. **Save as file** keeps a set or gives it to somebody; **Load file** makes a new set and never changes one you have. A prompt from another version whose tags no longer fit is left out, and the app says which.
+
+XML tags in the text, and words in braces such as `{user_character}`, cannot be edited. Grey text under the editor is the fixed reply shape, planner JSON, or analyst keys. The question mark explains the story prompts.
+
+A change counts from the next message you send. It does not change turns already in the log, and it does not replace the other layers:
 
 - **World narrator orders** (Studio, the world directive) are added after the engine style block so they set voice for that world.
 - **Character** psychology, speech, and goals travel inside the turn, because the cast changes.
 - **Writing style** only sets how you mark action, speech, and thought.
-- **Talk** uses the character sandbox’s narrator line and does not read this list.
+- **Talk** uses the character sandbox’s narrator line, not the Narrator prompts here. The memory, suggestion and question prompts do count there.
   Isolation is the private folder and cast, not a ban on the character’s own card.
 
 A blank block is omitted. **Reset** restores the shipped text. On a small model, an unedited Style block is shortened. After you edit Style, your text is what gets sent.
@@ -282,6 +288,12 @@ A blank block is omitted. **Reset** restores the shipped text. On a small model,
 **Studio.** Prose craft is for Studio when it writes sample dialogue, a first message, a world directive, or narrator voice. It is not sent to the narrator, the planner, or the analyst.
 
 **Time skip.** Policy for whether story time actually moved. A performed cut counts. Plans and invitations do not. The JSON for the jump is added by the engine.
+
+**Memory.** Notes writes down what happened in a turn. Lasting facts marks the notes that stay true about a person. Facts for a reply picks the old facts your message calls for; `{limit}` is the number from Numbers and switches. Is this right? checks a reply against earlier facts.
+
+**World.** Goals over time, Off-screen events, New people (who the story made up), and Who tells a secret. An emptied text here goes back to the shipped one, because a job without instructions is no use.
+
+**Writing help.** Ask the narrator, Suggested lines with their examples, and Style from likes.
 
 **Reply tags** under the narrator blocks are the names of the turn’s input sections. The narrator’s reply shape is added by the engine and is not one of the text areas. An instruction that fights a locked block loses. A reply in the wrong shape uses the usual repair for that turn.
 

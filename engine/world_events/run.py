@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from engine.prompt_overrides import resolve_section
 from engine.world_events.blocks import (
     accept_model_beat,
     card_relation_rows,
@@ -83,7 +84,7 @@ def _default_ask(seed: Dict[str, Any]) -> str:
     content, _prompt_tokens, _completion_tokens, _status = ask_sync(
         "world_event",
         _prompt(seed),
-        system=_SYSTEM,
+        system=resolve_section("world_event", _SYSTEM),
     )
     return str(content or "")
 

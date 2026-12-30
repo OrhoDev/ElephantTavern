@@ -17,6 +17,8 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from engine.memory.schema import get_db_connection
+from engine.prompt_overrides import resolve_section
+from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +34,6 @@ _TURN_CHARS = 5000
 _TRAIT_CHARS = 160
 _ANSWER_TOKENS = 900
 
-_SHOWN_PEOPLE = 5
 _SHOWN_FACTS = 6
 _BLOCK_CHARS = 1000
 
@@ -76,7 +77,7 @@ def _ask(prompt: str) -> str:
     from engine.llm_router import ask_sync
 
     answer, _prompt_tokens, _completion_tokens, _status = ask_sync(
-        "analyst", prompt, system=_SYSTEM, temperature=0.1, max_tokens=_ANSWER_TOKENS,
+        "analyst", prompt, system=resolve_section("story_people", _SYSTEM), temperature=0.1, max_tokens=_ANSWER_TOKENS,
         json_schema=_SCHEMA, json_schema_name="story_people", json_schema_strict=False,
     )
     return str(answer or "")
@@ -217,7 +218,7 @@ def people_block(lines: List[str]) -> str:
     if not lines:
         return ""
     body, kept = "", 0
-    for line in lines[:_SHOWN_PEOPLE]:
+    for line in lines[: knob("people.shown")]:
         if kept and len(body) + len(line) > _BLOCK_CHARS:
             break
         body, kept = f"{body}{line[:_BLOCK_CHARS]}\n", kept + 1

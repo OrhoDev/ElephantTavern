@@ -128,6 +128,7 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
 | Connect OpenRouter | `engine/openrouter_connect.py`, `/connect/openrouter` | Sign-in (OAuth PKCE) that ends in a saved key. One attempt at a time, secret stays in this process |
 | Second start, busy port | `engine/already_open.py` | Shows the running app instead of opening the same saves twice |
+| Tuning sets | `engine/prompt_overrides.py`, `engine/tuning.py`, `/settings/tuning/*` | Edited prompts, numbers and switches; per world; saved as files. A new job adds its prompt to `_IN_CODE` and its numbers to `KNOBS` |
 | Ask the narrator | `engine/ask_narrator.py`, `POST /turn/ask` | A question outside the story. Player's scenes, facts of scenes they were in, public world pages. Writes nothing |
 | People the story made up | `engine/story_people.py` | `kind` on a story card says person or thing. Sorted behind the turn. `<story_people>` block, `/session/people`, and `keep`, which writes a library card linked by a `kept` fact of this chat |
 | Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |
