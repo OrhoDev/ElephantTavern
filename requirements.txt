@@ -19,4 +19,5 @@ openai>=1.40.0
 anthropic>=0.40.0
 Pillow>=10.0.0
 tenacity>=8.2.0
+zstandard>=0.22.0; sys_platform == "linux"
 pytest>=8.0.0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import os
 import zipfile
 from pathlib import Path
@@ -217,3 +218,28 @@ def test_kobold_skips_fetch_when_one_is_already_answering(monkeypatch):
     result = start_kobold(variant="cuda")
     assert result["started"] is False
     assert "answering" in result["reason"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only the Linux download is packed this way")
+def test_the_linux_server_unpacks_without_a_zstd_program_and_leaves_no_archive(tmp_path, monkeypatch):
+    import io
+    import tarfile
+
+    import zstandard
+
+    plain = io.BytesIO()
+    with tarfile.open(fileobj=plain, mode="w") as blob:
+        row = tarfile.TarInfo("bin/ollama")
+        row.size, row.mode = 5, 0o755
+        blob.addfile(row, io.BytesIO(b"hello"))
+    packed = zstandard.ZstdCompressor().compress(plain.getvalue())
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(runtime_mod, "runtimes_dir", lambda: tmp_path)
+    monkeypatch.setattr(runtime_mod, "_manifest_path", lambda: tmp_path / "manifest.json")
+    monkeypatch.setattr(runtime_mod, "_release_asset", lambda _repo, _name: ("https://github.com/x", "v1", len(packed)))
+    monkeypatch.setattr(runtime_mod, "_download", lambda _url, dest, **_k: dest.write_bytes(packed))
+    runtime_mod._run_fetch("ollama", "nocuda", runtime_fetch_gen())
+    assert runtime_mod.fetch_status()["state"] == "done"
+    found = runtime_mod.installed_ollama()
+    assert found and found.read_bytes() == b"hello" and os.access(found, os.X_OK)
+    assert not list(tmp_path.rglob("*.zst"))

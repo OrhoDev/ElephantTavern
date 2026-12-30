@@ -155,3 +155,26 @@ def test_a_window_with_no_room_for_the_story_is_an_error_not_a_blank_prompt():
             system_text="rule " * 1800,
             max_tokens=900,
         )
+
+
+@pytest.mark.parametrize("reported, fits", [(15.8, True), (13.9, True), (11.7, False), (7.8, False)])
+def test_a_computer_reports_less_memory_than_it_was_sold_with(reported, fits):
+    """A 16 GB computer was told that it is too small for a local model."""
+    assert bool(recommend_tier(ram_gb=reported, vram_gb=0)) is fits
+
+
+def test_trying_a_model_out_never_loads_its_largest_window(monkeypatch):
+    """Asking for all 131072 tokens took 11 GB for a 2 GB model, and the system killed it."""
+    asked = []
+
+    def answer(_base, _model, prompt, *, schema, num_ctx):
+        asked.append(num_ctx)
+        return '{"ok": true}' if schema else f"ready {PLANTED_FACT}"
+
+    monkeypatch.setattr("engine.local_smoke._ollama_show_context", lambda *_a: (131072, "large-window"))
+    monkeypatch.setattr("engine.local_smoke._post_ollama", answer)
+    monkeypatch.setattr("engine.local_smoke.cached_smoke", lambda _key: None)
+    monkeypatch.setattr("engine.local_smoke.store_smoke", lambda *_a: None)
+    result = run_smoke({"kind": "ollama", "base_url": "http://127.0.0.1:1"}, "llama3.2:3b")
+    assert result["ready"] and result["context_tokens"] == 8192
+    assert set(asked) == {8192}, "one size, so the model is loaded only once"
