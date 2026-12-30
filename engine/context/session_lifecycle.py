@@ -27,7 +27,7 @@ _embedding_sessions: set = set()
 
 
 def embed_missing_turns(context) -> None:
-    """Embed, in the background, turns that have no vector yet.
+    """Embed, in the background, turns and notes that have no vector yet.
 
     An imported story arrives without vectors, and so do turns played while the
     embedder was missing. Without this they can only be found by exact words.
@@ -36,6 +36,7 @@ def embed_missing_turns(context) -> None:
         return
     from engine.memory.retrieval import backfill_embeddings
     from engine.memory.schema import spawn_db_thread
+    from engine.memory.turn_notes import refresh_vectors
     from engine.memory_store import resolve_memory_event_id
 
     sid = resolve_memory_event_id(context)
@@ -46,6 +47,7 @@ def embed_missing_turns(context) -> None:
     def _run() -> None:
         try:
             backfill_embeddings(config=config, session_id=int(sid))
+            refresh_vectors(int(sid), config, limit=-1)
         except Exception as ex:
             print(f"[memory] embedding older turns stopped: {ex}")
         finally:

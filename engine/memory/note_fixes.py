@@ -12,7 +12,7 @@ from engine.memory.schema import get_db_connection
 
 # An empty note row with this model marks a scene the player told us to forget.
 HIDDEN = "hidden"
-_MAX_CHARS = 300
+MAX_CHARS = 300
 
 
 def _ids(values: Iterable[Any]) -> List[int]:
@@ -51,7 +51,7 @@ def fix_note(session_id: int, note_id: int, text: str, config: Optional[dict] = 
     from engine.memory.retrieval import embed_text_with_meta
     from engine.memory.vec_index import pack_f32
 
-    text = " ".join(str(text or "").split())[:_MAX_CHARS]
+    text = " ".join(str(text or "").split())[:MAX_CHARS]
     blob, model = b"", ""
     if text:
         vector, name = embed_text_with_meta(text, config, purpose="document")

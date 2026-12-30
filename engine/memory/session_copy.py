@@ -83,6 +83,9 @@ def rename_entity_world(graph: Any, old_world: Any, new_world: Any) -> None:
     old, new = str(old_world or "").strip(), str(new_world or "").strip()
     if not isinstance(graph, dict) or not old or not new or old == new:
         return
+    for row in graph.get("goals") or []:
+        if isinstance(row, dict) and str(row.get("world_id") or "") == old:
+            row["world_id"] = new
     for table, refs in (("attributes", ("entity",)), ("relations", ("subject", "object"))):
         for row in graph.get(table) or []:
             for key in refs:

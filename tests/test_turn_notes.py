@@ -30,7 +30,7 @@ def story(monkeypatch):
 
     monkeypatch.setattr("engine.memory.retrieval.embed_text_with_meta", embed)
     monkeypatch.setattr("engine.memory.retrieval.get_embedding", lambda text, _c=None: embed(text)[0])
-    monkeypatch.setattr(turn_notes, "_refresh_vectors", lambda *_a: None)
+    monkeypatch.setattr(turn_notes, "refresh_vectors", lambda *_a, **_k: None)
     sid = normalize_memory_event_id("turn-notes-story")
     log_event(sid, 1, "turn", SCENE, witnesses=["Jordan", "Mira"])
     for turn in range(2, 16):

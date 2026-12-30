@@ -116,8 +116,8 @@ def _save_notes(event_id: int, notes: Sequence[str], config: Optional[dict]) -> 
         conn.close()
 
 
-def _refresh_vectors(session_id: int, config: Optional[dict]) -> None:
-    """Another embedder was picked: vectors from the old one cannot be compared."""
+def refresh_vectors(session_id: int, config: Optional[dict], limit: int = 100) -> None:
+    """Notes without a vector of this embedder: another one was picked, or the story was imported."""
     from engine.embedding import resolve_embedding_settings
     from engine.memory.retrieval import embed_text_with_meta
     from engine.memory.vec_index import pack_f32
@@ -129,9 +129,9 @@ def _refresh_vectors(session_id: int, config: Optional[dict]) -> None:
             """
             SELECT n.id, n.content FROM event_notes n JOIN events e ON e.id = n.event_id
             WHERE e.session_id = ? AND n.content != '' AND n.model != ?
-            ORDER BY n.id DESC LIMIT 100
+            ORDER BY n.id DESC LIMIT ?
             """,
-            (int(session_id), wanted),
+            (int(session_id), wanted, int(limit)),
         ).fetchall()
         for row in stale:
             vector, model = embed_text_with_meta(row["content"], config, purpose="document")
@@ -160,7 +160,7 @@ def write_missing_notes(
 
     if not _SQLITE_VEC_AVAILABLE:
         return 0
-    _refresh_vectors(session_id, config)
+    refresh_vectors(session_id, config)
     done = 0
     for turn in _turns_without_notes(session_id, before_turn, limit):
         if not keep_going():

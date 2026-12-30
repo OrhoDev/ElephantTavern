@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +14,8 @@ from engine.memory.identity import normalize_memory_event_id
 from engine.memory.replay import purge_session_memory_after_turn
 from engine.memory.schema import get_db_connection
 from engine.memory.session_copy import copy_session_memory
-from engine.memory.turn_notes import _turns_without_notes
+from engine.memory.transfer import apply_session_memory_graph, dump_session_memory_graph
+from engine.memory.turn_notes import _turns_without_notes, refresh_vectors, search_turn_notes
 from engine.memory_store import resolve_memory_event_id
 from tests.test_lasting_facts import _facts, _listed, ctx, told  # noqa: F401
 
@@ -85,6 +88,40 @@ def test_a_branch_keeps_the_fix_and_later_fixes_stay_apart(told, sid):  # noqa: 
     assert nf.memory_state(branch, [note], [event]) == {"notes": {}, "scenes": {}}
     nf.fix_note(branch, copied, "Only here.")
     assert (3, RIGHT) in _facts(sid) and (3, "Only here.") in _facts(branch)
+
+
+def test_an_export_brings_the_notes_and_the_fixes(told, sid, monkeypatch):  # noqa: F811
+    note, event = _ids(sid)
+    nf.fix_note(sid, note, RIGHT)
+    nf.forget_scene(sid, event)
+    graph = json.loads(json.dumps(dump_session_memory_graph(told)))
+    copy = {"memory_session_id": "note-fixes-import", "world": told.get("world")}
+    apply_session_memory_graph(copy, graph)
+    new = resolve_memory_event_id(copy)
+    copied, copied_event = _ids(new)
+    assert new != sid and nf.forgotten_turns(new) == {3}
+    assert nf.corrections([copied_event]) == {copied_event: [RIGHT]}
+    assert _facts(new) == _facts(sid)
+    assert len(_turns_without_notes(new, 60, 50)) == len(_turns_without_notes(sid, 60, 50)), "read again by the model"
+
+    monkeypatch.setattr("engine.memory.retrieval.embed_text_with_meta", lambda *_a, **_k: ([1.0, 0.0], "m"))
+    monkeypatch.setattr("engine.embedding.resolve_embedding_settings", lambda _c=None: SimpleNamespace(model_key="m"))
+    assert search_turn_notes("Who cannot eat nuts?", new, limit=99) == []
+    refresh_vectors(new, None, limit=-1)
+    assert RIGHT in [row["note"] for row in search_turn_notes("Who cannot eat nuts?", new, limit=99)]
+
+
+def test_an_export_from_before_notes_still_loads(told, sid):  # noqa: F811
+    graph = dump_session_memory_graph(told)
+    for name in ("notes", "goals", "set_aside"):
+        graph.pop(name)
+    copy = {"memory_session_id": "note-fixes-old", "world": told.get("world")}
+    assert apply_session_memory_graph(copy, graph) == len(graph["events"])
+    broken = {**graph, "notes": [None, {}, {"event": "x"}, {"event": 10**9, "text": "No such turn."}], "goals": "?",
+              "set_aside": [{"turn": 1}, {"turn": 1, "ordinal": 0, "payload": "text"}]}
+    copy = {"memory_session_id": "note-fixes-broken", "world": told.get("world")}
+    assert apply_session_memory_graph(copy, broken) == len(graph["events"])
+    assert not _facts(resolve_memory_event_id(copy))
 
 
 def test_a_rewind_takes_the_fix_with_the_turn(told, sid):  # noqa: F811

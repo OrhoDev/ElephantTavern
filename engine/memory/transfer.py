@@ -33,7 +33,7 @@ def memory_graph_has_turn_events(graph: Any) -> bool:
 
 
 def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
-    """Serialize session-scoped events, attributes, relations, and checkpoints."""
+    """Serialize everything one chat remembers, with what the player corrected in it."""
     if not isinstance(context, dict):
         return {
             "version": MEMORY_GRAPH_VERSION,
@@ -41,9 +41,13 @@ def dump_session_memory_graph(context: Optional[dict]) -> Dict[str, Any]:
             "attributes": [],
             "relations": [],
             "checkpoints": [],
+            "notes": [],
+            "goals": [],
+            "set_aside": [],
         }
     ensure_schema()
-    return dump_memory_rows(int(ensure_memory_event_id(context)))
+    sid = int(ensure_memory_event_id(context))
+    return {**dump_memory_rows(sid), **_dump_turn_extras(sid)}
 
 
 def dump_memory_rows(sid: int) -> Dict[str, Any]:
@@ -110,6 +114,132 @@ def dump_memory_rows(sid: int) -> Dict[str, Any]:
     }
 
 
+def _dump_turn_extras(sid: int) -> Dict[str, Any]:
+    """Notes with the player's corrections, reached goals, and facts set aside for the player.
+
+    ``copy_session_memory`` copies these tables directly, so they are not part of
+    ``dump_memory_rows``. Vectors stay out: they are rebuilt when the story is opened.
+    """
+    from engine.memory.note_fixes import HIDDEN
+
+    conn = _connect()
+    try:
+        notes = [
+            {
+                "event": int(r["event_id"]),
+                "text": "" if r["model"] == HIDDEN else str(r["content"] or ""),
+                "about": r["about"],
+                "edited": bool(r["edited"]),
+                "hides_scene": r["model"] == HIDDEN,
+            }
+            for r in conn.execute(
+                """
+                SELECT n.event_id, n.content, n.model, n.about, n.edited
+                FROM event_notes n JOIN events e ON e.id = n.event_id
+                WHERE e.session_id = ? ORDER BY n.id ASC
+                """,
+                (sid,),
+            )
+        ]
+        goals = [
+            {"entity": r["name"], "world_id": r["world_id"], "key": r["agenda_key"],
+             "status": r["status"], "turn": r["resolved_turn"], "resolved_at": r["resolved_at"]}
+            for r in conn.execute(
+                """
+                SELECT e.name, e.world_id, a.agenda_key, s.status, s.resolved_turn, s.resolved_at
+                FROM agenda_session_state s
+                JOIN agendas a ON a.id = s.agenda_id JOIN entities e ON e.id = a.entity_id
+                WHERE s.session_id = ? AND s.status != 'active' AND trim(COALESCE(a.agenda_key, '')) != ''
+                ORDER BY s.id ASC
+                """,
+                (sid,),
+            )
+        ]
+        set_aside = [
+            {"turn": int(r["source_turn"]), "ordinal": int(r["ordinal"]), "payload": _loads_json(r["payload_json"]),
+             "created_at": r["created_at"], "status": r["status"], "decided_turn": r["decided_turn"]}
+            for r in conn.execute(
+                """
+                SELECT i.source_turn, i.ordinal, i.payload_json, i.created_at, d.status, d.decided_turn
+                FROM analyst_archive_items i
+                LEFT JOIN analyst_archive_decisions d ON d.decided_on_session = i.session_id
+                 AND d.source_session_id = i.session_id AND d.source_turn = i.source_turn AND d.ordinal = i.ordinal
+                WHERE i.session_id = ? ORDER BY i.source_turn ASC, i.ordinal ASC
+                """,
+                (sid,),
+            )
+        ]
+    finally:
+        conn.close()
+    return {"notes": notes, "goals": goals, "set_aside": set_aside}
+
+
+def _dict_rows(graph: dict, name: str) -> list:
+    rows = graph.get(name)
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _write_turn_extras(sid: int, graph: dict, event_ids: Dict[int, int], conn: sqlite3.Connection) -> None:
+    from engine.memory.note_fixes import HIDDEN, MAX_CHARS
+
+    now = int(datetime.now().timestamp())
+    for row in _dict_rows(graph, "notes"):
+        event_id = event_ids.get(_row_ref(row.get("event")) or 0)
+        if not event_id:
+            continue
+        hides, about = bool(row.get("hides_scene")), row.get("about")
+        conn.execute(
+            "INSERT INTO event_notes (event_id, content, embedding, model, about, edited) VALUES (?, ?, X'', ?, ?, ?)",
+            (
+                event_id,
+                "" if hides else str(row.get("text") or "")[:MAX_CHARS],
+                HIDDEN if hides else "",
+                None if about is None else str(about)[:MAX_CHARS],
+                int(bool(row.get("edited"))),
+            ),
+        )
+    for row in _dict_rows(graph, "goals"):
+        # The goal itself is part of the world. Only what this story did with it travels.
+        conn.execute(
+            """
+            UPDATE agenda_session_state SET status = ?, resolved_turn = ?, resolved_at = ?
+            WHERE session_id = ? AND agenda_id IN (
+                SELECT a.id FROM agendas a JOIN entities e ON e.id = a.entity_id
+                WHERE e.name = ? COLLATE NOCASE AND e.world_id = ? AND a.agenda_key = ?
+            )
+            """,
+            (
+                str(row.get("status") or "done"),
+                _row_ref(row.get("turn")),
+                _row_ref(row.get("resolved_at")),
+                sid,
+                str(row.get("entity") or ""),
+                str(row.get("world_id") or ""),
+                str(row.get("key") or ""),
+            ),
+        )
+    for row in _dict_rows(graph, "set_aside"):
+        turn, ordinal, payload = _row_ref(row.get("turn")), _row_ref(row.get("ordinal")), row.get("payload")
+        if turn is None or ordinal is None or not isinstance(payload, dict):
+            continue
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO analyst_archive_items (session_id, source_turn, ordinal, payload_json, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (sid, turn, ordinal, json.dumps(payload), _row_ref(row.get("created_at")) or now),
+        )
+        if row.get("status"):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO analyst_archive_decisions
+                    (decided_on_session, source_session_id, source_turn, ordinal, status, decided_turn)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (sid, sid, turn, ordinal, str(row["status"]), _row_ref(row.get("decided_turn")) or turn),
+            )
+
+
 def clear_session_memory_on_conn(conn: sqlite3.Connection, session_id: int) -> None:
     """Drop one memory session's canonical rows on ``conn`` without committing."""
     from engine.memory.events import _delete_event_vec_rows
@@ -174,7 +304,8 @@ def apply_session_memory_graph(
 
 
 def _apply_graph_rows(context: dict, graph: dict, conn: sqlite3.Connection) -> int:
-    write_memory_rows(int(ensure_memory_event_id(context)), graph, context, conn)
+    sid = int(ensure_memory_event_id(context))
+    _write_turn_extras(sid, graph, write_memory_rows(sid, graph, context, conn), conn)
     return sum(1 for row in graph.get("events") or [] if isinstance(row, dict))
 
 

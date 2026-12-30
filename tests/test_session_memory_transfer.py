@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
 import pytest
@@ -233,3 +234,33 @@ def test_overwrite_replaces_session_turns_and_events():
             },
             overwrite=True,
         )
+
+
+def test_reached_goals_and_set_aside_facts_travel_with_the_chat():
+    from engine.agenda_manager import complete_session_agenda, get_session_agendas, hydrate_session_agendas, seed_entity_agendas
+    from engine.memory.archive import dismiss_archive_item, list_archive, write_analyst_archive
+    from engine.memory.transfer import apply_session_memory_graph, dump_session_memory_graph
+
+    ctx = {"world": "scenario_world", "memory_session_id": "goals-here", "turn_count": 4}
+    sid = resolve_memory_event_id(ctx) or normalize_memory_event_id("goals-here", ctx)
+    ren = create_entity("Ren Carver", "character", world_id="scenario_world")
+    seed_entity_agendas(ren, [{"goal": "Find the ledger", "agenda_key": "ledger"}, {"goal": "Pay Kesh", "agenda_key": "kesh"}])
+    hydrate_session_agendas(sid, "scenario_world")
+    assert complete_session_agenda(sid, ren, "ledger", 3, world_id="scenario_world")
+    write_analyst_archive(sid, 2, [{"type": "attribute", "entity": "Ren Carver", "attribute": n, "new_value": "x"} for n in "ab"])
+    assert dismiss_archive_item(ctx, source_session_id=sid, source_turn=2, ordinal=0)["status"] != "error"
+    log_event(sid, 3, "turn", TURN_QUOTE)
+
+    copy = {"world": "scenario_world", "memory_session_id": "goals-there"}
+    new = normalize_memory_event_id("goals-there", copy)
+    hydrate_session_agendas(new, "scenario_world")
+    apply_session_memory_graph(copy, json.loads(json.dumps(dump_session_memory_graph(ctx))))
+
+    def goals(of):
+        return [(g["agenda_key"], g["status"], g["resolved_turn"]) for g in get_session_agendas(of, "scenario_world", include_done=True)]
+
+    def aside(of):
+        return [(i["source_turn"], i["ordinal"], i["status"], i["payload"]) for i in list_archive([(of, 0, 9)], decided_on_session=of, pending_only=False)]
+
+    assert new != sid and goals(new) == goals(sid) and ("ledger", "done", 3) in goals(new)
+    assert aside(new) == aside(sid) and [row[2] for row in aside(new)] == ["dismissed", "pending"]
