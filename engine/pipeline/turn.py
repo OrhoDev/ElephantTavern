@@ -241,6 +241,13 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
         else:
             tc.ooc_directive = ""
             tc.context.pop("_player_ooc", None)
+        # Taken off the context here, so a saved take never carries it forward.
+        redo = tc.context.pop("_redo", None)
+        tc.context.pop("_replaced_take", None)
+        if redo:
+            tc.context["_player_ooc"] = "\n".join(filter(None, (ooc, redo["note"])))
+            tc.context["_replaced_take"] = redo["replaces"]
+            tc.diagnostics["redo_note"] = redo["note"]
 
     async def _emit_play_stream_phase(self, phase: str, message: str = "") -> None:
         if self.stream_events is None:
@@ -407,6 +414,7 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
                 },
             }
         finally:
+            self.tc.context.pop("_replaced_take", None)
             from engine.continuation import end_continuation_turn
 
             end_continuation_turn(self.tc.context)

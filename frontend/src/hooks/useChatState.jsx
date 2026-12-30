@@ -918,6 +918,8 @@ export function useChatState({
         } else if (fromRef != null && String(fromRef).trim() !== '') {
             payload.user_input = String(fromRef).trim();
         }
+        const note = String(opts?.note || '').trim();
+        if (note) payload.note = note;
         const nextUserInput = payload.user_input || turns[latestIdx]?.user_input || '';
         const turnSnapshot = turns[latestIdx];
 

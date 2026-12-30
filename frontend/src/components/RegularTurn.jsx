@@ -42,6 +42,7 @@ import { SpeakerHigh, Square } from '@phosphor-icons/react';
 import MessageBubbleActions from './play/MessageBubbleActions';
 import PinMessageButton from './play/PinMessageButton';
 import StyleFeedbackButtons from './play/StyleFeedbackButtons';
+import RedoNote from './play/RedoNote';
 import ReplyCheck from './play/ReplyCheck';
 import TurnTimelineActions from './play/TurnTimelineActions';
 import {
@@ -556,6 +557,7 @@ export default function RegularTurn({
     const [aiBubbleDraft, setAiBubbleDraft] = useState('');
     // The draft being checked. Another draft is another reply.
     const [checkedDraft, setCheckedDraft] = useState(null);
+    const [redoNoteOpen, setRedoNoteOpen] = useState(false);
     const aiBubbleTextareaRef = useRef(null);
     const draftControls = messageEdit?.draftControls || null;
     const draftSwipe = useDraftSwipe({
@@ -1275,6 +1277,19 @@ export default function RegularTurn({
                                                     aria-hidden
                                                 />
                                             </GhostButton>
+                                            {messageEdit.draftControls.onRegenWithNote ? (
+                                                <GhostButton
+                                                    type="button"
+                                                    className="et-draft-btn et-draft-btn--icon"
+                                                    onClick={() => setRedoNoteOpen((open) => !open)}
+                                                    disabled={messageEdit.busy}
+                                                    title="Redo this reply and say what to change"
+                                                    aria-label="Redo with a note"
+                                                    aria-expanded={redoNoteOpen}
+                                                >
+                                                    <Icons.RedoNote className="et-draft-icon" aria-hidden />
+                                                </GhostButton>
+                                            ) : null}
                                             {messageEdit.draftControls.onContinue ? (
                                                 <GhostButton
                                                     type="button"
@@ -1369,6 +1384,12 @@ export default function RegularTurn({
                                     </div>
                                     ) : null}
                                 </div>
+                            ) : null}
+                            {redoNoteOpen && messageEdit?.draftControls?.onRegenWithNote && !messageEdit.busy ? (
+                                <RedoNote
+                                    onRedo={(note) => { setRedoNoteOpen(false); messageEdit.draftControls.onRegenWithNote(note); }}
+                                    onCancel={() => setRedoNoteOpen(false)}
+                                />
                             ) : null}
                             {checking ? <ReplyCheck turnNo={turnNo} /> : null}
                         </div>

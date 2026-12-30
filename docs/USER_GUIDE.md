@@ -176,6 +176,9 @@ After a turn completes, you have several options to refine or redo it:
 ### Regenerate
 Click the **circular regenerate icon** (curved arrow) on the last assistant message. The engine re-runs narration **and** the analyst for that turn. Each regenerate creates a new draft; the **active draft** owns simulation state (milestones, vitals, relations) for that turn. Discarded drafts keep their prose and their own analyst snapshot, but they do not remain mixed into live SQLite.
 
+### Redo with a note
+Click the **regenerate icon with lines in it** to say what should change, such as "colder, and shorter" or "she refuses". The narrator sees your note and the reply it replaces, and writes a new draft. The note is used for that one draft and does not enter the story or the memory.
+
 ### Draft carousel
 When regenerate is in progress, a **numbered badge** (e.g., `1 / 3`) appears. Click the **arrow buttons** to browse earlier attempts. Click **regenerate** again to create a new draft. Switching drafts restores that draft's analyst state for the turn. The badge grows as you generate more options—useful for picking the best prose variant.
 

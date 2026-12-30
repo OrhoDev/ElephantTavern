@@ -346,6 +346,24 @@ export const Icons = {
             <path d="M16 16h5v5" />
         </svg>
     ),
+    RedoNote: ({ className = 'w-4 h-4', ...props }) => (
+        <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={className}
+            {...props}
+        >
+            <path d="M20 11a8 8 0 1 0-2.6 5.9" />
+            <path d="M20 5v6h-6" />
+            <path d="M9 11h5" />
+            <path d="M9 14.5h3" />
+        </svg>
+    ),
     Play: ({ className = 'w-4 h-4', ...props }) => (
         <svg
             xmlns="http://www.w3.org/2000/svg"

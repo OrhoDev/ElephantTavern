@@ -76,6 +76,7 @@ export default function PlayTurnRow({
                 onLast: hasDraftUi ? () => selectDraftAtTurn(idx, Math.max(0, draftCount - 1)) : null,
                 nextGenerates: nextAction === 'generate' && backendReady,
                 onRegen: backendReady ? regenerateLatestTurn : null,
+                onRegenWithNote: backendReady && !displayAsError ? (note) => regenerateLatestTurn({ note }) : null,
                 onContinue: (!displayAsError && canContinueScene && backendReady) ? continueScene : null,
             } : null,
             onPatchAiPanels: (body) =>

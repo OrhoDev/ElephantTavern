@@ -19,6 +19,8 @@ from engine.message_format import (
 )
 from engine.style_steering import build_style_steering_block
 
+_REPLACED_TAKE_CHARS = 6000
+
 
 def assemble_directives_and_state(
     *,
@@ -161,6 +163,15 @@ def assemble_directives_and_state(
             f"{_esc_ooc(ooc_note)}\n"
             "</player_directive>\n"
         )
+        replaced = str(context.get("_replaced_take") or "").strip()[:_REPLACED_TAKE_CHARS]
+        if replaced:
+            player_directive_block += (
+                "<replaced_take>\n"
+                "The player threw this reply away and asked for the change above. Nothing in it happened. "
+                "Write the whole reply again with that change, and keep what the player did not object to:\n"
+                f"{_esc_ooc(replaced)}\n"
+                "</replaced_take>\n"
+            )
 
     # An occupancy encounter has already put the arrival on the roster; the
     # narrator is told to dramatize a fact, never to choose who shows up.

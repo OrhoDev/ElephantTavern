@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from api.init_runtime import _play_world_id, sanitize_characters_for_client
 from api.play_runtime import (
@@ -257,6 +257,8 @@ class SuggestReplyRequest(BaseModel):
 class TurnRegenerateRequest(BaseModel):
     turn: Optional[int] = None
     user_input: Optional[str] = None
+    # What the player wants different in the new take. Used once, never stored.
+    note: Optional[str] = Field(default=None, max_length=600)
     stream: bool = False
 
 
@@ -895,6 +897,11 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     base_ctx.pop("_social_commitments_snapshot", None)
     base_ctx.pop("_social_take_raw", None)
     base_ctx["_analyst_regen"] = True
+    note = str(req.note or "").strip()
+    if note:
+        # The note says what to change, so the automatic new beat stays out of it.
+        base_ctx.pop("_regen_index", None)
+        base_ctx["_redo"] = {"note": note, "replaces": str(latest_entry.get("narration_text") or "")}
 
     sampling = {
         "regenerate": True,
