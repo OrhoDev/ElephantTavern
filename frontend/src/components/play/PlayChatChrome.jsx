@@ -24,6 +24,7 @@ import GodModePanel from './GodModePanel';
 import TimelineModal from './TimelineModal';
 import PlaySessionRulesScroll from './PlaySessionRulesScroll';
 import SessionCustomization from './SessionCustomization';
+import StoryPeople from './StoryPeople';
 import WingSection, { WingAccordion } from './WingSection';
 import CharacterDetailPanel from './CharacterDetailPanel';
 import CharacterDetailModal from './CharacterDetailModal';
@@ -1616,6 +1617,7 @@ function PlayChatChrome({
                                             />
                                         ))}
                                     </div>
+                                    <StoryPeople refreshKey={`${turnCount}-${analystPending}`} />
                                 </>
                                 )
                             )}

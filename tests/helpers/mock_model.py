@@ -60,6 +60,8 @@ class MockModel:
         self.narrate: Callable[[str], str] = lambda _prompt: beat()
         self.changes: Callable[[str], list] = lambda _prompt: []  # what the analyst reports
         self.tells: Callable[[str], dict] = lambda _prompt: {"tell": 0, "who": ""}  # who tells a secret
+        self.people: Callable[[str], list] = lambda _prompt: []  # which new names are people
+        self.card: dict = {}  # what the character writer fills in
         self.release_stall = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler_for(self))
         self._server.daemon_threads = True
@@ -88,6 +90,10 @@ class MockModel:
                 answer["changes"] = self.changes(prompt)
             if isinstance(answer, dict) and "tell" in answer:
                 answer = self.tells(prompt)
+            if isinstance(answer, dict) and "people" in answer:
+                answer["people"] = self.people(prompt)
+            if isinstance(answer, dict) and "speaking_style" in answer and self.card:
+                answer.update(self.card)
             kind, text = "structured", json.dumps(answer)
         elif "single word ready" in prompt:
             kind, text = "setup", "ready"

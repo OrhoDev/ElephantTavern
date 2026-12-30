@@ -69,6 +69,12 @@ class CombatStages:
 
     async def _stage_preflight_commands(self):
         tc = self.tc
+        try:
+            from engine.story_people import restore_kept_people
+
+            restore_kept_people(tc.context)
+        except Exception as exc:  # the turn matters more than one missing card
+            tc.diagnostics["kept_people_error"] = type(exc).__name__
 
         raw = str(tc.raw_user_input or tc.user_input or "")
         # /ooc and /use start a play turn; they are not mechanical command exits.

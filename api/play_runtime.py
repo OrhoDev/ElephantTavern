@@ -557,6 +557,10 @@ def persist_turn_from_data(
     payload = enrich_turn_payload(payload, sid)
     if not deferred_payload:
         write_turn_checkpoint(GAME_SESSION["context"])
+        # The analyst starts this when it is done. A turn it skipped still has to be read.
+        from engine.memory.turn_notes import schedule_turn_notes
+
+        schedule_turn_notes(GAME_SESSION["context"])
     for raw in list((turn_data.get("diagnostics") or {}).get("vitals_persist_errors") or []):
         if not isinstance(raw, dict) or not raw.get("error"):
             continue

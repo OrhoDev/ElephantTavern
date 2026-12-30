@@ -449,6 +449,50 @@ def forget_memory_scene(event_id: int, body: SceneForgetBody):
     return _fix_memory("memory fix", lambda _ctx, sid: forget_scene(sid, event_id, body.forgotten))
 
 
+@router.get("/session/people")
+def story_people():
+    """People the story made up, with or without a character card made here."""
+    from engine.dm_sandbox import is_character_dm_session
+    from engine.story_people import list_people
+
+    ctx, _sid = _memory_owner()
+    return {"people": [] if is_character_dm_session(ctx) else list_people(ctx)}
+
+
+def _change_story_person(change) -> Dict[str, Any]:
+    from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+
+    ctx, _sid = _memory_owner()
+    try:
+        acquire_session_mutation("story person")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        return change(ctx)
+    except LookupError as ex:
+        raise HTTPException(status_code=404, detail="That person is not in this chat any more.") from ex
+    except ValueError as ex:
+        raise HTTPException(status_code=502, detail=str(ex)) from ex
+    finally:
+        release_session_mutation()
+
+
+@router.post("/session/people/{card_id}/keep")
+def keep_story_person(card_id: int):
+    """Write a full character card for this person. They can then join this chat's scenes."""
+    from engine.story_people import keep_person
+
+    return _change_story_person(lambda ctx: {"status": "kept", **keep_person(ctx, card_id)})
+
+
+@router.post("/session/people/{card_id}/dismiss")
+def dismiss_story_person(card_id: int):
+    """This is not a person."""
+    from engine.story_people import dismiss_person
+
+    return _change_story_person(lambda ctx: dismiss_person(ctx, card_id) or {"status": "saved"})
+
+
 class ReplyCheckBody(BaseModel):
     turn: int
 

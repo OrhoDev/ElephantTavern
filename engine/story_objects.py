@@ -1151,8 +1151,18 @@ def render_story_objects_block(
             continue
         ranked.append((rank, card))
     ranked.sort(key=lambda pair: (pair[0], -int(pair[1]["latest_turn"] or 0)))
+    from engine.story_people import is_person, people_block, person_line
+
     lines: List[str] = []
+    people: List[str] = []
     for _rank, card in ranked:
+        if is_person(card):
+            line = person_line(card, present, lambda key, eid=card["id"]: _visible_material(eid, sid, scene_names, key)[0])
+            if line:
+                people.append(line)
+            continue
+        if len(lines) >= MAX_CARDS:
+            continue
         material, mat_turn, previous = _visible_material(card["id"], sid, scene_names)
         label, _, _ = _visible_material(card["id"], sid, scene_names, "label")
         bits = [label or card["label"]]
@@ -1169,14 +1179,13 @@ def render_story_objects_block(
         if card["holder"]:
             bits.append(f"carried by {card['holder']}")
         lines.append("- " + ", ".join(bits))
-        if len(lines) >= MAX_CARDS:
-            break
+    about_people = people_block(people)
     if not lines:
-        return ""
+        return about_people
     body = "\n".join(lines)
     if len(body) > 800:
         body = body[:797].rstrip() + "..."
-    return f"<story_objects>\n{body}\n</story_objects>\n"
+    return f"<story_objects>\n{body}\n</story_objects>\n{about_people}"
 
 
 def analyst_card_hint(context: Optional[dict]) -> str:

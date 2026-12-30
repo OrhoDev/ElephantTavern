@@ -1161,6 +1161,8 @@ def test_lock_timeout_retains_completed_extract(monkeypatch):
     monkeypatch.setattr("engine.memory.replay.purge_session_memory_at_turn", lambda *a, **k: None)
     monkeypatch.setattr(pr, "write_turn_checkpoint", lambda ctx: None)
     monkeypatch.setattr(pr, "autosave_game_session_turn_log", lambda: "save-lock-retry")
+    # The background reader starts after the analyst. This test counts analyst workers.
+    monkeypatch.setattr("engine.memory.turn_notes.schedule_turn_notes", lambda _ctx: False)
     threads = []
     monkeypatch.setattr(pr.threading, "Thread", _CapturingThread(threads))
     try:
