@@ -610,8 +610,8 @@ A private edge is also written under that person's name in the planner.
 receive every holder's memo. Authored secret *bodies* stay off the shared
 narrator until the player is an audience. While locked, `<known_secrets>` carries
 a hide-brief (the in-scene people who share it may deflect; do not state the
-fact; no body) so Talk can
-write concealment without a second LLM. Intent still injects matching bodies
+fact; no body). Whether somebody tells is a separate small question
+(`engine/secret_telling.py`), asked only when a holder is in the scene. Intent still injects matching bodies
 per NPC when it already runs (combat, 2+ actors) and may set `disclose` to an
 opaque token (`s1`). A discovery drops the hide-brief and puts the body in
 Known secrets. Authored `tick_secret_reveals` unlocks without an LLM call. Analyst

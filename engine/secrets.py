@@ -16,6 +16,8 @@ from typing import Any, Dict, Iterable, List, Optional
 
 SECRET_DISCOVERIES_KEY = "_secret_discoveries"
 SESSION_SECRETS_KEY = "_session_secrets"
+# ``{id, who}`` for the one secret somebody tells in this reply. See ``engine/secret_telling.py``.
+TELLING_NOW_KEY = "_secret_told_now"
 SESSION_SECRET_PREFIX = "sess_"
 MAX_LIVE_SESSION_SECRETS = 3
 _SESSION_BODY_MIN = 12
@@ -687,7 +689,12 @@ def narrator_secret_lines(context: dict) -> str:
     known_notes: Dict[str, str] = {}
     # One brief per in-scene holder set (several secrets, same people → one line).
     holder_groups: Dict[frozenset, List[str]] = {}
+    now = context.get(TELLING_NOW_KEY) if isinstance(context.get(TELLING_NOW_KEY), dict) else {}
+    told_now = ""
     for secret in live_secrets(context):
+        if now and secret["id"] == now.get("id"):
+            told_now = " ".join(str(secret["body"]).split())
+            continue
         audiences = effective_audiences(secret, discoveries)
         player_knows = is_world_audience(audiences) or character_is_audience(
             secret, player, discoveries=discoveries
@@ -716,6 +723,13 @@ def narrator_secret_lines(context: dict) -> str:
         key = frozenset(seen_names)
         holder_groups.setdefault(key, holders)
     parts: List[str] = []
+    if told_now:
+        listener = str((player or {}).get("name") or "the player").strip()
+        parts.append(
+            f"**Told in this reply:**\n- {now['who']} tells {listener} this, now: {told_now}\n"
+            f"- Write {now['who']} saying it, in their own voice and manner. They may be slow or unwilling about it, "
+            f"but by the end of this reply {listener} has heard the fact itself. {now['who']} adds nothing they could not know."
+        )
     known_text = format_secret_lines(known, heading="Known secrets", note_by_id=known_notes)
     if known_text:
         parts.append(known_text)
@@ -725,7 +739,7 @@ def narrator_secret_lines(context: dict) -> str:
             who = _join_person_names(holders)
             if len(holders) == 1:
                 lines.append(
-                    f"- {who} knows a private fact the player does not."
+                    f"- {who} knows {'another' if told_now and who == now.get('who') else 'a'} private fact the player does not."
                 )
             else:
                 lines.append(

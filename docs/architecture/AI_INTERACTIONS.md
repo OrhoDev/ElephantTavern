@@ -370,9 +370,18 @@ The NPC-intent call receives:
 Intent is an ensemble coordinator for combat with 2+ acting NPCs. It does
 **not** receive private witnessed memory. Secret bodies are included only when
 a single NPC is in that prompt. Two or more NPCs share one document, so those
-bodies stay out. A disclose token may still be set. Social DPR skips the
-planner; a locked secret does not buy a second call. `apply_intent_discloses` stamps the player before
+bodies stay out. A disclose token may still be set. `apply_intent_discloses` stamps the player before
 narrator assembly when intent already produced a disclose.
+
+Where the planner does not run, `engine/secret_telling.py` asks the analyst's model one
+question before narration: does somebody here tell the player a secret in this reply? It
+runs only when a person in the scene who can speak holds a secret the player does not know,
+so most chats never pay for it. Its prompt is the only one that sees the locked text. The
+answer is a number and a name, checked against who holds what. A yes unlocks one secret,
+and `<known_secrets>` says who tells it now. Anything else, a failure, or ten seconds
+without an answer leaves it locked. A model on the player's own machine is asked on every
+third turn. Turning the NPC planner off turns this off too.
+
 `tick_secret_reveals` remains the deterministic authored
 flag/location/trust lane and does not require another LLM call.
 
@@ -389,7 +398,8 @@ migration fallback; prose and arbitrary-map fallbacks are intentionally not.
 pass a JSON Schema (`npc_intent_plan`) the same way narrator does; providers that
 cannot enforce schema still get prompt-only JSON and deterministic validation.
 Skip rules: social DPR and a single acting NPC omit the planner
-(narrator owns those turns). A locked secret does not override that.
+(narrator owns those turns). A locked secret does not override that; it gets the smaller
+question above.
 
 Voice cues are short speech-style hints; card example lines stay on the narrator
 path. The user prompt omits narrator `message_format` markup and is hard-capped

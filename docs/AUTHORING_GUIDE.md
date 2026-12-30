@@ -330,6 +330,7 @@ Legacy `"goals": ["..."]` still works; converters should emit `agendas` when pri
 
 - `body` is private simulation fuel for NPC intent and the rules check — not flavor the narrator should blurt.
 - Keep ids stable; keep bodies short and factual.
+- In play, a person can tell a secret they hold when the story has earned it or forced it. Asking is not enough. What they want, what they fear and how they feel about the player all count, so write goals and relationships that pull both ways. `reveal` rules still open a secret without anybody deciding.
 
 ### Relationships
 

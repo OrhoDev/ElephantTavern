@@ -14,7 +14,7 @@ from engine.memory.schema import get_db_connection
 _CLOSE_NOTES = 60
 _READ_CHARS = 9000
 _MAX_CLASHES = 6
-_ANSWER_TOKENS = 500
+_ANSWER_TOKENS = 1200  # some models think first, and that counts
 
 _SYSTEM = """You check one reply of a roleplay story against facts from earlier in the same story.
 Name only the facts the reply contradicts: both cannot be true. Examples: another name, another number, a dead person alive, an only child with a sister.

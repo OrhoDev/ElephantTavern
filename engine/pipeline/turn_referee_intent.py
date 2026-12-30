@@ -209,10 +209,27 @@ class RefereeStages:
             await self._stage_llm_decision()
         else:
             llm_debug.record_stage_skip("intent", intent_reason)
+        await self._stage_secret_telling(ran_planner=not skip_intent, reason=intent_reason)
         llm_debug.record_stage_skip(
             "referee",
             (tc.diagnostics.get("referee_skip") or {}).get("reason", "narrator_enforced"),
         )
+
+    async def _stage_secret_telling(self, *, ran_planner: bool, reason: str) -> None:
+        """The planner can let somebody tell a secret. Where it does not run, ask that one question."""
+        from engine.secret_telling import decide_telling
+        from engine.secrets import TELLING_NOW_KEY
+
+        tc = self.tc
+        tc.context.pop(TELLING_NOW_KEY, None)
+        if ran_planner or reason in ("continuation_turn", "systems_npc_intent_off"):
+            return
+        t0 = time.monotonic()
+        report = await decide_telling(tc.context, tc.user_input, routing_config=tc.routing_config)
+        if report["asked"]:
+            tc.turn_p_tokens += report.get("prompt_tokens", 0)
+            tc.turn_c_tokens += report.get("completion_tokens", 0)
+            tc.diagnostics["secret_telling"] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
 
     async def _stage_llm_decision(self):
         tc = self.tc

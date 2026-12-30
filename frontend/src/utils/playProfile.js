@@ -150,7 +150,7 @@ export const SYSTEM_TOGGLE_META = {
     },
     npc_intent: {
         label: 'NPC planner',
-        blurb: 'Quiet pass that decides what NPCs try next (extra model call).',
+        blurb: 'Decides what NPCs try next in a fight, and whether somebody tells you a secret (extra model call).',
     },
     rules_validation: {
         label: 'Rules check',
