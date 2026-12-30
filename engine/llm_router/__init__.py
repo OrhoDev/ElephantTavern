@@ -157,6 +157,10 @@ def estimate_prompt_tokens(prompt: str, system: str = "", few_shot=None) -> int:
 # Cached Ollama reachability - avoid hammering /api/tags on every sub-call.
 _OLLAMA_PROBE_AT: float = 0.0
 _OLLAMA_PROBE_OK: bool = False
+# A provider answered, with no text in it. Retries look for these words.
+EMPTY_REPLY = "(empty response)"
+EMPTY_STREAM = "empty stream response"
+
 _OLLAMA_PROBE_TTL_S = 15.0
 
 # Responses that mean "try the next provider in the chain".
@@ -623,7 +627,7 @@ def ask_sync(
                     continue
                 break
             if _is_failed_response(content) or _analyst_hop_unusable(task, content):
-                err_text = (content or "(empty response)")[:240]
+                err_text = (content or EMPTY_REPLY)[:240]
                 if _analyst_hop_unusable(task, content) and not _is_failed_response(content):
                     err_text = "analyst response was not valid JSON"
                 _record_provider_failure(assignment.provider, err_text)
@@ -807,7 +811,7 @@ async def ask_stream(
                         raise RuntimeError(failure)
 
                 if not yielded:
-                    raise RuntimeError("empty stream response")
+                    raise RuntimeError(EMPTY_STREAM)
                 for piece in hop_buf:
                     yield piece
 

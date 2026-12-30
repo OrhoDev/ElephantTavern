@@ -568,3 +568,22 @@ def test_committed_trust_covers_a_trust_cue_and_not_an_item():
     clues = line_clues([{"type": "relation", "predicate": "trusts"}], [], ["Mara", "Jon"])
     said = "<Mara>I trust you, Jon.</> \"She handed him the lantern.\""
     assert unrecorded_sentences("", said, clues) == ["She handed him the lantern."]
+
+
+SCENE = (
+    "Rain came down on the sacks in flat gray sheets.\n\n<Ren Carver>Six chits, if the load pays.</Ren Carver>\n\n"
+    "He flicked the scale on the rail with two fingers.\n\n<ledger>\nnone\n</ledger>"
+)
+
+
+def test_a_model_that_starts_over_shows_the_scene_once():
+    roster = [{"name": "Ren Carver"}]
+    once, _ = peel_ledger_tail(SCENE, roster=roster)
+    for raw in (SCENE + "<scene_update>Gate</scene_update>\n" + SCENE * 3, SCENE + "\n" + SCENE[:90]):
+        prose, ledger = peel_ledger_tail(raw, roster=roster)
+        assert prose == once and ledger["closed"] is True
+
+
+def test_a_scene_that_goes_on_after_an_early_ledger_is_kept():
+    prose, _ = peel_ledger_tail(SCENE + "\n\nThen the bell rang, and the whole queue turned to look at the gate.", roster=[{"name": "Ren Carver"}])
+    assert "Six chits" in prose and "the bell rang" in prose
