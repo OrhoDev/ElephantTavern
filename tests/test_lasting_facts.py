@@ -238,14 +238,14 @@ def test_the_best_picks_stand_right_after_the_message(told, monkeypatch):
 
 def test_the_choice_knows_the_last_reply_and_what_was_called_off(told, monkeypatch):
     asked = _picker(monkeypatch, "walnuts")
-    told["history"] = [{"role": "narrator", "content": "Ren stirs the pot. He asks what you cannot eat."}]
+    told["history"] = [{"role": "narrator", "content": "Ren stirs the pot. He asks what you cannot eat.\n<ledger>\nfact \"pot\" state \"warm\"\n</ledger>"}]
     told["session_commitments"] = [
         {"id": "a", "who": "Ren Carver", "with": "Jordan Reed", "what": "meet in pump room six", "status": "dropped"},
         {"id": "b", "who": "Ren Carver", "with": "Jordan Reed", "what": "meet at the seed vault", "status": "open"},
     ]
     _listed(told, "You know that already.")
     before = asked[0].split("<message>")[0]
-    assert "He asks what you cannot eat." in before
+    assert "He asks what you cannot eat." in before and "<ledger>" not in before
     off = before.split("<called_off>")[1].split("</called_off>")[0]
     assert "pump room six" in off and "seed vault" not in off
 
