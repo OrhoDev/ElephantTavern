@@ -7,7 +7,6 @@ numbers, so it never gets a roll on top.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import random
@@ -15,6 +14,7 @@ import re
 from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 from engine.prompt_overrides import resolve_section
+from engine.local_pace import ask_before_reply
 from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
@@ -193,13 +193,10 @@ async def decide_roll(
     report: Dict[str, Any] = {"asked": True, "message": message, "asked_level": level, "roll": None}
     judged = None
     try:
-        answer, p_tokens, c_tokens, _status = await asyncio.wait_for(
-            ask(
-                "analyst", judge_prompt(context, message, player), system=resolve_section("skill_rolls", _SYSTEM),
-                routing_config=routing_config, temperature=0.1, max_tokens=_ANSWER_TOKENS, json_schema=_SCHEMA,
-                json_schema_name="skill_roll", json_schema_strict=False,
-            ),
-            _LOCAL_SECONDS if judged_locally(routing_config) else _SECONDS,
+        answer, p_tokens, c_tokens, _status = await ask_before_reply(
+            ask, "rolls", judge_prompt(context, message, player), seconds=_SECONDS, local_seconds=_LOCAL_SECONDS,
+            routing_config=routing_config, system=resolve_section("skill_rolls", _SYSTEM), temperature=0.1,
+            max_tokens=_ANSWER_TOKENS, json_schema=_SCHEMA, json_schema_name="skill_roll", json_schema_strict=False,
         )
         report.update(prompt_tokens=int(p_tokens or 0), completion_tokens=int(c_tokens or 0))
         judged = parse_judgement(answer)
@@ -213,14 +210,6 @@ async def decide_roll(
         return report
     report["roll"] = context[ROLL_KEY] = roll_dice(judged["action"], level or judged["difficulty"], rng=rng)
     return report
-
-
-def judged_locally(routing_config: Optional[dict]) -> bool:
-    from engine.llm_router import get_routing_config
-    from engine.llm_router.cooldowns import is_local_provider
-
-    chain = (routing_config or get_routing_config()).get("analyst")
-    return bool(chain and is_local_provider(chain.primary().provider))
 
 
 def keep_roll(turn_entry: Any, context: dict) -> None:

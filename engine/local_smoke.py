@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 import requests
 
+from engine.local_pace import request_timeout
 from engine.local_state import (
     PLANTED_FACT,
     cached_smoke,
@@ -26,7 +27,6 @@ SCHEMA: dict[str, Any] = {
     "properties": {"ok": {"type": "boolean"}},
     "required": ["ok"],
 }
-_GENERATE_TIMEOUT = (10, 180)
 
 
 def recall_prompt(context_tokens: int) -> str:
@@ -107,7 +107,7 @@ def _post_ollama(base_url: str, model: str, prompt: str, *, schema: dict | None,
     response = requests.post(
         base_url.rstrip("/") + "/api/generate",
         json=payload,
-        timeout=_GENERATE_TIMEOUT,
+        timeout=request_timeout(),
     )
     data = response.json() if response.content else {}
     if not response.ok:
@@ -129,7 +129,7 @@ def _post_openai(base_url: str, model: str, prompt: str, *, schema: dict | None)
             "type": "json_schema",
             "json_schema": {"name": "smoke", "strict": True, "schema": schema},
         }
-    response = requests.post(url, json=payload, timeout=_GENERATE_TIMEOUT)
+    response = requests.post(url, json=payload, timeout=request_timeout())
     data = response.json() if response.content else {}
     if not response.ok:
         return ""

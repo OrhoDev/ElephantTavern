@@ -11,9 +11,9 @@ from typing import Any, AsyncIterator
 
 import requests
 
-logger = logging.getLogger(__name__)
+from engine.local_pace import TOO_SLOW, request_timeout
 
-_TIMEOUT = (10, 180)
+logger = logging.getLogger(__name__)
 
 
 def _root(base_url: str) -> str:
@@ -81,8 +81,12 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
     schema = kwargs.get("json_schema") if isinstance(kwargs.get("json_schema"), dict) else None
     payload.update(_schema_payload(schema, model))
     try:
-        response = requests.post(base + "/chat/completions", json=payload, timeout=_TIMEOUT)
+        response = requests.post(
+            base + "/chat/completions", json=payload, timeout=request_timeout(kwargs.get("local_seconds"))
+        )
         data = response.json() if response.content else {}
+    except requests.exceptions.ReadTimeout:
+        return f"API Error: {TOO_SLOW}", 0, 0, ""
     except Exception as exc:
         logger.warning("[local_openai] %s", exc)
         return f"API Error: {exc}", 0, 0, ""

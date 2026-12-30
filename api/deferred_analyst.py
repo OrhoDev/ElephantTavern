@@ -414,8 +414,11 @@ def launch_deferred_analyst(
                 _routed_ask_fn = make_analyst_ask_fns(routing_cfg, usage=analyst_usage)
                 _classifier_ask_fn = make_classifier_ask_fns(routing_cfg, usage=analyst_usage)
 
+                from engine.local_pace import ANALYST_S, local_model
+
                 _ANALYST_WORKER_TIMEOUT_S = float(
-                    os.environ.get("ANALYST_WORKER_TIMEOUT_S", "180")
+                    os.environ.get("ANALYST_WORKER_TIMEOUT_S")
+                    or (ANALYST_S if local_model("analyst", routing_cfg) else 180)
                 )
 
                 def _run_extract():

@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional
 
 from engine.keys import get_key, ollama_url
 from engine.llm_router.cooldowns import (
+    is_local_provider,
     active_cooldowns,
     is_rate_limit_error,
     note_provider_failure,
@@ -452,6 +453,8 @@ def _provider_call_kwargs(assignment: ModelAssignment, kwargs: dict) -> dict:
     else:
         call_kwargs["max_tokens"] = cap
     provider = assignment.provider
+    if not is_local_provider(provider):
+        call_kwargs.pop("local_seconds", None)
     if provider == "openrouter" and assignment.or_model_route:
         call_kwargs["or_model_route"] = list(assignment.or_model_route)
     if provider in ("ollama", "local_openai"):

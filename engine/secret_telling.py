@@ -8,7 +8,6 @@ this reply and after it. It never brings anyone in and never picks a secret nobo
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -24,11 +23,13 @@ from engine.secrets import (
     record_discovery,
     session_player_character,
 )
+from engine.local_pace import ask_before_reply, local_model
 from engine.tuning import knob
 
 logger = logging.getLogger(__name__)
 
 _SECONDS = 10.0
+_LOCAL_SECONDS = 20.0
 _ANSWER_TOKENS = 1200  # some models think first, and that counts
 _LOCAL_EVERY = 3  # a model on this machine answers one request at a time
 _MAX_SECRETS = 12
@@ -153,11 +154,7 @@ def parse_telling(answer: str, held: List[Held]) -> Optional[Tuple[Dict[str, Any
 def _due(context: dict, routing_config: Optional[dict]) -> bool:
     if not knob("telling.on"):
         return False
-    from engine.llm_router import get_routing_config
-    from engine.llm_router.cooldowns import is_local_provider
-
-    chain = (routing_config or get_routing_config()).get("analyst")
-    if not chain or not is_local_provider(chain.primary().provider):
+    if not local_model("analyst", routing_config):
         return True
     try:
         return int(context.get("turn_count") or 0) % _LOCAL_EVERY == 0
@@ -186,13 +183,11 @@ async def decide_telling(
         ask = ask_model
     report: Dict[str, Any] = {"asked": True}
     try:
-        answer, p_tokens, c_tokens, _status = await asyncio.wait_for(
-            ask(
-                "analyst", telling_prompt(context, message, held, player), system=resolve_section("secret_telling", _SYSTEM), routing_config=routing_config,
-                temperature=0.1, max_tokens=_ANSWER_TOKENS, json_schema=_SCHEMA, json_schema_name="secret_telling",
-                json_schema_strict=False,
-            ),
-            _SECONDS,
+        answer, p_tokens, c_tokens, _status = await ask_before_reply(
+            ask, "secrets", telling_prompt(context, message, held, player), seconds=_SECONDS,
+            local_seconds=_LOCAL_SECONDS, routing_config=routing_config, system=resolve_section("secret_telling", _SYSTEM),
+            temperature=0.1, max_tokens=_ANSWER_TOKENS, json_schema=_SCHEMA, json_schema_name="secret_telling",
+            json_schema_strict=False,
         )
     except Exception as exc:  # the reply matters more than the secret
         logger.warning("Asking who tells a secret failed: %s", type(exc).__name__)

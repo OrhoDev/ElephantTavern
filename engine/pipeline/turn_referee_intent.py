@@ -210,10 +210,10 @@ class RefereeStages:
         else:
             llm_debug.record_stage_skip("intent", intent_reason)
         await self._stage_goal_moves()
-        from engine.skill_rolls import judged_locally
+        from engine.local_pace import local_model
 
         telling = self._stage_secret_telling(ran_planner=not skip_intent, reason=intent_reason)
-        if judged_locally(tc.routing_config):  # a model on this machine answers one at a time
+        if local_model("analyst", tc.routing_config):  # a model on this machine answers one at a time
             await self._stage_skill_roll()
             await telling
         else:

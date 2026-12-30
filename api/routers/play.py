@@ -97,6 +97,10 @@ _ANALYST_WAIT_TIMEOUT_DETAIL = (
     "Deferred analyst is still running; retry after it finishes."
 )
 
+_LOCAL_ANALYST_WAIT_DETAIL = (
+    "The model on this computer is still noting what happened in the last reply. Send your line again in a minute."
+)
+
 REGEN_MUTATION_WAIT_S = 30.0
 _REGEN_LOCK_TIMEOUT_DETAIL = (
     "World state is still saving for the previous draft. Try regenerate again in a moment."
@@ -114,18 +118,20 @@ async def _cancel_pipeline_producer(producer: asyncio.Task) -> None:
         pass
 
 
+async def _client_left(http: Request) -> None:
+    """Returns once the browser is gone."""
+    # Request.is_disconnected() never sees it behind the app's HTTP middleware.
+    while (await http.receive()).get("type") != "http.disconnect":
+        pass
+
+
 async def _run_while_connected(pipeline: Any, http: Optional[Request]) -> Dict[str, Any]:
     """Plain JSON turn: Stop or a closed tab ends the run, as it already does for a stream."""
     if http is None:
         return await pipeline.run()
 
-    async def _client_left():
-        # Request.is_disconnected() never sees it behind the app's HTTP middleware.
-        while (await http.receive()).get("type") != "http.disconnect":
-            pass
-
     task = asyncio.create_task(pipeline.run())
-    left = asyncio.create_task(_client_left())
+    left = asyncio.create_task(_client_left(http))
     try:
         await asyncio.wait({task, left}, return_when=asyncio.FIRST_COMPLETED)
         if left.done() and left.exception() is None:
@@ -213,16 +219,32 @@ async def _acquire_session_mutation_for_regenerate() -> None:
         raise HTTPException(status_code=409, detail=_REGEN_LOCK_TIMEOUT_DETAIL) from None
 
 
-async def _await_prior_analyst() -> None:
+async def _await_prior_analyst(http: Optional[Request] = None) -> None:
     """Wait for the deferred worker before taking the mutation lock.
 
     Waiting under the lock deadlocks the worker's short publish acquire. A timeout
     invalidates the in-flight job so it cannot merge into a turn that already
-    proceeded.
+    proceeded. A model on this machine is slow, not stuck: its work is kept, and the
+    player sends the line again.
     """
-    if not await await_idle_analyst():
-        bump_analyst_generation()
-        raise HTTPException(status_code=409, detail=_ANALYST_WAIT_TIMEOUT_DETAIL)
+    from engine.local_pace import ANALYST_WAIT_S, local_model
+
+    if not local_model("analyst"):
+        if not await await_idle_analyst():
+            bump_analyst_generation()
+            raise HTTPException(status_code=409, detail=_ANALYST_WAIT_TIMEOUT_DETAIL)
+        return
+    left = asyncio.create_task(_client_left(http)) if http is not None else None
+    try:
+        for _second in range(int(ANALYST_WAIT_S)):
+            if await await_idle_analyst(1.0):
+                return
+            if left is not None and left.done():
+                raise HTTPException(status_code=499, detail="The request was cancelled")
+    finally:
+        if left is not None:
+            left.cancel()
+    raise HTTPException(status_code=409, detail=_LOCAL_ANALYST_WAIT_DETAIL)
 
 
 def _wait_prior_analyst_sync() -> None:
@@ -641,7 +663,7 @@ async def play_turn(req: TurnRequest, http: Request = None):
 
     # The kept reply's extract must commit or be discarded before this line writes.
     # Streaming of the new reply still starts only after that, inside the pipeline.
-    await _await_prior_analyst()
+    await _await_prior_analyst(http)
 
     try:
         acquire_session_mutation("a turn")

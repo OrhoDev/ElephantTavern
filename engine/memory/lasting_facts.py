@@ -258,11 +258,10 @@ def lasting_facts(
 
 
 def _ask_pick(prompt: str) -> str:
-    from engine.llm_router import ask_sync, get_routing_config
-    from engine.llm_router.cooldowns import is_local_provider
+    from engine.llm_router import ask_sync
+    from engine.local_pace import local_model
 
-    chain = get_routing_config().get("analyst")
-    if chain and is_local_provider(chain.primary().provider):
+    if local_model("analyst"):
         return ""  # It would keep the narrator waiting on the same machine.
     answer, _prompt_tokens, _completion_tokens, _status = ask_sync(
         "analyst",
