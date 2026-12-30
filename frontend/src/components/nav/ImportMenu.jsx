@@ -6,9 +6,10 @@ import { SPRING_SNAPPY } from '../../springs';
 import { isHostBrowser } from '../../utils/pairToken';
 import { useNarrowLayout } from '../../hooks/useNarrowLayout';
 
-/** @typedef {'card' | 'chat' | 'st' | 'obsidian'} ImportPick */
+/** @typedef {'new' | 'card' | 'chat' | 'st' | 'obsidian'} ImportPick */
 
 const ITEMS = [
+    { pick: 'new', label: 'New chat', hint: 'Pick a world and start' },
     { pick: 'card', label: 'Character card', hint: 'PNG or JSON' },
     { pick: 'chat', label: 'Chat export', hint: 'ST, C.ai, Janitor, Chub, Backyard' },
     { pick: 'st', label: 'SillyTavern folder', hint: 'Host PC only', hostOnly: true },
@@ -16,7 +17,7 @@ const ITEMS = [
 ];
 
 /**
- * Center-nav import menu. Creating new cards stays in Studio / Home empty states.
+ * Center-nav menu: a new chat, or something brought in. Creating new cards stays in Studio / Home empty states.
  */
 export default function ImportMenu({ open, anchorRef, onClose, onPick }) {
     const wrapRef = useRef(null);
@@ -81,7 +82,7 @@ export default function ImportMenu({ open, anchorRef, onClose, onPick }) {
                 visibility: open ? 'visible' : 'hidden',
             }}
         >
-            <animated.div className="et-forge-menu" role="menu" aria-label="Import" style={spring}>
+            <animated.div className="et-forge-menu" role="menu" aria-label="New chat or import" style={spring}>
                 <ul className="et-forge-menu__list">
                     {visible.map(({ pick, label, hint }) => (
                         <li key={pick} className="et-forge-menu__item">

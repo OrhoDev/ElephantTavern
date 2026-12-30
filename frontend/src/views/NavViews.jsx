@@ -1,13 +1,10 @@
 import ModelSettings from '../components/ModelSettings';
-import PhoneAccess from '../components/PhoneAccess';
-import CustomSelect from '../components/ui/CustomSelect';
+import LookFields from '../components/settings/LookFields';
 import GhostButton from '../components/ui/GhostButton';
 import PrimaryButton from '../components/ui/PrimaryButton';
 import ProseMarkersFields from '../components/play/ProseMarkersFields';
 import { usePlayPreferences } from '../context/PlayPreferencesProvider';
 import { isHostBrowser } from '../utils/pairToken';
-import { FONT_MODES, PROSE_SIZES } from '../utils/playPreferences';
-import { useNarrowLayout } from '../hooks/useNarrowLayout';
 
 export function ChatGateView({ onGoHome, onResumeLatest }) {
     const canResume = typeof onResumeLatest === 'function';
@@ -48,33 +45,17 @@ export function ChatGateView({ onGoHome, onResumeLatest }) {
  */
 function MobileSettingsView() {
     const {
-        fontMode,
-        setFontMode,
-        proseSize,
-        setProseSize,
         smartBgm,
         setSmartBgm,
         smartBgmAutoplay,
         setSmartBgmAutoplay,
     } = usePlayPreferences();
 
-    const fontOptions = FONT_MODES.filter((o) => o.value !== 'custom' || fontMode === 'custom');
-
     return (
         <div className="et-nav-view et-settings-advanced et-mobile-settings">
             <section className="et-mobile-settings__group">
-                <h2 className="et-mobile-settings__title">Reading</h2>
-                <label className="et-mobile-settings__field">
-                    <span className="et-mobile-settings__label">Text size</span>
-                    <CustomSelect value={proseSize} onChange={setProseSize} options={PROSE_SIZES} />
-                </label>
-                <label className="et-mobile-settings__field">
-                    <span className="et-mobile-settings__label">Font</span>
-                    <CustomSelect value={fontMode} onChange={setFontMode} options={fontOptions} />
-                </label>
-                <p className="et-mobile-settings__preview">
-                    She stepped through the gate. <em>&quot;We should keep moving.&quot;</em>
-                </p>
+                <h2 className="et-mobile-settings__title">Look</h2>
+                <LookFields />
             </section>
 
             <section className="et-mobile-settings__group" data-et-tour="settings-prose-markers">
@@ -117,12 +98,10 @@ export function SettingsView({
     apiBase,
     onResetSetup = null,
 }) {
-    const narrow = useNarrowLayout();
     if (!isHostBrowser()) return <MobileSettingsView />;
 
     return (
         <div className="et-nav-view et-settings-advanced">
-            {narrow ? null : <PhoneAccess apiBase={apiBase} />}
             <ModelSettings
                 apiBase={apiBase}
                 onResetSetup={onResetSetup}

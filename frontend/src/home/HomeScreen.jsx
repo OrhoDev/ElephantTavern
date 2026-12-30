@@ -622,13 +622,6 @@ function HomeScreen({
         setImportOpen(true);
     }, []);
 
-    useEffect(() => {
-        const tab = String(pendingImportTab || '').trim();
-        if (!tab || !catalogHydrated) return;
-        openImportModal(tab);
-        onPendingImportHandled?.();
-    }, [pendingImportTab, catalogHydrated, openImportModal, onPendingImportHandled]);
-
     const openCharacterBrowse = (worldId = '', worldLabel = '') => {
         if (!sortedPersonas.length) {
             openImportModal('card');
@@ -975,6 +968,16 @@ function HomeScreen({
         () => sortedWorlds.filter(isUserWorld),
         [sortedWorlds],
     );
+
+    useEffect(() => {
+        const tab = String(pendingImportTab || '').trim();
+        if (!tab || !catalogHydrated) return;
+        if (tab !== 'new') openImportModal(tab);
+        else if (userWorlds.length === 1) openWorldDeploy(userWorlds[0]);
+        else setWorldsBrowseOpen(true);
+        onPendingImportHandled?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pendingImportTab, catalogHydrated, openImportModal, onPendingImportHandled, userWorlds]);
     const visibleWorlds = previewShelf(userWorlds, {
         narrow,
         expanded: Boolean(expandedShelves.worlds),

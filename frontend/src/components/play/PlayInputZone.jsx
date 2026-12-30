@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { CaretDown, CaretUp, MagicWand, MagnifyingGlass, PaperPlaneTilt, Square, X } from '@phosphor-icons/react';
+import { CaretDown, CaretUp, ChatCircleDots, MagicWand, MagnifyingGlass, PaperPlaneTilt, Square, X } from '@phosphor-icons/react';
 import GhostButton from '../ui/GhostButton';
 import PrimaryButton from '../ui/PrimaryButton';
 import PlayTurnStatus from './PlayTurnStatus';
@@ -60,6 +60,8 @@ export default function PlayInputZone({
     choicesBusy = false,
     onChooseStoryChoice = null,
     onRefreshStoryChoices = null,
+    askOpen = false,
+    onAskToggle = null,
 }) {
     const { proseMarkers } = usePlayPreferences();
     const narrow = useNarrowLayout();
@@ -419,6 +421,19 @@ export default function PlayInputZone({
                 />
                 <div className="play-input-aside">
                     <div className="play-input-tools">
+                        {onAskToggle ? (
+                        <GhostButton
+                            className="play-input-find"
+                            type="button"
+                            disabled={!backendReady}
+                            onClick={onAskToggle}
+                            aria-label={askOpen ? 'Close the question' : 'Ask the narrator'}
+                            aria-pressed={askOpen}
+                            title="Ask the narrator"
+                        >
+                            <ChatCircleDots size={22} weight="bold" aria-hidden />
+                        </GhostButton>
+                        ) : null}
                         {!narrow ? (
                         <GhostButton
                             className={`play-input-find${findOpen ? ' play-input-find--open' : ''}`}

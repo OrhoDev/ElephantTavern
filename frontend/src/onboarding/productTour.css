@@ -40,7 +40,7 @@
 
 /* Studio cards only: lift the measured panel so the cutout reads as a surface. */
 .et-ms-panel.et-tour-target {
-  background: var(--surface, #161616) !important;
+  background: var(--surface, var(--bg)) !important;
   border-radius: 12px !important;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent, #c4a35a) 28%, var(--border, #333));
   margin-top: 0.5rem;
@@ -52,9 +52,9 @@
   z-index: 10052;
   padding: 1.1rem 1.2rem 1rem;
   border-radius: 12px;
-  border: 1px solid var(--border, #333);
-  background: #1c1c1e;
-  color: #f5f5f5;
+  border: 1px solid var(--border, var(--border-active));
+  background: var(--surface);
+  color: var(--text);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
   text-align: left;
   cursor: default;
@@ -71,7 +71,7 @@
   font-size: 0.8rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: #c8c8c8;
+  color: var(--text-secondary);
 }
 
 .et-tour__title {
@@ -80,14 +80,14 @@
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.25;
-  color: #fafafa;
+  color: var(--text);
 }
 
 .et-tour__body {
   margin: 0.6rem 0 0;
   font-size: 1rem;
   line-height: 1.5;
-  color: #e8e8e8;
+  color: var(--text);
   font-weight: 450;
 }
 
@@ -120,7 +120,7 @@
 
 .et-tour__skip.et-btn {
   font-size: 0.85rem;
-  color: var(--muted, #999);
+  color: var(--muted, var(--text-secondary));
   padding: 0.5rem 0.75rem;
   background: transparent;
   border: none;
@@ -145,7 +145,7 @@ html.et-narrow .et-tour__tooltip--tap {
 html.et-narrow .et-tour__step {
   margin-bottom: 0.25rem;
   font-size: 0.72rem;
-  color: #c8c8c8;
+  color: var(--text-secondary);
 }
 
 html.et-narrow .et-tour__title {
@@ -156,7 +156,7 @@ html.et-narrow .et-tour__body {
   margin-top: 0.4rem;
   font-size: 0.95rem;
   line-height: 1.45;
-  color: #e8e8e8;
+  color: var(--text);
 }
 
 html.et-narrow .et-tour__actions {
@@ -180,7 +180,7 @@ html.et-narrow .et-tour__skip.et-btn {
   font-size: 0.74rem;
   font-weight: 500;
   letter-spacing: 0.01em;
-  color: var(--muted, #999);
+  color: var(--muted, var(--text-secondary));
   white-space: nowrap;
 }
 
@@ -208,9 +208,9 @@ html.et-narrow .et-tour__skip.et-btn {
 }
 
 .et-tour__welcome-go {
-  border: 1px solid color-mix(in srgb, var(--accent, #c4a35a) 55%, var(--border, #333));
-  background: color-mix(in srgb, var(--accent, #c4a35a) 16%, var(--surface, #161616));
-  color: var(--foreground, #f2f2f2);
+  border: 1px solid color-mix(in srgb, var(--accent, #c4a35a) 55%, var(--border, var(--border-active)));
+  background: color-mix(in srgb, var(--accent, #c4a35a) 16%, var(--surface, var(--bg)));
+  color: var(--foreground, var(--text));
 }
 
 .et-tour__welcome-go-label {
@@ -220,13 +220,13 @@ html.et-narrow .et-tour__skip.et-btn {
 
 .et-tour__welcome-go-hint {
   font-size: 0.75rem;
-  color: var(--muted, #b0b0b0);
+  color: var(--muted, var(--text-secondary));
 }
 
 .et-tour__welcome-skip {
-  border: 1px solid var(--border, #333);
+  border: 1px solid var(--border, var(--border-active));
   background: transparent;
-  color: var(--muted, #b0b0b0);
+  color: var(--muted, var(--text-secondary));
   font-size: 0.9rem;
   font-weight: 550;
 }

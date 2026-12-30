@@ -52,8 +52,8 @@
     padding: 0.45rem 0.55rem;
     border-radius: 2px;
     border: 1px solid var(--border);
-    background: rgba(0, 0, 0, 0.38);
-    color: var(--text, rgba(255, 255, 255, 0.92));
+    background: rgb(0 0 0 / calc(0.38 * var(--shade)));
+    color: var(--text, rgb(var(--ink) / 0.92));
 }
 
 .et-msg-pencil__textarea:focus {
@@ -69,7 +69,7 @@
     margin: 0;
     font-size: 0.7rem;
     line-height: 1.38;
-    color: rgba(255, 255, 255, 0.5);
+    color: rgb(var(--ink) / 0.5);
 }
 
 .et-msg-pencil__hint code {
@@ -136,7 +136,7 @@
 }
 
 .rt-play-bubble-edit::placeholder {
-    color: rgba(255, 255, 255, 0.38);
+    color: rgb(var(--ink) / 0.38);
 }
 
 .rt-play-bubble-edit-actions {

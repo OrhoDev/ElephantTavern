@@ -7,6 +7,8 @@
   --sat-accent: 0%;
   --lit-accent: 100%;
   
+  --ink: 255 255 255; /* faint lines and washes */
+  --shade: 1; /* how strong the dark wells are */
   --bg: #141416;
   --surface: #1C1C1E;
   --btn-bg: #28282A;
@@ -159,8 +161,8 @@ input[type='radio'] {
   align-self: center;
   vertical-align: middle;
   cursor: pointer;
-  background-color: #0c0c0e;
-  border: 1px solid #4a4a52;
+  background-color: var(--input-bg);
+  border: 1px solid var(--border-active);
   box-shadow: none;
   color: var(--text-secondary);
   transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
@@ -176,7 +178,7 @@ input[type='radio'] {
 
 input[type='checkbox']:hover:not(:disabled),
 input[type='radio']:hover:not(:disabled) {
-  border-color: #6e6e78;
+  border-color: var(--text-muted);
 }
 
 input[type='checkbox']:focus-visible,
@@ -186,8 +188,8 @@ input[type='radio']:focus-visible {
 }
 
 input[type='checkbox']:checked {
-  background-color: #161618;
-  border-color: #8b8b96;
+  background-color: var(--bg);
+  border-color: var(--text-muted);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M3.6 8.2L6.5 11L12.4 4.7' stroke='%23B4B4BC' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-size: 0.7rem 0.7rem;
   background-position: center;
@@ -195,8 +197,8 @@ input[type='checkbox']:checked {
 }
 
 input[type='radio']:checked {
-  background-color: #161618;
-  border-color: #8b8b96;
+  background-color: var(--bg);
+  border-color: var(--text-muted);
   background-image: radial-gradient(circle at center, #b4b4bc 0 28%, transparent 30%);
 }
 
@@ -222,7 +224,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 .et-modal-content,
 .et-library-view {
   scrollbar-width: thin;
-  scrollbar-color: #3f3f46 transparent;
+  scrollbar-color: var(--border-active) transparent;
 }
 
 .et-scroll::-webkit-scrollbar,
@@ -247,7 +249,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 .et-studio-nav-scroll::-webkit-scrollbar-thumb,
 .et-modal-content::-webkit-scrollbar-thumb,
 .et-library-view::-webkit-scrollbar-thumb {
-  background: #3f3f46;
+  background: var(--border-active);
   border-radius: 999px;
   border: 1px solid transparent;
   background-clip: padding-box;
@@ -258,7 +260,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 .et-studio-nav-scroll::-webkit-scrollbar-thumb:hover,
 .et-modal-content::-webkit-scrollbar-thumb:hover,
 .et-library-view::-webkit-scrollbar-thumb:hover {
-  background: #52525b;
+  background: var(--border-active);
 }
 
 .et-scroll::-webkit-scrollbar-button,
@@ -408,7 +410,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   top: 100%;
             left: 0;
   right: 0;
-  background: #18181b;
+  background: var(--surface);
   border: 1px solid var(--border-active);
   border-top: none;
   border-radius: var(--radius);
@@ -483,7 +485,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   padding: 0.65rem 0.85rem;
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgb(var(--ink) / 0.7);
   font-size: 0.85rem;
   font-family: inherit;
   border-radius: var(--radius);
@@ -500,7 +502,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   padding: 0.65rem 0.85rem;
   background: transparent;
   border: none;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgb(var(--ink) / 0.7);
   font-size: 0.85rem;
   border-radius: var(--radius);
   cursor: pointer;
@@ -541,13 +543,13 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 
 .et-combobox__item:hover .et-combobox__item-hint,
 .et-combobox__item.active .et-combobox__item-hint {
-  color: rgba(255, 255, 255, 0.62);
+  color: rgb(var(--ink) / 0.62);
 }
 
 .et-combobox__item:hover,
 .et-combobox__item.active {
-  background: rgba(255, 255, 255, 0.12) !important;
-  color: #fff !important;
+  background: rgb(var(--ink) / 0.12) !important;
+  color: var(--text) !important;
 }
 
 .et-combobox__item--create {
@@ -562,7 +564,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 .et-combobox__empty {
   padding: 1.5rem;
   font-size: 0.85rem;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgb(var(--ink) / 0.4);
             font-style: italic;
             text-align: center;
 }
@@ -574,7 +576,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
-  background: var(--surface, #1a1a1a);
+  background: var(--surface, var(--surface));
   z-index: 1;
 }
 
@@ -679,7 +681,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   font-weight: 400;
             width: 100%;
             cursor: pointer;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgb(0 0 0 / calc(0.45 * var(--shade)));
 }
 
 .et-select-arrow {
@@ -847,7 +849,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
   width: 1.1rem;
   height: 1.1rem;
   margin-top: 0.1rem;
-  color: var(--text-muted, rgba(255, 255, 255, 0.55));
+  color: var(--text-muted, rgb(var(--ink) / 0.55));
 }
 
 .et-toast__icon svg {
@@ -956,7 +958,7 @@ label:has(> input[type='radio']):not(.et-studio-field--checkbox) {
 
 .et-modal__footer {
   padding: 1rem 1.5rem;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgb(0 0 0 / calc(0.2 * var(--shade)));
             display: flex;
   justify-content: flex-end;
   gap: 0.75rem;

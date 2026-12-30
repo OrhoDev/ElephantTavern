@@ -64,7 +64,10 @@ export function proseColorCssVars(colors) {
 export function applyProseColorVars(colors, root = typeof document !== 'undefined' ? document.documentElement : null) {
     if (!root?.style) return;
     const vars = proseColorCssVars(colors);
+    // Untouched colors belong to the theme.
+    const own = !isDefaultProseColors(colors);
     for (const [key, value] of Object.entries(vars)) {
-        root.style.setProperty(key, value);
+        if (own) root.style.setProperty(key, value);
+        else root.style.removeProperty(key);
     }
 }

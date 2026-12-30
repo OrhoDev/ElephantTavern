@@ -50,7 +50,7 @@
   }
 
   .et-studio-nav-section__row:hover {
-      background: rgba(255, 255, 255, 0.03);
+      background: rgb(var(--ink) / 0.03);
   }
 
   .et-studio-nav-section.is-open > .et-studio-nav-section__row {
@@ -127,7 +127,7 @@
 
   .et-studio-nav-section__add:hover {
       color: var(--text);
-      background: rgba(255, 255, 255, 0.06);
+      background: rgb(var(--ink) / 0.06);
   }
 
   .et-studio-nav-section__body {
@@ -159,7 +159,7 @@
 
   /* Library rows: open the main panel, not an accordion list. */
   .et-studio-nav-section--link.is-active > .et-studio-nav-section__row {
-      background: rgba(255, 255, 255, 0.04);
+      background: rgb(var(--ink) / 0.04);
   }
 
   .et-studio-nav-section__toggle--link {
@@ -223,7 +223,7 @@
       color: var(--text-secondary) !important;
       border: 1px solid var(--border) !important;
       border-radius: var(--radius-compact) !important;
-      background: rgba(0, 0, 0, 0.22) !important;
+      background: rgb(0 0 0 / calc(0.22 * var(--shade))) !important;
       font-family: var(--font-sans);
       transition:
           background-color 0.15s ease,
@@ -234,7 +234,7 @@
   .et-studio-action-chip:hover {
       color: var(--text) !important;
       border-color: var(--border-active) !important;
-      background: rgba(255, 255, 255, 0.04) !important;
+      background: rgb(var(--ink) / 0.04) !important;
   }
 
   .et-studio-action-chip__icon {
@@ -292,7 +292,7 @@
       align-items: center;
       justify-content: center;
       min-height: 12rem;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgb(var(--ink) / 0.45);
       font-size: 0.9rem;
       border: 1px dashed var(--border);
       border-radius: var(--radius);
@@ -369,7 +369,7 @@
       overflow-x: hidden;
       scrollbar-gutter: stable;
       scrollbar-width: thin;
-      scrollbar-color: #3f3f46 transparent;
+      scrollbar-color: var(--border-active) transparent;
       padding: 0 0 0 0.85rem;
       margin-bottom: 0.2rem;
   }
@@ -478,18 +478,18 @@
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.42);
+      color: rgb(var(--ink) / 0.42);
   }
 
   .et-studio-nav-group__count {
       font-size: 0.72rem;
-      color: rgba(255, 255, 255, 0.32);
+      color: rgb(var(--ink) / 0.32);
   }
 
   .et-studio-nav-empty {
       margin: 0.35rem 0.5rem;
       font-size: 0.84rem;
-      color: rgba(255, 255, 255, 0.4);
+      color: rgb(var(--ink) / 0.4);
   }
 
   .et-studio-nav-item__label {
@@ -503,7 +503,7 @@
       width: 100%;
       font-size: 0.62rem;
       line-height: 1.2;
-      color: rgba(255, 255, 255, 0.38);
+      color: rgb(var(--ink) / 0.38);
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -511,7 +511,7 @@
 
   .et-studio-nav-list button.et-studio-nav-item.active .et-studio-nav-item__meta,
   .et-studio-nav-list .et-studio-nav-item.active .et-studio-nav-item__meta {
-      color: rgba(255, 255, 255, 0.55);
+      color: rgb(var(--ink) / 0.55);
   }
 
   .et-studio-tech-body-wrap--spring {
@@ -547,7 +547,7 @@
   }
 
   .et-studio-editor--world .et-studio-editor__col--fields {
-      border-left: 1px solid rgba(255, 255, 255, 0.12);
+      border-left: 1px solid rgb(var(--ink) / 0.12);
   }
 
   .et-studio-editor__col--seed {
@@ -620,7 +620,7 @@
       font-weight: 600;
       letter-spacing: -0.01em;
       text-transform: none;
-      color: rgba(255, 255, 255, 0.88);
+      color: rgb(var(--ink) / 0.88);
   }
 
   .et-studio-h3 {
@@ -1081,7 +1081,7 @@
       gap: 0.35rem 0.5rem;
       margin-bottom: 0.65rem;
       padding-bottom: 0.65rem;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-bottom: 1px solid rgb(var(--ink) / 0.08);
   }
 
   .et-studio-scenario-row .et-studio-textarea {
@@ -1144,7 +1144,7 @@
 
   .et-studio-field__hint code {
       font-size: 0.7rem;
-      color: rgba(255, 255, 255, 0.55);
+      color: rgb(var(--ink) / 0.55);
   }
 
   .et-studio-json-imports__row--architect {
@@ -1153,9 +1153,9 @@
   }
 
   .et-studio-json-imports__row--architect .et-studio-btn.is-active {
-      border-color: rgba(255, 255, 255, 0.35);
-      background: rgba(255, 255, 255, 0.08);
-      color: rgba(255, 255, 255, 0.92);
+      border-color: rgb(var(--ink) / 0.35);
+      background: rgb(var(--ink) / 0.08);
+      color: rgb(var(--ink) / 0.92);
   }
 
   .et-studio-json-imports--under-architect .et-studio-json-editor {
@@ -1495,7 +1495,7 @@
       font-size: 0.68rem;
       letter-spacing: 0.01em;
       text-transform: none;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgb(var(--ink) / 0.45);
   }
 
   .et-editing-context-field {
@@ -1515,7 +1515,7 @@
       font-style: italic;
       letter-spacing: 0;
       text-transform: none;
-      color: rgba(255, 255, 255, 0.35);
+      color: rgb(var(--ink) / 0.35);
   }
 
   .et-studio-context-head {
@@ -1682,7 +1682,7 @@
       height: 96px;
       border: 1px dashed var(--border);
       border-radius: var(--radius);
-      background: rgba(0, 0, 0, 0.35);
+      background: rgb(0 0 0 / calc(0.35 * var(--shade)));
       cursor: pointer;
       position: relative;
       overflow: hidden;
@@ -1738,20 +1738,20 @@
   .et-studio-portrait__initials {
       font-size: 1.35rem;
       font-weight: 700;
-      color: rgba(255, 255, 255, 0.35);
+      color: rgb(var(--ink) / 0.35);
   }
 
   .et-studio-portrait__hint {
       display: block;
       font-size: 0.68rem;
-      color: rgba(255, 255, 255, 0.35);
+      color: rgb(var(--ink) / 0.35);
       margin-top: 0.25rem;
   }
 
   .et-studio-portrait--card .et-studio-portrait__note {
       display: block;
       font-size: 0.65rem;
-      color: rgba(255, 255, 255, 0.4);
+      color: rgb(var(--ink) / 0.4);
       margin-top: 0.35rem;
   }
 
@@ -1891,7 +1891,7 @@
       margin: 0;
       font-size: 0.82rem;
       line-height: 1.2;
-      color: rgba(255, 255, 255, 0.78);
+      color: rgb(var(--ink) / 0.78);
       font-family: var(--font-sans);
       cursor: pointer;
   }
@@ -1948,7 +1948,7 @@
   .et-studio-schema-example__steps {
       margin: 0.45rem 0 0;
       padding-left: 1.15rem;
-      color: rgba(255, 255, 255, 0.55);
+      color: rgb(var(--ink) / 0.55);
       line-height: 1.45;
   }
 
@@ -1972,7 +1972,7 @@
       height: 1rem;
       border-radius: 999px;
       background: #c2410c;
-      color: #fff;
+      color: var(--text);
       font-size: 0.65rem;
       font-weight: 700;
       vertical-align: middle;
@@ -1996,7 +1996,7 @@
       min-width: 0;
       font-size: 0.78rem;
       font-family: var(--font-sans);
-      color: rgba(255, 255, 255, 0.78);
+      color: rgb(var(--ink) / 0.78);
   }
 
   .et-studio-track-row {
@@ -2016,7 +2016,7 @@
   .et-studio-track-name {
       font-size: 0.8rem;
       font-weight: 600;
-      color: rgba(255, 255, 255, 0.88);
+      color: rgb(var(--ink) / 0.88);
       word-break: break-all;
   }
 
@@ -2031,7 +2031,7 @@
       font-size: 0.78em;
       padding: 0.1em 0.35em;
       border-radius: var(--radius);
-      background: rgba(0, 0, 0, 0.35);
+      background: rgb(0 0 0 / calc(0.35 * var(--shade)));
       border: 1px solid var(--border);
       font-family: var(--font-mono);
   }
@@ -2126,7 +2126,7 @@
       font-size: 0.68rem;
       letter-spacing: 0.01em;
       text-transform: none;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgb(var(--ink) / 0.45);
       margin-bottom: 0.25rem;
       display: block;
   }
@@ -2187,7 +2187,7 @@
       border: 1px solid var(--border);
       border-radius: var(--radius);
       margin-bottom: 0.35rem;
-      background: rgba(0, 0, 0, 0.2);
+      background: rgb(0 0 0 / calc(0.2 * var(--shade)));
   }
 
   .et-studio-tech-head {
@@ -2204,13 +2204,13 @@
       display: block;
       font-size: 0.82rem;
       font-weight: 600;
-      color: rgba(255, 255, 255, 0.9);
+      color: rgb(var(--ink) / 0.9);
   }
 
   .et-studio-tech-preview {
       display: block;
       font-size: 0.72rem;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgb(var(--ink) / 0.45);
       margin-top: 0.2rem;
   }
 
@@ -2434,9 +2434,9 @@
       align-items: center;
       justify-content: center;
       border-radius: var(--radius);
-      background: rgba(255, 255, 255, 0.08);
+      background: rgb(var(--ink) / 0.08);
       border: 1px solid var(--border);
-      color: #fff;
+      color: var(--text);
       cursor: pointer;
       transition: all 0.2s;
       flex-shrink: 0;
@@ -2486,7 +2486,7 @@
 
   .et-modal-footer {
       padding: 1.25rem 2rem;
-      background: rgba(255, 255, 255, 0.02);
+      background: rgb(var(--ink) / 0.02);
       border-top: 1px solid var(--border);
       display: flex;
       justify-content: flex-end;
@@ -2663,13 +2663,13 @@
       font-size: 1.05rem;
       color: var(--text-secondary);
       cursor: pointer;
-      background: rgba(0, 0, 0, 0.18);
+      background: rgb(0 0 0 / calc(0.18 * var(--shade)));
       transition: border-color 0.12s ease, background-color 0.12s ease;
   }
 
   .et-studio-import-drop:hover {
       border-color: var(--border-active);
-      background: rgba(255, 255, 255, 0.03);
+      background: rgb(var(--ink) / 0.03);
   }
 
   .et-studio-import-drop__title {
@@ -2717,7 +2717,7 @@
   .et-studio-import-snippet {
       margin: 0.35rem 0 0;
       line-height: 1.4;
-      color: rgba(230, 230, 235, 0.92);
+      color: rgb(var(--ink) / 0.92);
   }
 
   .et-studio-import-paste {
@@ -2726,7 +2726,7 @@
       flex: 1 1 auto;
       min-height: 18rem;
       resize: vertical;
-      background: rgba(0, 0, 0, 0.2);
+      background: rgb(0 0 0 / calc(0.2 * var(--shade)));
       border: 1px solid var(--border);
       border-radius: var(--radius);
       color: var(--text);
@@ -2869,7 +2869,7 @@
     padding: 0;
     border: 1px dashed var(--border);
     border-radius: var(--radius);
-    background: rgba(0, 0, 0, 0.35);
+    background: rgb(0 0 0 / calc(0.35 * var(--shade)));
     color: color-mix(in srgb, var(--text) 45%, transparent);
     overflow: hidden;
     cursor: pointer;
@@ -3238,7 +3238,7 @@
     padding: 0.35rem 0.45rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: rgba(0, 0, 0, 0.28);
+    background: rgb(0 0 0 / calc(0.28 * var(--shade)));
     cursor: text;
 }
 
@@ -3418,7 +3418,7 @@ html.et-narrow .et-studio-editor__col--seed {
 
 html.et-narrow .et-studio-editor--world .et-studio-editor__col--fields {
     border-left: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-top: 1px solid rgb(var(--ink) / 0.12);
 }
 
 html.et-narrow .et-studio-editor {

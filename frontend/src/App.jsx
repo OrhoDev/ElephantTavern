@@ -1109,6 +1109,7 @@ function AppContent() {
         await navigateView(view);
         if (view === 'SETTINGS' && step?.target) {
             const settingsTab = {
+                'settings-look': 'look',
                 'settings-prose-markers': 'writing',
                 'settings-prompts': 'prompts',
                 'settings-keys': 'models',
@@ -1191,7 +1192,7 @@ function AppContent() {
     const openImportFromNav = useCallback(async (pick) => {
         setIsImportMenuOpen(false);
         if (!(await confirmLeaveStudio())) return;
-        const tab = pick === 'st' || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
+        const tab = pick === 'new' || pick === 'st' || pick === 'chat' || pick === 'card' || pick === 'obsidian' ? pick : 'card';
         setPendingImportTab(tab);
         if (navActiveView !== 'HOME') {
             void navigateView('HOME');

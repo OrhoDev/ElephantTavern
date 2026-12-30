@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import AskNarrator from './AskNarrator';
 import PlayInputZone from './PlayInputZone';
+import PromptGauge from './PromptGauge';
 import { usePlayInput, usePlaySession } from '../../context/PlayProvider';
 import { useSession } from '../../context/SessionProvider';
 
@@ -29,7 +32,8 @@ export default function PlayInputDock({
     onFindStep,
     onFindClose,
 }) {
-    const { input, slash } = usePlayInput();
+    const { input, setInput, slash } = usePlayInput();
+    const [askOpen, setAskOpen] = useState(false);
     const {
         turns,
         refreshStoryChoices,
@@ -56,7 +60,18 @@ export default function PlayInputDock({
         : [];
     return (
         <>
+            {askOpen ? (
+                <AskNarrator
+                    onClose={() => setAskOpen(false)}
+                    onTell={(answer) => {
+                        setInput(`${String(input || '').trim()} (OOC: ${answer})`.trim());
+                        setAskOpen(false);
+                    }}
+                />
+            ) : null}
             <PlayInputZone
+                askOpen={askOpen}
+                onAskToggle={() => setAskOpen(!askOpen)}
                 input={input}
                 storyChoicesEnabled={storyChoicesEnabled && latestReady}
                 storyChoices={storyChoices}
@@ -88,6 +103,7 @@ export default function PlayInputDock({
             onFindStep={onFindStep}
             onFindClose={onFindClose}
         />
+            <PromptGauge budget={latestPlayTurn?.diagnostics?.prompt_budget} />
         </>
     );
 }

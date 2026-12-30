@@ -15,6 +15,7 @@ import {
     persistProseColors,
 } from '../utils/playPreferences';
 import { DEFAULT_PROSE_COLORS } from '../utils/proseColors';
+import { applyLook, loadLook, persistLook, watchSystemTheme } from '../utils/look';
 
 const LS_PLAY_BG = 'ET_PLAY_BG_DATAURL';
 
@@ -44,6 +45,7 @@ export function PlayPreferencesProvider({ children }) {
     const [fontMode, setFontMode] = useState(() => loadFontMode());
     const [customFont, setCustomFont] = useState(() => loadCustomFont());
     const [proseSize, setProseSize] = useState(() => loadProseSize());
+    const [look, setLook] = useState(() => loadLook());
     const [viewMode, setViewMode] = useState('reader');
     const [playBackgroundDataUrl, setPlayBackgroundDataUrl] = useState(() => loadPlayBackground());
     const [proseMarkers, setProseMarkersState] = useState(() => ({ ...DEFAULT_PROSE_MARKERS }));
@@ -52,6 +54,11 @@ export function PlayPreferencesProvider({ children }) {
     const markersDirtyRef = useRef(false);
     const markerTimerRef = useRef(null);
     const markerSaveGenRef = useRef(0);
+
+    useEffect(() => {
+        applyLook(persistLook(look));
+        return watchSystemTheme(() => applyLook(look));
+    }, [look]);
 
     useEffect(() => {
         let cancelled = false;
@@ -162,6 +169,7 @@ export function PlayPreferencesProvider({ children }) {
         fontMode, setFontMode,
         customFont, setCustomFont,
         proseSize, setProseSize,
+        look, setLook,
         viewMode, setViewMode,
         playBackgroundDataUrl, setPlayBackgroundDataUrl,
         proseMarkers, setProseMarkers,
@@ -169,7 +177,7 @@ export function PlayPreferencesProvider({ children }) {
     }), [
         isDemoMode, smartBgm, smartBgmAutoplay, musicMeta,
         leftWingOpen, leftWingTab, rightWingOpen, rightWingTab, playTopTab,
-        directStatEdit, fontMode, customFont, proseSize, viewMode, playBackgroundDataUrl,
+        directStatEdit, fontMode, customFont, proseSize, look, viewMode, playBackgroundDataUrl,
         proseMarkers, setProseMarkers,
         proseColors, setProseColors, resetProseColors,
     ]);

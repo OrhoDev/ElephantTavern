@@ -52,7 +52,7 @@ export default function GlobalNavbar({
                             ref={importAnchorRef}
                             type="button"
                             className={`et-global-nav__forge ${isImportMenuOpen ? 'et-global-nav__forge--open' : ''}`}
-                            aria-label="Import"
+                            aria-label="New chat or import"
                             aria-expanded={isImportMenuOpen}
                             aria-haspopup="menu"
                             onClick={() => onImportMenuToggle()}
@@ -72,7 +72,7 @@ export default function GlobalNavbar({
                             >
                                 <path d="M12 5v14M5 12h14" strokeLinecap="round" />
                             </svg>
-                            <span className="et-global-nav__tab-label">Import</span>
+                            <span className="et-global-nav__tab-label">New</span>
                         </GhostButton>
                         <ImportMenu
                             open={isImportMenuOpen}

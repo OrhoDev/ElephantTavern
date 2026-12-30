@@ -8,7 +8,7 @@
       width: 100%;
       margin: 0;
       font-family: var(--font-sans);
-      color: #e8e8e8;
+      color: var(--text);
       scrollbar-width: none;
       -ms-overflow-style: none;
       animation: screenIn 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
@@ -36,7 +36,7 @@
       padding: 1.5rem;
       font-size: 1rem;
       font-weight: 600;
-      color: var(--text, #e8e8e8);
+      color: var(--text, var(--text));
       background: rgba(8, 8, 10, 0.72);
       pointer-events: none;
   }
@@ -90,7 +90,7 @@
       margin: var(--space-tight) 0 0;
       font-size: var(--text-body);
       line-height: 1.4;
-      color: var(--muted, #999);
+      color: var(--muted, var(--text-secondary));
       max-width: 36rem;
   }
 
@@ -271,7 +271,7 @@
   /* Same footprint as deck / welcome hero; no copy until catalog returns (prevents Welcome → Latest swap flash). */
   .et-home-deck--placeholder {
       pointer-events: none;
-      background: rgba(0, 0, 0, 0.25);
+      background: rgb(0 0 0 / calc(0.25 * var(--shade)));
   }
 
   .et-home-deck__resume-shell {
@@ -311,14 +311,14 @@
   .et-home-deck--collapsed {
       min-height: auto;
       padding: 1.5rem 1rem;
-      background: rgba(0, 0, 0, 0.35);
+      background: rgb(0 0 0 / calc(0.35 * var(--shade)));
   }
 
   .et-home-deck__eyebrow {
       font-size: 0.68rem;
       letter-spacing: 0.06em;
       text-transform: capitalize;
-      color: rgba(255, 255, 255, 0.45);
+      color: rgb(var(--ink) / 0.45);
       margin-bottom: 0.5rem;
   }
 
@@ -327,7 +327,7 @@
       font-weight: 800;
       letter-spacing: -0.02em;
       margin: 0 0 1.5rem;
-      color: #fafafa;
+      color: var(--text);
       text-shadow: none;
   }
 
@@ -399,7 +399,7 @@
       max-width: 28rem;
       margin: 0 auto 1rem;
       font-size: 0.9rem;
-      color: rgba(255, 255, 255, 0.65);
+      color: rgb(var(--ink) / 0.65);
       line-height: 1.5;
   }
 
@@ -460,7 +460,7 @@
   }
 
   .et-home-toolbar__link--muted {
-      color: rgba(255, 255, 255, 0.35);
+      color: rgb(var(--ink) / 0.35);
   }
 
   .et-home-shelf {
@@ -514,7 +514,7 @@
 
   .et-home-shelf__hint {
       font-size: 0.68rem;
-      color: rgba(255, 255, 255, 0.4);
+      color: rgb(var(--ink) / 0.4);
   }
 
   /* Characters: world filter - dropdown scales with many worlds (see grouped rows below). */
@@ -564,7 +564,7 @@
 
   .et-home-personas-world__meta {
       font-size: var(--text-label);
-      color: rgba(255, 255, 255, 0.38);
+      color: rgb(var(--ink) / 0.38);
   }
 
   .et-home-shelf__rail {
@@ -717,7 +717,7 @@
       align-items: center;
       justify-content: center;
       border-radius: var(--radius);
-      background: rgba(0, 0, 0, 0.45);
+      background: rgb(0 0 0 / calc(0.45 * var(--shade)));
       border: 1px solid var(--border);
       color: var(--text);
       line-height: 1;
@@ -725,7 +725,7 @@
 
   .et-home-session-menu__trigger:hover:not(:disabled) {
       background: rgba(0, 0, 0, 0.62);
-      border-color: rgba(255, 255, 255, 0.22);
+      border-color: rgb(var(--ink) / 0.22);
   }
 
   .et-home-session-menu__dots {
@@ -827,7 +827,7 @@
   .et-home-card__body {
       flex: 1;
       min-height: 0;
-      background: rgba(0, 0, 0, 0.2);
+      background: rgb(0 0 0 / calc(0.2 * var(--shade)));
       display: flex;
       align-items: center;
       justify-content: center;
@@ -908,8 +908,8 @@
       align-items: center;
       justify-content: center;
       gap: 0.45rem;
-      background: rgba(0, 0, 0, 0.42);
-      color: #fff;
+      background: rgb(0 0 0 / calc(0.42 * var(--shade)));
+      color: var(--text);
       pointer-events: none;
   }
 
@@ -1375,7 +1375,7 @@
       margin: 0 0 var(--space-3);
       font-size: var(--text-meta);
       font-family: var(--font-sans);
-      color: var(--text-muted, rgba(255, 255, 255, 0.5));
+      color: var(--text-muted, rgb(var(--ink) / 0.5));
   }
 
   .et-home-browse-grid {
@@ -1631,7 +1631,7 @@
 
   .et-home-deploy-hint {
       font-size: var(--text-meta);
-      color: var(--text-muted, rgba(255, 255, 255, 0.5));
+      color: var(--text-muted, rgb(var(--ink) / 0.5));
       margin: 0 0 var(--space-stack);
       line-height: 1.45;
       font-family: var(--font-sans);
@@ -1714,7 +1714,7 @@
   .et-home-deploy-systems__blurb {
       font-size: 0.72rem;
       line-height: 1.35;
-      color: var(--text-muted, rgba(255, 255, 255, 0.5));
+      color: var(--text-muted, rgb(var(--ink) / 0.5));
       padding-left: 1.55rem;
   }
 
@@ -1809,7 +1809,7 @@
 
   .et-home-deploy-empty {
       font-size: var(--text-meta);
-      color: rgba(255, 255, 255, 0.4);
+      color: rgb(var(--ink) / 0.4);
       margin: 0;
   }
 
@@ -2231,7 +2231,7 @@
   .et-home-deploy-persona-toggle.et-btn--ghost.active {
       border-color: var(--border-active);
       color: var(--text);
-      background: rgba(255, 255, 255, 0.06);
+      background: rgb(var(--ink) / 0.06);
       box-shadow: 0 0 0 1px var(--border-active);
   }
 
@@ -2326,7 +2326,7 @@
   .et-home-deploy-picker__option.active {
       border-color: var(--border-active);
       color: var(--text);
-      background: rgba(255, 255, 255, 0.06);
+      background: rgb(var(--ink) / 0.06);
   }
 
   .et-home-deploy-picker__name {

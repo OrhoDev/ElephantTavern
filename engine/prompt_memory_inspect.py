@@ -20,6 +20,25 @@ def extract_tag_block(prompt: str, pattern: re.Pattern[str]) -> str:
     return (m.group(1) or "").strip() if m else ""
 
 
+_SHARE_TAGS = {
+    "story": ("history",),
+    "memory": ("memory_context", "recall", "story_objects", "story_people"),
+    "turn": ("turn_frame",),
+}
+
+
+def prompt_shares(prompt: str) -> Dict[str, int]:
+    """Characters per part of the story prompt. ``world`` is what no other part covers."""
+    text = str(prompt or "")
+    out: Dict[str, int] = {}
+    for part, tags in _SHARE_TAGS.items():
+        out[part] = sum(
+            len(m.group(0)) for tag in tags for m in re.finditer(rf"<{tag}\b[^>]*>.*?</{tag}>", text, re.DOTALL)
+        )
+    out["world"] = max(0, len(text) - sum(out.values()))
+    return out
+
+
 def episodic_snippet_lengths(memory_block: str) -> list[int]:
     lines = [ln.strip() for ln in memory_block.splitlines() if ln.strip().startswith("- Turn")]
     out: list[int] = []

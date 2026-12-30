@@ -130,7 +130,7 @@ export default function ProseMarkersFields({ className = '' }) {
                             <span
                                 className={`prose-color-sample prose-color-sample--${row.role}`}
                                 style={{
-                                    color: value,
+                                    color: isDefaultProseColors(colors) ? `var(--prose-${row.role})` : value,
                                     fontStyle: row.role === 'thought' || row.role === 'action' ? 'italic' : 'normal',
                                     fontWeight: row.role === 'dialogue' ? 500 : row.role === 'emphasis' ? 650 : 400,
                                 }}

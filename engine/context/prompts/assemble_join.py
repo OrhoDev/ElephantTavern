@@ -232,6 +232,9 @@ turn={turn_count}
     system_text = str(context.get("system") or "")
     hard_cap_debug["system_chars"] = len(system_text)
     hard_cap_debug["system_estimated_tokens"] = estimate_tokens(system_text) if system_text else 0
+    from engine.prompt_memory_inspect import prompt_shares
+
+    hard_cap_debug["shares"] = prompt_shares(final_prompt)
     pack_dbg = (context.get("token_economy") or {}).get("_context_pack")
     if pack_dbg:
         hard_cap_debug["context_pack"] = pack_dbg

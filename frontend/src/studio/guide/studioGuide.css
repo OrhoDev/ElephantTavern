@@ -101,12 +101,12 @@
 
 .et-studio-guide-nav__btn:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgb(var(--ink) / 0.04);
 }
 
 .et-studio-guide-nav__btn.is-active {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.07);
+  background: rgb(var(--ink) / 0.07);
 }
 
 .et-studio-guide-article {

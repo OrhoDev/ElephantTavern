@@ -193,7 +193,7 @@
       transform: translateX(-50%);
       border-left: 7px solid transparent;
       border-right: 7px solid transparent;
-      border-bottom: 7px solid rgba(255, 255, 255, 0.12);
+      border-bottom: 7px solid rgb(var(--ink) / 0.12);
   }
 
   .et-forge-menu__list {
@@ -236,7 +236,7 @@
   .et-forge-menu__btn-hint {
       font-size: 0.75rem;
       font-weight: 450;
-      color: var(--text-muted, #999);
+      color: var(--text-muted, var(--text-secondary));
       line-height: 1.3;
   }
 
@@ -246,7 +246,7 @@
   }
 
   .et-forge-menu__btn:hover .et-forge-menu__btn-hint {
-      color: var(--text-secondary, #bbb);
+      color: var(--text-secondary, var(--text-secondary));
   }
 
   .app-shell--setup.et-has-global-nav {
@@ -307,9 +307,9 @@
       font-size: 0.75rem;
       padding: 0.35rem 0.6rem;
       border-radius: var(--radius);
-      background: rgba(0, 0, 0, 0.45);
+      background: rgb(0 0 0 / calc(0.45 * var(--shade)));
       border: 1px solid var(--border);
-      color: rgba(255, 255, 255, 0.65);
+      color: rgb(var(--ink) / 0.65);
       text-transform: lowercase;
   }
 
@@ -441,7 +441,7 @@
       margin: 0.15rem 0 0;
       font-family: var(--font-rp, 'Arimo', system-ui, sans-serif);
       font-size: var(--prose-font-size, 1.06rem);
-      line-height: var(--prose-line-height, 1.62);
+      line-height: var(--prose-line-height-own, var(--prose-line-height, 1.62));
       color: var(--text-secondary);
   }
 

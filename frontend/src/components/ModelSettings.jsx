@@ -4,6 +4,8 @@ import GhostButton from './ui/GhostButton';
 import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import ProseMarkersFields from './play/ProseMarkersFields';
+import LookFields from './settings/LookFields';
+import PhoneAccess from './PhoneAccess';
 import PromptLibraryFields from './play/PromptLibraryFields';
 import PromptGuidePanel from './settings/PromptGuidePanel';
 import { useNotifications } from '../context/NotificationContext';
@@ -1256,9 +1258,11 @@ function MsCollapsiblePanel({
 }
 
 const SETTINGS_TABS = [
+    { id: 'models', label: 'Models' },
+    { id: 'look', label: 'Look' },
     { id: 'writing', label: 'Writing' },
     { id: 'prompts', label: 'Prompts' },
-    { id: 'models', label: 'Models' },
+    { id: 'phone', label: 'Phone' },
 ];
 
 function initialSettingsTab() {
@@ -1268,7 +1272,7 @@ function initialSettingsTab() {
     } catch {
         /* ignore */
     }
-    return 'writing';
+    return 'models';
 }
 
 export default function ModelSettings({
@@ -1392,6 +1396,12 @@ export default function ModelSettings({
                     ))}
                 </div>
             </div>
+
+            {settingsTab === 'look' ? (
+                <div data-et-tour="settings-look"><LookFields /></div>
+            ) : null}
+
+            {settingsTab === 'phone' ? <PhoneAccess apiBase={base} /> : null}
 
             {settingsTab === 'writing' ? (
                 <div data-et-tour="settings-prose-markers">

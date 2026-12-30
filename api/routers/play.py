@@ -480,6 +480,39 @@ def patch_character_state(body: CharacterPatchBody):
         release_session_mutation()
 
 
+class AskNarratorRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=600)
+    earlier: List[Dict[str, str]] = Field(default_factory=list, max_length=6)
+
+
+@router.post("/turn/ask")
+def ask_the_narrator(req: AskNarratorRequest):
+    """A question about the story, outside the story. Writes nothing and passes no turn."""
+    from api.routers.catalog import get_world_lore
+    from engine.ask_narrator import AskError, ask_narrator, build_prompt
+
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Ask something first.")
+    if "context" not in GAME_SESSION:
+        raise HTTPException(status_code=400, detail="Game not initialized")
+    try:
+        acquire_session_mutation("a question to the narrator")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex))
+    try:
+        ctx = GAME_SESSION.get("context") or {}
+        world = str(ctx.get("world_name") or "").strip()
+        pages = get_world_lore(world).get("entries") or [] if world else []
+        prompt = build_prompt(ctx, question, pages=pages, earlier=req.earlier)
+    finally:
+        release_session_mutation()
+    try:
+        return {"answer": ask_narrator(prompt)}
+    except AskError as ex:
+        raise HTTPException(status_code=502, detail=str(ex))
+
+
 @router.post("/turn/suggest")
 async def suggest_player_reply(req: SuggestReplyRequest):
     """Fill the composer with a proposed player line. Does not apply a turn."""
