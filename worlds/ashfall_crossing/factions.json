@@ -1,0 +1,59 @@
+{
+  "factions": [
+    {
+      "id": "ash_guild",
+      "name": "Ash Guild",
+      "description": "Runs the Crossing Gate, licenses ash-rites and keeps the Record Station. Officers wear gray sashes. Exile strips a person of license, name and credit.",
+      "goals": "Keep every road, scale and rite in town under its seal",
+      "members": [
+        "Assessor Ilo Brandt",
+        "Guild Officer Kesh",
+        "Mira Ashford"
+      ],
+      "allies": [],
+      "enemies": [
+        "Cinder Church",
+        "Rim Runners"
+      ]
+    },
+    {
+      "id": "free_companies",
+      "name": "Free Companies",
+      "description": "Hired caravan guards who camp outside the wall. They take coin, never Guild script, and bury their own.",
+      "goals": "Get paid for the lost convoy and clear their name for it",
+      "members": [
+        "Captain Tamsin Roake"
+      ],
+      "allies": [
+        "Rim Runners"
+      ],
+      "enemies": []
+    },
+    {
+      "id": "cinder_church",
+      "name": "Cinder Church",
+      "description": "Healers and preachers at the Cinder Chapel. They teach that the cough is weak faith, and they feed anyone who queues.",
+      "goals": "Win the right to heal without a Guild license",
+      "members": [
+        "Sister Oda Vell"
+      ],
+      "allies": [],
+      "enemies": [
+        "Ash Guild"
+      ]
+    },
+    {
+      "id": "rim_runners",
+      "name": "Rim Runners",
+      "description": "People who carry goods over the rim at night to dodge the toll. The Guild calls them smugglers. Half the market eats because of them.",
+      "goals": "Stay unlisted and keep the rim trails open",
+      "members": [
+        "Pell Dray"
+      ],
+      "allies": [],
+      "enemies": [
+        "Ash Guild"
+      ]
+    }
+  ]
+}

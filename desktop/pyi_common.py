@@ -17,6 +17,11 @@ PUBLIC_LIBRARY_CHARACTERS = (
     "guild_officer_kesh.json",
     "mira_ashford.json",
     "ren_carver.json",
+    "ilo_brandt.json",
+    "tamsin_roake.json",
+    "oda_vell.json",
+    "hanne_costa.json",
+    "pell_dray.json",
 )
 PUBLIC_LIBRARY_FILES = ("items.json", "techniques.json", "status.json")
 

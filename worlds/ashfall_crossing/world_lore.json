@@ -48,6 +48,82 @@
       "content": "Chronic condition from ash-rite overuse or rim exposure. Coughing, reduced Stamina recovery. Cinder Church claims it is faithlessness; medics stock filters and tonics.",
       "constant": false,
       "insertion_order": 100
+    },
+    {
+      "id": "lore:free_companies",
+      "keys": [
+        "free company",
+        "free companies",
+        "company camp",
+        "caravan guard"
+      ],
+      "comment": "Free Companies",
+      "content": "Hired guards with their own law. Pay is split at the fire on the last night of the week, in coin. A guard who runs is struck from the roll; one who dies gets a cairn by the ditch and a share sent home.",
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions"
+    },
+    {
+      "id": "lore:cinder_church",
+      "keys": [
+        "cinder church",
+        "cinder chapel",
+        "miracle oil"
+      ],
+      "comment": "Cinder Church",
+      "content": "Teaches that the caldera breathes through the faithful and that the cough is doubt leaving the body. Its healers work without a license, which the Guild calls a crime and the oil queue calls mercy.",
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions"
+    },
+    {
+      "id": "lore:rim_runners",
+      "keys": [
+        "rim runner",
+        "rim runners",
+        "smuggler",
+        "smugglers"
+      ],
+      "comment": "Rim Runners",
+      "content": "They cross the rim at night with packs of medicine, lamp oil and salt. No leader, no roll, and a rule that nobody is left on the trail. Rim bandits are something else, and runners resent the comparison.",
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions"
+    },
+    {
+      "id": "lore:lost_convoy",
+      "keys": [
+        "convoy",
+        "ambush",
+        "lost salt"
+      ],
+      "comment": "The lost convoy",
+      "content": "An ember-salt convoy was hit two bends above the Chain Station. Eleven Free Company guards were killed with crossbows and every crate was taken. The Guild blames the Company, the Company denies it, and no salt has turned up for sale.",
+      "constant": false,
+      "insertion_order": 130
+    },
+    {
+      "id": "lore:save_points",
+      "keys": [
+        "record station",
+        "save point",
+        "restored"
+      ],
+      "comment": "The Record Station",
+      "content": "The Guild can record a person's body and mind once a week and restore them from it after a death. The restored lose everything since the record. It costs more than most people earn in a season, and some families refuse it.",
+      "constant": false,
+      "insertion_order": 105
+    },
+    {
+      "id": "lore:night_bell",
+      "keys": [
+        "night bell",
+        "curfew"
+      ],
+      "comment": "The night bell",
+      "content": "Rung from the Guild Hall at full dark. The Gate is barred until dawn, stalls close, and the patrol may stop anyone without a lamp.",
+      "constant": false,
+      "insertion_order": 100
     }
   ]
 }

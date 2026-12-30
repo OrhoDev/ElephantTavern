@@ -33,6 +33,11 @@ library/characters/*
 !library/characters/jordan_reed.json
 !library/characters/mira_ashford.json
 !library/characters/ren_carver.json
+!library/characters/ilo_brandt.json
+!library/characters/tamsin_roake.json
+!library/characters/oda_vell.json
+!library/characters/hanne_costa.json
+!library/characters/pell_dray.json
 library/portraits/
 
 # Local session world and standalone import leftovers (tracked standalone JSON stays)

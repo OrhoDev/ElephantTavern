@@ -1,6 +1,6 @@
 {
   "format_version": 2,
-  "source_mtime": 1783683844.2163532,
+  "source_mtime": 1798588029.5882854,
   "entries": [
     {
       "id": "world:setting::72386ab4ca",
@@ -17,10 +17,13 @@
         "Death",
         "Key",
         "Crossing Gate",
+        "Guild Hall",
         "Ember Market",
+        "Church Row",
+        "Company Camp",
         "Caldera Rim"
       ],
-      "content": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
+      "content": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Guild Hall, Ember Market, Church Row, Company Camp, Caldera Rim.",
       "enabled": true,
       "constant": true,
       "insertion_order": 200,
@@ -36,9 +39,10 @@
         "Guild",
         "Officers",
         "Free Companies",
-        "Cinder Church"
+        "Cinder Church",
+        "Rim Runners"
       ],
-      "content": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
+      "content": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.\n4. Rim Runners — carry goods over the rim at night to dodge the toll; the Guild calls them smugglers.",
       "enabled": true,
       "constant": false,
       "insertion_order": 150,
@@ -46,18 +50,26 @@
       "source": "world:factions"
     },
     {
-      "id": "world:locations::45f7777b26",
+      "id": "world:locations::151e09b5d9",
       "title": "Locations",
       "keys": [
         "locations",
         "Crossing Gate",
         "Guild",
+        "Guild Hall",
+        "Gate",
+        "Record Station",
         "Ember Market",
-        "Caldera Rim",
+        "Low Lantern",
+        "Church Row",
         "Cinder Chapel",
-        "Church"
+        "Lung House",
+        "Company Camp",
+        "Free Company",
+        "Caldera Rim",
+        "Chain Station"
       ],
-      "content": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
+      "content": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Guild Hall — above the Gate; ledgers, summons, the Record Station.\n3. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog. The Low Lantern taproom is underneath.\n4. Church Row — Cinder Chapel on one side, the Lung House on the other.\n5. Company Camp — Free Company wagons outside the wall.\n6. Caldera Rim — unstable trails; ambush common; wind strips filters. The Chain Station controls the trail.",
       "enabled": true,
       "constant": false,
       "insertion_order": 150,
@@ -121,6 +133,46 @@
       "source": "world:items_and_inventory"
     },
     {
+      "id": "world:recent_events::72a37a4715",
+      "title": "Recent Events",
+      "keys": [
+        "recent events",
+        "Guild",
+        "Caldera Rim",
+        "Chain Station",
+        "Eleven Free Company",
+        "Company",
+        "Church Row"
+      ],
+      "content": "1. The lost convoy — a Guild ember-salt convoy was hit on the Caldera Rim above the Chain Station. Eleven Free Company guards died and the salt was gone. The Guild blames the Company. The Company has not been paid.\n2. The salt spike — a pinch of ember-salt has doubled in price since, and the Guild vault says it will not release more.\n3. The oil queue — more people cough each winter, and the chapel queue now reaches the end of Church Row.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:recent_events"
+    },
+    {
+      "id": "world:daily_life::bc4aaaaf2e",
+      "title": "Daily Life",
+      "keys": [
+        "daily life",
+        "Dawn",
+        "Gate",
+        "Noon",
+        "Ember Market",
+        "Night",
+        "Greeting",
+        "Leaving",
+        "Debts"
+      ],
+      "content": "1. Dawn — the Gate opens and the toll line forms.\n2. Noon — officers check weights in the Ember Market.\n3. Night bell — the Gate is barred, stalls close, and anyone outside stays outside.\n4. Greeting — people touch the mask at their chest. Leaving it off means trust, or church.\n5. Debts — written on slate; wiping somebody's slate in public is the largest favor there is.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 150,
+      "group": "",
+      "source": "world:daily_life"
+    },
+    {
       "id": "lore:crossing_gate",
       "title": "Crossing Gate",
       "keys": [
@@ -179,26 +231,117 @@
       "insertion_order": 100,
       "group": "",
       "source": "world_lore"
+    },
+    {
+      "id": "lore:free_companies",
+      "title": "Free Companies",
+      "keys": [
+        "free company",
+        "free companies",
+        "company camp",
+        "caravan guard"
+      ],
+      "content": "Hired guards with their own law. Pay is split at the fire on the last night of the week, in coin. A guard who runs is struck from the roll; one who dies gets a cairn by the ditch and a share sent home.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:cinder_church",
+      "title": "Cinder Church",
+      "keys": [
+        "cinder church",
+        "cinder chapel",
+        "miracle oil"
+      ],
+      "content": "Teaches that the caldera breathes through the faithful and that the cough is doubt leaving the body. Its healers work without a license, which the Guild calls a crime and the oil queue calls mercy.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:rim_runners",
+      "title": "Rim Runners",
+      "keys": [
+        "rim runner",
+        "rim runners",
+        "smuggler",
+        "smugglers"
+      ],
+      "content": "They cross the rim at night with packs of medicine, lamp oil and salt. No leader, no roll, and a rule that nobody is left on the trail. Rim bandits are something else, and runners resent the comparison.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 110,
+      "group": "factions",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:lost_convoy",
+      "title": "The lost convoy",
+      "keys": [
+        "convoy",
+        "ambush",
+        "lost salt"
+      ],
+      "content": "An ember-salt convoy was hit two bends above the Chain Station. Eleven Free Company guards were killed with crossbows and every crate was taken. The Guild blames the Company, the Company denies it, and no salt has turned up for sale.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 130,
+      "group": "",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:save_points",
+      "title": "The Record Station",
+      "keys": [
+        "record station",
+        "save point",
+        "restored"
+      ],
+      "content": "The Guild can record a person's body and mind once a week and restore them from it after a death. The restored lose everything since the record. It costs more than most people earn in a season, and some families refuse it.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 105,
+      "group": "",
+      "source": "world_lore"
+    },
+    {
+      "id": "lore:night_bell",
+      "title": "The night bell",
+      "keys": [
+        "night bell",
+        "curfew"
+      ],
+      "content": "Rung from the Guild Hall at full dark. The Gate is barred until dawn, stalls close, and the patrol may stop anyone without a lamp.",
+      "enabled": true,
+      "constant": false,
+      "insertion_order": 100,
+      "group": "",
+      "source": "world_lore"
     }
   ],
   "chunks": [
     {
       "chunk_id": "world:setting::72386ab4ca#0",
       "parent_entry_id": "world:setting::72386ab4ca",
-      "text": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Ember Market, Caldera Rim.",
-      "token_count": 107
+      "text": "Ashfall Crossing is a fortified caravan hub on a dead volcano caldera. Trade runs on ember-salt, Guild script, and reputation. Winters are ash-gray; ash-lung shortens lives. The Ash Guild controls tolls and ash-rites licensing. Free Companies run mercenary caravans. The Cinder Church denies ash-lung exists. Death is permanent unless a recorded save point is used (rare). Key places: the Crossing Gate, Guild Hall, Ember Market, Church Row, Company Camp, Caldera Rim.",
+      "token_count": 117
     },
     {
       "chunk_id": "world:factions::4ec8da6a8e#0",
       "parent_entry_id": "world:factions::4ec8da6a8e",
-      "text": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.",
-      "token_count": 73
+      "text": "1. Ash Guild — tolls, ash-rite licenses, Guild script. Officers wear gray sashes; exile is worse than death.\n2. Free Companies — mercenary caravans; coin over oaths; often camp outside the wall.\n3. Cinder Church — miracle workers; preach that ash-lung is weakness of faith; tense with the Guild.\n4. Rim Runners — carry goods over the rim at night to dodge the toll; the Guild calls them smugglers.",
+      "token_count": 99
     },
     {
-      "chunk_id": "world:locations::45f7777b26#0",
-      "parent_entry_id": "world:locations::45f7777b26",
-      "text": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog.\n3. Caldera Rim — unstable trails; ambush common; wind strips filters.\n4. Cinder Chapel — incense masks ash; Church healers work for donations.",
-      "token_count": 73
+      "chunk_id": "world:locations::151e09b5d9#0",
+      "parent_entry_id": "world:locations::151e09b5d9",
+      "text": "1. Crossing Gate — toll booths, Guild scribes, lineups at dawn.\n2. Guild Hall — above the Gate; ledgers, summons, the Record Station.\n3. Ember Market — open-air stalls; ember-salt sold by the pinch; pickpockets in ash fog. The Low Lantern taproom is underneath.\n4. Church Row — Cinder Chapel on one side, the Lung House on the other.\n5. Company Camp — Free Company wagons outside the wall.\n6. Caldera Rim — unstable trails; ambush common; wind strips filters. The Chain Station controls the trail.",
+      "token_count": 124
     },
     {
       "chunk_id": "world:physics::870d60cb56#0",
@@ -217,6 +360,18 @@
       "parent_entry_id": "world:items_and_inventory::8186fc6141",
       "text": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
       "token_count": 43
+    },
+    {
+      "chunk_id": "world:recent_events::72a37a4715#0",
+      "parent_entry_id": "world:recent_events::72a37a4715",
+      "text": "1. The lost convoy — a Guild ember-salt convoy was hit on the Caldera Rim above the Chain Station. Eleven Free Company guards died and the salt was gone. The Guild blames the Company. The Company has not been paid.\n2. The salt spike — a pinch of ember-salt has doubled in price since, and the Guild vault says it will not release more.\n3. The oil queue — more people cough each winter, and the chapel queue now reaches the end of Church Row.",
+      "token_count": 110
+    },
+    {
+      "chunk_id": "world:daily_life::bc4aaaaf2e#0",
+      "parent_entry_id": "world:daily_life::bc4aaaaf2e",
+      "text": "1. Dawn — the Gate opens and the toll line forms.\n2. Noon — officers check weights in the Ember Market.\n3. Night bell — the Gate is barred, stalls close, and anyone outside stays outside.\n4. Greeting — people touch the mask at their chest. Leaving it off means trust, or church.\n5. Debts — written on slate; wiping somebody's slate in public is the largest favor there is.",
+      "token_count": 93
     },
     {
       "chunk_id": "lore:crossing_gate#0",
@@ -241,6 +396,42 @@
       "parent_entry_id": "lore:ash_lung",
       "text": "Chronic condition from ash-rite overuse or rim exposure. Coughing, reduced Stamina recovery. Cinder Church claims it is faithlessness; medics stock filters and tonics.",
       "token_count": 41
+    },
+    {
+      "chunk_id": "lore:free_companies#0",
+      "parent_entry_id": "lore:free_companies",
+      "text": "Hired guards with their own law. Pay is split at the fire on the last night of the week, in coin. A guard who runs is struck from the roll; one who dies gets a cairn by the ditch and a share sent home.",
+      "token_count": 50
+    },
+    {
+      "chunk_id": "lore:cinder_church#0",
+      "parent_entry_id": "lore:cinder_church",
+      "text": "Teaches that the caldera breathes through the faithful and that the cough is doubt leaving the body. Its healers work without a license, which the Guild calls a crime and the oil queue calls mercy.",
+      "token_count": 49
+    },
+    {
+      "chunk_id": "lore:rim_runners#0",
+      "parent_entry_id": "lore:rim_runners",
+      "text": "They cross the rim at night with packs of medicine, lamp oil and salt. No leader, no roll, and a rule that nobody is left on the trail. Rim bandits are something else, and runners resent the comparison.",
+      "token_count": 50
+    },
+    {
+      "chunk_id": "lore:lost_convoy#0",
+      "parent_entry_id": "lore:lost_convoy",
+      "text": "An ember-salt convoy was hit two bends above the Chain Station. Eleven Free Company guards were killed with crossbows and every crate was taken. The Guild blames the Company, the Company denies it, and no salt has turned up for sale.",
+      "token_count": 58
+    },
+    {
+      "chunk_id": "lore:save_points#0",
+      "parent_entry_id": "lore:save_points",
+      "text": "The Guild can record a person's body and mind once a week and restore them from it after a death. The restored lose everything since the record. It costs more than most people earn in a season, and some families refuse it.",
+      "token_count": 55
+    },
+    {
+      "chunk_id": "lore:night_bell#0",
+      "parent_entry_id": "lore:night_bell",
+      "text": "Rung from the Guild Hall at full dark. The Gate is barred until dawn, stalls close, and the patrol may stop anyone without a lamp.",
+      "token_count": 32
     }
   ],
   "adjacency": {
@@ -250,7 +441,7 @@
         "weight": 1.0
       },
       {
-        "target_id": "world:locations::45f7777b26",
+        "target_id": "world:locations::151e09b5d9",
         "weight": 1.0
       },
       {
@@ -263,6 +454,14 @@
       },
       {
         "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
         "weight": 0.85
       },
       {
@@ -280,6 +479,18 @@
       {
         "target_id": "lore:ash_lung",
         "weight": 0.7
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:cinder_church",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:save_points",
+        "weight": 0.7
       }
     ],
     "world:factions::4ec8da6a8e": [
@@ -288,8 +499,8 @@
         "weight": 1.0
       },
       {
-        "target_id": "world:locations::45f7777b26",
-        "weight": 0.85
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 0.7
       },
       {
         "target_id": "world:physics::870d60cb56",
@@ -304,15 +515,35 @@
         "weight": 0.7
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_guild",
         "weight": 0.85
       },
       {
         "target_id": "lore:ash_lung",
         "weight": 0.7
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:cinder_church",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:rim_runners",
+        "weight": 1.0
       }
     ],
-    "world:locations::45f7777b26": [
+    "world:locations::151e09b5d9": [
       {
         "target_id": "world:setting::72386ab4ca",
         "weight": 1.0
@@ -334,11 +565,35 @@
         "weight": 0.85
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 1.0
+      },
+      {
         "target_id": "lore:crossing_gate",
-        "weight": 0.7
+        "weight": 0.85
       },
       {
         "target_id": "lore:ember_market",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:cinder_church",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:lost_convoy",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:save_points",
         "weight": 0.85
       }
     ],
@@ -352,7 +607,7 @@
         "weight": 0.7
       },
       {
-        "target_id": "world:locations::45f7777b26",
+        "target_id": "world:locations::151e09b5d9",
         "weight": 0.7
       },
       {
@@ -364,7 +619,15 @@
         "weight": 0.7
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_lung",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:save_points",
         "weight": 0.7
       }
     ],
@@ -378,7 +641,7 @@
         "weight": 0.85
       },
       {
-        "target_id": "world:locations::45f7777b26",
+        "target_id": "world:locations::151e09b5d9",
         "weight": 0.7
       },
       {
@@ -390,7 +653,19 @@
         "weight": 0.85
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_guild",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:lost_convoy",
         "weight": 0.7
       }
     ],
@@ -404,8 +679,8 @@
         "weight": 0.7
       },
       {
-        "target_id": "world:locations::45f7777b26",
-        "weight": 0.7
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 0.85
       },
       {
         "target_id": "world:physics::870d60cb56",
@@ -416,7 +691,83 @@
         "weight": 0.85
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:crossing_gate",
+        "weight": 0.7
+      }
+    ],
+    "world:recent_events::72a37a4715": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:lost_convoy",
+        "weight": 0.85
+      }
+    ],
+    "world:daily_life::bc4aaaaf2e": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:ember_market",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:night_bell",
         "weight": 0.7
       }
     ],
@@ -430,8 +781,8 @@
         "weight": 0.85
       },
       {
-        "target_id": "world:locations::45f7777b26",
-        "weight": 0.85
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 1.0
       },
       {
         "target_id": "world:physics::870d60cb56",
@@ -443,6 +794,14 @@
       },
       {
         "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
         "weight": 0.85
       },
       {
@@ -460,7 +819,7 @@
         "weight": 0.85
       },
       {
-        "target_id": "world:locations::45f7777b26",
+        "target_id": "world:locations::151e09b5d9",
         "weight": 0.7
       },
       {
@@ -476,7 +835,19 @@
         "weight": 0.7
       },
       {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      },
+      {
         "target_id": "lore:ash_guild",
+        "weight": 0.7
+      },
+      {
+        "target_id": "lore:free_companies",
         "weight": 0.7
       }
     ],
@@ -490,8 +861,8 @@
         "weight": 0.85
       },
       {
-        "target_id": "world:locations::45f7777b26",
-        "weight": 0.85
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 0.7
       },
       {
         "target_id": "world:physics::870d60cb56",
@@ -503,6 +874,10 @@
       },
       {
         "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
         "weight": 0.7
       }
     ],
@@ -516,12 +891,160 @@
         "weight": 0.7
       },
       {
-        "target_id": "world:locations::45f7777b26",
+        "target_id": "world:physics::870d60cb56",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:cinder_church",
+        "weight": 0.7
+      }
+    ],
+    "lore:free_companies": [
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      }
+    ],
+    "lore:cinder_church": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
         "weight": 0.7
       },
       {
         "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      }
+    ],
+    "lore:rim_runners": [
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.7
+      }
+    ],
+    "lore:lost_convoy": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
         "weight": 1.0
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 1.0
+      },
+      {
+        "target_id": "lore:free_companies",
+        "weight": 0.7
+      }
+    ],
+    "lore:save_points": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      }
+    ],
+    "lore:night_bell": [
+      {
+        "target_id": "world:setting::72386ab4ca",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:factions::4ec8da6a8e",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:locations::151e09b5d9",
+        "weight": 1.0
+      },
+      {
+        "target_id": "world:physics::870d60cb56",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:economy::19fa109cdc",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:items_and_inventory::8186fc6141",
+        "weight": 0.85
+      },
+      {
+        "target_id": "world:recent_events::72a37a4715",
+        "weight": 0.7
+      },
+      {
+        "target_id": "world:daily_life::bc4aaaaf2e",
+        "weight": 0.85
+      },
+      {
+        "target_id": "lore:crossing_gate",
+        "weight": 0.7
       }
     ]
   }

@@ -479,6 +479,17 @@ A room without its own uses the ones of the place around it. If the story change
 
 Use for dungeons, mansions, towns, or any multi-room setting. Locations are **not** NCE-indexed; they are spatial state, not searchable lore.
 
+### A worked example: Ashfall Crossing
+
+The sample world uses all of this together. Open it in Studio to see how the parts connect, but its **Secrets** give the plot away.
+
+- One public event, a convoy robbed on the rim, that every group wants explained.
+- Four **factions** that need each other and disagree about it.
+- Twelve **places** with holders, rules, a night side, and routes between them.
+- Eleven **secrets**, each a piece of the answer held by one or two people. One is a false trail. None has a `reveal` rule.
+
+An app update never adds people, factions or secrets to a copy you already have. To get the new version in the desktop app, delete the world and restart. Export it first if you changed anything.
+
 ### Factions (`factions.json`)
 
 Optional groups that characters belong to. Studio: World editor → **Factions**.

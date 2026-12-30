@@ -2,6 +2,26 @@
   "_link": "ren_carver",
   "_patch": {
     "location": "Ember Market",
-    "work_location": "Ember Market"
+    "work_location": "Ember Market",
+    "relationship_triples": [
+      {
+        "predicate": "Good customer (likes her)",
+        "object": "Mira Ashford",
+        "context": "She pays late and always pays",
+        "strength": 0.6
+      },
+      {
+        "predicate": "Keeps sweet",
+        "object": "Guild Officer Kesh",
+        "context": "A dry rag and a joke at every noon check",
+        "strength": 0.4
+      },
+      {
+        "predicate": "Buys from",
+        "object": "Pell Dray",
+        "context": "No questions either way",
+        "strength": 0.6
+      }
+    ]
   }
 }

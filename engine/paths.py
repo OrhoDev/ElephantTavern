@@ -71,13 +71,19 @@ def _copy_tree_if_missing(src: Path, dest: Path) -> None:
         shutil.copy2(src, dest)
 
 
-def _copy_missing_files(src: Path, dest: Path) -> None:
+# These add people and plots, so a world somebody already has never receives them.
+_NEW_WORLD_ONLY = frozenset({"characters", "factions.json", "secrets.json"})
+
+
+def _copy_missing_files(src: Path, dest: Path, *, skip: frozenset[str] = frozenset()) -> None:
     """Copy files that exist in ``src`` but not ``dest``. Never overwrite."""
     if not src.exists() or not src.is_dir():
         return
     dest.mkdir(parents=True, exist_ok=True)
     for item in src.iterdir():
         target = dest / item.name
+        if item.name in skip:
+            continue
         if item.is_dir():
             _copy_missing_files(item, target)
         elif item.is_file() and not target.exists():
@@ -102,7 +108,13 @@ def ensure_data_layout() -> Path:
             _copy_tree_if_missing(res / "elephantavern.json", root / "elephantavern.json")
         _copy_tree_if_missing(res / "library", root / "library")
         for wid in _SEED_WORLDS:
-            _copy_missing_files(res / "worlds" / wid, root / "worlds" / wid)
+            world = root / "worlds" / wid
+            if world.exists():
+                _copy_missing_files(res / "worlds" / wid, world, skip=_NEW_WORLD_ONLY)
+                continue
+            _copy_missing_files(res / "worlds" / wid, world)
+            # An older library lacks the cards that a fresh copy of the world links to.
+            _copy_missing_files(res / "library" / "characters", root / "library" / "characters")
         example = env_example_path()
         dest_env = env_path()
         if example.is_file() and not dest_env.exists():

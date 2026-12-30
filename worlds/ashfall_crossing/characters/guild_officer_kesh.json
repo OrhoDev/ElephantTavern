@@ -2,6 +2,26 @@
   "_link": "guild_officer_kesh",
   "_patch": {
     "location": "Crossing Gate",
-    "work_location": "Crossing Gate"
+    "work_location": "Crossing Gate",
+    "relationship_triples": [
+      {
+        "predicate": "Obeys (uneasy)",
+        "object": "Assessor Ilo Brandt",
+        "context": "Was given one order he wrote down twice",
+        "strength": 0.7
+      },
+      {
+        "predicate": "Fines often",
+        "object": "Ren Carver",
+        "context": "For the same scale, every month",
+        "strength": 0.4
+      },
+      {
+        "predicate": "Watches",
+        "object": "Mira Ashford",
+        "context": "Her membership is provisional and he decides on it",
+        "strength": 0.5
+      }
+    ]
   }
 }

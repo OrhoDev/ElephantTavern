@@ -3,30 +3,141 @@
     "id": "crossing_gate",
     "name": "Crossing Gate",
     "description": "Toll booths and Guild scribes. Caravans queue from dawn; gray sashes mark officers. Confiscated ash-rite gear ends up under the counter.",
-    "parent": ""
+    "parent": "",
+    "held_by": "Ash Guild",
+    "house_rules": "Papers out before the chalk line. Tolls in script or coin. Loose ember-salt is seized, and nobody argues at the counter twice.",
+    "after_dark": "The bars drop at the night bell. One lamp stays lit at the side door, and only an officer can open it.",
+    "leads_to": [
+      {
+        "to": "Ember Market",
+        "how": "ten minutes on foot by the cart ramp"
+      },
+      {
+        "to": "Guild Hall",
+        "how": "the Guild stair, sixty steps, sashes and summons only"
+      },
+      {
+        "to": "Company Camp",
+        "how": "through the outer arch, a stone's throw"
+      }
+    ]
+  },
+  {
+    "id": "company_camp",
+    "name": "Company Camp",
+    "description": "Wagons in a ring outside the wall, cookfires, mules, drying gear. Eleven new cairns stand along the ditch since the convoy was lost.",
+    "parent": "",
+    "held_by": "Free Companies",
+    "house_rules": "State your business at the first wagon. Guild script is not money here.",
+    "after_dark": "Double watch since the ambush. They call out once before they shoot."
+  },
+  {
+    "id": "guild_hall",
+    "name": "Guild Hall",
+    "description": "Three floors of cold slate above the Gate. Petitioners wait on a bench without a back while clerks carry ledgers past them.",
+    "parent": "",
+    "held_by": "Ash Guild",
+    "house_rules": "Speak when your number is called. Nothing is said to be true until it is written down.",
+    "after_dark": "Locked, with a watch on the stair. The Assessor's window is often still lit."
+  },
+  {
+    "id": "record_station",
+    "name": "Record Station",
+    "description": "A round stone room with a salt-ringed chair. A clerk records a person's body and mind here, once a week at most, so that a death can be undone.",
+    "parent": "Guild Hall",
+    "house_rules": "One record a week for each person. Two witnesses, a fee, and no refunds."
   },
   {
     "id": "ember_market",
     "name": "Ember Market",
     "description": "Open-air stalls in concentric rings. Ember-salt sold by the pinch; ash fog hides pickpockets past five meters.",
-    "parent": ""
+    "parent": "",
+    "house_rules": "Weights are checked at noon. No open flame near the salt rings. A stall left empty at the bell is anybody's.",
+    "after_dark": "Canvas comes down and the fog settles waist-high. The stalls are shut and the Low Lantern is the only light.",
+    "leads_to": [
+      {
+        "to": "Church Row",
+        "how": "five minutes through the dye stalls"
+      },
+      {
+        "to": "Caldera Rim",
+        "how": "forty minutes of switchback, masks needed past the second marker"
+      }
+    ]
   },
   {
     "id": "ember_market_north",
     "name": "North Corner (Ember Market)",
     "description": "Quieter stall cluster for repair tools and whispered deals. Fewer Guild eyes.",
-    "parent": "Ember Market"
+    "parent": "Ember Market",
+    "house_rules": "Nobody says a price aloud, and nobody asks where a thing came from.",
+    "after_dark": "Two or three stalls trade on by shuttered lamp until the patrol comes round."
   },
   {
-    "id": "caldera_rim",
-    "name": "Caldera Rim",
-    "description": "Unstable trails above the town. Wind strips filters; ambush common after dusk.",
-    "parent": ""
+    "id": "low_lantern",
+    "name": "Low Lantern",
+    "description": "A cellar taproom under the second ring of stalls. Low beams, one long table, black tea and worse beer. Runners, guards and off-duty scribes sit where they can see the steps.",
+    "parent": "",
+    "house_rules": "Coin only. Blades on the hooks. What is said at the long table stays there.",
+    "after_dark": "It fills after the night bell, when nowhere else will have you.",
+    "leads_to": [
+      {
+        "to": "Ember Market",
+        "how": "twelve steps between the cellar and the stalls"
+      }
+    ]
+  },
+  {
+    "id": "church_row",
+    "name": "Church Row",
+    "description": "A steep street of soot-black houses behind the market. The oil queue runs down one side and the Lung House lamp hangs on the other.",
+    "parent": "",
+    "house_rules": "Keep to your side of the street. Nobody fights near the queue, and a cart gives way to a stretcher.",
+    "after_dark": "Two lights stay on, the chapel door and the sickroom window. People choose one.",
+    "leads_to": [
+      {
+        "to": "Cinder Chapel",
+        "how": "the open doors at the top of the street"
+      },
+      {
+        "to": "Lung House",
+        "how": "the door under the lamp"
+      }
+    ]
   },
   {
     "id": "cinder_chapel",
     "name": "Cinder Chapel",
     "description": "Incense masks the ash. Church healers work for donations and deny ash-lung exists.",
-    "parent": ""
+    "parent": "",
+    "held_by": "Cinder Church",
+    "house_rules": "Masks off at the door. Nobody is asked for money, and everybody is watched not giving it.",
+    "after_dark": "The doors stay open. The oil queue sleeps along the wall."
+  },
+  {
+    "id": "lung_house",
+    "name": "Lung House",
+    "description": "Hanne Costa's sickroom: nine cots, a boiling copper, filters drying on a line. A casebook lies chained to the desk.",
+    "parent": "",
+    "held_by": "Hanne Costa",
+    "house_rules": "Boots off. Pay what you can. No preaching and no Guild questions at a bedside.",
+    "after_dark": "One lamp burns in the window. Knock twice and somebody gets up."
+  },
+  {
+    "id": "caldera_rim",
+    "name": "Caldera Rim",
+    "description": "Unstable trails above the town. Wind strips filters; ambush common after dusk.",
+    "parent": "",
+    "house_rules": "Mask on. Rope up on the red-marked stretches. Carry your dead down or mark the spot.",
+    "after_dark": "The wind turns inward and the markers cannot be seen. Sensible people are already down."
+  },
+  {
+    "id": "chain_station",
+    "name": "Chain Station",
+    "description": "A stone hut where the rim trail is chained off. The Guild counts masks and names here. The convoy was hit two bends above it.",
+    "parent": "Caldera Rim",
+    "held_by": "Ash Guild",
+    "house_rules": "Sign out and sign back in. Anyone not back by dark is written down as lost.",
+    "after_dark": "The chain is up and the hut is barred from inside."
   }
 ]
