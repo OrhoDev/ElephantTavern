@@ -8,6 +8,7 @@ CHARACTER_ANALYST_RESPONSE_SCHEMA: Dict[str, Any] = {
     "type": "object",
     "properties": {
         "name": {"type": "string"},
+        "pronouns": {"type": "string"},
         "appearance": {"type": "string"},
         "personality": {"type": "string"},
         "speaking_style": {"type": "string"},

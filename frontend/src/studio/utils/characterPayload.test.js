@@ -6,6 +6,15 @@ import {
     serializeRelationshipTriples,
 } from './characterPayload.js';
 
+it('keeps pronouns through load and save, and an emptied field stays empty', () => {
+    const card = { name: 'Pell', pronouns: 'they/them', gender: 'nonbinary' };
+    const form = mergeParsedIntoCharForm(card, { _base: card });
+    expect(form.pronouns).toBe('they/them');
+    expect(buildCharacterSaveBody(form)).toMatchObject({ pronouns: 'they/them', gender: 'nonbinary' });
+    expect(buildCharacterSaveBody({ ...form, pronouns: '' }).pronouns).toBe('');
+    expect(buildCharacterSaveBody({ name: 'Pell', _base: card }).pronouns).toBe('they/them');
+});
+
 describe('relationship strength', () => {
     it('keeps a trusts strength through load and save', () => {
         const loaded = relationshipTriplesFromJson({

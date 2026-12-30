@@ -17,6 +17,7 @@ from engine.narration_panels.tagged_prose import (
     speaker_close_re,
     strip_narration_wrapper,
 )
+from engine.pronouns import pronouns_of
 
 _SCREENPLAY_INLINE_RE = re.compile(
     r"([A-Za-z][A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'-]{0,39}):\s*(?:"
@@ -551,13 +552,12 @@ def _npc_rows(roster: List[dict]) -> List[dict]:
 
 
 def _pronoun_bucket(row: dict) -> str:
-    explicit = str(row.get("gender") or row.get("pronouns") or "").strip().lower()
-    if explicit.startswith("she") or explicit in {"f", "female", "woman", "w"}:
-        return "she"
-    if explicit.startswith("he") or explicit in {"m", "male", "man"}:
-        return "he"
-    if "they" in explicit or explicit in {"nb", "nonbinary", "non-binary"}:
-        return "they"
+    explicit = pronouns_of(row).lower()
+    for pronoun in ("she", "he", "they"):
+        if explicit.startswith(pronoun):
+            return pronoun
+    if explicit:
+        return "they" if "they" in explicit else ""
     blob = " ".join(str(row.get(key) or "") for key in _PRONOUN_TEXT_KEYS)
     counts = {
         "she": len(re.findall(r"\b(she|her|hers)\b", blob, re.IGNORECASE)),

@@ -289,6 +289,7 @@ export function normalizeCharacterSuggestion(raw) {
     if (!name) return null;
     return {
         name,
+        pronouns: String(raw.pronouns || '').trim(),
         appearance: String(raw.appearance || '').trim(),
         personality: String(raw.personality || '').trim(),
         speaking_style: String(raw.speaking_style || '').trim(),

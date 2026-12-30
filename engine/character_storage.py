@@ -81,6 +81,7 @@ PATCH_SKIP_KEYS = frozenset({"_link", "_patch", "is_override"})
 # The shared card. A world save must still write these onto the library file.
 SHEET_KEYS = frozenset({
     "name",
+    "pronouns",
     "personality",
     "appearance",
     "background",

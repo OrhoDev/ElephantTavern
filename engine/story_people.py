@@ -320,6 +320,7 @@ def keep_person(context: dict, card_id: int, *, write: Optional[Callable[[str], 
     save_library_character(cid, {
         "name": name,
         "type": "character",
+        "pronouns": draft.get("pronouns") or "",
         "appearance": draft.get("appearance") or _value(card, "detail.looks"),
         "personality": draft["personality"],
         "speech_style": draft.get("speaking_style") or "",

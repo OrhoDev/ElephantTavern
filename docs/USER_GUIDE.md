@@ -202,6 +202,7 @@ The narrator can describe the wrong place, cast, clock, or stance. The sentence 
 | HP, energy, conditions, items | `/damage`, `/heal`, `/stat`, `/condition "Stunned" 2 Name`, `/give`, `/take` |
 | How someone stands toward someone else | `/rel "Ren Carver" "Mira Ashford" trusts` with an optional memo after the predicate. Valence stays neutral; Sandbox can set positive or negative |
 | Combat flag | `/combat on` or `/combat off` |
+| Someone's pronouns | Studio → the character → **Pronouns**. Counts from the next reply, also in chats you already play. A card that says nothing leaves the narrator to go by the story |
 | Tone | Edit the narration, or regenerate. Tone stays in the text |
 | A remembered fact, or an old scene that should not come back | **Logs** → *Earlier in this chat* lists what the narrator was reminded of for that reply. **Correct** rewords a fact, **Forget** drops it, and **Forget this scene** keeps an old scene out until you allow it again. Only this chat changes: a branch has its own copy |
 | The sentences only | The pencil on an assistant message saves the prose you type. It does not re-run the analyst. **Regenerate** re-runs narration and the analyst. Slash commands and Sandbox write place, stance, cast, clock, and vitals directly |

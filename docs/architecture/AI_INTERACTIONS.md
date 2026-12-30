@@ -569,7 +569,7 @@ diagnostics report `system_chars` / `system_estimated_tokens` without capping th
 system field.
 
 Character psychology, speech style, and goals stay in the **user** prompt under
-`<active_entities>` as one `<character name="…">` card each (and
+`<active_entities>` as one `<character name="…">` card each, pronouns first (and
 `<voice_reference>` when present). The name attribute is what keeps traits from
 smearing onto the next card. Prefix cards are **identity only**; per-turn HP,
 combat flags, and scene stance live in `<live_roster>` after `<history>` so a

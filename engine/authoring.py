@@ -750,7 +750,7 @@ def build_character_record(form: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
 
     if age not in (None, "", 0):
         char["age"] = age
-    for opt_key in ("portrait", "gender", "height", "species", "eye_color", "fav_food"):
+    for opt_key in ("portrait", "pronouns", "gender", "height", "species", "eye_color", "fav_food"):
         val = form.get(opt_key)
         if val is not None and str(val).strip():
             char[opt_key] = str(val).strip()

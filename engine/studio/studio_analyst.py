@@ -20,6 +20,7 @@ _EXTRACT_PROGRESS_MESSAGES = (
 
 
 from engine.card_ingestor import _import_json_object
+from engine.pronouns import pronouns_of
 from engine.text_format import normalize_opening_message
 
 def resolve_studio_tier(api_key_override: Optional[str] = None) -> str:
@@ -327,6 +328,7 @@ def run_character_analyst(
     tier = resolve_studio_tier(api_key_override)
     empty = {
         "name": "",
+        "pronouns": "",
         "appearance": "",
         "personality": "",
         "speaking_style": "",
@@ -358,6 +360,7 @@ def run_character_analyst(
 Extract a character definition (identity, voice, appearance, relationships only — no inventory, techniques, goals, or enemies). Return JSON only:
 {{
   "name": "...",
+  "pronouns": "she/her, he/him, they/them or others, as the description uses them. Empty when it does not.",
   "appearance": "Physical look: build, clothing, hair, scars, gear visible on the body.",
   "personality": "...",
   "speaking_style": "...",
@@ -408,6 +411,7 @@ Grounding rules:
     out = dict(empty)
     for k in (
         "name",
+        "pronouns",
         "appearance",
         "personality",
         "speaking_style",
@@ -457,6 +461,7 @@ Grounding rules:
     )
 
     out["name"] = _title_case_words(out["name"], max_len=120)
+    out["pronouns"] = pronouns_of(out)
     out["appearance"] = _sentence_case(out["appearance"], max_len=2000)
     out["personality"] = _sentence_case(out["personality"], max_len=1200)
     out["speaking_style"] = _sentence_case(out["speaking_style"], max_len=800)
@@ -600,6 +605,7 @@ def _coerce_suggested_characters(raw: Any) -> List[Dict[str, str]]:
         seen.add(name.lower())
         out.append({
             "name": name[:120],
+            "pronouns": pronouns_of(item),
             "appearance": str(item.get("appearance") or "").strip()[:600],
             "personality": str(item.get("personality") or "").strip()[:400],
             "speaking_style": str(item.get("speaking_style") or "").strip()[:300],
@@ -1624,7 +1630,7 @@ Extract a playable world package from the SOURCE MATERIAL only. Return JSON only
     {{ "name": "Place name from the source", "parent": "Containing place or empty", "description": "What a person finds there." }}
   ],
   "suggested_characters": [
-    {{ "name": "Person from the source", "appearance": "", "personality": "", "speaking_style": "", "background": "Playable history, not the whole article." }}
+    {{ "name": "Person from the source", "pronouns": "as the source uses them, or empty", "appearance": "", "personality": "", "speaking_style": "", "background": "Playable history, not the whole article." }}
   ]
 }}
 

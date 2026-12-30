@@ -1052,6 +1052,12 @@ def build_extractor_prompt(
             "additional prose injury beyond combat resolution.\n"
         )
 
+    # A note with the wrong pronoun would come back to the narrator as a memory.
+    from engine.pronouns import pronoun_line
+
+    pronoun_hint = pronoun_line(extract_context, message, extra=roster or [])
+    pronoun_hint = f"\n{pronoun_hint} Use these in every value you write.\n" if pronoun_hint else ""
+
     # Bytes before ``Message:`` are the prefix-cache head. Per-turn hints
     # and the material empty-extract nudge stay in the volatile tail.
     # Types, keys, and time_skip shape live in the JSON schema, not here.
@@ -1061,7 +1067,7 @@ def build_extractor_prompt(
 Known Schema:
 {schema_info}
 Message: {message}
-{ledger_hint}{witnessed_hint}{travel_hint}{vitals_hint}{intent_block}{retry_block}
+{pronoun_hint}{ledger_hint}{witnessed_hint}{travel_hint}{vitals_hint}{intent_block}{retry_block}
 {example_note}"""
 
     from engine.model_context import fit_task_user_prompt

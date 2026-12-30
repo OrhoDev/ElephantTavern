@@ -162,6 +162,15 @@ def join_and_cap_prompt(
     from engine.skill_rolls import roll_prompt_block
 
     roll_block = roll_prompt_block(context)
+    # A person on stage has them on the card. Somebody who is only named has no card here.
+    from engine.pronouns import pronoun_line
+
+    named_only = pronoun_line(
+        context,
+        "\n".join((now_text, active_relations, factions_block, referenced_block, memory_block, recall_block, resolved_block)),
+        skip=[row.get("name") for row in context.get("characters") or [] if isinstance(row, dict)],
+    )
+    now_text = "\n".join(part for part in (now_text, named_only) if part)
     now_block = f"<now>\n{now_text}\n</now>\n" if now_text else ""
     offscene_block = prompt_xml_block("offscene_relations", active_relations, trailing_newlines=2)
     social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)

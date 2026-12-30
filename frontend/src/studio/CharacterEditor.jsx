@@ -34,6 +34,7 @@ import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
 import { nameId } from '../utils/nameId';
 import StudioMobileSectionNav from './StudioMobileSectionNav';
+import PronounsField from './components/PronounsField';
 
 const CHAR_MOBILE_SECTIONS = [
     { id: 'identity', label: 'Identity' },
@@ -53,6 +54,7 @@ function emptyCharacter() {
     return {
         type: 'character',
         name: '',
+        pronouns: '',
         personality: '',
         speech_style: '',
         appearance: '',
@@ -328,6 +330,7 @@ export default function CharacterEditor({
                 next[targetKey] = typeof v === 'string' ? v : String(v);
             };
             if (!emptyOnly || isBlankField(next.name)) assign('name');
+            assign('pronouns');
             assign('appearance');
             assign('personality');
             assign('speech_style', 'speaking_style');
@@ -450,6 +453,7 @@ export default function CharacterEditor({
     const cardSeedFromChar = () => {
         const parts = [
             char.name && `Name: ${char.name}`,
+            char.pronouns && `Pronouns: ${char.pronouns}`,
             char.appearance && `Appearance: ${char.appearance}`,
             char.personality && `Personality: ${char.personality}`,
             char.background && `Background: ${char.background}`,
@@ -1333,6 +1337,7 @@ export default function CharacterEditor({
                         onChange={(e) => setChar((c) => ({ ...c, name: e.target.value }))}
                     />
                 </label>
+                <PronounsField value={char.pronouns} onChange={(v) => setChar((c) => ({ ...c, pronouns: v }))} />
                 <div className="et-studio-field">
                     <FieldLabel>Type</FieldLabel>
                     <CustomSelect

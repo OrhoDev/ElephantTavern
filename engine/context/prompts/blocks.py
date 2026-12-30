@@ -171,6 +171,11 @@ def _char_to_narrator_block(
     def _card_prose(text: str) -> str:
         return _redact_narrator_card_prose(_expand_profile_text(text), ctx)
 
+    from engine.pronouns import pronouns_now
+
+    own_pronouns = _redact_narrator_card_prose(pronouns_now(ctx, character), ctx)
+    if own_pronouns:
+        lines.append(f"**Pronouns:** {own_pronouns}")
     for label, fld in (
         ("Gender", "gender"),
         ("Height", "height"),

@@ -320,7 +320,7 @@ def studio_get_character(world_id: str, char_id: str):
 
 @router.post("/character/save")
 def studio_save_character(body: StudioCharacterSaveBody):
-    from engine.studio.library_manager import save_studio_character
+    from engine.studio.library_manager import save_studio_character, worlds_linked_to_character
     from engine.studio.world_authoring import mark_studio_dirty_if_active, world_exists
 
     raw_w = body.world_id.strip().lower()
@@ -336,8 +336,8 @@ def studio_save_character(body: StudioCharacterSaveBody):
         save_studio_character(w, key, dict(body.character), is_override=body.is_override)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="World folder missing")
-    if w and w != "standalone":
-        mark_studio_dirty_if_active(GAME_SESSION, w)
+    for world in [w] if w and w != "standalone" else worlds_linked_to_character(key):
+        mark_studio_dirty_if_active(GAME_SESSION, world)
     _persist_studio_relationship_semantics(dict(body.character), world_id=w)
     return {"status": "saved", "world_id": w, "char_key": key}
 

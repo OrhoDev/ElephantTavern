@@ -1,6 +1,7 @@
 {
   "name": "Guild Officer Kesh",
   "type": "character",
+  "pronouns": "he/him",
   "appearance": "Gray Guild sash, ledger board, ash-filter mask pushed up on forehead.",
   "personality": "Procedural, unflappable. Believes toll law keeps the crossing alive.",
   "speech_style": "Flat commands. No small talk.",

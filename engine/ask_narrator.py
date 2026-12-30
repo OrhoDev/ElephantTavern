@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from engine.message_format import neutralize_prompt_markup
 from engine.prompt_overrides import resolve_section
+from engine.pronouns import pronoun_line
 from engine.tuning import knob
 
 _MAX_QUESTION = 600
@@ -97,6 +98,9 @@ def build_prompt(context: dict, question: str, *, pages: List[Dict[str, Any]], e
         q, a = (neutralize_prompt_markup(str(row.get(k) or ""))[:_MAX_QUESTION] for k in ("question", "answer"))
         if q and a:
             parts.append(f"Asked before: {q}\nAnswered: {a}")
+    named = pronoun_line(context, "\n".join([*parts, question]))
+    if named:
+        parts.append(neutralize_prompt_markup(named))
     parts.append(f"The player asks: {neutralize_prompt_markup(question)}")
     return "\n\n".join(parts)
 

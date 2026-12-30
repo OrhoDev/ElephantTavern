@@ -328,7 +328,11 @@ def _move(
         _stamp(context, sid, now, turn)
         return {"moved": 0}
     off_limits = [*_scene_names(context), *_player_names(context), *_dead_names(context, context.get("state_manager"))]
-    moves = parse_moves(ask(_prompt(chosen, elapsed)), chosen, off_limits)
+    from engine.pronouns import pronoun_line
+
+    prompt = _prompt(chosen, elapsed)
+    named = pronoun_line(context, prompt)
+    moves = parse_moves(ask(f"{prompt}\n{named}" if named else prompt), chosen, off_limits)
     if moves is None or not keep_going():
         return {"moved": 0, "failed": True}  # tried again after the next turn
     for move in moves:

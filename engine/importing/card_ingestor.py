@@ -81,6 +81,22 @@ _SPEECH = ("speech", "voice", "speaking", "dialogue")
 _SCENARIO = ("scenario", "setting", "situation", "premise")
 
 
+_STATED_RE = re.compile(r"(?im)^[\s\-*\[{]*(gender|sex|pronouns?)[\s*]*[:=(]+[\s*\"'(]*([^\n\"')\]}*;,+|.]{1,40})")
+
+
+def stated_pronouns(description: str) -> Dict[str, str]:
+    """``Gender: nonbinary`` or ``Pronouns("they/them")`` when the card has such a line.
+
+    The narrator does not get the background, where the rest of a description goes.
+    """
+    found: Dict[str, str] = {}
+    for label, value in _STATED_RE.findall(str(description or "")):
+        key = "pronouns" if label.lower().startswith("pronoun") else "gender"
+        if value.strip():
+            found.setdefault(key, value.strip())
+    return found
+
+
 def empty_et_fields(char: Dict[str, Any]) -> List[str]:
     """Card fields that should have landed and are still blank.
 
@@ -349,6 +365,7 @@ def map_card_to_engine_character(norm: Dict[str, Any], warnings: List[str]) -> D
 
     char: Dict[str, Any] = {
         "name": name,
+        **stated_pronouns(description),
         "appearance": appearance,
         "background": background,
         "personality": personality,

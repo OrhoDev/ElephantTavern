@@ -31,6 +31,7 @@ class AuthoringCharacterBody(BaseModel):
     slug: Optional[str] = None
     portrait: Optional[str] = None
     age: Optional[Any] = None
+    pronouns: Optional[str] = None
     gender: Optional[str] = None
     height: Optional[str] = None
     species: Optional[str] = None

@@ -992,6 +992,7 @@ export default function WorldEditor({
                     appearance: row.appearance || '',
                     personality: row.personality || '',
                     speech_style: row.speaking_style || '',
+                    pronouns: row.pronouns || '',
                     background: row.background || '',
                 },
             });

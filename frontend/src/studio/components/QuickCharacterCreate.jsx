@@ -8,6 +8,7 @@ import { FieldLabel } from './StudioHint';
 import { buildCharacterSaveBody } from '../utils/characterPayload';
 import { saveCharacterRecord } from '../utils/characterRecords';
 import { nameId } from '../../utils/nameId';
+import PronounsField from './PronounsField';
 
 export default function QuickCharacterCreate({
     apiBase,
@@ -21,6 +22,7 @@ export default function QuickCharacterCreate({
 }) {
     const { notify } = useNotifications();
     const [name, setName] = useState('');
+    const [pronouns, setPronouns] = useState('');
     const [tagline, setTagline] = useState('');
     const [description, setDescription] = useState('');
     const [greeting, setGreeting] = useState('');
@@ -33,7 +35,7 @@ export default function QuickCharacterCreate({
     // someone already: a picture chosen before that is filed under its own key.
     const [draftPortraitKey] = useState(() => `new_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
-    const formSnap = JSON.stringify([name, tagline, description, greeting, portrait, triples]);
+    const formSnap = JSON.stringify([name, pronouns, tagline, description, greeting, portrait, triples]);
     const [savedSnap, setSavedSnap] = useState(formSnap);
     const dirty = formSnap !== savedSnap;
     useEffect(() => {
@@ -48,6 +50,7 @@ export default function QuickCharacterCreate({
             const body = buildCharacterSaveBody({
                 type: isPersona ? 'persona' : 'character',
                 name: trimmed,
+                pronouns,
                 personality: [tagline.trim(), description.trim()].filter(Boolean).join('\n\n'),
                 first_message: greeting,
                 portrait,
@@ -115,6 +118,7 @@ export default function QuickCharacterCreate({
                         autoFocus
                     />
                 </label>
+                <PronounsField value={pronouns} onChange={setPronouns} />
                 <label className="et-studio-field">
                     <FieldLabel>Greeting</FieldLabel>
                     <textarea

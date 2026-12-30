@@ -19,6 +19,7 @@ from engine.context.roster_labels import (
 )
 from engine.message_format import compose_prose_markers_prompt_block, load_prose_markers
 from engine.prompt_overrides import resolve_section
+from engine.pronouns import pronoun_line
 from engine.turn_history import (
     ROLE_PLAYER,
     format_role_tagged_history,
@@ -349,6 +350,7 @@ def snapshot_suggest_context(context: Optional[dict]) -> Dict[str, Any]:
             markers,
         ),
         "opening": "",
+        "pronouns": pronoun_line(ctx, history, extra=[player, *present]),
         "markers": markers,
     }
 
@@ -453,6 +455,8 @@ def build_suggest_prompt(
     if present:
         names = ", ".join(neutralize_prompt_markup(n) for n in present[:12])
         blocks.append(f"<present>{names}</present>")
+    if snapshot.get("pronouns"):
+        blocks.append(f"<people>{neutralize_prompt_markup(snapshot['pronouns'])}</people>")
     voice = neutralize_prompt_markup(snapshot.get("voice") or "")
     if voice:
         blocks.append(prompt_xml_block("voice", voice, trailing_newlines=0))
