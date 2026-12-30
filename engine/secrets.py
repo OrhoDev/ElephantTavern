@@ -893,6 +893,17 @@ def _context_flag_set(context: dict) -> set:
     return flags
 
 
+def _tie_can_be_trust(rel: dict) -> bool:
+    """A strong tie is not trust when it is hate, fear, suspicion, or nothing in particular."""
+    from engine.relation_steps import QUIET_PREDICATE, predicate_is_hostile
+    from engine.world_events.blocks import _pole
+
+    kind = str(rel.get("predicate") or "").strip().lower()
+    if kind == QUIET_PREDICATE or predicate_is_hostile(kind) or _pole(rel.get("valence")) == "neg":
+        return False
+    return not re.search(r"\b(?:dis|mis)trust|\bwary\b", kind.replace("_", " "))
+
+
 def _reveal_conditions_met(secret: dict, context: dict) -> bool:
     reveal = secret.get("reveal")
     if not isinstance(reveal, dict) or not reveal:
@@ -926,7 +937,7 @@ def _reveal_conditions_met(secret: dict, context: dict) -> bool:
                         continue
                     if str(rel.get("object") or "").strip().lower() != target.lower():
                         continue
-                    if float(rel.get("strength") or 0) >= minimum:
+                    if _tie_can_be_trust(rel) and float(rel.get("strength") or 0) >= minimum:
                         return True
             except Exception:
                 return False

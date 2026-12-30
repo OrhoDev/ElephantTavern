@@ -383,7 +383,8 @@ without an answer leaves it locked. A model on the player's own machine is asked
 third turn. Turning the NPC planner off turns this off too.
 
 `tick_secret_reveals` remains the deterministic authored
-flag/location/trust lane and does not require another LLM call.
+flag/location/trust lane and does not require another LLM call. A trust condition
+needs a tie that is not hostile, fearful or neutral, however strong it is.
 
 The model-facing contract is a small fixed JSON object:
 
