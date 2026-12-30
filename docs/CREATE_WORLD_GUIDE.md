@@ -787,11 +787,11 @@ Studio bulk edit is **JSON only** (matches files on disk). No YAML in the author
 
 | Field | Purpose |
 |-------|---------|
-| `home_location` | Where they live; structured location name — NPC can auto-arrive when you enter that **site** (if off scene roster) |
+| `home_location` | Where they live; structured location name. When you enter that **site**, the narrator is told they can be met there, and decides whether they are in |
 | `work_location` | Where they work; same belonging rule as home (any of home/work/location can match) |
 | `location` | Optional primary anchor; same belonging rule (restore on drop uses first non-empty: location → work → home) |
-| `encounter_chance` | Optional 0–1; default 1 (always inject when eligible). Lower values skip some visits |
-| `encounter_priority` | Optional integer; higher priority when `encounter_max_arrivals` caps how many arrive |
+| `encounter_chance` | Optional 0–1; default 1 (the narrator hears about them on every visit). Lower values skip some visits |
+| `encounter_priority` | Optional integer; who comes first when `encounter_max_arrivals` caps how many the narrator hears about |
 
 Session **Systems → Encounters** must be on. Scene roster = who is **here**; travel updates the **player** location only unless analyst moves others.
 

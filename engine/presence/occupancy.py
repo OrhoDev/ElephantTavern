@@ -120,6 +120,16 @@ def _left_behind_whereabouts(context: Dict[str, Any]) -> Dict[str, str]:
     return {key: live[name] for key, name in left.items() if live.get(name)}
 
 
+def _is_found_at(context: Dict[str, Any], key: str, label: str) -> bool:
+    """True when their card puts them there, or they were left there and have not moved since."""
+    record = (getattr(context.get("state_manager"), "characters", None) or {}).get(key)
+    if not isinstance(record, dict):
+        return False
+    index = _location_index(context)
+    left = _left_behind_whereabouts(context)
+    return belongs_at_site(left[key], label, index) if key in left else _authored_belongs_at_site(record, label, index)
+
+
 def line_destination_workers(context: Dict[str, Any]) -> List[Tuple[str, str]]:
     """People who work at the site this line names and are not in the scene yet.
 
@@ -662,12 +672,15 @@ def clear_pending_brought(context: Dict[str, Any]) -> None:
 def without_unasked_departed_locals(
     context: Dict[str, Any],
     names: List[str],
+    *,
+    going_to: str = "",
 ) -> List[str]:
     """Drop occupancy and spawn locals of the open site unless the player brought them.
 
     A bring from an earlier beat that did not change the site still counts.
     Session companions stay on the list. Someone who is not already in the scene
-    stays on the list for the present check to accept or refuse.
+    stays on the list for the present check to accept or refuse, except a local
+    of the open site who has nothing to do with the place the player goes to.
     """
     if not isinstance(context, dict):
         return [str(n).strip() for n in (names or []) if str(n or "").strip()]
@@ -687,7 +700,16 @@ def without_unasked_departed_locals(
             if key:
                 row = get_active_character(context, key)
         if not isinstance(row, dict):
-            kept.append(name)
+            from engine.presence.narrator_cast import _player_named_display
+
+            if not (
+                going_to
+                and key
+                and _is_found_at(context, key, site)
+                and not _is_found_at(context, key, going_to)
+                and not _player_named_display(context, name)
+            ):
+                kept.append(name)
             continue
         shown = str(row.get("name") or name).strip()
         if shown.lower() in brought:
@@ -1155,6 +1177,68 @@ def _commit_arrival(
     return pending
 
 
+def _offer_occupants(context: Dict[str, Any], occupants: List[Tuple[str, str]]) -> List[str]:
+    """Remember who may be met here for as long as the player stays. Nobody enters the scene by it."""
+    label = current_location_label(context)
+    context[_LOCATION_STATE_KEY] = {
+        "location": label,
+        "site": site_key(label, _location_index(context)),
+        "turn": int(context.get("turn_count") or 0),
+        "ids": [key for key, _name in occupants],
+    }
+    return [name for _key, name in occupants]
+
+
+def may_be_met_here(context: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """``(roster_key, display_name)`` of people the narrator may bring in at this place."""
+    state = context.get(_LOCATION_STATE_KEY) if isinstance(context, dict) else None
+    ids = state.get("ids") if isinstance(state, dict) else None
+    if not ids or not encounters_enabled(context):
+        return []
+    if state.get("site") != site_key(current_location_label(context), _location_index(context)):
+        return []
+    from engine.presence.narrator_cast import kept_out_by_player
+
+    roster = getattr(context.get("state_manager"), "characters", None) or {}
+    found: List[Tuple[str, str]] = []
+    for key in ids:
+        record = roster.get(key)
+        if not _is_available(record, context) or is_entity_in_active_scene(key, context):
+            continue
+        name = str(record.get("name") or key).strip()
+        if name and not kept_out_by_player(context, key, name):
+            found.append((str(key), name))
+    return found
+
+
+def who_may_speak(context: Dict[str, Any], reply: str = "") -> List[Dict[str, Any]]:
+    """The cast, and everybody this reply can bring in: listed in it, or met where it takes place.
+
+    Who really joined is settled when the reply is applied. Anyone else's lines go then.
+    """
+    from engine.location.narrator_scene import present_names_from_raw_response, scene_label_from_raw_response
+    from engine.presence.roster import resolve_world_entity_key
+
+    cast = [row for row in context.get("characters") or [] if isinstance(row, dict)]
+    roster = getattr(context.get("state_manager"), "characters", None) or {}
+    if not isinstance(roster, dict) or not roster:
+        return cast
+    keys = [key for key, _name in may_be_met_here(context)]
+    keys += [resolve_world_entity_key(name, context) for name in present_names_from_raw_response(reply)]
+    going_to = scene_label_from_raw_response(reply)
+    if going_to and encounters_enabled(context):
+        keys += [
+            key for key, record in roster.items()
+            if _is_available(record, context) and _is_found_at(context, key, going_to)
+        ]
+    extra = [
+        roster[key]
+        for key in dict.fromkeys(filter(None, keys))
+        if isinstance(roster.get(key), dict) and not is_entity_in_active_scene(key, context)
+    ]
+    return cast + extra
+
+
 def encounter_blocker(context: Dict[str, Any]) -> Optional[str]:
     if not encounters_enabled(context):
         return "systems_encounters_off"
@@ -1182,6 +1266,10 @@ def try_schedule_encounter(
     exclude_names: Optional[set] = None,
     allow_names: Optional[set] = None,
 ) -> Dict[str, Any]:
+    """On a new site: who left with the old one, and who the narrator may bring in here.
+
+    The narrator decides who is there. This only keeps the names for ``<now>``.
+    """
     label = current_location_label(context)
     index = _location_index(context)
     current_site = site_key(label, index)
@@ -1258,23 +1346,12 @@ def try_schedule_encounter(
             out["departed"] = departed
         return out
 
-    pending = _commit_arrival(context, occupants, reason="occupancy")
-    if not pending:
-        out = {
-            "applied": False,
-            "reason": "roster_inject_failed",
-            "location": label,
-            **out_base,
-        }
-        if departed:
-            out["departed"] = departed
-        return out
     context[_LAST_SEEN_KEY] = current_site
     out = {
-        "applied": True,
-        "reason": "occupancy",
+        "applied": False,
+        "reason": "may_be_met",
         "location": label,
-        "names": pending["names"],
+        "names": _offer_occupants(context, occupants),
         **out_base,
     }
     if departed:

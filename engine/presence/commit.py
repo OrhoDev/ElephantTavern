@@ -138,7 +138,7 @@ def after_scene_commit(
     previous: str,
     source: str,
 ) -> Dict[str, Any]:
-    """Drop inject locals at the old site, then run occupancy inject at the new site.
+    """Drop the locals of the old site, then note who can be met at the new site.
 
     Cast sync waits until the analyst ESE batch finishes so co-travel
     ``location.current`` ops in the same turn can keep companions.
@@ -161,12 +161,11 @@ def after_scene_commit(
     unless the player brought them on this line or that held bring. That speech does not summon a person
     who was off the roster.
 
-    On a **macro** site change, destination occupants are injected on this
-    same commit so the live cast matches the place. ``<present>`` is who
-    traveled with the player, not a lock on who may already work there.
-    An interior / same-site room move with no ``<present>`` still skips
-    inject (``present_omitted``) and keeps the encounter stamp. Combat
-    still blocks arrivals.
+    On a **macro** site change, the people of the destination are noted for
+    ``<now>`` (``may_be_met_here``). Nobody is put on stage: the narrator does
+    that with ``<present>`` or by letting them speak. An interior / same-site
+    room move with no ``<present>`` skips this (``present_omitted``) and keeps
+    the encounter stamp. Combat blocks it too.
     """
     out: Dict[str, Any] = {"source": str(source or "").strip() or "unknown"}
     prev = str(previous or "").strip()
@@ -227,9 +226,8 @@ def after_scene_commit(
         if str(n or "").strip()
     }
     # Same-site omitted <present> keeps the stamp and waits. A macro move
-    # injects workplace locals this turn. An explicit company list only
-    # decides who traveled — never pass it as allow_names (that would filter
-    # destination locals out of the arrival pool).
+    # notes who can be met there. An explicit company list is never passed as
+    # allow_names: that would leave the people of the destination out.
     hold_omitted_same_site = (
         src == "narrator"
         and omitted_present
@@ -253,14 +251,14 @@ def after_scene_commit(
             )
         except Exception as exc:
             outcome = {"applied": False, "reason": "error", "detail": str(exc)}
-        # Narrator company move: if inject did not apply (combat, empty pool,
+        # Narrator company move: if nobody was noted (combat, empty pool,
         # stamp already gone), still clear the departed-site stamp so the next
         # peaceful check can run.
         if (
             src == "narrator"
             and narrator_keep is not None
             and prev
-            and not (isinstance(outcome, dict) and outcome.get("applied"))
+            and outcome.get("reason") != "may_be_met"
         ):
             _clear_stamp_after_commit_departure(context, prev, new_label)
     out["encounter"] = outcome

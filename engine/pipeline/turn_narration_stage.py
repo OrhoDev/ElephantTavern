@@ -208,11 +208,13 @@ class NarrationStages:
         # Scene commit reads this, not the raw reply. A later conflicting
         # place tag is already gone, and so is a place tag inside a social take.
         tc.context["_narrator_scene_source"] = text
-        text, ledger = peel_ledger_tail(text, roster=tc.context.get("characters"))
+        from engine.presence import who_may_speak
+
+        active_roster = who_may_speak(tc.context, text)
+        text, ledger = peel_ledger_tail(text, roster=active_roster)
         tc.context["_narrator_ledger"] = ledger
         if not text:
             return
-        active_roster = list(tc.context.get("characters") or [])
         # Older beats used [[Name]] lines; rewrite them to the live wire shape first.
         if text_has_speaker_lines(text):
             text = speaker_lines_to_tagged_prose(text, active_roster)
@@ -397,7 +399,9 @@ class NarrationStages:
                 tagged_prose_to_segments,
             )
 
-            roster = list((tc.context or {}).get("characters") or [])
+            from engine.presence import who_may_speak
+
+            roster = who_may_speak(tc.context, self._scene_raw_for_commit())
             segments, _parse = tagged_prose_to_segments(prose, active_roster=roster)
             if segments:
                 tc.narration_segments = segments
@@ -952,6 +956,11 @@ class NarrationStages:
             raw_response=scene_raw,
             turn_events=tc.turn_events,
             diagnostics=tc.diagnostics,
+            spoke=[
+                str(row.get("speaker") or "")
+                for row in tc.narration_segments or []
+                if isinstance(row, dict) and row.get("type") == "dialogue"
+            ],
         )
         self._drop_speakers_absent_after_commit()
 

@@ -173,8 +173,8 @@ def assemble_directives_and_state(
                 "</replaced_take>\n"
             )
 
-    # An occupancy encounter has already put the arrival on the roster; the
-    # narrator is told to dramatize a fact, never to choose who shows up.
+    # Only /encounter: the arrival is already on the roster, and the narrator is
+    # told to dramatize a fact. Who else can be met here stands in <now>.
     from engine.presence import pending_encounter_directive
 
     encounter_note = str(pending_encounter_directive(context) or "").strip()
