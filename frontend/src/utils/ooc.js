@@ -73,6 +73,13 @@ export function isOocSlashCommand(raw) {
     return t.split(/\s+/, 1)[0].toLowerCase() === '/ooc';
 }
 
+/** True for a slash line that only changes something. `/ooc` and `/use Name` are answered by the narrator. */
+export function isMechanicalSlashCommand(raw) {
+    const t = String(raw || '').trim();
+    if (!t.startsWith('/')) return false;
+    return !isOocSlashCommand(t) && !/^\/use\s+\S/i.test(t);
+}
+
 /**
  * Pull (OOC: …) / [[ooc: …]] out of narrator/AI display blocks so the UI can
  * render them with the same chrome as player OOC. Slash `/ooc` is player-only.

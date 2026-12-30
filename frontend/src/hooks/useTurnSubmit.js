@@ -5,7 +5,7 @@ import { getStreamNarrationEnabled, consumeTurnNdjsonStream, applyStreamPhaseToT
 import { buildPlayTurnProof, emptyTurnProof } from '../components/play/PlayTurnStatus';
 import { slimStateProofFromDiagnostics } from '../components/play/turnProofCopy';
 import { normalizeTurn } from '../utils/turnDrafts';
-import { isOocSlashCommand } from '../utils/ooc';
+import { isMechanicalSlashCommand } from '../utils/ooc';
 import { API_BASE } from '../utils/apiBase';
 import { describeApiError, errorFromResponseBody, isUserAbortError } from '../utils/apiError';
 import { isDeferredAnalystDiagnostics } from '../utils/analystPending';
@@ -43,12 +43,6 @@ function withStateProof(turn) {
         });
     }
     return next;
-}
-
-function isMechanicalSlashCommand(text) {
-    const t = String(text || '').trim();
-    if (!t.startsWith('/')) return false;
-    return !isOocSlashCommand(t);
 }
 
 /**
