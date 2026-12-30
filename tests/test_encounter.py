@@ -5,9 +5,11 @@ from __future__ import annotations
 import copy
 
 from engine.presence import (
+    add_entity_to_active_scene,
     clear_pending_encounter,
     find_occupants,
     force_encounter,
+    may_be_met_here,
     pending_encounter_directive,
     try_schedule_encounter,
 )
@@ -20,15 +22,43 @@ from tests.helpers.encounter_ctx import (
 )
 
 
-def test_occupancy_brings_in_the_authored_local_on_arrival():
+def _meets_the_clerk(ctx):
+    try_schedule_encounter(ctx)
+    assert add_entity_to_active_scene("clerk", ctx, origin="occupancy")[0]
+
+
+def test_the_narrator_hears_of_the_local_and_nobody_is_put_on_stage():
     ctx = _context()
     outcome = try_schedule_encounter(ctx)
 
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert outcome["names"] == ["Tollkeep Vane"]
-    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed", "Tollkeep Vane"]
-    assert ctx["pending_encounter"]["names"] == ["Tollkeep Vane"]
-    assert "Tollkeep Vane" in pending_encounter_directive(ctx)
+    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed"]
+    assert may_be_met_here(ctx) == [("tollkeep_vane", "Tollkeep Vane")]
+    assert pending_encounter_directive(ctx) == ""
+
+
+def test_a_local_can_be_met_for_as_long_as_the_player_stays():
+    ctx = _context()
+    try_schedule_encounter(ctx)
+    ctx["turn_count"] += 9
+    assert [name for _key, name in may_be_met_here(ctx)] == ["Tollkeep Vane"]
+    ctx["characters"].append(copy.deepcopy(_ROSTER["tollkeep_vane"]))
+    assert may_be_met_here(ctx) == [], "already here"
+    ctx["characters"].pop()
+    ctx["scene"] = "Ash Flats"
+    assert may_be_met_here(ctx) == [], "somewhere else now"
+
+
+def test_somebody_who_comes_in_does_not_send_the_others_out():
+    """The list is everyone who is here, but models often write only who is new."""
+    from engine.presence.narrator_cast import apply_narrator_remain
+
+    ctx = _cafe_context()
+    try_schedule_encounter(ctx)
+    assert apply_narrator_remain(ctx, ["Cafe Clerk"])["spawned"] == ["Cafe Clerk"]
+    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed", "Ren Carver", "Cafe Clerk"]
+    assert apply_narrator_remain(ctx, ["Cafe Clerk"])["left"] == ["Ren Carver"]
 
 
 def test_second_turn_at_the_same_place_does_nothing():
@@ -45,14 +75,14 @@ def test_second_turn_at_the_same_place_does_nothing():
 def test_default_cooldown_does_not_block_the_next_site():
     ctx = _context()
     first = try_schedule_encounter(ctx)
-    assert first["applied"] is True
+    assert first["reason"] == "may_be_met"
     clear_pending_encounter(ctx)
     ctx["characters"] = [c for c in ctx["characters"] if c["name"] != "Tollkeep Vane"]
     ctx["scene"] = "Ash Flats"
     ctx["turn_count"] = 13
     ctx["state_manager"].characters["wanderer_sel"]["encounter_chance"] = 1.0
     arrived = try_schedule_encounter(ctx)
-    assert arrived["applied"] is True
+    assert arrived["reason"] == "may_be_met"
     assert arrived.get("reason") != "cooldown"
     assert "Wanderer Sel" in (arrived.get("names") or [])
 
@@ -92,7 +122,7 @@ def test_occupancy_retries_after_combat_on_the_same_site():
     assert blocked["reason"] == "combat_active"
     ctx["combat_active"] = False
     outcome = try_schedule_encounter(ctx)
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert "Tollkeep Vane" in (outcome.get("names") or [])
 
 
@@ -133,9 +163,9 @@ def test_world_cast_can_arrive_without_home_match():
     sm.characters["wanderer_sel"]["encounter_chance"] = 1.0
     sm.characters["tollkeep_vane"]["encounter_chance"] = 0.0
     hot = try_schedule_encounter(ctx)
-    assert hot["applied"] is True
+    assert hot["reason"] == "may_be_met"
     assert "Wanderer Sel" in (hot.get("names") or [])
-    assert len(ctx["characters"]) > 1
+    assert len(ctx["characters"]) == 1
     # Explicit zero still blocks barge-in.
     for key in list(sm.characters.keys()):
         sm.characters[key]["encounter_chance"] = 0.0
@@ -234,7 +264,7 @@ def test_work_location_boosts_arrival_at_site():
     assert ("tollkeep_vane", "Tollkeep Vane") in picked
     assert picked[0] == ("tollkeep_vane", "Tollkeep Vane")
     outcome = try_schedule_encounter(ctx)
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert outcome["names"] == ["Tollkeep Vane"]
 
 
@@ -280,7 +310,7 @@ def test_child_room_occupant_counts_at_the_parent():
     ctx = _house_context(scene="The Apartment")
     assert find_occupants(ctx) == [("ren", "Ren Carver")]
     outcome = try_schedule_encounter(ctx)
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert outcome["names"] == ["Ren Carver"]
 
 
@@ -295,7 +325,7 @@ def test_parent_occupant_counts_inside_a_child_room():
 def test_sibling_room_move_is_not_an_arrival():
     ctx = _house_context(scene="Kitchen")
     first = try_schedule_encounter(ctx)
-    assert first["applied"] is True
+    assert first["reason"] == "may_be_met"
     clear_pending_encounter(ctx)
 
     ctx["scene"] = "Living Room"
@@ -316,7 +346,7 @@ def test_leaving_the_building_is_a_new_site():
     ctx["state_manager"].characters["ren"]["encounter_chance"] = 0.0
     ctx["state_manager"].characters["vane"]["encounter_chance"] = 1.0
     outcome = try_schedule_encounter(ctx)
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert outcome["names"] == ["Tollkeep Vane"]
 
 
@@ -386,7 +416,7 @@ def test_site_change_drops_authored_locals_of_old_site():
     from engine.presence import drop_old_site_occupants
 
     ctx = _cafe_context()
-    try_schedule_encounter(ctx)
+    _meets_the_clerk(ctx)
     names = drop_old_site_occupants(ctx, "Ember Market")
     assert "Cafe Clerk" in names
     present = [c["name"] for c in ctx["characters"]]
@@ -430,7 +460,7 @@ def test_player_head_out_without_site_change_keeps_cast():
 
 def test_site_change_keeps_companion_not_authored_at_old_site():
     ctx = _cafe_context()
-    try_schedule_encounter(ctx)
+    _meets_the_clerk(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "Apartment"
     outcome = try_schedule_encounter(ctx)
@@ -459,7 +489,7 @@ def test_same_site_room_move_does_not_despawn():
 
 def test_player_never_dropped_on_site_change():
     ctx = _cafe_context()
-    try_schedule_encounter(ctx)
+    _meets_the_clerk(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "Apartment"
     try_schedule_encounter(ctx)
@@ -526,8 +556,7 @@ def test_same_site_omitted_present_keeps_the_encounter_stamp():
 
 def test_combat_blocks_inject_but_still_drops_old_locals():
     ctx = _cafe_context()
-    first = try_schedule_encounter(ctx)
-    assert first["applied"] is True or "Cafe Clerk" in [c["name"] for c in ctx["characters"]]
+    _meets_the_clerk(ctx)
     last_seen = ctx.get("_encounter_last_location")
     ctx["combat_active"] = True
     ctx["turn_count"] = 30
@@ -542,7 +571,7 @@ def test_combat_blocks_inject_but_still_drops_old_locals():
 
 def test_depart_then_arrive_new_site_occupants():
     ctx = _cafe_context()
-    try_schedule_encounter(ctx)
+    _meets_the_clerk(ctx)
     clear_pending_encounter(ctx)
     ctx["turn_count"] = 30
     ctx["scene"] = "The Gatehouse"
@@ -552,9 +581,8 @@ def test_depart_then_arrive_new_site_occupants():
     present = [c["name"] for c in ctx["characters"]]
     assert "Cafe Clerk" not in present
     assert "Ren Carver" in present
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert outcome["names"] == ["Tollkeep Vane"]
-    assert "Tollkeep Vane" in present
 
 
 def test_player_line_does_not_drop_the_clerk_before_a_commit():
@@ -562,7 +590,7 @@ def test_player_line_does_not_drop_the_clerk_before_a_commit():
     from engine.location import commit_scene_move
 
     ctx = _cafe_context()
-    try_schedule_encounter(ctx)
+    _meets_the_clerk(ctx)
     departed = drop_locals_before_site_transfer(
         ctx, user_input="*Ren and I walk back to the apartment.*", narration=""
     )
@@ -590,7 +618,7 @@ def test_encounter_max_arrivals_from_systems():
     }
     ctx["systems"] = {"encounters": True, "encounter_max_arrivals": 1}
     outcome = try_schedule_encounter(ctx)
-    assert outcome["applied"] is True
+    assert outcome["reason"] == "may_be_met"
     assert len(outcome["names"]) == 1
 
 

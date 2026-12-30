@@ -19,8 +19,10 @@ from engine.presence.occupancy import (
     find_occupants,
     find_occupants_with_meta,
     force_encounter,
+    may_be_met_here,
     pending_encounter_directive,
     try_schedule_encounter,
+    who_may_speak,
 )
 from engine.presence.roster import (
     add_entity_to_active_scene,
@@ -53,9 +55,11 @@ __all__ = [
     "find_occupants_with_meta",
     "force_encounter",
     "is_entity_in_active_scene",
+    "may_be_met_here",
     "pending_encounter_directive",
     "remove_entity_from_active_scene",
     "resolve_world_entity_key",
     "stamp_player_on_scene_commit",
     "try_schedule_encounter",
+    "who_may_speak",
 ]

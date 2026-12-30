@@ -97,14 +97,54 @@ def test_somebody_the_player_removed_stays_out(app):
     assert "Ren Carver" in cast(say(app, "I call Ren over.", marked)), "the player asked"
 
 
+def told(app) -> str:
+    """What the narrator heard about people of this place who are not on stage."""
+    say(app, "I look around.", LULL)
+    now = app.mock.narrator_prompts()[-1].split("<now>")[-1].split("</now>")[0]
+    return now.split("Not in the scene, but found at")[1].split("You decide")[0] if "Not in the scene, but" in now else ""
+
+
+REN_HERE = "<present>Ren Carver</present>\n"
+
+
 def test_a_companion_waits_where_you_left_them(app):
     app.play_world()
     walk = lambda place, who=ALONE: cast(say(app, f"I walk to {place}.", WALK.format(place=place, who=who)))  # noqa: E731
     assert "Ren Carver" not in walk("Ember Market")
-    assert "Ren Carver" in walk("Crossing Gate"), "left here"
-    assert "Ren Carver" not in walk("Ember Market"), "their card says they live here, but they were left at the gate"
-    assert "Ren Carver" in walk("Crossing Gate")
+    assert "Ren Carver" not in told(app), "their card says they live here, but they were left at the gate"
+    assert "Ren Carver" not in walk("Crossing Gate"), "the narrator says nobody is there"
+    assert "Ren Carver" in told(app), "left here"
+    walk("Ember Market")
+    assert "Ren Carver" in walk("Crossing Gate", REN_HERE), "met again"
     assert "Ren Carver" in walk("Ember Market", ""), "a companion again"
+
+
+def test_only_the_people_the_player_chose_are_there_at_the_start(app):
+    app.play_world()
+    assert cast(say(app, "I look around.", LULL)) == {"Jordan Reed", "Ren Carver"}
+    prompt = app.mock.narrator_prompts()[0]
+    assert "Guild Officer Kesh" in prompt.split("<now>")[-1].split("You decide")[0] and "Arrival already" not in prompt
+
+
+@pytest.mark.parametrize("listed", ["", ALONE, "<present>Mira Ashford</present>\n"])
+def test_somebody_met_on_arrival_keeps_their_first_words(app, listed):
+    app.play_world()
+    speech = "<Mira Ashford>Mind the step, stranger.</Mira Ashford>\n"
+    app.mock.narrate = lambda _p: beat(WALK.format(place="Ember Market", who=listed + speech))
+    assert "Mind the step, stranger." in app.turn("I walk down the lane.")["narration_text"]
+    assert "Mira Ashford" in cast(app.settle())
+
+
+def test_the_narrator_can_bring_in_a_local_later(app):
+    app.play_world()
+    line = "<Guild Officer Kesh>Papers out before the line.</Guild Officer Kesh>\n"
+    app.mock.narrate = lambda _p: beat(line + LULL)
+    assert "Papers out before the line." in app.turn("I knock on the booth.")["narration_text"]
+    assert cast(app.settle()) == {"Jordan Reed", "Ren Carver", "Guild Officer Kesh"}
+    stranger = "<Tamsin Roake>I was never here.</Tamsin Roake>\n"
+    app.mock.narrate = lambda _p: beat(stranger + LULL)
+    assert "never here" not in app.turn("I wait.")["narration_text"], "nobody said she could be met here"
+    assert "Tamsin Roake" not in cast(app.settle())
 
 
 def test_somebody_the_narration_shows_joins_the_scene(ren_walked_off):
@@ -137,7 +177,7 @@ def test_leaving_has_to_be_in_the_narration_too(app):
 
 def test_an_ordinary_turn_does_not_call_the_analyst_for_the_cast(app):
     app.play_world()
-    say(app, "I look around.", "The queue shuffles.")  # the gate officer walks on in the first turn
+    say(app, "I look around.", "The queue shuffles.")
     app.mock.requests.clear()
     say(app, "I wait.", "Ren Carver counts sacks under his breath and marks the board. The queue moves up by one.")
     assert not [r for r in app.mock.requests if "changes" in ((r["schema"] or {}).get("properties") or {})]
@@ -163,8 +203,10 @@ def test_somebody_spawned_waits_too_and_is_in_one_place(app):
     walk = lambda place: cast(say(app, f"I walk to {place}.", WALK.format(place=place, who=ALONE)))  # noqa: E731
     app.turn('/spawn "Mira Ashford"')
     assert "Mira Ashford" in cast(app.settle())
-    assert "Mira Ashford" not in walk("Ember Market"), "their card says they work here, but they were left at the gate"
-    assert "Mira Ashford" in walk("Crossing Gate")
+    walk("Ember Market")
+    assert "Mira Ashford" not in told(app), "their card says they work here, but they were left at the gate"
+    walk("Crossing Gate")
+    assert "Mira Ashford" in told(app)
 
 
 def test_the_dead_do_not_wait_where_they_died(app):

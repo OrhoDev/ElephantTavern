@@ -918,6 +918,20 @@ def _worker_sentence(names: list[str], place: str) -> str:
     )
 
 
+def _may_be_met_line(ctx: dict, place: str) -> str:
+    """People of this place who are off stage. Without it the narrator would not know they exist."""
+    from engine.presence.occupancy import may_be_met_here
+
+    names = [] if ctx.get("combat_active") else [name for _key, name in may_be_met_here(ctx)]
+    if not names:
+        return ""
+    return (
+        f"Not in the scene, but found at {place} as a rule or last seen there: {', '.join(names)}. You decide "
+        "whether they are around. If one of them joins this beat, open with a <present> line for them "
+        "and one for everybody who is still here."
+    )
+
+
 def build_now_read(
     context,
     *,
@@ -963,6 +977,9 @@ def build_now_read(
         worker_line = _worker_sentence(_workers_at_the_named_place(ctx), named)
         if worker_line:
             lines.append(worker_line)
+    met_line = _may_be_met_line(ctx, held_name)
+    if met_line:
+        lines.append(met_line)
     place = str(place_text or "").strip()
     if place:
         lines.append(place)

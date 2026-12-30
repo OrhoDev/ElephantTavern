@@ -1544,7 +1544,7 @@ export default function CharacterEditor({
                             />
                         </label>
                         <label className="et-studio-field">
-                            <span className="et-studio-field__l">encounter_chance (0–1, default 1)</span>
+                            <span className="et-studio-field__l">encounter_chance (0–1, default 1): how often they can be met</span>
                             <input
                                 type="number"
                                 min={0}

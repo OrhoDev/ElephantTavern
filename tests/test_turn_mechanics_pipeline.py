@@ -222,11 +222,11 @@ def test_narrator_only_travel_turn_still_runs_occupancy_leave_and_arrive():
     assert ctx["scene"] == "The Gatehouse"
     names = _present(ctx)
     assert "Cafe Clerk" not in names
-    assert "Tollkeep Vane" in names
+    assert "Tollkeep Vane" not in names, "no list and no line of theirs"
     diag = result.get("diagnostics") or {}
     assert "Cafe Clerk" in _departed_npc_names(diag)
     encounter = diag.get("encounter") or {}
-    assert encounter.get("applied") is True
+    assert encounter.get("reason") == "may_be_met"
     assert "Tollkeep Vane" in (encounter.get("names") or [])
 
 

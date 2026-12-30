@@ -76,7 +76,7 @@ def test_authored_local_arrives_without_explicit_chance():
     """Mira at Ember Market: missing encounter_chance still means arrive on-site."""
     ctx = _ctx("Ember Market")
     out = try_schedule_encounter(ctx)
-    assert out["applied"] is True
+    assert out["reason"] == "may_be_met"
     assert "Mira Ashford" in (out.get("names") or [])
     assert "Guild Officer Kesh" not in (out.get("names") or [])
     assert "Cafe Clerk" not in (out.get("names") or [])
@@ -86,7 +86,7 @@ def test_unmarked_offsite_npc_does_not_barge_into_cafe():
     """Kesh is not a Cinder Cup local and has no encounter_chance → stays out."""
     ctx = _ctx("Cinder Cup")
     out = try_schedule_encounter(ctx)
-    assert out["applied"] is True
+    assert out["reason"] == "may_be_met"
     assert "Cafe Clerk" in (out.get("names") or [])
     assert "Guild Officer Kesh" not in (out.get("names") or [])
     assert "Mira Ashford" not in (out.get("names") or [])
@@ -100,7 +100,7 @@ def test_opt_in_wanderer_can_barge_without_location_ban_list():
     assert "Rim Wanderer" in (meta.get("rolled_in") or [])
     assert "Cafe Clerk" in (meta.get("rolled_out") or [])
     out = try_schedule_encounter(ctx)
-    assert out["applied"] is True
+    assert out["reason"] == "may_be_met"
     assert "Rim Wanderer" in (out.get("names") or [])
     assert "Cafe Clerk" not in (out.get("names") or [])
 
@@ -171,5 +171,5 @@ def test_live_here_stamp_boosts_without_authored_home(monkeypatch):
         },
     )
     out = try_schedule_encounter(ctx)
-    assert out["applied"] is True
+    assert out["reason"] == "may_be_met"
     assert "Guild Officer Kesh" in (out.get("names") or [])

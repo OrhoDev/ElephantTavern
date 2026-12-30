@@ -387,7 +387,9 @@ def resolve_and_apply_narrator_scene(
     raw_response: str = "",
     turn_events: Optional[List[Dict[str, Any]]] = None,
     diagnostics: Optional[Dict[str, Any]] = None,
+    spoke: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
+    """Apply where the reply takes place and who is in it. ``spoke`` are the people it gives lines to."""
     scene_before = ""
     if isinstance(context, dict):
         scene_before = str(context.get("scene") or "").strip()
@@ -419,7 +421,7 @@ def resolve_and_apply_narrator_scene(
         # brought them, including a bring held from a beat that did not move.
         # Copying <now> into <present> does not bring them. The held bring does
         # not add a name the list left off.
-        kept = without_unasked_departed_locals(context, names)
+        kept = without_unasked_departed_locals(context, names, going_to=label)
         if isinstance(diagnostics, dict) and kept != names:
             diagnostics["present_unasked_locals"] = [
                 name for name in names if name not in kept
@@ -467,7 +469,7 @@ def resolve_and_apply_narrator_scene(
             context[NARRATOR_SPEECH_KEEPS] = speakers
         omitted = True
     try:
-        return _resolve_and_apply_narrator_scene(
+        out = _resolve_and_apply_narrator_scene(
             context,
             label=label,
             names=names,
@@ -476,6 +478,9 @@ def resolve_and_apply_narrator_scene(
             turn_events=turn_events,
             diagnostics=diagnostics,
         )
+        if isinstance(context, dict) and spoke:
+            _bring_in_who_speaks(context, spoke, turn_events, diagnostics)
+        return out
     finally:
         if isinstance(context, dict) and (stashed or omitted):
             from engine.presence.commit import (
@@ -489,6 +494,27 @@ def resolve_and_apply_narrator_scene(
             context.pop(NARRATOR_SPEECH_KEEPS, None)
         remember_narrator_place_commit(context, diagnostics)
         _remember_bring_when_the_site_stayed(context, scene_before)
+
+
+def _bring_in_who_speaks(
+    context: dict,
+    spoke: List[str],
+    turn_events: Optional[List[Dict[str, Any]]],
+    diagnostics: Optional[Dict[str, Any]],
+) -> None:
+    """Somebody the narrator was told may be met here, and who now talks, is here."""
+    from engine.presence import may_be_met_here
+    from engine.presence.narrator_cast import apply_narrator_present
+
+    talking = {str(name).strip().lower() for name in spoke}
+    names = [name for _key, name in may_be_met_here(context) if name.lower() in talking]
+    if not names:
+        return
+    joined = apply_narrator_present(context, names, evidence="narrator_speaker")["spawned"]
+    if isinstance(diagnostics, dict):
+        diagnostics["narrator_speakers_joined"] = joined
+    if turn_events is not None:
+        turn_events.extend({"type": "system", "text": f"Present: {name}."} for name in joined)
 
 
 def _resolve_and_apply_narrator_scene(

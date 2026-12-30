@@ -103,7 +103,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 |---------|--------|
 | `/spawn "<Character Name>"` | Add a character to the scene (use display name) |
 | `/remove "<Character>"` | Remove a character from the **scene roster** (not from the world) |
-| `/encounter [hint]` | Debug: run occupancy inject for this site (authored locals only) |
+| `/encounter [hint]` | Put the people of this place on stage now, without asking the narrator (debug) |
 | `/give "<Character>" "<Item ID or name>"` | Add an item to a character's inventory |
 | `/take "<Character>" "<Item>"` | Remove an item from inventory |
 | `/inv` or `/inv <Character>` | Show what everyone in the scene carries, or one person |

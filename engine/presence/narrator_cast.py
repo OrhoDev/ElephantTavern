@@ -182,6 +182,9 @@ def apply_narrator_present(
     dropped: List[Dict[str, str]] = []
     already: List[str] = []
     seen: set[str] = set()
+    from engine.presence.occupancy import may_be_met_here
+
+    offered = {key for key, _name in may_be_met_here(context)}
     for raw in names or []:
         name = " ".join(str(raw or "").split())
         if not name or name.lower() == "none":
@@ -208,11 +211,12 @@ def apply_narrator_present(
             _present_belongs_elsewhere(context, key)
             and not belongs_here
             and not brought_from_departed
+            and key not in offered
             and not _player_named_display(context, name)
         ):
             dropped.append({"name": name, "flag": "off_site_local"})
             continue
-        if belongs_here:
+        if belongs_here or key in offered:
             origin = "occupancy"
         elif brought_from_departed:
             origin = "session"
@@ -258,11 +262,13 @@ def apply_narrator_remain(
     """Party-split cast: ``names`` are who stays with the player.
 
     Spawns missing allowlisted roster names, then despawns scene NPCs not listed.
-    Never removes the session player.
+    Never removes the session player. A list of nobody but newcomers says who
+    came in, not that everyone else left at the same moment.
     """
     from engine.context import is_session_player
     from engine.presence.roster import remove_entity_from_active_scene
 
+    were_here = [name for name in names or [] if is_entity_in_active_scene(name, context)]
     cast = apply_narrator_present(context, names, evidence=evidence)
     remain_keys: set[str] = set()
     listed = 0
@@ -276,7 +282,7 @@ def apply_narrator_remain(
             remain_keys.add(key.lower())
     # A list that resolves to nobody is not a party split. Placeholder tags
     # and unknown roles must not empty the people already with the player.
-    if listed and not remain_keys:
+    if listed and not remain_keys or cast["spawned"] and not were_here:
         cast["left"] = []
         return cast
     left: List[str] = []

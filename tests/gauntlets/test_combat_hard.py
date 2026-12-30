@@ -202,10 +202,10 @@ def test_occupancy_blocked_in_combat_then_retries_on_next_turn():
     ctx["combat_active"] = False
     second = run_turn(ctx, "I look around.", wrap_narration("The gatehouse is quiet."))
     assert "error" not in second
-    assert "Tollkeep Vane" in present_names(ctx)
     retry = (second.get("diagnostics") or {}).get("encounter") or {}
-    assert retry.get("applied") is True
+    assert retry.get("reason") == "may_be_met"
     assert "Tollkeep Vane" in (retry.get("names") or [])
+    assert "Tollkeep Vane" not in present_names(ctx), "the narrator said nothing about them"
 
 
 def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
@@ -218,6 +218,7 @@ def test_arrival_seeds_spawn_allowlist_and_rejects_unscheduled():
         wrap_narration(
             "You reach the Gatehouse. The tollkeep is at the door.",
             scene_update="The Gatehouse",
+            present="Tollkeep Vane",
         ),
     )
     assert "error" not in result

@@ -1047,6 +1047,33 @@ def _gate_market_context(user_line: str) -> dict:
     }
 
 
+def _met(ctx) -> list:
+    from engine.presence import may_be_met_here
+
+    return [name for _key, name in may_be_met_here(ctx)]
+
+
+def test_somebody_of_the_new_place_who_talks_is_there(monkeypatch):
+    _record_location_writes(monkeypatch)
+    for listed in ("", "<present>none</present>\n", "<present>Ren Carver</present>\n"):
+        ctx = _gate_market_context("We have reached Ember Market.")
+        reply = f"<scene_update>Ember Market</scene_update>\n{listed}<Mira Ashford>Mind the step.</Mira Ashford>\n"
+        resolve_and_apply_narrator_scene(ctx, raw_response=reply, diagnostics={}, spoke=["Mira Ashford"])
+        assert "Mira Ashford" in [c["name"] for c in ctx["characters"]] and not _met(ctx)
+
+
+def test_a_local_who_is_off_stage_does_not_come_along_unasked(monkeypatch):
+    _record_location_writes(monkeypatch)
+    ctx = _gate_market_context("We have reached Ember Market.")
+    ctx["characters"].pop()  # Kesh is somewhere at the gate
+    ctx["_encounter_last_location"] = "crossinggate"
+    resolve_and_apply_narrator_scene(
+        ctx, raw_response="<scene_update>Ember Market</scene_update>\n<present>Guild Officer Kesh</present>\n", diagnostics={}
+    )
+    assert [c["name"] for c in ctx["characters"]] == ["Jordan Reed", "Ren Carver"]
+    assert ctx["_encounter_last_location"] == "embermarket", "one roll per visit"
+
+
 def test_present_list_drops_an_unasked_gate_local(monkeypatch):
     _record_location_writes(monkeypatch)
     ctx = _gate_market_context("We have reached Ember Market.")
@@ -1068,7 +1095,7 @@ def test_present_list_drops_an_unasked_gate_local(monkeypatch):
     assert "Jordan Reed" in names
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     assert "Guild Officer Kesh" in (diag.get("present_unasked_locals") or [])
 
 
@@ -1087,7 +1114,7 @@ def test_present_list_of_only_an_unasked_local_keeps_the_companion(monkeypatch):
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
 
 
 def test_present_list_of_only_the_brought_local_leaves_the_companion(monkeypatch):
@@ -1105,7 +1132,7 @@ def test_present_list_of_only_the_brought_local_leaves_the_companion(monkeypatch
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" not in names
     assert "Guild Officer Kesh" in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
 
 
 def test_present_list_keeps_the_gate_local_when_the_player_brought_them(monkeypatch):
@@ -1124,12 +1151,12 @@ def test_present_list_keeps_the_gate_local_when_the_player_brought_them(monkeypa
     names = [c["name"] for c in ctx["characters"]]
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
     assert kesh.get("_presence_origin") == "session"
 
 
-def test_a_named_arrival_injects_the_destination_local_this_turn(monkeypatch):
+def test_arriving_puts_nobody_of_that_place_on_stage(monkeypatch):
     _record_location_writes(monkeypatch)
 
     ctx = _gate_market_context("We have reached Ember Market.")
@@ -1146,13 +1173,13 @@ def test_a_named_arrival_injects_the_destination_local_this_turn(monkeypatch):
     names = [c["name"] for c in ctx["characters"]]
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
-    assert encounter.get("applied") is True
+    assert encounter.get("reason") == "may_be_met"
     assert "Mira Ashford" in (encounter.get("names") or [])
 
 
-def test_an_explicit_company_list_still_injects_the_destination_local(monkeypatch):
+def test_an_explicit_company_list_is_everybody(monkeypatch):
     _record_location_writes(monkeypatch)
 
     ctx = _gate_market_context("We have reached Ember Market.")
@@ -1170,9 +1197,9 @@ def test_an_explicit_company_list_still_injects_the_destination_local(monkeypatc
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
-    assert encounter.get("applied") is True
+    assert encounter.get("reason") == "may_be_met"
     assert "Mira Ashford" in (encounter.get("names") or [])
 
 
@@ -1193,7 +1220,7 @@ def test_speech_after_the_place_tag_keeps_the_gate_local(monkeypatch):
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     kesh = next(c for c in ctx["characters"] if c["name"] == "Guild Officer Kesh")
     assert kesh.get("_presence_origin") == "session"
 
@@ -1215,7 +1242,7 @@ def test_speech_after_the_place_tag_does_not_keep_an_unasked_local(monkeypatch):
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
 
 
 def test_speech_before_the_place_tag_does_not_keep_the_gate_local(monkeypatch):
@@ -1375,12 +1402,12 @@ def test_agree_with_does_not_hold_a_companion_for_the_next_site_change(monkeypat
     assert ctx["scene"] == "Ember Market"
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     assert PENDING_BROUGHT not in ctx
 
 
 def test_stale_encounter_site_is_cleared_when_omitted_present_already_departed(monkeypatch):
-    """Macro inject stamps the new site; a later check must not re-drop travelers."""
+    """The move stamps the new site; a later check must not re-drop travelers."""
     _record_location_writes(monkeypatch)
     from engine.location import location_index_from_context, site_key
     from engine.presence.occupancy import try_schedule_encounter
@@ -1401,9 +1428,9 @@ def test_stale_encounter_site_is_cleared_when_omitted_present_already_departed(m
     names = [c["name"] for c in ctx["characters"]]
     assert ctx["scene"] == "Ember Market"
     assert "Guild Officer Kesh" in names
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
-    assert encounter.get("applied") is True
+    assert encounter.get("reason") == "may_be_met"
     assert "Mira Ashford" in (encounter.get("names") or [])
     assert ctx.get("_encounter_last_location") == site_key(
         "Ember Market", location_index_from_context(ctx)
@@ -1415,10 +1442,10 @@ def test_stale_encounter_site_is_cleared_when_omitted_present_already_departed(m
     assert blocked.get("reason") == "same_site"
     assert "Guild Officer Kesh" not in (blocked.get("departed") or [])
     assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
-    assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
+    assert _met(ctx) == ["Mira Ashford"]
 
 
-def test_company_list_keeps_named_travelers_and_injects_the_market_local(monkeypatch):
+def test_company_list_keeps_named_travelers(monkeypatch):
     _record_location_writes(monkeypatch)
     from engine.location import location_index_from_context, site_key
 
@@ -1438,9 +1465,9 @@ def test_company_list_keeps_named_travelers_and_injects_the_market_local(monkeyp
     )
     assert ctx["scene"] == "Ember Market"
     assert "Guild Officer Kesh" in [c["name"] for c in ctx["characters"]]
-    assert "Mira Ashford" in [c["name"] for c in ctx["characters"]]
+    assert _met(ctx) == ["Mira Ashford"]
     encounter = ((diag.get("scene_move") or {}).get("finalize") or {}).get("encounter") or {}
-    assert encounter.get("applied") is True
+    assert encounter.get("reason") == "may_be_met"
     assert "Mira Ashford" in (encounter.get("names") or [])
     assert "Guild Officer Kesh" not in (encounter.get("departed") or [])
 
@@ -1489,8 +1516,7 @@ def test_speech_tag_does_not_summon_someone_who_was_not_there(monkeypatch):
         diagnostics={},
     )
     names = [c["name"] for c in ctx["characters"]]
-    # Mira belongs at Ember Market and injects; Toll Clerk does not and is not summoned.
-    assert "Mira Ashford" in names
+    assert "Mira Ashford" not in names and _met(ctx) == ["Mira Ashford"]
     assert "Toll Clerk" not in names
     assert "Ren Carver" in names
     assert "Guild Officer Kesh" not in names

@@ -40,6 +40,10 @@ def patch_turn_rail_analyst(
 
 
 def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
+    came = diag.get("narrator_present")
+    joined = [*((came or {}).get("spawned") or []), *(diag.get("narrator_speakers_joined") or [])]
+    if joined:
+        return {"id": "occupancy", "ran": True, "reason": "arrived", "detail": ", ".join(map(str, joined))}
     enc = diag.get("encounter")
     if not isinstance(enc, dict) or not enc:
         return {"id": "occupancy", "ran": False, "reason": "off", "detail": ""}
@@ -47,6 +51,8 @@ def _occupancy_rail_chip(diag: Dict[str, Any]) -> Dict[str, Any]:
         names = ", ".join(str(n).strip() for n in (enc.get("names") or []) if str(n).strip())
         return {"id": "occupancy", "ran": True, "reason": "arrived", "detail": names}
     reason = str(enc.get("reason") or "").strip()
+    if reason == "may_be_met":
+        return {"id": "occupancy", "ran": False, "reason": reason, "detail": ", ".join(enc.get("names") or [])}
     if reason == "same_site":
         return {"id": "occupancy", "ran": False, "reason": "same_site", "detail": str(enc.get("site") or "")}
     if reason in ("no_authored_occupants", "empty_pool"):

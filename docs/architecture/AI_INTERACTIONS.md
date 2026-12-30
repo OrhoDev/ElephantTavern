@@ -182,8 +182,8 @@ before this beat. If the beat is somewhere else, the narrator names that place
 in `<scene_update>`. Prose does not move the scene. A missing tag leaves the
 place as it was. The first `<scene_update>` is the place. A later tag that
 names a different site, and the prose after it, are dropped from the stored beat.
-Dialogue tags for an off-scene roster character still require `<present>`; speech
-alone does not spawn. Acceptable tag destinations are authored catalog / session
+A dialogue tag brings on somebody `<now>` said can be met here. Any other off-scene
+roster character still requires `<present>`. Acceptable tag destinations are authored catalog / session
 nodes, habitable rooms, and venue/dwelling hints (`diner`, `street`, `venue`,
 `club`, `apartment`, `house`, …) — not atmosphere / metaphor NPs (`a long moment`,
 `mess together`). `register_session_location` must succeed or `commit_scene_move`
@@ -282,15 +282,16 @@ cooldown) — not “home/work matches this venue.” Authored `location` /
 `work_location` / `home_location` are worldbuilding tools for **restore-on-drop**
 and off-stage randomness (so characters are not frozen in a random bar after a
 party); restore prefers `location` → `work_location` → `home_location` on drop.
-Injected occupants are moved onto the active roster, then
-`context["pending_encounter"]` is set. Prior-site inject locals are removed first.
-`build_prompt` renders that as an `<encounter>` block plus rule `0b` in the user
-turn frame (never the cached system prompt), telling the narrator to write an
-arrival that is already true and to introduce nobody else. The flag is cleared in
-`_stage_post_turn_sync`.
+Nobody is moved onto the active roster by this. The names stay on
+`context["_encounter_state"]["ids"]` while the player is at that site, and `<now>`
+says who of them is not in the scene. The narrator decides whether they are in: a
+`<present>` tag or a line of dialogue brings them on. Prior-site locals are removed
+first. Only `/encounter` puts people on stage directly; it sets
+`context["pending_encounter"]`, which `build_prompt` renders as an `<encounter>`
+block, cleared in `_stage_post_turn_sync`.
 
-Code decides both who and whether: `combat_active` blocks arrivals. The default
-`systems.encounter_cooldown_turns` is 0, so a site change can inject on the next
+Code decides who is offered, the narrator who is there: `combat_active` blocks offers. The default
+`systems.encounter_cooldown_turns` is 0, so a site change can offer people on the next
 turn. A saved non-zero cooldown still skips. Cap via `systems.encounter_max_arrivals`,
 optional per-character `encounter_chance` (deterministic per-draft roll; default
 1 on-site / 0 barge-in), and
@@ -299,7 +300,7 @@ mechanism off (default off for Character DM). Diagnostics may include `eligible`
 `rolled_in`, `rolled_out`, and reason `chance_miss`. Combat and cooldown still drop
 occupancy-injected locals of the old site. Walking Kitchen → Living Room is
 `same_site` and does not spawn. There is no room-adjacency graph.
-`_encounter_last_location` is stamped when an arrival is applied, when the skip
+`_encounter_last_location` is stamped when people are offered, when the skip
 reason is `same_site`, or when the pool is empty (`empty_pool`). Combat and
 cooldown blocks do not mark the site seen, so the same site can still arrive after
 the fight ends. The stamp is part of the save and of each checkpoint, so load and

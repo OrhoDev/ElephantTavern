@@ -255,7 +255,7 @@ The authoritative stage order is `TurnPipeline.run` in
 4. Apply DPR (`combat_active` or a named technique). A punch in the player line
    does not flip the mode. The analyst proposes `combat_state` after the scene.
 5. Run occupancy (`_stage_occupancy_encounter`): drop authored locals of the old
-   site on a real site change, then inject new-site occupants unless `combat_active`
+   site on a real site change, then keep the new site's people for `<now>` unless `combat_active`
    or `_dpr_mode == combat`. Combat/cooldown paths still drop; they do not stamp last-seen.
 6. Prepare validation context (hard-rule trigger gate, deterministic code gate for
    proven violations, narrator hard-rules block; no referee LLM).
@@ -504,8 +504,8 @@ present list of placeholder or unresolved names is ignored, so it does not
 empty the cast. An explicit `<present>` list on a real site change is who came,
 including a local of the site being left. A session companion already with the player stays on
 that list unless this line leaves them (`leave X`, `without X`, `X stays`,
-`X, hold the room`). Anyone else left off it stays behind. That list is who
-traveled; workplace locals at the new site still inject on that same commit.
+`X, hold the room`). Anyone else left off it stays behind. That list is
+everybody; nobody of the new site is added to it.
 A player-exit
 phrase does not wipe the cast. Occupancy drops non-travelers only after a
 committed site change. Arrivals spawn
@@ -514,7 +514,8 @@ verb-list item mints do not write facts; a numeric or counted clock, and a
 handed/picked-up object, are fallbacks only after an analyst error or a stage
 that never ran.
 
-`engine/presence/` (barrel: `engine.presence`) decides who is present before the narrator writes anything.
+`engine/presence/` (barrel: `engine.presence`) keeps the cast. The narrator decides who is there; Python only
+tells it who can be met, and checks the answer.
 Occupancy fires when the session enters a new *site* — the root of the authored
 parent tree in `locations.json`, plus any session-invented venues. A leaf with no
 parent (Crossing Gate, or a diner the analyst named this session) is its own site. Rooms that share a parent (Kitchen / Living Room under an apartment) are the
@@ -533,11 +534,13 @@ wins when capped). Live `location.current` from analyst/memory marks belonging
 for chance/priority when off the scene roster. Rolls are keyed per regenerate
 draft take (`_regen_nonce` / draft index), not only per turn.
 
-On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line, this-turn extract, or an explicit narrator `<present>` list brings them (`with X`, `bring X`, `I and X`, `X, come with`, extract `location.current` to the destination, `spawn_entity` this turn, or their name on that list). On a narrator move the list alone does not bring a local of the site being left: the player has to have brought them on this line or on an earlier beat that did not change the site. Session-origin companions (someone already promoted after being brought, or Deploy cast who do not belong at the start scene) travel. Deploy cast whose authored home/work/location is the start scene are tagged occupancy locals so a toll officer at the gate does not follow the player out. On a narrator `<scene_update>` that changes the macro site, an explicit `<present>` list is who traveled after those unasked locals are removed, and a session companion already with the player stays unless this line leaves them. Workplace locals at the new site still inject on that same commit; the list is not a lock on who may already work there. No `<present>` tags keeps that same session-companion rule, and the commit does not reattach people named only in the player line. A speech tag after the place tag keeps a session companion who was already on the roster, and keeps a local of the site being left only when the player brought them on this line or on an earlier beat that did not change the site. That hold lasts until the next committed site change, and a line that leaves them behind clears it. An explicit `<present>` list does not gain anyone from the hold. It does not summon someone who was off the roster, and an explicit `<present>` list ignores it. Analyst, `/location`, and ensure commits keep the session-companion rule. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` brings someone whose authored place is the site just left when that name is still on the company list. It does not summon an authored local of some other macro site unless the player named them this turn. After the roster for the beat is final, speech tags for anyone no longer on it are removed. Narration between two speech tags for that same person drops with them, except a sentence that names someone still on the roster. An untagged sentence that names someone off the roster, or a look that belongs only to them, including that look with -ed, -es, or -ing on its last word, is dropped. Speech about them stays. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Their pocket and unlocks are kept on `context["carried_sheets"]`; pools, cooldowns, statuses, and conditions recover over five turns away, and a God-mode write replaces that sheet. Same-commit occupancy inject excludes people just dropped so they cannot re-arrive at the new site.
+On a site change, **occupancy** and **spawn** origin people of the *departed* site (inject, named attach, `<present>`, `/spawn`) leave unless the player line, this-turn extract, or an explicit narrator `<present>` list brings them (`with X`, `bring X`, `I and X`, `X, come with`, extract `location.current` to the destination, `spawn_entity` this turn, or their name on that list). On a narrator move the list alone does not bring a local of the site being left: the player has to have brought them on this line or on an earlier beat that did not change the site. Session-origin companions (someone already promoted after being brought, or Deploy cast who do not belong at the start scene) travel. Deploy cast whose authored home/work/location is the start scene are tagged occupancy locals so a toll officer at the gate does not follow the player out. On a narrator `<scene_update>` that changes the macro site, an explicit `<present>` list is who traveled after those unasked locals are removed, and a session companion already with the player stays unless this line leaves them. Nobody of the new site is added to it. No `<present>` tags keeps that same session-companion rule, and the commit does not reattach people named only in the player line. A speech tag after the place tag keeps a session companion who was already on the roster, and keeps a local of the site being left only when the player brought them on this line or on an earlier beat that did not change the site. That hold lasts until the next committed site change, and a line that leaves them behind clears it. An explicit `<present>` list does not gain anyone from the hold. It does not summon someone who was off the roster, and an explicit `<present>` list ignores it. Analyst, `/location`, and ensure commits keep the session-companion rule. Missing `_presence_origin` infers occupancy when authored home/work/location belongs at the site being left, else session. Stamping travel `location.current` promotes origin to session only for an explicit keep — occupancy/spawn are not laundered into companions just because they were still on the roster. `<present>` brings someone whose authored place is the site just left when that name is still on the company list. It does not summon an authored local of some other macro site unless the player named them this turn. After the roster for the beat is final, speech tags for anyone no longer on it are removed. Narration between two speech tags for that same person drops with them, except a sentence that names someone still on the roster. An untagged sentence that names someone off the roster, or a look that belongs only to them, including that look with -ed, -es, or -ing on its last word, is dropped. Speech about them stays. A missing `location.current` is not a departure; they are dropped only when the extract places them elsewhere or the player line names them as left behind. Dropped NPCs get durable `location.current` restored so they leave the cast wing without freezing in place. Their pocket and unlocks are kept on `context["carried_sheets"]`; pools, cooldowns, statuses, and conditions recover over five turns away, and a God-mode write replaces that sheet. People just dropped are not offered at the new site.
 Interior `same_site` moves do not clear cast. Off-scene world-roster characters who belong at the
-new site may be added (chance roll + cap), and a `pending_encounter` note asks the narrator to write
-the arrival it has already been given. Nobody is invented: with no authored
-occupant, nothing happens. There is no adjacency graph and no walking simulation.
+new site (chance roll + cap) are kept on `_encounter_state.ids` for the visit. `<now>` names those
+who are not on stage (`may_be_met_here`) and leaves it to the narrator. One of them joins with a
+`<present>` tag or by getting a line of dialogue; `who_may_speak` keeps the words of somebody the
+reply brings in. A `<present>` list on a stay with nobody but newcomers adds them and sends nobody
+out. Nobody is invented: with no authored occupant, nothing happens. There is no adjacency graph and no walking simulation.
 
 Social Talk injects `<social_stage>` beside `<encounter>` (`engine/director/`):
 already-true promise facts plus a legal `<social_take>` list. The narrator may
@@ -548,12 +551,12 @@ and commits only the kept take. Discarded swipes restore
 Pacing is code-side: no arrival while `combat_active`, cap via
 `systems.encounter_max_arrivals` (default 2), cooldown via
 `systems.encounter_cooldown_turns` (default 0). Combat and a non-zero cooldown still drop
-occupancy locals of the old site; they only block inject. Last-seen is stamped on
-applied arrivals, `no_authored_occupants`, `chance_miss`, or `same_site` — not when
+occupancy locals of the old site; they only block the offer. Last-seen is stamped on
+offers (`may_be_met`), `no_authored_occupants`, `chance_miss`, or `same_site` — not when
 combat or cooldown blocked. The `systems.encounters` flag gates
 the feature and is off for Character DM (the one-character roster is the difference
 from world Play, not a lighter memory/story mode).
-`/encounter` forces the check for debugging but still refuses to invent anyone.
+`/encounter` puts them on stage without asking, for debugging, but still refuses to invent anyone.
 Relation- or agenda-driven barge-ins ("push" arrivals) are deliberately not
 implemented. Location authoring lives in Studio's World editor (Structured
 locations), including the parent field occupancy uses. Character Studio panel

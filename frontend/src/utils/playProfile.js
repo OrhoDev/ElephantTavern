@@ -178,15 +178,15 @@ export const SYSTEM_TOGGLE_META = {
     },
     encounters: {
         label: 'Site encounters',
-        blurb: 'Authored locals at a place can join the scene when you arrive.',
+        blurb: 'The narrator hears who is usually at a place, and decides who is really there.',
     },
     encounter_max_arrivals: {
-        label: 'Max arrivals',
-        blurb: 'How many authored locals may arrive on one site change.',
+        label: 'People per place',
+        blurb: 'How many of them the narrator hears about on one visit.',
     },
     encounter_cooldown_turns: {
         label: 'Encounter cooldown',
-        blurb: 'Turns before the same site can spawn locals again.',
+        blurb: 'Turns before the narrator hears about the people of another place.',
     },
 };
 
