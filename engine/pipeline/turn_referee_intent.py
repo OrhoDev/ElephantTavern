@@ -210,7 +210,14 @@ class RefereeStages:
         else:
             llm_debug.record_stage_skip("intent", intent_reason)
         await self._stage_goal_moves()
-        await self._stage_secret_telling(ran_planner=not skip_intent, reason=intent_reason)
+        from engine.skill_rolls import judged_locally
+
+        telling = self._stage_secret_telling(ran_planner=not skip_intent, reason=intent_reason)
+        if judged_locally(tc.routing_config):  # a model on this machine answers one at a time
+            await self._stage_skill_roll()
+            await telling
+        else:
+            await asyncio.gather(self._stage_skill_roll(), telling)
         llm_debug.record_stage_skip(
             "referee",
             (tc.diagnostics.get("referee_skip") or {}).get("reason", "narrator_enforced"),
@@ -232,6 +239,25 @@ class RefereeStages:
             tc.diagnostics["goal_moves"] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
         except Exception as exc:  # the reply matters more
             tc.diagnostics["goal_moves"] = {"moved": 0, "error": type(exc).__name__}
+
+    async def _stage_skill_roll(self) -> None:
+        from engine.continuation import is_continuation_turn
+        from engine.skill_rolls import KEPT_ROLL_KEY, ROLL_KEY, decide_roll
+
+        tc = self.tc
+        if tc.is_combat or is_continuation_turn(tc.context):
+            tc.context.pop(ROLL_KEY, None)
+            tc.context.pop(KEPT_ROLL_KEY, None)
+            return
+        t0 = time.monotonic()
+        report = await decide_roll(
+            tc.context, tc.user_input, forced=tc.roll_forced, level=tc.roll_level, routing_config=tc.routing_config
+        )
+        if report["asked"]:
+            tc.turn_p_tokens += report.get("prompt_tokens", 0)
+            tc.turn_c_tokens += report.get("completion_tokens", 0)
+        if report.get("message"):
+            tc.diagnostics["skill_roll"] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
 
     async def _stage_secret_telling(self, *, ran_planner: bool, reason: str) -> None:
         """The planner can let somebody tell a secret. Where it does not run, ask that one question."""

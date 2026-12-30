@@ -2379,6 +2379,13 @@
       gap: 0.15rem;
   }
 
+  .et-roll-line {
+      margin: 0 0 0.45rem;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      font-variant-numeric: tabular-nums;
+  }
+
   .et-scene-plan {
       margin: 0.45rem 0 0.2rem;
       color: var(--text-muted);

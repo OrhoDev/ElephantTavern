@@ -67,6 +67,8 @@ class TurnContextState:
     context: Dict[str, Any]
     sampling: Optional[Dict[str, Any]] = None
     turn_events: List[Dict[str, Any]] = field(default_factory=list)
+    roll_forced: bool = False
+    roll_level: str = ""
     diagnostics: Dict[str, Any] = field(default_factory=dict)
     panels: List[Dict[str, Any]] = field(default_factory=list)
     early_exit: bool = False
@@ -241,6 +243,9 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
         else:
             tc.ooc_directive = ""
             tc.context.pop("_player_ooc", None)
+        from engine.skill_rolls import split_roll_command
+
+        tc.user_input, tc.roll_forced, tc.roll_level = split_roll_command(tc.user_input)
         # Taken off the context here, so a saved take never carries it forward.
         redo = tc.context.pop("_redo", None)
         tc.context.pop("_replaced_take", None)
@@ -366,7 +371,10 @@ class TurnPipeline(CombatStages, RefereeStages, NarrationStages, PostSyncStages)
             if plan_text:
                 self.tc.diagnostics["scene_plan"] = True
 
-            await self._emit_play_stream_phase("narrator", "Composing scene…")
+            from engine.skill_rolls import ROLL_KEY, roll_line
+
+            rolled = roll_line(self.tc.context.get(ROLL_KEY))
+            await self._emit_play_stream_phase("narrator", rolled or "Composing scene…")
 
             from engine.extensions.host import dispatch_turn, narration_accepted
 

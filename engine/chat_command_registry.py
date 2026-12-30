@@ -624,6 +624,10 @@ def _cmd_time(command: str, rest: str, context: dict, state) -> CommandResult:
     return CommandResult(events=events)
 
 
+def _cmd_roll(command: str, rest: str, context: dict, state) -> CommandResult:
+    return CommandResult(events=[_sys("Usage: /roll I climb the wall, or /roll hard I climb the wall")])
+
+
 def _cmd_pass(command: str, rest: str, context: dict, state) -> CommandResult:
     events: list[dict] = []
     match = re.match(r"^(?:(\d+)w)?\s*(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m)?$", rest.strip().lower())
@@ -875,6 +879,7 @@ COMMAND_REGISTRY["/gadd"] = _cmd_gadd
 COMMAND_REGISTRY["/guse"] = _cmd_guse
 COMMAND_REGISTRY.update(_alias(_cmd_time, "/time", "/clock"))
 COMMAND_REGISTRY["/pass"] = _cmd_pass
+COMMAND_REGISTRY["/roll"] = _cmd_roll
 COMMAND_REGISTRY["/day"] = _cmd_day
 COMMAND_REGISTRY.update(_alias(_cmd_location, "/location", "/scene", "/loc"))
 COMMAND_REGISTRY["/weekday"] = _cmd_weekday

@@ -23,6 +23,7 @@ export const SUPPLEMENTAL_SYSTEM_BOOL_KEYS = [
     'rules_validation',
     'encounters',
     'story_choices',
+    'rolls',
     'scene_plan',
     'social_stage',
     'analyst_strict',
@@ -46,6 +47,7 @@ export const ADAPTIVE_SYSTEMS = {
     referenced_entities: true,
     referenced_entities_semantic: true,
     story_choices: false,
+    rolls: false,
     scene_plan: false,
     social_stage: true,
 };
@@ -168,6 +170,10 @@ export const SYSTEM_TOGGLE_META = {
         label: 'Story choices',
         blurb: 'After a scene, offer a few next lines. Extra model call; not world state.',
     },
+    rolls: {
+        label: 'Dice',
+        blurb: 'When an action could really fail, the app rolls and the narrator writes that result (extra model call). The odds are in Tuning.',
+    },
     scene_plan: {
         label: 'Scene plan',
         blurb: 'Quiet beat outline before narration. Extra model call; not world state.',
@@ -200,6 +206,7 @@ export const SYSTEM_TOGGLE_ORDER = [
     'analyst_strict',
     'analyst_fast_path',
     'story_choices',
+    'rolls',
     'scene_plan',
     'social_stage',
     'encounters',

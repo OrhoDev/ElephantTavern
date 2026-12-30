@@ -24,6 +24,7 @@ TURN_DRAFT_FIELDS = (
     "chrono",
     "global_inventory",
     "scene_plan",
+    "roll_line",
 )
 
 # Callers that imported the private names from play_runtime keep working.

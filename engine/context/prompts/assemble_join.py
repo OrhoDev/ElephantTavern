@@ -159,6 +159,9 @@ def join_and_cap_prompt(
 
     immediate_lore_block = prompt_xml_block("immediate_lore", immediate_lore_text, trailing_newlines=1)
 
+    from engine.skill_rolls import roll_prompt_block
+
+    roll_block = roll_prompt_block(context)
     now_block = f"<now>\n{now_text}\n</now>\n" if now_text else ""
     offscene_block = prompt_xml_block("offscene_relations", active_relations, trailing_newlines=2)
     social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)
@@ -183,7 +186,7 @@ turn={turn_count}
 <user_action>
 {user_action_block}
 </user_action>
-{needed_block}{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
+{roll_block}{needed_block}{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
 {voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap

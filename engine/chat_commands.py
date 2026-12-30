@@ -20,6 +20,8 @@ def is_narration_slash_prefix(raw: str) -> bool:
     first = str(raw or "").strip().split(None, 1)
     if not first:
         return False
+    if first[0].lower() == "/roll":
+        return len(first) > 1  # alone it only explains itself
     return first[0].lower() in _NARRATION_SLASH_PREFIXES
 
 
@@ -464,6 +466,7 @@ _HELP_LINES = [
     "/remove character - remove from scene",
     "/dead character - drop to 0 HP and remove from scene",
     "/use TechniqueName [action] - declare a named technique this turn",
+    "/roll [easy|medium|hard|desperate] what you try - roll dice for it",
     "/ooc your instruction - narrator directive for this turn only",
     "/summary - refresh the extension summary (off unless systems.extension_summary)",
     "/good [world] [N|@N] [undo] [refresh] optional note - like narration (or undo)",

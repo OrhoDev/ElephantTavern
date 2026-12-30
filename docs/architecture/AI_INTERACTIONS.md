@@ -132,6 +132,12 @@ When `systems.scene_plan` is on, one quiet call writes `context["_scene_plan"]` 
 narration and the assembler injects it as `<scene_plan>`. That note is untrusted prompt
 text for the current beat. It is not appended to history and the analyst does not treat
 it as a fact. A failed or empty plan does not stop narration.
+When `systems.rolls` is on, `engine/skill_rolls.py` asks the analyst model before the reply
+whether the message is a try that could fail, and how hard it is for this person. Python
+rolls one d20 against a number from Tuning, and `<roll>` beside `<user_action>` tells the
+narrator the decided result, without numbers. `/roll [level] text` rolls even when the
+system is off. No answer means no roll, unless the player asked for one. Another take of
+the same message keeps its roll. A turn that uses a technique never rolls.
 `POST /api/turn/choices` runs only when `systems.story_choices` is on, after the
 narration is already committed. It stores display lines on the turn entry. A click
 sends one line as an ordinary player turn. The list is not inventory, vitals, or memory.

@@ -14,6 +14,7 @@ export const TURN_DRAFT_FIELDS = [
     'chrono',
     'global_inventory',
     'scene_plan',
+    'roll_line',
     'blocked',
     'reason',
     'rule',

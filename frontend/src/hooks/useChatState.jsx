@@ -14,7 +14,7 @@ import {
     normalizeTurnPagination,
     prependNormalizedTurns,
 } from '../utils/turnPagination';
-import { isOocSlashCommand } from '../utils/ooc';
+import { isMechanicalSlashCommand } from '../utils/ooc';
 import { useSavedSessionsApi } from './useSavedSessionsApi';
 import { useTimelineOps } from './useTimelineOps';
 import { readDraft, recoverSentMessage, withoutMessage, writeDraft } from '../utils/composerDrafts';
@@ -26,12 +26,6 @@ import {
     captureScrollAnchor,
     restoreScrollAnchor,
 } from '../utils/scrollAnchor';
-
-function isMechanicalSlashCommand(text) {
-    const t = String(text || '').trim();
-    if (!t.startsWith('/')) return false;
-    return !isOocSlashCommand(t);
-}
 
 /**
  * Write post-undo turn_diagnostics onto the objects the combat meters

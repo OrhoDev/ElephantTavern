@@ -930,6 +930,9 @@ def _prepare_regenerate(req: TurnRegenerateRequest):
     base_ctx.pop("_social_commitments_snapshot", None)
     base_ctx.pop("_social_take_raw", None)
     base_ctx["_analyst_regen"] = True
+    from engine.skill_rolls import keep_roll
+
+    keep_roll(latest_entry, base_ctx)
     note = str(req.note or "").strip()
     if note:
         # The note says what to change, so the automatic new beat stays out of it.

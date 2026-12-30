@@ -60,6 +60,7 @@ class MockModel:
         self.narrate: Callable[[str], str] = lambda _prompt: beat()
         self.changes: Callable[[str], list] = lambda _prompt: []  # what the analyst reports
         self.tells: Callable[[str], dict] = lambda _prompt: {"tell": 0, "who": ""}  # who tells a secret
+        self.dice: Callable[[str], dict] = lambda _prompt: {"roll": False, "action": "", "difficulty": "easy"}
         self.people: Callable[[str], list] = lambda _prompt: []  # which new names are people
         self.moves: Callable[[str], list] = lambda _prompt: []  # what others got done meanwhile
         self.answer: Callable[[str], str] = lambda _prompt: "Nobody has said."  # a question outside the story
@@ -92,6 +93,8 @@ class MockModel:
                 answer["changes"] = self.changes(prompt)
             if isinstance(answer, dict) and "tell" in answer:
                 answer = self.tells(prompt)
+            if isinstance(answer, dict) and "roll" in answer:
+                answer = self.dice(prompt)
             if isinstance(answer, dict) and "moves" in answer:
                 answer["moves"] = self.moves(prompt)
             if isinstance(answer, dict) and "people" in answer:

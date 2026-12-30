@@ -35,6 +35,7 @@ SUPPLEMENTAL_SYSTEM_BOOL_KEYS: FrozenSet[str] = frozenset({
     "rules_validation",
     "encounters",
     "story_choices",
+    "rolls",
     "scene_plan",
     "social_stage",
     "analyst_strict",
@@ -60,6 +61,7 @@ _ADAPTIVE_SYSTEMS: Dict[str, bool] = {
     "referenced_entities": True,
     "referenced_entities_semantic": True,
     "story_choices": False,
+    "rolls": False,
     "scene_plan": False,
     "social_stage": True,
 }

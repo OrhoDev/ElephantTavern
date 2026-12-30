@@ -29,6 +29,7 @@ from engine.narration_checks import run_post_narration_checks
 from engine.pipeline.dpr import _should_skip_analyst, _turn_has_material_state_signal
 from engine.pipeline.turn_rail import build_turn_rail
 from engine.play_profile import enable_strict_analyst_runtime
+from engine.skill_rolls import ROLL_KEY, roll_line
 
 logger = logging.getLogger("engine.pipeline.turn")
 
@@ -948,4 +949,5 @@ class PostSyncStages:
             "chrono": tc.context.get("chrono", {}),
             "global_inventory": tc.context.get("global_inventory", []),
             "scene_plan": str(tc.context.get("_scene_plan") or "").strip(),
+            "roll_line": roll_line(tc.context.pop(ROLL_KEY, None)),
         }

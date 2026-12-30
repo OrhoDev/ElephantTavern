@@ -770,6 +770,7 @@ export default function RegularTurn({
             || !!(turn?._pending && (loading || messageEdit?.busy))
             || Boolean(turn?._isStreaming);
         const isStreamingTurn = Boolean(turn?._isStreaming);
+        const rollLine = String(turn?.roll_line || '').trim();
         const streamPhase = turn?._streamPhase;
         const streamStatusLine = String(turn?._streamStatus || '').trim().slice(0, 120);
         const showStreamPhaseTail = isStreamingTurn && blocks.length > 0 && streamPhase && streamPhase !== 'writing' && streamPhase !== 'finalizing';
@@ -1138,6 +1139,7 @@ export default function RegularTurn({
                                     </>
                                 ) : (
                                     <>
+                                        {rollLine && !displayError ? <p className="et-roll-line">{rollLine}</p> : null}
                                         <div className="rt-blocks rt-blocks--ai-bubble">
                                             {displayError ? (
                                                 <div className="rt-system rt-block rt-block--play rt-play-error" role="alert">

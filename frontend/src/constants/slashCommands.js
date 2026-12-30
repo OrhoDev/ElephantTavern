@@ -8,6 +8,7 @@ export const SLASH_COMMANDS = [
     { command: '/remove', description: 'Remove from scene', syntax: '/remove character' },
     { command: '/dead', description: 'Remove (alias)', syntax: '/dead character' },
     { command: '/use', description: 'Declare a named technique this turn', syntax: '/use TechniqueName optional action' },
+    { command: '/roll', description: 'Roll dice for what you try', syntax: '/roll I climb the wall' },
     { command: '/ooc', description: 'Force narrator instruction (this turn)', syntax: '/ooc your instruction' },
     { command: '/summary', description: 'Refresh the extension summary', syntax: '/summary' },
     { command: '/good', description: 'Like narration (click again / undo to clear)', syntax: '/good [world] [N|@N] [undo] [refresh] optional note' },

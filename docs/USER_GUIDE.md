@@ -142,6 +142,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 
 | Command | Effect |
 |---------|--------|
+| `/roll I climb the wall` | Roll dice for what you try. Name the level yourself with `/roll hard ...` (easy, medium, hard, desperate) |
 | `/ooc <instruction>` | Force a narrator/intent directive for **this turn** (not spoken in-world). Same as `(OOC: …)` or `[[ooc: …]]` inline. |
 | `/good [N\|@N]` | Save liked narration for this save (`/good 12`, `/good world`, `/good refresh`) |
 | `/bad [N\|@N] [note]` | Disliked sample for the style summary only (not a "don't" list in narration) |
@@ -239,6 +240,7 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 | **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
 | **Off-screen beats** | People who are not with you can meet. A separate cheap model writes one or two sentences. You only hear it if you were there, or if someone who was there is with you. Look → Atmosphere turns it off and sets how often (default 12; more often than every 10 starts to feel like too much). The model is Settings → Models → Off-screen beats, not the story model. A higher temperature there is on purpose. |
 | **While time passes** | When about eight hours or more of story time pass (`/pass 3d`, "a week later", or an ordinary night), one to four people or factions who are elsewhere get a step closer to a goal, or run into trouble. You notice what a stranger could notice. What is behind it you hear only from those who did it. Nobody finishes a goal, dies, or turns up without you. Nothing moves while the app is closed. The off-screen beats switch turns this off too |
+| **Dice** | Off until you switch them on under Systems. When something you try could really fail, the app rolls a 20-sided die, shows it above the reply, and the narrator has to write that result. Most messages need no roll. Regenerate keeps the roll; changing your message rolls again. The odds are in Tuning, also per world |
 | **Met in this story** | Cast panel. People the story made up, with what is known about them. **Keep as a character** writes a full character card from the scenes they were in. It goes to your library, and the narrator can bring them into this chat. It does not put them in the scene, and other chats in the same world do not get them. **Not a person** takes a wrong one off the list |
 | **Relationship labels** | A hostile tie can be renamed neutral once its strength is under the number in Look → Atmosphere. The default is 0.35. Zero keeps enemies, rivals, hate, and fear as those words. One lets almost any strength become neutral. A crush becoming lovers is not limited by that number. The card stays as written. The session keeps the new word. |
 | **Day of week** | Starting day; `/day` cycles it |
