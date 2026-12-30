@@ -972,14 +972,14 @@ def scene_example_place_names(
     Root places only. The current scene is the stay case, so it is not a sample
     destination. Rooms under a parent stay out; the tag names the establishment.
     """
-    current = re.sub(r"[^a-z0-9]", "", str(current_scene or "").lower())
+    current = re.sub(r"[\W_]", "", str(current_scene or "").lower())
     names: List[str] = []
     seen: set[str] = set()
     for row in places or []:
         if not isinstance(row, dict) or str(row.get("parent") or "").strip():
             continue
         name = str(row.get("name") or "").strip()
-        key = re.sub(r"[^a-z0-9]", "", name.lower())
+        key = re.sub(r"[\W_]", "", name.lower())
         if not name or not key or key == current or key in seen:
             continue
         seen.add(key)

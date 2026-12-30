@@ -3,6 +3,8 @@
 import re
 from typing import Optional
 
+from engine.name_ids import name_words
+
 # Possessive "'s" is not part of the name. Same token idea as the analyst firewall.
 _POSSESSIVE_RE = re.compile(r"['’]s\b", re.IGNORECASE)
 
@@ -22,7 +24,7 @@ def _identity_tokens(value: str) -> list[str]:
     """
     folded = str(value or "").strip().casefold().replace("’", "'")
     folded = _POSSESSIVE_RE.sub(" ", folded)
-    return re.findall(r"[a-z0-9]+", folded)
+    return name_words(folded)
 
 
 def character_matches_user_token(character: Optional[dict], user_token: str) -> bool:

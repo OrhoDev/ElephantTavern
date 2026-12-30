@@ -3,6 +3,7 @@ import GhostButton from '../../components/ui/GhostButton';
 import CustomSelect from '../../components/ui/CustomSelect';
 import { EtRow, EtRowItem, EtRowList } from '../../components/ui/EtRow';
 import { Icons } from '../../components/ui/Icons';
+import { nameId } from '../../utils/nameId';
 import { StudioSectionTitle } from './StudioHint';
 
 const PRIORITY_OPTIONS = [
@@ -22,11 +23,7 @@ const EMPTY_ROW = {
 };
 
 function slugifyGoalKey(text, index, rows) {
-    const base = String(text || '')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 32) || `goal_${index + 1}`;
+    const base = nameId(text, { word: 'goal', limit: 32 }) || `goal_${index + 1}`;
     const used = new Set(
         (rows || [])
             .map((r, j) => (j === index ? '' : String(r?.agenda_key || '').trim()))

@@ -76,5 +76,5 @@ it('a new persona never takes over an existing card', async () => {
         box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await click(button('Create persona'));
-    expect(saves.map((s) => [s.char_key, s.create, s.character.name])).toEqual([['persona', true, '美咲']]);
+    expect(saves.map((s) => [s.char_key, s.create, s.character.name])).toEqual([['persona_33a89595', true, '美咲']]);
 });

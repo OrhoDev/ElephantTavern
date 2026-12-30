@@ -9,11 +9,14 @@ import re
 from typing import List, Optional
 
 from engine.library_io import BARS_FILE, _read_json, _write_json
+from engine.name_ids import fingerprint, plain_id
 from engine.resource_bars import normalize_bar
 
 
 def _slugify_bar_id(bar_id: str) -> str:
     raw = str(bar_id or "").strip().lower()
+    if fingerprint(raw):
+        return plain_id(f"bar {raw}", sep="-", limit=32)  # it is also a stat key
     slug = re.sub(r"\s+", "-", raw)
     slug = re.sub(r"[^a-z0-9_-]", "", slug)
     return slug[:64]

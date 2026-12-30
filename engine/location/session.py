@@ -224,7 +224,7 @@ def _destination_from_transit_label(label: str) -> str:
 
 
 def _token_head_key(word: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", str(word or "").lower())
+    return re.sub(r"[\W_]", "", str(word or "").lower())
 
 
 def _trim_to_place_head(label: str) -> str:

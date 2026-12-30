@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.atomic_io import write_json_atomic
+from engine.name_ids import plain_id
 from engine.paths import data_root
 
 ROOT_DIR = data_root()
@@ -52,10 +53,7 @@ def contained_world_dir(world_id: str, worlds_root: Optional[Path] = None) -> Pa
 
 
 def slugify(name: str) -> str:
-    s = (name or "").strip().lower()
-    s = re.sub(r"[^a-z0-9]+", "_", s)
-    s = s.strip("_") or "character"
-    return s[:64]
+    return plain_id(name, word="character")
 
 
 def expand_authoring_placeholders(

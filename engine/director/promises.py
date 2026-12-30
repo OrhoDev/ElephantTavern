@@ -6,6 +6,8 @@ import copy
 import re
 from typing import Any, Dict, List, Optional
 
+from engine.name_ids import plain_id
+
 _MAX_PROMISES = 24
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 # "dropped": called off, or replaced by a new plan. Nobody failed anybody.
@@ -76,10 +78,7 @@ def restore_commitment_snapshot(context: Dict[str, Any]) -> None:
 
 
 def _slug(label: str) -> str:
-    base = re.sub(r"[^a-z0-9]+", "_", str(label or "").strip().lower())
-    base = re.sub(r"_+", "_", base).strip("_")
-    if not base:
-        base = "promise"
+    base = plain_id(label, limit=78, word="promise")
     if not base[0].isalpha():
         base = f"p_{base}"
     return base[:80]

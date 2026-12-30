@@ -23,19 +23,11 @@ import {
     timeInputFromClockMinutes,
 } from '../utils/chronoBand';
 import { defaultSceneForWorld, loadDeployPrefs, saveDeployPrefs } from '../utils/deployPrefs';
+import { nameId } from '../utils/nameId';
 import { isValidPlayerLabel, loadTalkPrefs, persistTalkLaunch } from '../utils/talkPrefs';
 
 /** Below this many rows a filter box costs more attention than it saves. */
 const SEARCH_MIN_ROWS = 8;
-
-function slugifyPersonaName(name) {
-    return String(name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 48);
-}
 
 function portraitUrlFor(entry, apiBase, worldId) {
     return resolvePortraitUrl(entry?.portrait, apiBase, worldId || entry?.world_id || '');
@@ -696,7 +688,7 @@ export default function DeploymentPanel({
         const selectedPersonaKey = String(selectedPersona?.char_id || selectedPersona?.char_key || '').trim().toLowerCase();
         const targetKey = sourceTargetKey;
         if (!targetKey || !hasPlayerName || !isValidPlayerLabel(trimmedPlayerName)) return;
-        const playerKey = selectedPersonaKey || slugifyPersonaName(trimmedPlayerName) || 'player';
+        const playerKey = selectedPersonaKey || nameId(trimmedPlayerName, { word: 'player', limit: 48 });
         if (!playerKey || ['you', 'player'].includes(playerKey)) return;
         const locationText = (selectedStructuredLocation || location).trim() || 'Open scene';
         const { opening: scenarioOpening, context: scenarioContext } = effectiveScenarioParts;
@@ -741,7 +733,7 @@ export default function DeploymentPanel({
         }
         setPersonaCreateBusy(true);
         setPersonaCreateError('');
-        const charKey = slugifyPersonaName(nm) || 'persona';
+        const charKey = nameId(nm, { word: 'persona', limit: 48 });
         try {
             const base = String(apiBase || '').replace(/\/$/, '');
             const res = await fetch(`${base}/api/studio/character/save`, {

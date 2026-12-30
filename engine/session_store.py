@@ -1037,8 +1037,8 @@ def search_session_turns(
         # matches almost every turn and bloated Recalled with already-on-screen text.
         distinctive = ""
         for t in tokens:
-            stem = re.sub(r"[^a-zA-Z0-9]+", "", t)
-            if len(stem) > len(re.sub(r"[^a-zA-Z0-9]+", "", distinctive)):
+            stem = re.sub(r"[\W_]+", "", t)
+            if len(stem) > len(distinctive):
                 distinctive = stem
         if len(distinctive) < 5:
             return []

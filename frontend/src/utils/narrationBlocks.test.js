@@ -68,4 +68,9 @@ describe('tagged prose play blocks', () => {
         });
         expect(blocks).toEqual([{ kind: 'narration', text: 'Snow on the curb.' }]);
     });
+
+    it.each([['Мира Ашфорд', 'Осторожно, ступенька.'], ['綾', '足元に気をつけて。']])('shows who speaks when the name is %s', (name, line) => {
+        const blocks = parseTaggedProseToPlayBlocks(`…\n<${name}>${line}</>`, { characters: [{ name }] });
+        expect(blocks).toContainEqual({ kind: 'dialogue', speaker: name, text: line, framed: true });
+    });
 });

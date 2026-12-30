@@ -59,6 +59,7 @@ const WORLD_MOBILE_SECTIONS = [
     { id: 'generate', label: 'Generate' },
 ];
 import { useNotifications } from '../context/NotificationContext';
+import { nameId, worldId as idForWorld } from '../utils/nameId';
 
 function worldSeedFromRules(wr) {
     if (!wr || typeof wr !== 'object') return '';
@@ -73,14 +74,6 @@ function worldSeedFromRules(wr) {
         if (typeof v === 'string' && v.trim()) parts.push(`${k}:\n${v.trim()}`);
     }
     return parts.join('\n\n---\n\n');
-}
-
-function normalizeWorldSlug(raw) {
-    return String(raw || '')
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, '_')
-        .replace(/[^a-z0-9_]/g, '');
 }
 
 /** Same folding as merge_world_lore_sections: lower, spaces to _, then letters/digits/_. */
@@ -984,11 +977,7 @@ export default function WorldEditor({
 
         const castIds = [...activeWorldCharIds];
         for (const row of activePendingCharacters) {
-            const key = String(row?.name || '')
-                .trim()
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '_')
-                .replace(/^_|_$/g, '') || 'character';
+            const key = nameId(row?.name, { word: 'character' });
             if (!String(row?.name || '').trim()) continue;
             // Saved by an earlier attempt that failed further on: update that card.
             const savedKey = provisionedCharKeysRef.current.get(row);
@@ -1223,7 +1212,7 @@ export default function WorldEditor({
                 setDisplayName((prev) => (String(prev || '').trim() ? prev : suggestedName));
                 if (isNewWorld) {
                     setWorldSlugDraft((prev) => (
-                        String(prev || '').trim() ? prev : normalizeWorldSlug(suggestedName)
+                        String(prev || '').trim() ? prev : idForWorld(suggestedName)
                     ));
                 }
             }
@@ -1544,12 +1533,12 @@ export default function WorldEditor({
     };
 
     const createWorldBundle = async () => {
-        const slug = normalizeWorldSlug(worldSlugDraft) || normalizeWorldSlug(displayName);
+        const slug = idForWorld(worldSlugDraft) || idForWorld(displayName);
         if (!slug) {
             notify?.('Enter a world id (letters, numbers, underscores).', 'warning');
             return;
         }
-        if (!normalizeWorldSlug(worldSlugDraft) && normalizeWorldSlug(displayName)) {
+        if (!idForWorld(worldSlugDraft) && idForWorld(displayName)) {
             setWorldSlugDraft(slug);
         }
         const name = (displayName || '').trim() || slug;
@@ -2193,7 +2182,7 @@ export default function WorldEditor({
                                 className="et-studio-btn et-studio-btn--primary"
                                 disabled={
                                     createBusy
-                                    || !(normalizeWorldSlug(worldSlugDraft) || normalizeWorldSlug(displayName))
+                                    || !(idForWorld(worldSlugDraft) || idForWorld(displayName))
                                 }
                                 onClick={() => void createWorldBundle()}
                             >
@@ -2236,9 +2225,9 @@ export default function WorldEditor({
                                     autoComplete="off"
                                     spellCheck={false}
                                 />
-                                {normalizeWorldSlug(worldSlugDraft) ? (
+                                {idForWorld(worldSlugDraft) ? (
                                     <span className="et-studio-field__hint">
-                                        Saved as <code className="font-mono">{normalizeWorldSlug(worldSlugDraft)}</code>
+                                        Saved as <code className="font-mono">{idForWorld(worldSlugDraft)}</code>
                                     </span>
                                 ) : null}
                             </label>
@@ -2262,7 +2251,7 @@ export default function WorldEditor({
                             <input
                                 type="text"
                                 className="et-studio-input"
-                                placeholder={isNewWorld ? normalizeWorldSlug(worldSlugDraft) || 'My world' : undefined}
+                                placeholder={isNewWorld ? idForWorld(worldSlugDraft) || 'My world' : undefined}
                                 value={displayName}
                                 onChange={(e) => {
                                     setDisplayName(e.target.value);

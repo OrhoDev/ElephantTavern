@@ -85,7 +85,7 @@ function normalizeSectionKey(key) {
         .trim()
         .toLowerCase()
         .replace(/\s+/g, '_')
-        .replace(/[^a-z0-9_]/g, '');
+        .replace(/[^\p{L}\p{N}_]/gu, '');
 }
 
 const DISALLOWED_LORE_KEYS = new Set(['subspace', 'the_glow']);

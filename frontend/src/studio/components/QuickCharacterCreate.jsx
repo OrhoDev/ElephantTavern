@@ -7,14 +7,7 @@ import RelationshipList from './RelationshipList';
 import { FieldLabel } from './StudioHint';
 import { buildCharacterSaveBody } from '../utils/characterPayload';
 import { saveCharacterRecord } from '../utils/characterRecords';
-
-function slugify(name) {
-    return (name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '') || 'character';
-}
+import { nameId } from '../../utils/nameId';
 
 export default function QuickCharacterCreate({
     apiBase,
@@ -68,7 +61,7 @@ export default function QuickCharacterCreate({
             const result = await saveCharacterRecord({
                 apiBase,
                 worldId: 'standalone',
-                charKey: saved?.charId || slugify(trimmed),
+                charKey: saved?.charId || nameId(trimmed, { word: 'character' }),
                 character: body,
                 create: !saved,
             });

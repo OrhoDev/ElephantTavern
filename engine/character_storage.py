@@ -73,6 +73,7 @@ def sync_character_relationship_fields(char: Dict[str, Any]) -> Dict[str, Any]:
     return char
 
 from engine.authoring import WORLDS_DIR, contained_world_dir, list_world_ids
+from engine.name_ids import fingerprint
 
 STANDALONE_SLUG = "standalone"
 LINK_STUB = {"_link": True}  # legacy; new links use {"_link": "<library_char_id>"}
@@ -144,7 +145,7 @@ def _safe_char_filename(char_id: str) -> str:
     cid = (char_id or "").strip()
     if not cid:
         raise ValueError("char_id required")
-    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", cid).strip("_")
+    safe = re.sub(r"[^a-zA-Z0-9_-]+", "_", cid).strip("_") or fingerprint(cid)
     if not safe:
         raise ValueError("invalid char_id")
     return f"{safe}.json"

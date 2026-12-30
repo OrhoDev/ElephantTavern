@@ -8,6 +8,7 @@ from pathlib import Path
 
 from engine.paths import data_root
 from engine.authoring import WORLDS_DIR, contained_world_dir
+from engine.name_ids import plain_id
 
 ROOT_DIR = data_root()
 LIBRARY_DIR = ROOT_DIR / "library"
@@ -33,9 +34,7 @@ def _is_safe_item_id(item_id: str) -> bool:
 
 def slugify_id(name: str) -> str:
     """Turn a display name into a kebab-case ID."""
-    s = (name or "").strip().lower()
-    s = re.sub(r"[^a-z0-9]+", "-", s)
-    return s.strip("-") or "unnamed"
+    return plain_id(name, sep="-", limit=120, word="unnamed")
 
 
 def _read_json(path: Path) -> dict:
