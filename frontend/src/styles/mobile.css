@@ -949,6 +949,15 @@ html.et-narrow .et-msg-pencil__btn.et-draft-btn--icon {
     min-height: 34px;
 }
 
+/* The newest reply has more buttons than one phone row holds. Drafts get their own. */
+html.et-narrow .et-msg-pencil--ai {
+    flex-wrap: wrap;
+}
+
+html.et-narrow .et-msg-pencil--ai .et-draft-bar--inline {
+    flex: 1 0 100%;
+}
+
 html.et-narrow .app-shell--play .input-zone {
     z-index: 25;
     flex: 0 0 auto;

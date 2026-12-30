@@ -1281,8 +1281,8 @@ function HomeScreen({
                                                     ) : (
                                                         <span className="et-home-card__sub">
                                                             {joinList([
-                                                                `${techCount} techniques`,
-                                                                `${loreCount} lore entries`,
+                                                                `${techCount} ${techCount === 1 ? 'technique' : 'techniques'}`,
+                                                                `${loreCount} ${loreCount === 1 ? 'lore entry' : 'lore entries'}`,
                                                             ])}
                                                         </span>
                                                     )}

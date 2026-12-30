@@ -717,6 +717,7 @@
   }
 
   .app-shell--play .play-rail-icon.et-btn--ghost {
+      padding-inline: 0.2rem;
       border-radius: var(--radius);
       border: none;
       border-bottom: 1px solid var(--border);

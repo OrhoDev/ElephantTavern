@@ -1100,6 +1100,7 @@ function PlayChatChrome({
             .catch(() => setLoreEntries([]));
     }, [leftWingTab, leftWingOpen, worldName]);
 
+    const loreHasPeople = loreEntries.some((e) => e.category === 'People');
     const lorePeopleFiltered = useMemo(() => {
         const q = lorePeopleQuery.trim().toLowerCase();
         const base = loreEntries.filter((e) => e.category === 'People');
@@ -1785,6 +1786,8 @@ function PlayChatChrome({
                             ) : null}
                             {showLeftDrawer && !leftDrawerShowsIndex && leftWingTab === 'atlas' && !narrowPlay ? (
                                 <div className="wing-atlas-duo">
+                                    {/* Lore filed under People. Characters have the Cast panel. */}
+                                    {loreHasPeople ? (
                                     <section className="wing-atlas-pane" aria-labelledby="atlas-people-title">
                                         <h3 id="atlas-people-title" className="wing-atlas-pane-title">
                                             People
@@ -1828,6 +1831,7 @@ function PlayChatChrome({
                                             </div>
                                         </div>
                                     </section>
+                                    ) : null}
                                     <section className="wing-atlas-pane" aria-labelledby="atlas-world-title">
                                         <h3 id="atlas-world-title" className="wing-atlas-pane-title">
                                             World &amp; lore
