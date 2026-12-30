@@ -5,7 +5,6 @@ Tier A: Groq (API key). Tier B: Ollama local. Tier C: empty structure, no error.
 
 from __future__ import annotations
 
-import os
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -19,29 +18,22 @@ _EXTRACT_PROGRESS_MESSAGES = (
     "Writing lore sections…",
 )
 
-import requests
 
 from engine.card_ingestor import _import_json_object
 from engine.text_format import normalize_opening_message
 
-def _groq_available(api_key_override: Optional[str] = None) -> bool:
-    key = (api_key_override or "").strip() or (os.getenv("GROQ_API_KEY") or "").strip()
-    return bool(key)
-
-
-def _ollama_available() -> bool:
-    try:
-        r = requests.get("http://127.0.0.1:11434/api/tags", timeout=2.0)
-        return bool(r.ok)
-    except Exception:
-        return False
-
-
 def resolve_studio_tier(api_key_override: Optional[str] = None) -> str:
-    if _groq_available(api_key_override):
-        return "A"
-    if _ollama_available():
-        return "B"
+    """A: a hosted model, B: one on this machine (short prompt), C: nobody to ask.
+
+    Follows the model the player picked for Architect, whichever provider that is.
+    """
+    from engine.llm_router import _provider_configured, get_routing_config
+    from engine.llm_router.cooldowns import is_local_provider
+
+    chain = get_routing_config().get("architect")
+    for choice in chain.assignments if chain else []:
+        if _provider_configured(choice.provider, {"api_key": api_key_override}):
+            return "B" if is_local_provider(choice.provider) else "A"
     return "C"
 
 
