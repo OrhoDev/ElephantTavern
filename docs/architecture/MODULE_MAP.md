@@ -126,6 +126,8 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Entity mentions | `engine/memory/mentions.py` | Derived `event_mentions` index. Known phrases only. Injection still uses the turn quote. |
 | Person and place aliases | `engine/memory/entity_aliases.py` | Authored and session aliases for characters and locations. A unique beat pairing can bind a title. Query expansion appends the canonical name. |
 | Memory system (thinking map) | `docs/architecture/EPISODIC_RETRIEVAL.md` | History, ledger, quotes, BM25 + CPU embedder, story-object cards vs the pocket |
+| Connect OpenRouter | `engine/openrouter_connect.py`, `/connect/openrouter` | Sign-in (OAuth PKCE) that ends in a saved key. One attempt at a time, secret stays in this process |
+| Second start, busy port | `engine/already_open.py` | Shows the running app instead of opening the same saves twice |
 | Ask the narrator | `engine/ask_narrator.py`, `POST /turn/ask` | A question outside the story. Player's scenes, facts of scenes they were in, public world pages. Writes nothing |
 | People the story made up | `engine/story_people.py` | `kind` on a story card says person or thing. Sorted behind the turn. `<story_people>` block, `/session/people`, and `keep`, which writes a library card linked by a `kept` fact of this chat |
 | Story-object cards | `engine/story_objects.py` | Session item/concept entities, versioned facts, holds beside the pocket |

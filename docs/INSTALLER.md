@@ -9,7 +9,7 @@ ElephantTavern runs as a self-contained app: a packaged Python engine that serve
    - **macOS:** `ElephantTavern-*-arm64.dmg` (Apple Silicon) or `*-x64.dmg` (Intel)
    You can also run from source as described in the README.
 2. Install / open the app. Your browser should open automatically.
-3. A Setup sheet asks for a key (OpenRouter is fine) or Ollama. Then Talk or Play from Home. Play controls are in the [User Guide](./USER_GUIDE.md).
+3. A Setup sheet offers three ways to get a model: **Connect OpenRouter** (sign in on their page, no key to copy), **I have a key** (paste it, the service is recognized), or **On this computer** (**Set it up for me** downloads and tests a model that fits). Then Talk or Play from Home. Play controls are in the [User Guide](./USER_GUIDE.md).
 4. **Phone:** Settings → **Phone**, same Wi-Fi, scan the QR to **pair**. Setup may prompt UAC once to add Windows Firewall rule **ElephantTavern Phone Access** (inbound allow for `ElephantTavern.exe`, TCP **8443**, **Private** profile only). Port 8000 stays on this computer and is not in that rule. Do **not** turn Windows Firewall off. The portable `.zip` does not add this rule automatically; run `add-firewall-rule.bat` from the unzipped folder (UAC once) or allow the exe on Private networks if the phone cannot connect.
 
 ### Data location
@@ -112,7 +112,7 @@ Walk a real Setup install (fresh or clean `%APPDATA%\ElephantTavern` if you need
 5. If you skipped Setup, Talk reopens it. Settings still has the full key list.
 6. Uninstall: Start Menu shortcut is gone, and Windows Firewall no longer has **ElephantTavern Phone Access**.
 
-Quit any existing `ElephantTavern.exe` or `npm start` on port 8000 before Launch, or the new process cannot bind. A `/VERYSILENT` install skips the firewall UAC prompt, so the phone rule is not added until you run the GUI Setup or `add-firewall-rule.bat`. Unsigned local builds may hit SmartScreen (**More info** → **Run anyway**). If ISCC is missing, the local builder will not produce Setup.exe (CI would fail instead).
+Starting ElephantTavern while it runs opens the running one in the browser. If another program uses port 8000, the next free port is used (the look and other choices kept in the browser belong to one address, so they start fresh there). A `/VERYSILENT` install skips the firewall UAC prompt, so the phone rule is not added until you run the GUI Setup or `add-firewall-rule.bat`. Unsigned local builds may hit SmartScreen (**More info** → **Run anyway**). If ISCC is missing, the local builder will not produce Setup.exe (CI would fail instead).
 
 Gaps that do not block this checklist (SmartScreen reputation, no signing cert on the machine) can stay as log notes. Fix only if they stop the walk.
 

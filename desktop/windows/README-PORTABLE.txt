@@ -15,4 +15,4 @@ Private networks by running add-firewall-rule.bat (it asks once), or allow
 ElephantTavern.exe yourself in Windows Security for TCP 8443 on
 Private only. Leave the firewall on.
 
-Before you chat, the Setup sheet asks for a key or Ollama. Skip is allowed; Talk waits until a backend is ready.
+Before you chat, the Setup sheet connects OpenRouter, takes a key, or downloads a model. Skip is allowed; Talk waits until a model is ready.

@@ -7,6 +7,7 @@ the only path that abandons the running pull. Disk is checked before start.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import threading
 from typing import Any
@@ -16,6 +17,7 @@ from engine.local_hardware import disk_fits
 from engine.ollama_supervisor import models_dir, resolve_binary
 
 _LOCK = threading.Lock()
+_PERCENT = re.compile(r"(\d{1,3})%")
 _PROC: subprocess.Popen | None = None
 _STATUS: dict[str, Any] = {"state": "idle"}
 
@@ -85,6 +87,9 @@ def start_pull(tag: str, *, base_url: str) -> dict[str, Any]:
                 if _STATUS.get("state") == "cancelled":
                     break
                 _STATUS["line"] = text
+                share = _PERCENT.search(text)
+                if share:
+                    _STATUS["percent"] = min(100, int(share.group(1)))
                 _STATUS["lines"] = lines[-8:]
         code = proc.wait()
         with _LOCK:

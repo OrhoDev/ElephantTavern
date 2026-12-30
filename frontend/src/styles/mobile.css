@@ -1015,18 +1015,8 @@ html.et-narrow .app-shell--play .play-input-send {
     border-radius: 0;
 }
 
-html.et-narrow .app-shell--play .play-input-tools {
-    flex-basis: 44px;
-    width: 44px;
-}
-
-html.et-narrow .app-shell--play .play-input-tools .play-input-suggest {
+html.et-narrow .app-shell--play .play-input-tools > button {
     min-height: 44px;
-    min-width: 44px;
-    width: 100%;
-    padding: 0;
-    flex-shrink: 1;
-    border-radius: 0;
 }
 
 html.et-narrow .et-slash-menu .et-combobox__list {

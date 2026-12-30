@@ -4,22 +4,9 @@ import PrimaryButton from '../components/ui/PrimaryButton';
 import CustomSelect from '../components/ui/CustomSelect';
 import SimpleModelPickers from '../components/SimpleModelPickers';
 import { markTourDone } from './tourSteps';
+import { KEY_SERVICES, keyKind } from '../utils/keyKind';
 import { isValidPlayerLabel, saveTalkPrefs } from '../utils/talkPrefs';
 import './setupSheet.css';
-
-const OTHER_KEYS = [
-    { key: 'GROQ_API_KEY', provider: 'groq', label: 'Groq' },
-    { key: 'OPENAI_API_KEY', provider: 'openai', label: 'OpenAI' },
-    { key: 'ANTHROPIC_API_KEY', provider: 'anthropic', label: 'Anthropic' },
-    { key: 'GEMINI_API_KEY', provider: 'gemini', label: 'Google AI Studio' },
-    { key: 'CEREBRAS_API_KEY', provider: 'cerebras', label: 'Cerebras' },
-    { key: 'SAMBANOVA_API_KEY', provider: 'sambanova', label: 'SambaNova' },
-    { key: 'MISTRAL_API_KEY', provider: 'mistral', label: 'Mistral' },
-    { key: 'GITHUB_MODELS_TOKEN', provider: 'github_models', label: 'GitHub Models' },
-    { key: 'COHERE_API_KEY', provider: 'cohere', label: 'Cohere' },
-    { key: 'DEEPSEEK_API_KEY', provider: 'deepseek', label: 'DeepSeek' },
-    { key: 'QWEN_API_KEY', provider: 'qwen', label: 'Qwen' },
-];
 
 async function postJson(url, body) {
     const r = await fetch(url, {
@@ -33,6 +20,19 @@ async function postJson(url, body) {
         throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
     }
     return d;
+}
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+const gigabytes = (bytes) => `${((Number(bytes) || 0) / 1e9).toFixed(1)} GB`;
+
+function Progress({ label, percent = null }) {
+    return (
+        <div className="et-setup-sheet__progress" role="status">
+            <span>{label}</span>
+            {percent === null ? null : <progress max="100" value={percent} />}
+        </div>
+    );
 }
 
 async function applyReady(apiBase, prefer) {
@@ -55,7 +55,10 @@ export default function SetupSheet({
     const base = (apiBase || '').replace(/\/$/, '');
     const [step, setStep] = useState('pick');
     const [keyValue, setKeyValue] = useState('');
-    const [otherProvider, setOtherProvider] = useState('groq');
+    const [otherProvider, setOtherProvider] = useState('');
+    const [connecting, setConnecting] = useState(false);
+    const [doing, setDoing] = useState(null);
+    const [pulled, setPulled] = useState(null);
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState('');
     const [localInfo, setLocalInfo] = useState(null);
@@ -71,18 +74,22 @@ export default function SetupSheet({
         onClose?.();
         if (action) onAction?.(action);
     }, [onAction, onClose, onReady, persistDone]);
+    const onReadyRef = useRef(onReady);
+    onReadyRef.current = onReady;
     const finishRef = useRef(finish);
     finishRef.current = finish;
 
     const loadLocal = useCallback(async () => {
         try {
             const r = await fetch(`${base}/api/settings/local/discover`);
-            if (!r.ok) return;
+            if (!r.ok) return null;
             const d = await r.json();
             setLocalInfo(d);
             setRuntime(d.runtime || null);
+            return d;
         } catch {
             setLocalInfo({ servers: [], tiers: [], recommended: null });
+            return null;
         }
     }, [base]);
 
@@ -93,6 +100,9 @@ export default function SetupSheet({
         // throws the user back to the first step.
         setStep('pick');
         setKeyValue('');
+        setOtherProvider('');
+        setConnecting(false);
+        setDoing(null);
         setErr('');
         setBusy(false);
         setSmoke(null);
@@ -110,7 +120,43 @@ export default function SetupSheet({
         return () => window.removeEventListener('keydown', onKey);
     }, [open]);
 
+    useEffect(() => {
+        if (!open || !connecting) return undefined;
+        let live = true;
+        (async () => {
+            while (live) {
+                await wait(1200);
+                const now = await fetch(`${base}/api/connect/openrouter`).then((r) => r.json()).catch(() => null);
+                if (!live || !now || now.state === 'waiting') continue;
+                setConnecting(false);
+                if (now.state === 'done') {
+                    setStep('talk');
+                    onReadyRef.current?.();
+                } else if (now.error) setErr(now.error);
+                return;
+            }
+        })();
+        return () => { live = false; };
+    }, [open, connecting, base]);
+
     if (!open) return null;
+
+    const connectOpenRouter = async () => {
+        setErr('');
+        // Opened now, inside the click: later the browser would block it.
+        const tab = window.open('', '_blank');
+        try {
+            const { url } = await postJson(`${base}/api/connect/openrouter`);
+            if (tab) {
+                tab.opener = null;
+                tab.location.href = url;
+            } else window.location.assign(url);
+            setConnecting(true);
+        } catch (e) {
+            tab?.close();
+            setErr(e.message || 'Could not open OpenRouter.');
+        }
+    };
 
     const saveAndTest = async (keyName, provider) => {
         const value = keyValue.trim();
@@ -203,6 +249,46 @@ export default function SetupSheet({
         }
     };
 
+    /** Everything a local model needs, one step after the other. */
+    const setUpForMe = async () => {
+        const wanted = localInfo?.recommended;
+        if (!wanted) return;
+        setBusy(true);
+        setErr('');
+        setSmoke(null);
+        try {
+            setDoing('Starting the model server');
+            const start = () => postJson(`${base}/api/settings/local/start`, { beside: false });
+            let started = await start();
+            if (started.fetching) {
+                setRuntime(started);
+                await watchRuntime();
+                started = await start();
+            }
+            if (started.error) throw new Error(started.error);
+            const ready = (d) => (d?.servers || []).find((row) => row.kind === 'ollama' && (row.models || []).includes(wanted.tag));
+            let info = await loadLocal();
+            for (let i = 0; i < 15 && !(info?.servers || []).some((row) => row.kind === 'ollama'); i += 1) {
+                await wait(1000);
+                info = await loadLocal();
+            }
+            if (!ready(info)) {
+                setDoing(`Downloading ${wanted.label}, about ${wanted.size_gb} GB`);
+                await pullAndWait(wanted.tag);
+                info = await loadLocal();
+            }
+            const server = ready(info);
+            if (!server) throw new Error('The model was downloaded, but the server does not list it. Press Check again.');
+            setDoing('Trying it out. The first answer can take a minute');
+            await tryAndUse(server.id, wanted.tag);
+        } catch (e) {
+            setErr(e.message || 'That did not work. More ways has the single steps.');
+        } finally {
+            setDoing(null);
+            setBusy(false);
+        }
+    };
+
     const cancelRuntime = async () => {
         try {
             await postJson(`${base}/api/settings/local/runtime/cancel`, {});
@@ -211,21 +297,25 @@ export default function SetupSheet({
         }
     };
 
+    const pullAndWait = async (tag) => {
+        await postJson(`${base}/api/settings/local/pull`, { tag });
+        const started = Date.now();
+        for (;;) {
+            const status = await fetch(`${base}/api/settings/local/pull`).then((r) => r.json());
+            setPulled(status.percent ?? null);
+            if (status.state === 'done') break;
+            if (status.state === 'error' || status.state === 'cancelled') throw new Error(status.error || 'The download stopped.');
+            if (Date.now() - started > 1000 * 60 * 180) throw new Error('The download is taking too long.');
+            await wait(1500);
+        }
+        setPulled(null);
+    };
+
     const pullTag = async (tag) => {
         setBusy(true);
         setErr('');
         try {
-            await postJson(`${base}/api/settings/local/pull`, { tag });
-            const started = Date.now();
-            for (;;) {
-                const status = await fetch(`${base}/api/settings/local/pull`).then((r) => r.json());
-                if (status.state === 'done') break;
-                if (status.state === 'error' || status.state === 'cancelled') {
-                    throw new Error(status.error || 'Pull stopped.');
-                }
-                if (Date.now() - started > 1000 * 60 * 45) throw new Error('Pull is taking too long.');
-                await new Promise((resolve) => setTimeout(resolve, 1500));
-            }
+            await pullAndWait(tag);
             await loadLocal();
         } catch (e) {
             setErr(e.message || 'Could not download the model.');
@@ -234,43 +324,39 @@ export default function SetupSheet({
         }
     };
 
-    const smokeModel = async (serverId, model) => {
-        setBusy(true);
-        setErr('');
-        setSmoke(null);
+    const accept = async (serverId, model, structured, result) => {
+        await postJson(`${base}/api/settings/local/accept`, { server_id: serverId, model, structured, smoke: result });
+        setStep('talk');
+        onReady?.();
+    };
+
+    /** Used at once when it can do every job. Otherwise the player picks who does the rest. */
+    const tryAndUse = async (serverId, model) => {
         setSmokeSlow(false);
         const timer = window.setTimeout(() => setSmokeSlow(true), 15000);
         try {
-            const result = await postJson(`${base}/api/settings/local/smoke`, {
-                server_id: serverId,
-                model,
-            });
-            setSmoke({ ...result, server_id: serverId, model });
-        } catch (e) {
-            setErr(e.message || 'Smoke test failed.');
+            const result = {
+                ...await postJson(`${base}/api/settings/local/smoke`, { server_id: serverId, model }), server_id: serverId, model,
+            };
+            setSmoke(result);
+            if (!result.prose_ok) throw new Error(result.error || 'That model gave no usable answer. Try another one.');
+            if (result.schema_ok) await accept(serverId, model, 'same', result);
         } finally {
             window.clearTimeout(timer);
             setSmokeSlow(false);
-            setBusy(false);
         }
     };
 
-    const acceptLocal = async (structured) => {
-        if (!smoke?.server_id || !smoke?.model) return;
+    const working = async (label, step, failed) => {
         setBusy(true);
         setErr('');
+        setDoing(label);
         try {
-            await postJson(`${base}/api/settings/local/accept`, {
-                server_id: smoke.server_id,
-                model: smoke.model,
-                structured,
-                smoke,
-            });
-            setStep('talk');
-            onReady?.();
+            await step();
         } catch (e) {
-            setErr(e.message || 'Could not use that model.');
+            setErr(e.message || failed);
         } finally {
+            setDoing(null);
             setBusy(false);
         }
     };
@@ -288,7 +374,10 @@ export default function SetupSheet({
         }
     };
 
-    const other = OTHER_KEYS.find((row) => row.provider === otherProvider) || OTHER_KEYS[0];
+    const found = keyKind(keyValue);
+    const service = KEY_SERVICES.find((row) => row.provider === (found || otherProvider));
+    const servers = localInfo?.servers || [];
+    const hasModels = servers.some((row) => (row.models || []).length);
     const people = Array.isArray(talkCharacters) ? talkCharacters : [];
 
     const rememberName = () => {
@@ -324,81 +413,65 @@ export default function SetupSheet({
                 {step === 'pick' ? (
                     <>
                         <h2 id="et-setup-title" className="et-setup-sheet__title">Before you chat</h2>
-                        <p className="et-setup-sheet__lead">
-                            We&apos;ll connect a model for you. Pick one path — Save + Test does the rest.
-                        </p>
+                        <p className="et-setup-sheet__lead">ElephantTavern needs a model to write the story. Pick one way.</p>
                         <div className="et-setup-sheet__tiles">
-                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setErr(''); setStep('openrouter'); }}>
-                                <span className="et-setup-sheet__tile-title">Use a key</span>
-                                <span className="et-setup-sheet__tile-hint">OpenRouter, or another service you already have.</span>
+                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" disabled={connecting} onClick={connectOpenRouter}>
+                                <span className="et-setup-sheet__tile-title">{connecting ? 'Waiting for OpenRouter…' : 'Connect OpenRouter'}</span>
+                                <span className="et-setup-sheet__tile-hint">
+                                    {connecting
+                                        ? 'Sign in and allow ElephantTavern in the other tab. This page goes on by itself.'
+                                        : 'Easiest. Sign in on their page, with no key to copy. It has free models too.'}
+                                </span>
                             </button>
-                            <button type="button" className="et-setup-sheet__tile" onClick={openLocal}>
+                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setErr(''); setConnecting(false); setStep('key'); }}>
+                                <span className="et-setup-sheet__tile-title">I have a key</span>
+                                <span className="et-setup-sheet__tile-hint">OpenAI, Anthropic, Google, DeepSeek, Groq, and others.</span>
+                            </button>
+                            <button type="button" className="et-setup-sheet__tile" onClick={() => { setConnecting(false); openLocal(); }}>
                                 <span className="et-setup-sheet__tile-title">On this computer</span>
-                                <span className="et-setup-sheet__tile-hint">Use a local server, or set one up if you have nothing.</span>
+                                <span className="et-setup-sheet__tile-hint">Free and private. Needs a good graphics card and a download.</span>
                             </button>
                         </div>
+                        {err ? <p className="et-setup-sheet__err">{err}</p> : null}
                         <div className="et-setup-sheet__actions">
                             <GhostButton type="button" onClick={() => finish(false)}>Skip for now</GhostButton>
                         </div>
                     </>
                 ) : null}
 
-                {step === 'openrouter' ? (
-                    <>
-                        <h2 id="et-setup-title" className="et-setup-sheet__title">OpenRouter</h2>
-                        <p className="et-setup-sheet__lead">
-                            <a className="et-setup-sheet__link" href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">Get a key</a>
-                            , paste it here, then Save + Test. We&apos;ll wire chat to use it.
-                        </p>
-                        <label className="et-setup-sheet__field">
-                            <span>Key</span>
-                            <input
-                                className="et-setup-sheet__input"
-                                type="password"
-                                autoComplete="off"
-                                value={keyValue}
-                                onChange={(e) => setKeyValue(e.target.value)}
-                                placeholder="Paste key…"
-                            />
-                        </label>
-                        {err ? <p className="et-setup-sheet__err">{err}</p> : null}
-                        <div className="et-setup-sheet__actions">
-                            <GhostButton type="button" disabled={busy} onClick={() => setStep('pick')}>Back</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={() => setStep('other')}>Another service</GhostButton>
-                            <PrimaryButton type="button" disabled={busy} onClick={() => saveAndTest('OPENROUTER_API_KEY', 'openrouter')}>
-                                {busy ? 'Testing…' : 'Save + Test'}
-                            </PrimaryButton>
-                        </div>
-                    </>
-                ) : null}
-
-                {step === 'other' ? (
+                {step === 'key' ? (
                     <>
                         <h2 id="et-setup-title" className="et-setup-sheet__title">Your key</h2>
-                        <p className="et-setup-sheet__lead">Pick the service, paste the key, then Save + Test.</p>
-                        <label className="et-setup-sheet__field">
-                            <span>Service</span>
-                            <CustomSelect
-                                value={otherProvider}
-                                onChange={(v) => setOtherProvider(v)}
-                                options={OTHER_KEYS.map((row) => ({ value: row.provider, label: row.label }))}
-                            />
-                        </label>
+                        <p className="et-setup-sheet__lead">Paste it. ElephantTavern saves it on this computer and sends it only to that service.</p>
                         <label className="et-setup-sheet__field">
                             <span>Key</span>
                             <input
                                 className="et-setup-sheet__input"
                                 type="password"
                                 autoComplete="off"
+                                autoFocus
                                 value={keyValue}
                                 onChange={(e) => setKeyValue(e.target.value)}
                                 placeholder="Paste key…"
                             />
                         </label>
+                        {found ? (
+                            <p className="et-setup-sheet__note" role="status">This is a key for {service.label}.</p>
+                        ) : keyValue.trim() ? (
+                            <label className="et-setup-sheet__field">
+                                <span>Which service is it for?</span>
+                                <CustomSelect
+                                    value={otherProvider}
+                                    onChange={(v) => setOtherProvider(v)}
+                                    placeholder="Pick the service"
+                                    options={KEY_SERVICES.map((row) => ({ value: row.provider, label: row.label }))}
+                                />
+                            </label>
+                        ) : null}
                         {err ? <p className="et-setup-sheet__err">{err}</p> : null}
                         <div className="et-setup-sheet__actions">
                             <GhostButton type="button" disabled={busy} onClick={() => setStep('pick')}>Back</GhostButton>
-                            <PrimaryButton type="button" disabled={busy} onClick={() => saveAndTest(other.key, other.provider)}>
+                            <PrimaryButton type="button" disabled={busy || !service || !keyValue.trim()} onClick={() => saveAndTest(service.key, service.provider)}>
                                 {busy ? 'Testing…' : 'Save + Test'}
                             </PrimaryButton>
                         </div>
@@ -408,76 +481,96 @@ export default function SetupSheet({
                 {step === 'local' ? (
                     <>
                         <h2 id="et-setup-title" className="et-setup-sheet__title">On this computer</h2>
-                        <p className="et-setup-sheet__lead">
-                            {localInfo?.folder_note || 'Models already on a server are listed by server.'}
-                        </p>
-                        {(localInfo?.servers || []).map((server) => (
-                            <div key={server.id}>
+                        {!localInfo ? <p className="et-setup-sheet__lead">Looking at this computer…</p> : null}
+                        {hasModels ? <p className="et-setup-sheet__lead">Pick a model you already have.</p> : null}
+                        {servers.map((server) => ((server.models || []).length ? (
+                            <div key={server.id} className="et-setup-sheet__tiles">
                                 <p className="et-setup-sheet__note">{server.label}</p>
-                                {(server.models || []).length ? (server.models || []).map((model) => (
+                                {server.models.map((model) => (
                                     <button
                                         key={`${server.id}:${model}`}
                                         type="button"
                                         className="et-setup-sheet__tile"
                                         disabled={busy}
-                                        onClick={() => smokeModel(server.id, model)}
+                                        onClick={() => working('Trying it out', () => tryAndUse(server.id, model), 'That model did not answer.')}
                                     >
                                         <span className="et-setup-sheet__tile-title">{model}</span>
                                     </button>
-                                )) : (
-                                    <p className="et-setup-sheet__note">No model loaded.</p>
-                                )}
+                                ))}
                             </div>
-                        ))}
-                        {localInfo?.official_hint ? <p className="et-setup-sheet__note">{localInfo.official_hint}</p> : null}
+                        ) : null))}
                         {localInfo?.recommended ? (
+                            <button type="button" className="et-setup-sheet__tile et-setup-sheet__tile--rec" disabled={busy} onClick={setUpForMe}>
+                                <span className="et-setup-sheet__tile-title">Set it up for me</span>
+                                <span className="et-setup-sheet__tile-hint">
+                                    {localInfo.recommended.label} fits this computer. About {localInfo.recommended.size_gb} GB to download, once.
+                                </span>
+                            </button>
+                        ) : localInfo && !hasModels ? (
                             <p className="et-setup-sheet__note">
-                                This PC can run {localInfo.recommended.label} ({localInfo.recommended.tag}, about {localInfo.recommended.size_gb} GB).
+                                This computer is too small for a model that writes well. Connect OpenRouter instead: it has free models.
                             </p>
-                        ) : (
-                            <p className="et-setup-sheet__note">No certified local tier fits this PC. A key is the reliable path.</p>
-                        )}
-                        {smokeSlow ? <p className="et-setup-sheet__note">This is taking long. A CPU load can take a minute.</p> : null}
-                        {smoke?.prose_ok ? (
-                            <div className="et-setup-sheet__actions">
-                                {smoke.schema_ok ? (
-                                    <PrimaryButton type="button" disabled={busy} onClick={() => acceptLocal('same')}>Use for every job</PrimaryButton>
-                                ) : null}
-                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('cloud')}>Key for structured jobs</GhostButton>
-                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('small')}>Small model for structured jobs</GhostButton>
-                                <GhostButton type="button" disabled={busy} onClick={() => acceptLocal('degraded')}>Degraded structured jobs</GhostButton>
-                            </div>
                         ) : null}
                         {runtime?.state === 'fetching' || runtime?.state === 'extracting' ? (
-                            <p className="et-setup-sheet__note">
-                                One-time runtime download. {runtime.bytes || 0} / {runtime.total || 0} bytes. The model is a second download.
-                            </p>
+                            <Progress
+                                label={`Getting the model server, ${gigabytes(runtime.bytes)} of ${gigabytes(runtime.total)}`}
+                                percent={runtime.total ? (100 * runtime.bytes) / runtime.total : null}
+                            />
+                        ) : doing ? <Progress label={doing} percent={pulled} /> : null}
+                        {smokeSlow ? <p className="et-setup-sheet__note">Still working. Without a graphics card this can take a few minutes.</p> : null}
+                        {smoke?.prose_ok && !smoke.schema_ok ? (
+                            <>
+                                <p className="et-setup-sheet__note">
+                                    {smoke.model} writes, but cannot fill in the world&apos;s records. Who should do that?
+                                </p>
+                                <div className="et-setup-sheet__actions">
+                                    {[['small', 'A small second model'], ['cloud', 'A service with a key'], ['degraded', 'This one, with gaps']].map(([kind, label]) => (
+                                        <GhostButton
+                                            key={kind}
+                                            type="button"
+                                            disabled={busy}
+                                            onClick={() => working('Saving', () => accept(smoke.server_id, smoke.model, kind, smoke), 'Could not use that model.')}
+                                        >
+                                            {label}
+                                        </GhostButton>
+                                    ))}
+                                </div>
+                            </>
                         ) : null}
                         {err ? <p className="et-setup-sheet__err">{err}</p> : null}
-                        <label className="et-setup-sheet__field">
-                            <span>Loopback URL</span>
-                            <input
-                                className="et-setup-sheet__input"
-                                value={customUrl}
-                                onChange={(e) => setCustomUrl(e.target.value)}
-                                placeholder="http://127.0.0.1:1234"
-                            />
-                        </label>
+                        <details className="et-setup-sheet__more">
+                            <summary>More ways</summary>
+                            <p className="et-setup-sheet__note">{localInfo?.folder_note}</p>
+                            {localInfo?.official_hint ? <p className="et-setup-sheet__note">{localInfo.official_hint}</p> : null}
+                            <label className="et-setup-sheet__field">
+                                <span>Address of a server on this computer (LM Studio, llama.cpp, …)</span>
+                                <input
+                                    className="et-setup-sheet__input"
+                                    value={customUrl}
+                                    onChange={(e) => setCustomUrl(e.target.value)}
+                                    placeholder="http://127.0.0.1:1234"
+                                />
+                            </label>
+                            <div className="et-setup-sheet__actions">
+                                <GhostButton type="button" disabled={busy} onClick={saveCustomUrl}>Use this address</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => startOurs(false)}>Only start the server</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => startOurs(true)}>Run our Ollama beside yours</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => startKobold('nocuda')}>Get KoboldCpp</GhostButton>
+                                <GhostButton type="button" disabled={busy} onClick={() => startKobold('cuda')}>KoboldCpp for NVIDIA</GhostButton>
+                                {localInfo?.recommended ? (
+                                    <GhostButton type="button" disabled={busy} onClick={() => pullTag(localInfo.recommended.tag)}>
+                                        Only download {localInfo.recommended.tag}
+                                    </GhostButton>
+                                ) : null}
+                            </div>
+                        </details>
                         <div className="et-setup-sheet__actions">
                             <GhostButton type="button" disabled={busy} onClick={() => setStep('pick')}>Back</GhostButton>
                             <GhostButton type="button" disabled={busy} onClick={() => loadLocal()}>Check again</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={saveCustomUrl}>Save URL</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={() => startOurs(false)}>Set this up</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={() => startOurs(true)}>Run our Ollama beside it</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={() => startKobold('nocuda')}>Get KoboldCpp</GhostButton>
-                            <GhostButton type="button" disabled={busy} onClick={() => startKobold('cuda')}>CUDA build</GhostButton>
                             {runtime?.state === 'fetching' ? (
                                 <GhostButton type="button" onClick={cancelRuntime}>Cancel download</GhostButton>
-                            ) : null}
-                            {localInfo?.recommended ? (
-                                <PrimaryButton type="button" disabled={busy} onClick={() => pullTag(localInfo.recommended.tag)}>
-                                    {busy ? 'Working…' : `Download ${localInfo.recommended.tag}`}
-                                </PrimaryButton>
+                            ) : pulled !== null ? (
+                                <GhostButton type="button" onClick={() => void postJson(`${base}/api/settings/local/pull/cancel`)}>Cancel download</GhostButton>
                             ) : null}
                         </div>
                     </>

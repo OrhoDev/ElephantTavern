@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from tests.helpers.mock_model import beat
-
 
 def test_a_question_passes_no_turn(app):
     app.play_world()
@@ -15,10 +13,9 @@ def test_a_question_passes_no_turn(app):
     assert budget["shares"]["turn"] > 0
 
     count = len(app.mock.requests)
-    app.mock.narrate = lambda _p: "Kesh does, as far as you know."
+    app.mock.answer = lambda _p: "Kesh does, as far as you know."
     answer = app.post("/turn/ask", {"question": "Who runs the toll guild?"})
-    app.mock.narrate = lambda _p: beat("The carts roll on.")
-    assert answer["answer"].strip()
+    assert answer["answer"] == "Kesh does, as far as you know."
     asked = app.mock.requests[count:]
     assert len(asked) == 1 and "The player asks: Who runs the toll guild?" in asked[0]["prompt"]
     app.turn("I look at the carts.")

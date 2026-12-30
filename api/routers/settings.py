@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from api.localhost_guard import require_localhost
 from api.state import GLOBAL_STATUS
@@ -364,6 +364,48 @@ async def test_provider_route(provider: str, request: Request):
         raise HTTPException(status_code=400, detail=f"Unknown provider: {provider}")
 
     return await tests[provider]()
+
+@router.post("/connect/openrouter")
+def connect_openrouter(request: Request):
+    """The OpenRouter page that gives this app a key."""
+    require_localhost(request)
+    from engine.openrouter_connect import start
+
+    return {"url": start(request.url.port or 8000)}
+
+
+@router.get("/connect/openrouter")
+def connect_openrouter_status(request: Request):
+    require_localhost(request)
+    from engine.openrouter_connect import status
+
+    return status()
+
+
+@router.get("/connect/openrouter/back")
+def connect_openrouter_back(request: Request, code: str = "", state: str = ""):
+    """OpenRouter sends the browser here after the player allowed the app."""
+    require_localhost(request)
+    from engine import openrouter_connect
+    from engine.keys import set_key
+    from engine.model_config import apply_ready_routing_preset
+
+    try:
+        set_key("OPENROUTER_API_KEY", openrouter_connect.finish(code, state))
+        apply_ready_routing_preset(prefer="openrouter")
+        openrouter_connect.done()
+        title, text, status_code = "Connected", "OpenRouter is ready. Close this tab and go back to ElephantTavern.", 200
+    except openrouter_connect.ConnectError as exc:
+        title, text, status_code = "Not connected", str(exc), 400
+    return HTMLResponse(
+        f"<!doctype html><meta charset=utf-8><title>{title}</title>"
+        "<style>body{font:18px system-ui;background:#141416;color:#e4e4e7;display:grid;place-content:center;"
+        "height:100vh;margin:0;text-align:center}</style>"
+        f"<main><h1>{title}</h1><p>{text}</p></main>",
+        status_code=status_code,
+        headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
+    )
+
 
 @router.get("/settings/budget")
 def get_budget_settings():

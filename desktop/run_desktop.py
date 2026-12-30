@@ -144,6 +144,17 @@ def main(argv: list[str] | None = None) -> int:
             Path(args.data_dir).expanduser().resolve()
         )
 
+    # Two copies would write to the same saves, so a second start only shows the first one.
+    from engine.already_open import pick_port
+
+    wanted = args.port
+    args.port, running = pick_port(wanted)
+    if running:
+        print(f"[desktop] ElephantTavern is already running at http://127.0.0.1:{args.port}")
+        if not args.no_browser:
+            webbrowser.open(f"http://127.0.0.1:{args.port}")
+        return 0
+
     # Create AppData / Application Support before engine imports that mkdir saves/.
     from engine.paths import ensure_data_layout, frontend_dist_dir
 
@@ -160,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     else:
         print(f"[desktop] Serving UI from {dist}")
+    if args.port != wanted:
+        print(f"[desktop] Another program uses port {wanted}. Using {args.port} instead.")
     print(f"[desktop] Data directory: {data}")
     if log_path:
         print(f"[desktop] Log file: {log_path}")

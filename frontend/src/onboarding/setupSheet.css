@@ -50,6 +50,7 @@
 }
 
 .et-setup-sheet__tile {
+  font-family: inherit;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -172,4 +173,35 @@
   .et-simple-models__row {
     grid-template-columns: 1fr;
   }
+}
+
+.et-setup-sheet__progress {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.6rem 0;
+  color: var(--text-secondary);
+}
+
+.et-setup-sheet__progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.et-setup-sheet__more {
+  margin: 0.8rem 0;
+}
+
+.et-setup-sheet__more .et-setup-sheet__actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.et-setup-sheet__more .et-setup-sheet__actions button {
+  white-space: nowrap;
+}
+
+.et-setup-sheet__more summary {
+  cursor: pointer;
+  color: var(--text-secondary);
 }

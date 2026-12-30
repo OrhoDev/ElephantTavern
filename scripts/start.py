@@ -17,7 +17,6 @@ import argparse
 import hashlib
 import os
 import shutil
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -80,20 +79,6 @@ def node_available() -> bool:
     return shutil.which("npm") is not None and shutil.which("node") is not None
 
 
-def port_in_use(port: int, host: str = "127.0.0.1") -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.5)
-        return sock.connect_ex((host, port)) == 0
-
-
-def launch_port(argv: list[str], default: int = 8000) -> int:
-    if "--port" in argv:
-        idx = argv.index("--port")
-        if idx + 1 < len(argv):
-            return int(argv[idx + 1])
-    return default
-
-
 def _run(cmd: list[str], *, cwd: Path = ROOT) -> None:
     resolved = list(cmd)
     if resolved:
@@ -110,8 +95,16 @@ def ensure_venv(venv_dir: Path = VENV_DIR) -> Path:
     python = venv_python(venv_dir)
     if python.is_file():
         return python
-    print(f"[start] creating {venv_dir}")
-    _run([sys.executable, "-m", "venv", str(venv_dir)])
+    print(f"[start] first start: this takes a few minutes. Creating {venv_dir}")
+    try:
+        _run([sys.executable, "-m", "venv", str(venv_dir)])
+    except subprocess.CalledProcessError:
+        shutil.rmtree(venv_dir, ignore_errors=True)  # a half-made one would be used next time
+        raise SystemExit(
+            "Python could not make its own folder for ElephantTavern's packages.\n"
+            "On Debian or Ubuntu, run: sudo apt install python3-venv\n"
+            "Then start again."
+        )
     if not python.is_file():
         raise SystemExit(f"virtualenv was created but {python} is missing")
     return python
@@ -138,7 +131,10 @@ def install_python_deps() -> None:
         print("[start] Python packages already match requirements.txt")
         return
     print("[start] installing Python packages")
-    _run([sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS)])
+    try:
+        _run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-r", str(REQUIREMENTS)])
+    except subprocess.CalledProcessError:
+        raise SystemExit("The packages could not be installed. Check the internet connection, then start again.")
     write_requirements_stamp()
 
 
@@ -241,12 +237,6 @@ def main(argv: list[str] | None = None) -> int:
     if args.prepare_only:
         print("[start] prepare finished")
         return 0
-    port = launch_port(rest)
-    if port_in_use(port):
-        raise SystemExit(
-            f"Port {port} is already in use. Quit the running ElephantTavern "
-            "or npm start process, then start again."
-        )
     return launch_desktop(rest)
 
 

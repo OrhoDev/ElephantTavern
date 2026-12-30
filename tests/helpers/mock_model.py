@@ -62,6 +62,7 @@ class MockModel:
         self.tells: Callable[[str], dict] = lambda _prompt: {"tell": 0, "who": ""}  # who tells a secret
         self.people: Callable[[str], list] = lambda _prompt: []  # which new names are people
         self.moves: Callable[[str], list] = lambda _prompt: []  # what others got done meanwhile
+        self.answer: Callable[[str], str] = lambda _prompt: "Nobody has said."  # a question outside the story
         self.card: dict = {}  # what the character writer fills in
         self.release_stall = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler_for(self))
@@ -98,6 +99,8 @@ class MockModel:
             if isinstance(answer, dict) and "speaking_style" in answer and self.card:
                 answer.update(self.card)
             kind, text = "structured", json.dumps(answer)
+        elif "The player asks: " in prompt:
+            kind, text = "ask", self.answer(prompt)
         elif "single word ready" in prompt:
             kind, text = "setup", "ready"
         elif "<ledger>" in system and "Record this beat's lasting changes" not in prompt:

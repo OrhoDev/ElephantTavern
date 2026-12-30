@@ -51,11 +51,6 @@ def test_frontend_deps_need_install_without_node_modules(tmp_path):
     assert start.frontend_deps_need_install(frontend) is False
 
 
-def test_launch_port_reads_passthrough_flag():
-    assert start.launch_port([]) == 8000
-    assert start.launch_port(["--port", "8010"]) == 8010
-
-
 def test_embed_weights_present_detects_onnx(tmp_path):
     assert embed_weights_present(tmp_path) is False
     nested = tmp_path / "onnx"
