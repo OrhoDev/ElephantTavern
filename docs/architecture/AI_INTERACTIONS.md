@@ -326,7 +326,8 @@ Current behavior:
   open, Python injects that fact in `<social_stage>`. It does not list legal moves
   or ask the narrator to close with a tag. A quiet turn omits the block. A
   `<social_take>` the model still writes is stripped from chat; a missing tag is
-  `none`. Illegal tags become `none`. An open promise has no deadline. It is a
+  `none`. Illegal tags become `none`. With an open
+  promise the block also says how the ledger closes one. An open promise has no deadline. It is a
   note between the two people. Python may keep `offer_promise` when the player
   line offers one, and `break` when the player hedges. Long-term relations
   (`dating` / `friend` / `enemy`) cannot come from Analyst extract.
@@ -718,8 +719,14 @@ contains the old metal, Python rewrites it to the new metal and keeps the
 old name as an alias. A metal the player denies ("gold, not silver") is not
 the correction, and a material the ledger wrote this turn wins. Two promises
 between the same people are one only when one wording contains the other.
-Keeping or breaking a promise
-already on file may close that same line when this beat shows the fulfillment.
+A promise ends as `kept`,
+`broken`, or `dropped` (called off, or replaced by a new plan). Only an open
+promise between those two people can be closed, and closing lines do not count
+towards the two new promises a beat may open.
+A reply that starts over after its closing `</ledger>` is cut there. The contract
+asks for a `job` line when the story first names somebody, which is how invented
+people reach the People list. After an empty narrator reply the retry runs with
+thinking off, and `/pass` tells the next `<now>` how much time went by.
 The player's name may stand in for `I`, `me`, or `my`. Python does not mint
 a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
 unless this beat had a gift, handover, or material-correction cue and the

@@ -1,5 +1,8 @@
 """Bugs found by playing a long story with a real model."""
 
+import asyncio
+from unittest.mock import AsyncMock
+
 import pytest
 
 from engine.ledger_view import known_facts_for_prompt
@@ -10,6 +13,10 @@ from engine.narration_panels.ledger_tail import peel_ledger_tail
 from engine.narration_panels.pacing import narration_max_chars, narration_runaway_chars
 from engine.narration_panels.tagged_prose import tagged_prose_to_segments
 from engine.narration_panels.tagged_prose_repair import repair_tagged_narrator_raw
+import engine.pipeline.turn_narration_stage as stage_module
+from engine.llm_router import EMPTY_REPLY, EMPTY_STREAM
+from engine.pipeline import TurnContextState
+from engine.pipeline.turn_narration_stage import NarrationStages
 from engine.providers.openai_compat import _apply_openrouter_deepseek_thinking
 from engine.secrets import narrator_secret_lines
 from engine.witness_utils import event_shared_with_present
@@ -111,9 +118,9 @@ def test_the_retry_cannot_turn_its_own_examples_into_story():
 
 
 def test_short_jobs_do_not_think_on_deepseek_through_openrouter():
-    def extra(model, cap, provider="openrouter"):
+    def extra(model, cap, provider="openrouter", off=False):
         params = {"model": model, "max_tokens": cap}
-        _apply_openrouter_deepseek_thinking(params, provider=provider)
+        _apply_openrouter_deepseek_thinking(params, provider=provider, off=off)
         return params.get("extra_body")
 
     assert extra("deepseek/deepseek-v4.1-flash", 220) == {"reasoning": {"enabled": False}}
@@ -123,6 +130,8 @@ def test_short_jobs_do_not_think_on_deepseek_through_openrouter():
     assert extra("deepseek/deepseek-v4.1-flash", 2816) is None
     assert extra("deepseek/deepseek-r1", 220) is None
     assert extra("mistralai/mistral-small", 220) is None
+    assert extra("deepseek/deepseek-v4.1-flash", 2816, off=True) == {"reasoning": {"enabled": False}}
+    assert extra("deepseek/deepseek-r1", 2816, off=True) is None
     assert extra("deepseek-chat", 220, "deepseek") is None
 
 
@@ -190,3 +199,29 @@ def test_untouched_old_budget_numbers_move_up_but_chosen_ones_stay(tmp_path, mon
         got = mc.load_budget_config()
         assert (got.prompt_total_max_chars, got.history_turns) == (total, 7)
         assert got.waterfall_tier1_history_chars == (16000 if total == 46000 else 2000)
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_a_reply_lost_to_thinking_is_asked_for_again_without_it(monkeypatch, streaming):
+    """Three replies in a row came back empty: each retry only gave the model more room to think."""
+    stage = NarrationStages.__new__(NarrationStages)
+    stage.tc = TurnContextState(user_input="I wait.", context={"characters": ROSTER, "turn_count": 1}, diagnostics={})
+    stage.stream_events = object() if streaming else None
+    stage._emit_stream_event = AsyncMock()
+    calls = []
+
+    async def ask(_task, _prompt, **kw):
+        calls.append(kw.get("enable_thinking"))
+        if kw.get("enable_thinking") is False:
+            return "Ren Carver counts the carts while the ash settles on the rail. " * 4 + "\n<ledger>\nnone\n</ledger>", 1, 1, ""
+        return f"[All providers failed for task 'narrator']\nFailed: x: {EMPTY_REPLY}", 0, 0, ""
+
+    async def stream(_task, _prompt, **kw):
+        calls.append(kw.get("enable_thinking"))
+        yield f"[All providers failed for task 'narrator']\nFailed: x: {EMPTY_STREAM}"
+
+    monkeypatch.setattr(stage_module, "llm_ask", ask)
+    monkeypatch.setattr(stage_module, "llm_ask_stream", stream)
+    accepted, reason = asyncio.run(stage._narrator_with_quality_gate("prompt", "sys", {}, 2816))
+    assert (accepted, reason) == (True, "")
+    assert calls == [None, False], "one lost try, then no more thinking"

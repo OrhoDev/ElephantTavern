@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from engine.analyst.attributes import MAX_PROMISE_CHANGES_PER_TURN
 from engine.analyst.extract import resolve_entity
-from engine.director.promises import record_ledger_promise, session_commitments_list
+from engine.director.promises import CLOSED, record_ledger_promise, session_commitments_list
 from engine.narration_panels.ledger_commit import (
     _heard_words,
     _open_promise_on_file,
@@ -19,7 +19,7 @@ from engine.narration_panels.ledger_commit import (
 )
 from engine.narration_panels.ledger_coverage import words as _words
 
-_STATUSES = frozenset({"open", "kept", "broken"})
+_STATUSES = frozenset({"open"}) | CLOSED
 
 
 def ledger_callback_open(context: Optional[Dict[str, Any]]) -> bool:
@@ -66,7 +66,7 @@ def _grounded(context: Dict[str, Any], row: Dict[str, Any]) -> bool:
     wanted = set(_words(row.get("what")))
     if wanted and wanted <= heard:
         return True
-    if str(row.get("status") or "open") in {"kept", "broken"}:
+    if str(row.get("status") or "open") in CLOSED:
         return _open_promise_on_file(context, row, session_commitments_list)
     return False
 

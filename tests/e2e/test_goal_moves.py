@@ -33,10 +33,12 @@ def test_a_week_away(app):
     prompt = app.mock.narrator_prompts()[-1]
     assert "[NEWS]" in prompt and "Sign number 1." in prompt
     assert "Deed number" not in prompt, "nobody here did it, so nobody here can say so"
+    assert "7 days went by" in prompt
 
     app.turn("I look at the carts.")
     app.settle()
     assert len(_asked(app)) == 1
+    assert "went by" not in app.mock.narrator_prompts()[-1], "said once"
 
     app.post("/turn/regenerate", {})
     app.settle()

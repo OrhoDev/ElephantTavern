@@ -887,8 +887,29 @@ def _time_line(context: dict) -> str:
     if not band:
         return ""
     return (
-        f"Time: {band}. This beat stays in that light. "
+        f"{_skipped_time(ch)}Time: {band}. This beat stays in that light. "
         "This beat does not pass hours."
+    )
+
+
+def _skipped_time(chrono: dict) -> str:
+    """What the player skipped with /pass. The history shows no sign of it."""
+    from engine.chrono.commit import SKIPPED_KEY
+    from engine.goal_moves import DAY, HOUR, how_long
+
+    try:
+        minutes = int(chrono.get(SKIPPED_KEY) or 0)
+    except (TypeError, ValueError):
+        return ""
+    if minutes <= 0:
+        return ""
+    if minutes < 2 * HOUR:
+        span = f"{minutes} minutes"
+    else:
+        span = f"{round(minutes / HOUR)} hours" if minutes < DAY else how_long(minutes)
+    return (
+        f"Since the last reply in <history>, {span} went by. Everybody has lived through that time, "
+        "so what they were in the middle of then is over.\n"
     )
 
 

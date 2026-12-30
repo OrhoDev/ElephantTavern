@@ -234,7 +234,7 @@ def _knowledge(ctx: dict, limit: int = 24) -> List[Dict[str, Any]]:
 
 
 def _commitments(ctx: dict) -> List[Dict[str, Any]]:
-    from engine.director.promises import open_commitments, session_commitments_list
+    from engine.director.promises import CLOSED, open_commitments, session_commitments_list
 
     out = []
     seen = set()
@@ -248,7 +248,7 @@ def _commitments(ctx: dict) -> List[Dict[str, Any]]:
     for row in session_commitments_list(ctx):
         if row.get("id") in seen:
             continue
-        if row.get("status") not in {"broken", "kept"}:
+        if row.get("status") not in CLOSED:
             continue
         out.append({
             "who": row.get("who") or "",

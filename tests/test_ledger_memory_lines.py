@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from engine.director.promises import session_commitments_list
+from engine.director.promises import open_commitments, session_commitments_list
 from engine.memory.identity import ensure_memory_event_id
 from engine.memory_store import create_entity, get_active_attributes, get_entity_id_by_name
 from engine.narration_panels.ledger_commit import commit_narrator_ledger
@@ -832,3 +832,55 @@ def test_closed_ledger_that_wrote_the_alias_skips_analyst(fresh_db):
         prop_unbound=False,
     ) is False
 
+
+def _open(ctx: dict) -> list:
+    return [row["what"] for row in open_commitments(ctx)]
+
+
+def test_a_new_plan_drops_the_old_promise(fresh_db):
+    ctx = _ctx()
+    old = "if the alarms go, meet in pump room six after the shutters are down"
+    _commit(ctx, "Where do we meet?", f'Ren Carver says, "{old}."', f'promise Ren Carver Jordan Reed "{old}"')
+    assert _open(ctx) == [old]
+    ctx["turn_count"] = 90
+    done = _commit(
+        ctx,
+        "Pump room six is flooded, forget that. If the alarms go off, meet at the seed vault.",
+        "Ren Carver nods. Seed vault, then.",
+        f'promise Ren Carver Jordan Reed "{old}" dropped',
+        'promise Ren Carver Jordan Reed "if the alarms go off, meet at the seed vault"',
+    )
+    assert done["status"] == "applied"
+    assert _open(ctx) == ["if the alarms go off, meet at the seed vault"]
+    assert {r["what"]: r["status"] for r in session_commitments_list(ctx)}[old] == "dropped"
+
+
+def test_closing_promises_leaves_room_for_new_ones(fresh_db):
+    ctx = _ctx()
+    old = ["mend the net", "sweep the cellar", "feed the grey cat"]
+    for what in old:
+        _commit(ctx, f"I will {what}.", "Ren Carver nods.", f'promise Jordan Reed Ren Carver "{what}"')
+    assert _open(ctx) == old
+    _commit(
+        ctx,
+        "All three chores are done. I will paint the gate.",
+        "Ren Carver laughs.",
+        *[f'promise Jordan Reed Ren Carver "{what}" kept' for what in old],
+        'promise Jordan Reed Ren Carver "paint the gate"',
+    )
+    assert _open(ctx) == ["paint the gate"]
+
+
+def test_a_closing_line_needs_a_promise_that_is_open(fresh_db):
+    ctx = _ctx()
+    _commit(ctx, "I will mend the net.", "Ren Carver nods.", 'promise Jordan Reed Ren Carver "mend the net"')
+    _commit(ctx, "I wait.", "Ren Carver waits.", 'promise Jordan Reed Ren Carver "burn the mill" dropped')
+    _commit(ctx, "I wait.", "Ren Carver waits.", 'promise Ren Carver Jordan Reed "mend the net" dropped')
+    assert _open(ctx) == ["mend the net"]
+
+
+def test_the_example_of_a_new_name_cannot_become_story(fresh_db):
+    ctx = _ctx()
+    _commit(ctx, "Who runs the tannery?", "Ren Carver says Widow Sarn runs the tannery.", 'fact "Old Tess" job "keeps the ferry"', 'fact "Widow Sarn" job "runs the tannery"')
+    names = {card["label"] for card in load_cards(ctx)}
+    assert "Widow Sarn" in names and "Old Tess" not in names

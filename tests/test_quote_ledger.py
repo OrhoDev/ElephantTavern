@@ -268,3 +268,18 @@ def test_retrieved_quote_keeps_a_place_sentence():
     assert "walk to the park" in cleaned.lower()
     assert "park was loud" in cleaned.lower()
     assert "talking" in cleaned.lower()
+
+
+def test_now_read_says_how_much_time_the_player_skipped():
+    from engine.analyst import commit_time_skip
+
+    def told(*spans):
+        ctx = {"chrono": {"enabled": True, "day": 1, "minutes": 9 * 60}, "turn_count": 4}
+        for span in spans:
+            commit_time_skip(ctx, span, source="slash_pass")
+        return build_now_read(ctx, place_text="Place: Home")
+
+    assert "went by" not in told()
+    assert "30 minutes went by" in told(30)
+    assert "8 hours went by" in told(5 * 60, 3 * 60), "two skips before one reply add up"
+    assert "7 days went by" in told(7 * 24 * 60)

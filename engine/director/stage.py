@@ -93,7 +93,17 @@ def format_social_stage_block(stage: Optional[Dict[str, Any]]) -> str:
     facts = [str(x).strip() for x in (stage.get("facts") or []) if str(x).strip()]
     if not facts:
         return ""
-    return "Already true in this scene:\n" + "\n".join(facts)
+    return "Already true in this scene:\n" + "\n".join(facts) + _closing_line(facts)
+
+
+def _closing_line(facts: List[str]) -> str:
+    """How a promise ends. Without it, a 250-turn story opened 24 promises and closed none."""
+    if not any(" has an open promise" in fact for fact in facts):
+        return ""
+    return (
+        "\nWhen a promise ends in this beat, the <ledger> says so in the same words as here, then kept, broken, "
+        "or dropped (called off, or replaced by a new plan): promise Name Name \"the words after the colon\" dropped"
+    )
 
 
 def social_stage_rule(stage: Optional[Dict[str, Any]]) -> str:

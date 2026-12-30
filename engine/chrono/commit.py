@@ -38,6 +38,10 @@ def get_time_pressure(context: Optional[Dict[str, Any]]) -> int:
         return 0
 
 
+# Minutes the player skipped with /pass that no reply has shown yet.
+SKIPPED_KEY = "skipped_minutes"
+
+
 def _set_time_pressure(context: Dict[str, Any], value: int) -> int:
     ch = context.setdefault("chrono", {})
     v = max(0, min(TIME_PRESSURE_MAX, int(value)))
@@ -158,6 +162,9 @@ def commit_chrono_advance(
         diag_mins = int(diagnostic_minutes if diagnostic_minutes is not None else plan.get("minutes_passed") or 0)
     except (TypeError, ValueError):
         diag_mins = 0
+
+    if src == "slash_pass" and diag_mins > 0:
+        ch[SKIPPED_KEY] = int(ch.get(SKIPPED_KEY) or 0) + diag_mins
 
     band_idx = band_index_for_minutes(minutes)
     marker = {

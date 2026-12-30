@@ -14,7 +14,7 @@ from engine.combat_state import (
     suppress_defeated_dialogue,
 )
 from engine.context import build_prompt, sanitize_kinetic_narration
-from engine.llm_router import ask as llm_ask, ask_stream as llm_ask_stream
+from engine.llm_router import EMPTY_REPLY, EMPTY_STREAM, ask as llm_ask, ask_stream as llm_ask_stream
 from engine.pipeline.narration import _extract_narration_from_response, _is_provider_error_text
 
 _NARRATION_QUALITY_MAX_ATTEMPTS = 3
@@ -31,6 +31,12 @@ _NARRATION_INSTRUCTION_LEAK_REPAIR_SUFFIX = (
     "\n\n[REPAIR: Write the scene itself. Do not plan, quote instructions, "
     "or use placeholder tags.]"
 )
+
+
+def _wrote_nothing(response: object) -> bool:
+    """The model answered without a word. Most often it thought until its room was used up."""
+    text = str(response or "").strip()
+    return not text or EMPTY_REPLY in text or EMPTY_STREAM in text
 
 
 class NarrationStages:
@@ -66,6 +72,8 @@ class NarrationStages:
                     continue
                 if text.startswith("[All providers failed") or text.startswith("API Error:") or text.startswith("[Stream Error:"):
                     stream_broken = True
+                    if not chunks and _wrote_nothing(text):
+                        nar_kw = {**nar_kw, "enable_thinking": False}
                     break
                 chunks.append(text)
                 await self._emit_stream_event("chunk", text=text)
@@ -557,6 +565,8 @@ class NarrationStages:
                     phase="retry",
                     message="Rewriting narration…",
                 )
+                if _wrote_nothing(tc.response):
+                    nar_kw_attempt["enable_thinking"] = False
                 self._clear_narration_attempt_state()
                 prompt_attempt = prompt
                 if prev_fail_reason == "tagged_format_unparsed":

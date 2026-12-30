@@ -1097,6 +1097,8 @@ Corrected or learned detail (kind is one word: material, colour, origin, conditi
 fact "spare key" material "bone"
 fact "spare key" alias "the bone key"
 fact Ren Carver alias "the locksmith"
+Somebody named for the first time, here or only talked about:
+fact "Old Tess" job "keeps the ferry"
 Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
 rel {receiver} {giver} trusts
 secret and agenda lines use only ids already in this prompt.

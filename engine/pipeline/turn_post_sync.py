@@ -892,6 +892,9 @@ class PostSyncStages:
 
         before_time = dict(tc.context.get("chrono") or {})
         after_time = advance_chrono(tc.context, turns=1)
+        from engine.chrono.commit import SKIPPED_KEY
+
+        after_time.pop(SKIPPED_KEY, None)  # this reply was told about it
         try:
             from engine.analyst.time_skip import finalize_turn_time_pressure
 

@@ -203,7 +203,7 @@ _PROMISE_CHANGE: Dict[str, Any] = {
         "who": {"type": "string"},
         "with": {"type": "string"},
         "what": {"type": "string"},
-        "status": {"type": "string", "enum": ["open", "kept", "broken"]},
+        "status": {"type": "string", "enum": ["open", "kept", "broken", "dropped"]},
         "confidence": {"type": "number"},
     },
     "required": ["type", "who", "with", "what", "confidence"],

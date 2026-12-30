@@ -438,7 +438,7 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
         ).strip()
         norm["what"] = " ".join(str(norm.get("what") or norm.get("content") or "").split())
         status = str(norm.get("status") or "open").strip().lower()
-        norm["status"] = status if status in {"open", "kept", "broken"} else "open"
+        norm["status"] = status if status in {"open", "kept", "broken", "dropped"} else "open"
     elif canonical == "itinerary":
         norm["action"] = str(norm.get("action") or "").strip().lower()
         stops = norm.get("stops")

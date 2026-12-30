@@ -23,13 +23,14 @@ _TOKEN_RE = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
 _KEYWORDS = frozenset(
     {"rel", "relation", "item", "promise", "fact", "secret", "agenda", "none"}
 )
+_SENTENCE_RE = re.compile(r"(?<=[.!?…。！？])\s*|\n+|(?=</?[A-Z])")
 _PREDICATE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
 _DIGIT_ID_RE = re.compile(r"^[0-9]+$")
 _CURLY_QUOTES = str.maketrans({"\u201c": '"', "\u201d": '"', "\u00ab": '"', "\u00bb": '"'})
 _QUOTED = r'"([^"]{1,160})"'
 _QUOTED_ITEM_RE = re.compile(rf"^\s*{_QUOTED}\s+(take|drop)\s*$", re.IGNORECASE)
-_PROMISE_TAIL_RE = re.compile(rf"^\s*{_QUOTED}(?:\s+(open|kept|broken))?\s*$", re.IGNORECASE)
+_PROMISE_TAIL_RE = re.compile(rf"^\s*{_QUOTED}(?:\s+(open|kept|broken|dropped))?\s*$", re.IGNORECASE)
 _FACT_TAIL_RE = re.compile(
     rf'^\s*([A-Za-z][A-Za-z0-9_-]{{0,40}})\s+(?:{_QUOTED}|([^\s"]{{1,60}}))\s*$'
 )
@@ -198,7 +199,7 @@ def _parse_quoted_item(repaired: str, names: List[str]) -> Optional[Dict[str, An
 
 
 def _parse_promise(repaired: str, names: List[str]) -> Optional[Dict[str, Any]]:
-    """``promise Jordan Ren "bring back the lantern" [kept|broken]``."""
+    """``promise Jordan Ren "bring back the lantern" [kept|broken|dropped]``."""
     rest = re.sub(r"^promise\b", "", repaired, count=1, flags=re.IGNORECASE).strip()
     who = _match_roster_name(rest, names)
     if not who:
@@ -334,6 +335,25 @@ def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[st
     return None
 
 
+def _without_replays(text: str) -> str:
+    """Drop what follows the first ledger when it only tells the same scene again.
+
+    Some models do not stop after their closing block and start over, up to the token limit.
+    """
+    first = _LEDGER_CLOSED_RE.search(text)
+    if not first:
+        return text
+    told = {_plain(part) for part in _SENTENCE_RE.split(text[: first.start()])}
+    after = [_plain(part) for part in _SENTENCE_RE.split(text[first.end() :])]
+    after = [part for part in after if len(part) >= 20]
+    again = sum(part in told for part in after)
+    return text[: first.end()] if after and again * 2 >= len(after) else text
+
+
+def _plain(sentence: str) -> str:
+    return " ".join(re.sub(r"<[^>]*>|[^\w\s]", " ", sentence).lower().split())
+
+
 def peel_ledger_tail(
     raw: str,
     roster: Optional[List[Any]] = None,
@@ -345,7 +365,7 @@ def peel_ledger_tail(
     The returned prose never contains the tag or its lines. The result does
     not keep the rejected source text.
     """
-    text = str(raw or "")
+    text = _without_replays(str(raw or ""))
     rejected_form = 0
     rows: List[Dict[str, Any]] = []
     explicit_none = False
@@ -407,7 +427,7 @@ def _format_ledger_row(row: Dict[str, Any]) -> str:
         return f"item {row['entity']} {row.get('item_id') or ''} {row.get('op') or 'take'}"
     if kind == "promise":
         status = str(row.get("status") or "open")
-        tail = f" {status}" if status in {"kept", "broken"} else ""
+        tail = f" {status}" if status != "open" else ""
         return f"promise {row['who']} {row['to']} \"{row['what']}\"{tail}"
     if kind == "fact":
         subject = row.get("subject") or ""

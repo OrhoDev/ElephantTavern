@@ -115,8 +115,8 @@ def _apply_deepseek_thinking(params: dict, *, provider: str, kwargs: dict) -> No
 _ROOM_TO_THINK_TOKENS = 1200
 
 
-def _apply_openrouter_deepseek_thinking(params: dict, *, provider: str) -> None:
-    """Short jobs on a DeepSeek model through OpenRouter: thinking off.
+def _apply_openrouter_deepseek_thinking(params: dict, *, provider: str, off: bool = False) -> None:
+    """Short jobs on a DeepSeek model through OpenRouter: thinking off. So is any job with ``off``.
 
     DeepSeek's own API already runs with it off. OpenRouter switches it on, and a
     220-token job then comes back empty. R1 cannot switch it off.
@@ -125,7 +125,7 @@ def _apply_openrouter_deepseek_thinking(params: dict, *, provider: str) -> None:
     if str(provider or "").strip().lower() != "openrouter" or not model.startswith("deepseek/"):
         return
     cap = int(params.get("max_tokens") or 0)
-    if "-r1" in model or not 0 < cap <= _ROOM_TO_THINK_TOKENS:
+    if "-r1" in model or not (off or 0 < cap <= _ROOM_TO_THINK_TOKENS):
         return
     extra = params.setdefault("extra_body", {})
     if isinstance(extra, dict):
@@ -366,8 +366,9 @@ def ask(
     )
     if str(provider or "").strip().lower() == "openrouter":
         _stash_openrouter_repetition_penalty(params)
+    no_thinking = kwargs.get("enable_thinking") is False
     _apply_deepseek_thinking(params, provider=provider, kwargs=kwargs)
-    _apply_openrouter_deepseek_thinking(params, provider=provider)
+    _apply_openrouter_deepseek_thinking(params, provider=provider, off=no_thinking)
     _apply_qwen_thinking(params, provider=provider, kwargs=kwargs)
 
     _apply_openrouter_route(
@@ -484,8 +485,9 @@ async def ask_stream(
         repetition_penalty=rep_pen,
     )
 
+    no_thinking = kwargs.get("enable_thinking") is False
     _apply_deepseek_thinking(payload, provider=provider, kwargs=kwargs)
-    _apply_openrouter_deepseek_thinking(payload, provider=provider)
+    _apply_openrouter_deepseek_thinking(payload, provider=provider, off=no_thinking)
     _apply_qwen_thinking(payload, provider=provider, kwargs=kwargs)
     _apply_openrouter_route(
         payload,

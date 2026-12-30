@@ -148,7 +148,7 @@ def _fact_attr_key(row: Dict[str, Any]) -> str:
 
 
 def _promise_on_file(context: Dict[str, Any], row: Dict[str, Any]) -> bool:
-    from engine.director.promises import session_commitments_list
+    from engine.director.promises import CLOSED, session_commitments_list
 
     who = _norm(row.get("who"))
     other = _norm(row.get("to"))
@@ -164,9 +164,9 @@ def _promise_on_file(context: Dict[str, Any], row: Dict[str, Any]) -> bool:
         ):
             continue
         held = _norm(existing.get("status") or "open")
-        if status in {"kept", "broken"}:
+        if status in CLOSED:
             return held == status
-        return held not in {"kept", "broken"}
+        return held not in CLOSED
     return False
 
 

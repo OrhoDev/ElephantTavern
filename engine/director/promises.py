@@ -8,7 +8,9 @@ from typing import Any, Dict, List, Optional
 
 _MAX_PROMISES = 24
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
-_STATUSES = frozenset({"open", "reminded", "broken", "kept"})
+# "dropped": called off, or replaced by a new plan. Nobody failed anybody.
+CLOSED = frozenset({"kept", "broken", "dropped"})
+_STATUSES = frozenset({"open", "reminded"}) | CLOSED
 
 # Player-line cues that may make offer_promise legal. Not a discourse parser.
 _OFFER_RE = re.compile(
@@ -223,7 +225,7 @@ def open_commitments(context: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [
         row
         for row in session_commitments_list(context)
-        if row["status"] not in {"broken", "kept"}
+        if row["status"] not in CLOSED
     ]
 
 
@@ -255,7 +257,7 @@ def _same_promise(row: Dict[str, Any], who: str, other: str, what: str) -> bool:
 def _promise_being_closed(
     live: List[Dict[str, Any]], who: str, other: str, what: str
 ) -> Optional[Dict[str, Any]]:
-    """The open promise a kept or broken line means. Looser wording is fine here,
+    """The open promise a closing line means. Looser wording is fine here,
     as long as one promise fits better than the rest."""
     mine = [row for row in live if _between(row, who, other)]
     exact = [r for r in mine if str(r["what"]).strip().lower() == what.strip().lower()]
@@ -285,13 +287,13 @@ def record_ledger_promise(
     what: str,
     status: str = "open",
 ) -> bool:
-    """Open, keep, or break a promise the narrator wrote down with its words."""
+    """Open, keep, break, or drop a promise the narrator wrote down with its words."""
     what = str(what or "").strip()[:160]
     if not who or not other or not what:
         return False
     rows = session_commitments_list(context)
-    live = [r for r in rows if r["status"] not in {"broken", "kept"}]
-    if status in {"kept", "broken"}:
+    live = [r for r in rows if r["status"] not in CLOSED]
+    if status in CLOSED:
         match = _promise_being_closed(live, who, other, what)
         if not match:
             return False
@@ -315,7 +317,7 @@ def record_ledger_promise(
             cid = f"{base}_{n}"
         rows.append({"id": cid, "who": who, "with": other, "what": what, "status": "open"})
         while len(rows) > _MAX_PROMISES:
-            closed = next((r for r in rows if r["status"] in {"broken", "kept"}), rows[0])
+            closed = next((r for r in rows if r["status"] in CLOSED), rows[0])
             rows.remove(closed)
     context["session_commitments"] = rows
     _note_promise_relation(context, who, other, what, open_=True)

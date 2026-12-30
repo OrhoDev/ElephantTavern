@@ -233,3 +233,12 @@ def test_ledger_shows_open_promise():
     assert ledger["commitments"]
     assert ledger["commitments"][0]["status"] == "open"
     assert "due_turn" not in ledger["commitments"][0]
+
+
+def test_the_stage_says_how_a_promise_ends_only_while_one_is_open():
+    from engine.director.stage import format_social_stage_block
+
+    base = {"enabled": True, "quiet": False}
+    promised = format_social_stage_block({**base, "facts": ["Ren Carver has an open promise to Jordan Reed: bring rope."]})
+    assert "kept, broken, or dropped" in promised
+    assert "dropped" not in format_social_stage_block({**base, "facts": ["Ren Carver is angry."]})

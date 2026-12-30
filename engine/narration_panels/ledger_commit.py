@@ -426,27 +426,30 @@ def _record_promises(
     rows: List[Dict[str, Any]],
     turn_text: str,
 ) -> tuple[List[Dict[str, Any]], int, List[str]]:
-    """Open, keep, or break promises. These are director state, not ESE ops.
+    """Open, keep, break, or drop promises. These are director state, not ESE ops.
 
     The third value is the wording of every promise now on file, including one
     repeated from earlier. Opening a promise needs every content word of the
     quote in this beat. The player's name may stand in for I, me, or my.
-    Keeping or breaking one already on file uses that same open line.
+    Closing one already on file uses that same open line.
     """
-    from engine.director.promises import record_ledger_promise, session_commitments_list
+    from engine.director.promises import CLOSED, record_ledger_promise, session_commitments_list
 
     heard = _heard_words(turn_text, _player_name(context))
     recorded: List[Dict[str, Any]] = []
     known: List[str] = []
-    refused = 0
-    for index, row in enumerate(rows):
+    refused = opened = 0
+    for row in rows:
         status = str(row.get("status") or "open")
+        opened += status not in CLOSED
+        # Closing old promises never uses up the room for new ones.
+        room = status in CLOSED or opened <= MAX_PROMISE_LINES
         wanted = set(_words(row["what"]))
         grounded = bool(wanted) and wanted <= heard
-        if not grounded and status in {"kept", "broken"}:
+        if not grounded and status in CLOSED:
             grounded = _open_promise_on_file(context, row, session_commitments_list)
         written = (
-            index < MAX_PROMISE_LINES
+            room
             and grounded
             and record_ledger_promise(
                 context, who=row["who"], other=row["to"], what=row["what"], status=status
@@ -456,20 +459,22 @@ def _record_promises(
             recorded.append({"type": "promise", "predicate": status, "attribute": None})
         else:
             refused += 1
-        if written or (status == "open" and grounded and index < MAX_PROMISE_LINES):
+        if written or (status == "open" and grounded and room):
             known.append(row["what"])
     return recorded, refused, known
 
 
 def _open_promise_on_file(context: Dict[str, Any], row: Dict[str, Any], listed) -> bool:
-    """True when this kept or broken line names a promise already open."""
+    """True when this closing line names a promise already open."""
     who = str(row.get("who") or "").strip().lower()
     other = str(row.get("to") or "").strip().lower()
     what = str(row.get("what") or "").strip().lower()
     if not who or not other or not what:
         return False
+    from engine.director.promises import CLOSED
+
     for existing in listed(context):
-        if str(existing.get("status") or "") in {"broken", "kept"}:
+        if str(existing.get("status") or "") in CLOSED:
             continue
         if (
             str(existing.get("who") or "").strip().lower() == who
