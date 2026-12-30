@@ -396,7 +396,7 @@ def note_provider_failure(provider: str, error: str) -> Optional[float]:
         kind = "billing" if _is_billing_lockout(error) else "rate_limit"
         return mark_provider_rate_limited(provider, error, kind=kind)
     if is_transient_capacity_error(error):
-        if str(provider or "").strip().lower() in _LOCAL_PROVIDERS:
+        if is_local_provider(provider):
             # Nobody else shares the player's own machine. Skipping it only refuses
             # the retry after they restart the model.
             return None
