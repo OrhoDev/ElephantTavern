@@ -245,6 +245,15 @@ allergic to walnuts", by words or by meaning. Two steps cover that:
    It names at most six, and those are the `[LASTING]` block, at most 1,500 characters
    on top of the memory cap.
 
+   The message is searched twice: whole, and only what is said in it. "I turn to Ilse."
+   in front of a question put the right note in place 102 instead of 3. Lasting facts and
+   close notes each have their own room in the list (16,000 and 6,500 characters),
+   because at turn 250 the lasting facts filled all of it. The model also reads the end
+   of the last reply, and which promises were called off.
+3. The two best picks are repeated in `<needed>`, right after the player's message. In a
+   250-turn test the needed fact was in the prompt for 53 of 54 questions, but a list
+   further up was often overlooked.
+
 Nobody waits for step 2 longer than six seconds. When it fails, is too slow, or the
 model runs on the player's own machine, the block lists the lasting facts closest to
 the message instead. The pick only chooses lines for the prompt. It writes nothing.

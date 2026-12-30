@@ -225,3 +225,46 @@ def test_a_reply_lost_to_thinking_is_asked_for_again_without_it(monkeypatch, str
     accepted, reason = asyncio.run(stage._narrator_with_quality_gate("prompt", "sys", {}, 2816))
     assert (accepted, reason) == (True, "")
     assert calls == [None, False], "one lost try, then no more thinking"
+
+
+FULL = "Ren Carver counts the carts while the ash settles on the rail. " * 4
+CUT = FULL + "<Ren Carver>Six chits. That is all of it.</Ren Carver>\n\n<Ren Carver>Mind the rung. Mind the one under"
+
+
+def _stage_that_answers(monkeypatch, *replies, provider="openrouter"):
+    stage = NarrationStages.__new__(NarrationStages)
+    stage.tc = TurnContextState(user_input="I wait.", context={"characters": ROSTER, "turn_count": 1}, diagnostics={})
+    stage.stream_events = None
+    stage._emit_stream_event = AsyncMock()
+    left, calls = list(replies), []
+
+    async def ask(_task, _prompt, **kw):
+        calls.append(kw.get("enable_thinking"))
+        return left.pop(0), 1, 1, ""
+
+    monkeypatch.setattr(stage_module, "llm_ask", ask)
+    monkeypatch.setattr("engine.llm_router.get_last_llm_route", lambda: {"provider": provider})
+    result = asyncio.run(stage._narrator_with_quality_gate("prompt", "sys", {}, 2816))
+    return result, calls, stage.tc.final_output
+
+
+def test_a_reply_cut_mid_sentence_is_written_again(monkeypatch):
+    done = FULL + "\n<ledger>\nnone\n</ledger>"
+    result, calls, shown = _stage_that_answers(monkeypatch, CUT, done)
+    assert result == (True, "") and calls == [None, False]
+    assert "Mind the one" not in shown
+
+
+@pytest.mark.parametrize("provider, replies", [("ollama", [CUT]), ("openrouter", [CUT, CUT]), ("openrouter", [CUT, "", ""])])
+def test_a_reply_that_stays_cut_ends_at_a_full_sentence(monkeypatch, provider, replies):
+    result, calls, shown = _stage_that_answers(monkeypatch, *replies, provider=provider)
+    assert result == (True, "") and len(calls) == len(replies)
+    assert "Mind the rung." in shown and "Mind the one" not in shown
+    assert shown.endswith("Mind the rung.</>") and shown.count("<Ren Carver>") == shown.count("</>")
+
+
+def test_only_a_broken_end_counts_as_cut():
+    cut = stage_module._cut_mid_sentence
+    for whole in (FULL, "He nods.\n<Ren Carver>Six ch—</Ren Carver>", "「行こう」と彼は言った。", "He sat down\n<ledger>\nnone\n</ledger>", ""):
+        assert not cut(whole), whole
+    assert cut("The skin goes pink, then")

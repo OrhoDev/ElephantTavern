@@ -224,6 +224,47 @@ def test_the_model_picks_what_the_message_calls_for(told, monkeypatch):
     assert len(asked) == 1, "the same prompt is not paid for twice"
 
 
+def test_the_best_picks_stand_right_after_the_message(told, monkeypatch):
+    from engine.context import build_prompt
+
+    _picker(monkeypatch, "walnuts")
+    after = build_prompt(told, "Hungry?").split("</user_action>")[1]
+    assert "walnuts" in after.split("<needed>")[1].split("</needed>")[0]
+    _picker(monkeypatch, "nothing fits")
+    assert "<needed>" not in build_prompt(told, "Hungry?")
+    monkeypatch.setattr(lf, "_ask_pick", lambda _p: "")
+    assert "<needed>" not in build_prompt(told, "Hungry again?"), "nobody chose, so nothing is pushed"
+
+
+def test_the_choice_knows_the_last_reply_and_what_was_called_off(told, monkeypatch):
+    asked = _picker(monkeypatch, "walnuts")
+    told["history"] = [{"role": "narrator", "content": "Ren stirs the pot. He asks what you cannot eat."}]
+    told["session_commitments"] = [
+        {"id": "a", "who": "Ren Carver", "with": "Jordan Reed", "what": "meet in pump room six", "status": "dropped"},
+        {"id": "b", "who": "Ren Carver", "with": "Jordan Reed", "what": "meet at the seed vault", "status": "open"},
+    ]
+    _listed(told, "You know that already.")
+    before = asked[0].split("<message>")[0]
+    assert "He asks what you cannot eat." in before
+    off = before.split("<called_off>")[1].split("</called_off>")[0]
+    assert "pump room six" in off and "seed vault" not in off
+
+
+def test_close_notes_keep_their_room_in_a_long_story():
+    """At turn 250 the lasting facts alone filled the list, and the newest plan was never read."""
+    many = [{"note_id": n, "turn_number": n, "fact": f"Lasting fact {n} " + "x" * 90, "about": "Jordan"} for n in range(1, 400)]
+    plan = {"note_id": 999, "turn_number": 390, "fact": "They meet at the seed vault now.", "about": ""}
+    asked = []
+    lf.pick_needed("Where do we meet?", [*many, plan], ask=lambda p: asked.append(p) or '{"pick": []}')
+    assert "seed vault" in asked[0]
+
+
+def test_the_question_is_also_searched_without_the_stage_directions():
+    assert lf._ways_to_ask('I turn to Ilse. "Where do we meet?"') == ["Where do we meet?", 'I turn to Ilse. "Where do we meet?"']
+    assert lf._ways_to_ask("I open the blue door.") == ["I open the blue door."]
+    assert lf._ways_to_ask("  ") == []
+
+
 def test_nothing_is_listed_when_nothing_is_needed(told, monkeypatch):
     _picker(monkeypatch, "no such fact")
     assert _listed(told, "I wait.") == ""

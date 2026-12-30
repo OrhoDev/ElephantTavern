@@ -39,6 +39,33 @@ def _wrote_nothing(response: object) -> bool:
     return not text or EMPTY_REPLY in text or EMPTY_STREAM in text
 
 
+_CUT_END_RE = re.compile(r"[.!?\u2026\"'\u201d\u2019)\]*>\u2014\u3002\uff01\uff1f\u300d\u300f-]\s*$")
+_FULL_SENTENCE_RE = re.compile(r"(?s)^.*(?:[.!?\u2026][\"'\u201d\u2019)*]*(?=\s|<|$)|[\u3002\uff01\uff1f]|</[^<>]*>)")
+
+
+def _cut_mid_sentence(raw: object) -> bool:
+    """The reply stopped inside a sentence and never reached its closing ledger."""
+    text = str(raw or "").strip()
+    return bool(text) and "<ledger" not in text and not text.startswith("{") and not _CUT_END_RE.search(text)
+
+
+def _last_full_sentence(raw: object) -> str:
+    """The reply without its broken end. The speaker tag it was cut in is closed again."""
+    match = _FULL_SENTENCE_RE.match(str(raw or ""))
+    text = match.group(0).rstrip() if match else ""
+    opened = re.findall(r"<(/?)([^<>/]*)>", text)
+    if opened and not opened[-1][0]:
+        text = text[: text.rfind("<")].rstrip() if text.endswith(">") else f"{text}</{opened[-1][1]}>"
+    return text
+
+
+def _answered_locally() -> bool:
+    from engine.llm_router import get_last_llm_route
+    from engine.llm_router.cooldowns import is_local_provider
+
+    return is_local_provider((get_last_llm_route() or {}).get("provider"))
+
+
 class NarrationStages:
     """Narrator stream helpers and `_stage_llm_narration`."""
 
@@ -556,6 +583,7 @@ class NarrationStages:
         fail_reason = "inadequate_narration"
         prev_fail_reason = ""
         prompt_attempt = prompt
+        cut_take = ""
 
         for quality_attempt in range(_NARRATION_QUALITY_MAX_ATTEMPTS):
             if quality_attempt > 0:
@@ -565,7 +593,7 @@ class NarrationStages:
                     phase="retry",
                     message="Rewriting narration…",
                 )
-                if _wrote_nothing(tc.response):
+                if _wrote_nothing(tc.response) or prev_fail_reason == "cut_mid_sentence":
                     nar_kw_attempt["enable_thinking"] = False
                 self._clear_narration_attempt_state()
                 prompt_attempt = prompt
@@ -625,6 +653,12 @@ class NarrationStages:
                 narration_segments=tc.narration_segments,
                 user_input=tc.user_input,
             )
+            if ok and _cut_mid_sentence(tc.response):
+                # Thinking or a small limit used up the room. One more try, except on a slow local model.
+                if cut_take or _answered_locally():
+                    self._keep_full_sentences(tc.response)
+                else:
+                    cut_take, ok, reason = str(tc.response), False, "cut_mid_sentence"
             if ok:
                 if quality_retries:
                     tc.diagnostics["narration_quality_retries"] = quality_retries
@@ -654,7 +688,23 @@ class NarrationStages:
                 return True, ""
 
         tc.diagnostics["narration_quality_retries"] = quality_retries
+        if cut_take and self._keep_full_sentences(cut_take):
+            return True, ""
         return False, fail_reason
+
+    def _keep_full_sentences(self, raw: str) -> bool:
+        """Show a reply that was cut off up to its last full sentence."""
+        tc = self.tc
+        text = _last_full_sentence(raw)
+        if not text:
+            return False
+        self._clear_narration_attempt_state()
+        tc.response = text
+        self._adopt_tagged_prose(text)
+        self._apply_narration_extract_from_response()
+        self._clamp_narration_output_length()
+        tc.diagnostics["narration_cut_mid_sentence"] = True
+        return True
 
     def _narration_stage_fail(self, fail_reason: str) -> None:
         tc = self.tc

@@ -35,6 +35,7 @@ def join_and_cap_prompt(
     story_objects_block: str,
     feedback_block: str,
     user_action_block: str,
+    needed_block: str,
     player_engagement_block: str,
     author_block: str,
     scene_plan_block: str,
@@ -182,7 +183,7 @@ turn={turn_count}
 <user_action>
 {user_action_block}
 </user_action>
-{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
+{needed_block}{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
 {voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap

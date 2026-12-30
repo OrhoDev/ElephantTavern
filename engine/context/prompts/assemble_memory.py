@@ -34,6 +34,8 @@ _MIN_QUOTE_CHARS = 300
 # questions, for 32 instead of 30 of 46 about personal facts.
 _LASTING_CHARS = 1500
 _LASTING_SHARE = 0.15
+# The best picks are said again right after the player's message. Further up they were often overlooked.
+_NEEDED_FACTS = 2
 
 
 def _fair_cap(lengths: list[int], room: int) -> int:
@@ -318,6 +320,7 @@ def assemble_memory_recall(
                 if _second_injectable:
                     _injectable = _second_injectable
                     _mem_lane_dbg = _second_dbg
+        from engine.director.promises import session_commitments_list
         from engine.memory.lasting_facts import CLOSE_NOTES, lasting_facts, pick_needed
         from engine.memory.retrieval_prompt import _filter_scene_public_rows, exclude_turn_numbers
 
@@ -337,7 +340,12 @@ def assemble_memory_recall(
             ),
             _hist_exclude,
         )
-        _picked = None if _cont or not knob("picks.on") else pick_needed(str(user_input or ""), _lasting)
+        _picked = None if _cont or not knob("picks.on") else pick_needed(
+            str(user_input or ""),
+            _lasting,
+            last_reply=_fact_last_narr or "",
+            called_off=[row["what"] for row in session_commitments_list(context) if row["status"] == "dropped"],
+        )
         _lasting = [row for row in _lasting if row["about"]] if _picked is None else _picked
         _best_first = [int(row["turn_number"]) for row in _injectable.values()]
         _mem_hits = [_injectable[t] for t in sorted(_injectable.keys())]
@@ -365,6 +373,12 @@ def assemble_memory_recall(
         )
         for row in _lasting
     ]
+    _needed = [line for _turn, line in _lasting_lines[:_NEEDED_FACTS]] if _picked else []
+    needed_block = (
+        "<needed>\nFrom earlier in the story, and most likely what this message is about. Whoever here knows it "
+        "says it plainly. If the message means something else, leave it.\n" + "\n".join(_needed) + "\n</needed>\n"
+        if _needed else ""
+    )
     if _injectable:
         try:
             _snippet_cap = int((te or {}).get("episodic_snippet_max_chars") or 1600)
@@ -672,6 +686,7 @@ def assemble_memory_recall(
     return {
         "memory_block": memory_block,
         "render_memory": _render_memory,
+        "needed_block": needed_block,
         "recall_block": recall_block,
         "mechanics_block": mechanics_block,
         "allowed_for_user": allowed_for_user,

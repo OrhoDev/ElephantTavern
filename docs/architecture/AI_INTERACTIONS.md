@@ -725,8 +725,9 @@ promise between those two people can be closed, and closing lines do not count
 towards the two new promises a beat may open.
 A reply that starts over after its closing `</ledger>` is cut there. The contract
 asks for a `job` line when the story first names somebody, which is how invented
-people reach the People list. After an empty narrator reply the retry runs with
-thinking off, and `/pass` tells the next `<now>` how much time went by.
+people reach the People list. After an empty narrator reply, or one cut off
+mid-sentence, the retry runs with thinking off; a reply that stays cut is shown up to
+its last full sentence, and `/pass` tells the next `<now>` how much time went by.
 The player's name may stand in for `I`, `me`, or `my`. Python does not mint
 a promise from the player line. Cue sentences do not reopen the Analyst after a closed ledger,
 unless this beat had a gift, handover, or material-correction cue and the
