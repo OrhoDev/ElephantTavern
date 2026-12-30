@@ -2,15 +2,7 @@ import { useEffect, useState } from 'react';
 import GhostButton from '../../components/ui/GhostButton';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import { FieldLabel } from './StudioHint';
-
-function worldSlug(raw) {
-    return String(raw || '')
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, '_')
-        .replace(/[^a-z0-9_]/g, '')
-        .slice(0, 64);
-}
+import { worldId } from '../../utils/nameId';
 
 export default function QuickWorldCreate({
     apiBase,
@@ -32,7 +24,7 @@ export default function QuickWorldCreate({
 
     const save = async () => {
         const display = name.trim();
-        const slug = worldSlug(display);
+        const slug = worldId(display);
         if (!display || !slug || busy) return;
         setBusy(true);
         setError('');
@@ -109,7 +101,7 @@ export default function QuickWorldCreate({
                             <PrimaryButton
                                 type="button"
                                 className="et-studio-btn et-studio-btn--primary"
-                                disabled={!worldSlug(name) || busy}
+                                disabled={!worldId(name) || busy}
                                 onClick={() => { void save(); }}
                             >
                                 {busy ? 'Saving…' : 'Save'}

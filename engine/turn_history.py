@@ -130,7 +130,7 @@ _SPEECH_SPAN_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-_SPEECH_LABEL_RE = re.compile(r"^[A-Za-z][A-Za-zÀ-ÿ0-9'’.\- ]{0,78}$")
+_SPEECH_LABEL_RE = re.compile(r"^[^\W\d_][^<>_/\"&=:;{}\[\]\n]{0,78}$")
 
 
 # Wire tags the narrator must copy. Park them before speech reveal so they are

@@ -15,6 +15,7 @@ from engine.location.tree import (
     loose_location_key,
     same_site,
 )
+from engine.name_ids import name_words
 _MEAL_SITE_HINTS = (
     "diner",
     "cafe",
@@ -186,7 +187,7 @@ def _mentioned_authored_name(label: str, names: List[str]) -> str:
 
 def _place_tokens(label: str) -> List[str]:
     low = re.sub(r"\s+", " ", str(label or "").strip().lower()).replace("é", "e")
-    return re.findall(r"[a-z0-9]+", low.replace("'", ""))
+    return name_words(low.replace("'", ""))
 
 
 def _establishment_tokens() -> set:

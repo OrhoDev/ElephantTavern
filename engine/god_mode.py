@@ -7,12 +7,12 @@ Mood is not a stored stat.
 from __future__ import annotations
 
 import copy
-import re
 import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from engine.analyst.attributes import is_mood_attribute
+from engine.name_ids import plain_id
 from engine.memory_store import (
     create_entity,
     ensure_memory_event_id,
@@ -24,7 +24,6 @@ from engine.memory_store import (
     world_id_from_context,
 )
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
 def _world_id(context: Dict[str, Any]) -> str:
@@ -402,8 +401,7 @@ def _apply_spawn(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str
 
 
 def _session_slug(name: str) -> str:
-    slug = _SLUG_RE.sub("_", str(name or "").strip().lower()).strip("_")
-    return slug[:40] or "staged"
+    return plain_id(name, limit=40, word="staged")
 
 
 def _apply_stage(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool, str]:
@@ -763,7 +761,7 @@ def _apply_commitment(context: Dict[str, Any], op: Dict[str, Any]) -> Tuple[bool
         return False, "commitment needs what"
     who = str(op.get("who") or op.get("entity") or "").strip() or "Someone"
     with_name = str(op.get("with") or op.get("object") or "").strip() or "player"
-    cid = _SLUG_RE.sub("_", what.lower()).strip("_")[:40] or "promise"
+    cid = plain_id(what, limit=40, word="promise")
     rows.append({
         "id": cid,
         "who": who,

@@ -50,10 +50,12 @@ export function isInvalidSpeakerName(name, characters = []) {
     if (words.length === 1) {
         if (PRONOUN_SPEAKERS.has(words[0]) || ROLE_SPEAKERS.has(words[0])) return true;
         if (matchesRoster(raw, rosterNames(characters))) return false;
-        // Lone token must look like a proper name (Title case, 3+ chars).
-        if (!/^[A-Z][a-zA-ZÀ-ÿ'-]{2,}$/.test(raw)) return true;
+        // Lone token must look like a proper name (Title case, 3+ chars; no case in some alphabets).
+        if (!/^(?:[\p{Lu}\p{Lt}][\p{L}\p{M}'-]{2,}|\p{Lo}[\p{L}\p{M}'-]*)$/u.test(raw)) return true;
         return false;
     }
+
+    if (rosterNames(characters).some((r) => r.toLowerCase() === low)) return false;
 
     if (words.some((w) => PRONOUN_SPEAKERS.has(w))) return true;
     if (/\b(as|on|in|at|to|from|with|while|before|after|when|remaining|focus)\b/i.test(raw)) {
@@ -62,7 +64,7 @@ export function isInvalidSpeakerName(name, characters = []) {
     if (raw.length > 40 || words.length > 5) return true;
 
     // Multi-word: require Title-case tokens (e.g. Guild Officer Kesh).
-    if (!words.every((w, i) => /^[A-Z][a-zA-ZÀ-ÿ'-]+$/.test(raw.split(/\s+/)[i] || ''))) {
+    if (!raw.split(/\s+/).every((w) => /^[\p{Lu}\p{Lt}\p{Lo}][\p{L}\p{M}'-]*$/u.test(w))) {
         return true;
     }
     return false;
@@ -101,7 +103,7 @@ export function findLastMentionedCharacter(text, characters = [], userCharacterN
         }
         const first = rn.split(/\s+/).filter(Boolean)[0]?.toLowerCase() || '';
         if (first.length >= 2) {
-            const re = new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(?:'s)?`, 'gi');
+            const re = new RegExp(`(?<![\\p{L}\\p{N}_])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])(?:'s)?`, 'giu');
             let m;
             while ((m = re.exec(hayLow)) !== null) {
                 if (m.index > bestIdx) {
@@ -129,7 +131,7 @@ export function findFirstRosterMention(text, characters = [], userCharacterName 
         const first = rn.split(/\s+/).filter(Boolean)[0]?.toLowerCase() || '';
         if (first.length >= 2) {
             const m = hayLow.match(
-                new RegExp(`\\b${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b(?:'s)?`),
+                new RegExp(`(?<![\\p{L}\\p{N}_])${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}_])(?:'s)?`, 'u'),
             );
             if (m && m.index < bestIdx) {
                 bestIdx = m.index;

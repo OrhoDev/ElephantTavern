@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional, Tuple
 
+from engine.name_ids import shown_length
+
 _SENTENCE_END_RE = re.compile(r"[.!?\"'\u201d\u00bb]\s*$")
 # OpenRouter free / safety models sometimes emit classifier labels instead of prose.
 _SAFETY_META_RE = re.compile(
@@ -94,7 +96,7 @@ def narration_turn_acceptance(
         return False, "copied_example_dialogue"
 
     min_len = narration_min_chars(context)
-    plen = len(prose)
+    plen = shown_length(prose)
     if plen < min_len:
         return False, "below_min_chars"
 

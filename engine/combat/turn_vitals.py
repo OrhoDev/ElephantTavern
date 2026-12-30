@@ -158,9 +158,9 @@ def _technique_named_in_action(
     hay = re.sub(r"[*.,!?]", "", str(action or "").lower())
     for tid, label in sorted(labels, key=lambda pair: len(pair[1]), reverse=True):
         lab = label.strip().lower()
-        if len(lab) < 3:
+        if len(lab) < 3 and lab.isascii():
             continue
-        if re.search(rf"(?<![a-z0-9]){re.escape(lab)}(?![a-z0-9])", hay):
+        if lab and re.search(rf"(?<![a-z0-9]){re.escape(lab)}(?![a-z0-9])", hay):
             return tid
     return None
 

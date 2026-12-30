@@ -601,10 +601,9 @@ def save_world_lore_bundle(world_id: str, data: Dict[str, Any]) -> None:
 
 
 def _slug_location_id(name: str) -> str:
-    import re
+    from engine.location.tree import place_words
 
-    s = re.sub(r"[^a-z0-9]+", "_", str(name or "").strip().lower())
-    return s.strip("_") or "location"
+    return "_".join(place_words(name)) or str(name or "").strip() or "location"
 
 
 def normalize_location_entry(raw: Any) -> Optional[Dict[str, str]]:

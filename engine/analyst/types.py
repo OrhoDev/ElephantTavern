@@ -283,7 +283,9 @@ def _normalize_change_item(item: Any) -> Optional[dict]:
                 or norm.get("item_id")
                 or norm.get("object")
             )
-            slug = re.sub(r"[^a-z0-9]+", "_", str(item_id or "").strip().lower()).strip("_")
+            from engine.inventory import ascii_slug
+
+            slug = ascii_slug(item_id, sep="_", limit=60)
             if slug:
                 norm["attribute"] = f"inventory.{slug}"
         if norm.get("new_value") is None and "value" in norm:

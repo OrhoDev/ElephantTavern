@@ -6,6 +6,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from engine.location import loose_location_key
+from engine.name_ids import plain_id
 
 _MAX_STOPS = 8
 _STOP_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -17,10 +18,7 @@ def slugify_stop_id(label: str, explicit: Optional[str] = None) -> str:
         key = re.sub(r"_+", "_", key).strip("_")
         if key and _STOP_ID_RE.match(key[:80]):
             return key[:80]
-    base = re.sub(r"[^a-z0-9]+", "_", str(label or "").strip().lower())
-    base = re.sub(r"_+", "_", base).strip("_")
-    if not base:
-        base = "stop"
+    base = plain_id(label, limit=78, word="stop")
     if not base[0].isalpha():
         base = f"s_{base}"
     return base[:80]

@@ -32,6 +32,7 @@ import { STUDIO_TOOLBAR_BTN_CLASS } from './utils/studioToolbarButton';
 import { deleteStudioCharacter, saveCharacterRecord, saveStandaloneAndLink } from './utils/characterRecords';
 import { useNarrowLayout } from '../hooks/useNarrowLayout';
 import { useNotifications } from '../context/NotificationContext';
+import { nameId } from '../utils/nameId';
 import StudioMobileSectionNav from './StudioMobileSectionNav';
 
 const CHAR_MOBILE_SECTIONS = [
@@ -41,14 +42,6 @@ const CHAR_MOBILE_SECTIONS = [
     { id: 'combat', label: 'Combat' },
     { id: 'generate', label: 'Generate' },
 ];
-
-function slugify(name) {
-    return (name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '') || 'character';
-}
 
 function stripPersistChar(c) {
     if (!c || typeof c !== 'object') return {};
@@ -516,7 +509,7 @@ export default function CharacterEditor({
     }, [allCharacters, editingContext, charId]);
 
     const buildPayload = () => {
-        const key = slugify(char.name);
+        const key = nameId(char.name, { word: 'character' });
         if (isPersona && editingContext !== 'standalone') {
             const body = buildPersonaInstanceSaveBody(char, char._libraryBase || {});
             return { key, body };
@@ -745,7 +738,7 @@ export default function CharacterEditor({
         }
     };
 
-    const charKeyForPortrait = isNew ? slugify(char.name) || 'draft' : charId;
+    const charKeyForPortrait = isNew ? nameId(char.name, { word: 'draft' }) : charId;
 
     const parseJsonEditorText = (text) => {
         return JSON.parse(text);
@@ -780,7 +773,7 @@ export default function CharacterEditor({
         try {
             const parsed = parseJsonEditorText(jsonText);
             if (!parsed?.name) throw new Error('Paste needs a name field.');
-            const saveKey = isNew ? slugify(parsed.name) : charId;
+            const saveKey = isNew ? nameId(parsed.name, { word: 'character' }) : charId;
 
             if (isNew && !isPersona && editingContext !== 'standalone') {
                 const linked = await saveStandaloneAndLink({

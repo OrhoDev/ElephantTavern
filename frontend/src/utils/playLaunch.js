@@ -10,6 +10,7 @@ import {
     sanitizeSceneLabel,
     worldCastFromCatalog,
 } from './deployPrefs';
+import { nameId } from './nameId';
 import { isValidPlayerLabel, loadTalkPrefs } from './talkPrefs';
 
 /**
@@ -91,15 +92,6 @@ function personaIdOf(entry) {
     return String(entry?.char_id || entry?.char_key || '').trim().toLowerCase();
 }
 
-function slugifyPlayerKey(name) {
-    return String(name || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .slice(0, 48);
-}
-
 function pickTalkIdentity(libraryPersonas, prefs) {
     const list = Array.isArray(libraryPersonas) ? libraryPersonas : [];
     const has = (id) => list.some((p) => personaIdOf(p) === String(id || '').trim().toLowerCase());
@@ -156,7 +148,7 @@ export function buildQuickTalkOverrides({ persona, catalog }) {
     const identity = pickTalkIdentity(catalog?.library_personas || [], loadTalkPrefs());
     if (!identity || !isValidPlayerLabel(identity.playerName)) return null;
 
-    const playerKey = identity.personaId || slugifyPlayerKey(identity.playerName);
+    const playerKey = identity.personaId || nameId(identity.playerName, { word: 'player', limit: 48 });
     if (!playerKey || ['you', 'player'].includes(playerKey)) return null;
 
     const charName = String(persona?.name || targetKey).trim() || targetKey;

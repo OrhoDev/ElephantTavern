@@ -13,10 +13,13 @@ from engine.library_io import (
     _read_json,
     _write_json,
 )
+from engine.name_ids import fingerprint, plain_id
 
 
 def _slugify_status_id(status_id: str) -> str:
     raw = str(status_id or "").strip().lower()
+    if fingerprint(raw):
+        return plain_id(raw, sep="-", word="status")
     slug = re.sub(r"\s+", "-", raw)
     slug = re.sub(r"[^a-z0-9_-]", "", slug)
     return slug[:64]

@@ -222,6 +222,7 @@ Engine import/studio modules must **not** import `GAME_SESSION`.
 |--------|------|--------|
 | Studio engine package | `engine/studio/` | World authoring, linter, media |
 | Authoring helpers | `engine/authoring.py` | |
+| Ids and words of names in any alphabet | `engine/name_ids.py` | The browser has the same id rule in `frontend/src/utils/nameId.js` |
 | Studio HTTP | `api/routers/studio.py` | |
 | Studio UI | `frontend/src/studio/` | `WorldEditor.jsx`, `CharacterEditor.jsx` |
 
