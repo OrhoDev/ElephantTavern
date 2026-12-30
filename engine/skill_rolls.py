@@ -158,6 +158,7 @@ def parse_judgement(answer: Any) -> Optional[Dict[str, Any]]:
         return None
     if action.lower().startswith("to "):
         action = action[3:]
+    action = action[:1].lower() + action[1:]
     return {"roll": needs, "action": action[:80], "difficulty": level if level in LEVELS else "medium"}
 
 

@@ -79,6 +79,11 @@ def test_without_a_usable_answer_only_a_roll_asked_for_happens(ctx, answer):
     assert sr.roll_line(report["roll"]).startswith("Medium: rolled 12")
 
 
+def test_the_action_fits_into_a_sentence():
+    told = sr.parse_judgement('{"roll": true, "action": "To Pick the lock.", "difficulty": "Hard"}')
+    assert told == {"roll": True, "action": "pick the lock", "difficulty": "hard"}
+
+
 def test_the_player_can_ask_for_a_roll_and_name_the_level(ctx):
     ctx["systems"]["rolls"] = False
     assert sr.split_roll_command("/roll hard I climb the wall.") == ("I climb the wall.", True, "hard")
