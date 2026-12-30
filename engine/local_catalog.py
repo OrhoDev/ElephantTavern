@@ -102,6 +102,10 @@ def tier_by_tag(tag: str) -> dict[str, Any] | None:
     return None
 
 
+# A 16 GB computer reports 15.8 or less: the firmware and the graphics chip keep some.
+_REPORTED_SHARE = 0.85
+
+
 def recommend_tier(*, ram_gb: float, vram_gb: float) -> dict[str, Any] | None:
     """Largest certified tier whose conservative band fits. Uncertified tiers are skipped."""
     ram = float(ram_gb or 0)
@@ -110,8 +114,8 @@ def recommend_tier(*, ram_gb: float, vram_gb: float) -> dict[str, Any] | None:
         row
         for row in load_tiers()
         if row.get("certified_structured")
-        and ram + 0.01 >= float(row.get("min_ram_gb") or 0)
-        and (float(row.get("min_vram_gb") or 0) <= 0 or vram + 0.01 >= float(row["min_vram_gb"]))
+        and ram >= _REPORTED_SHARE * float(row.get("min_ram_gb") or 0)
+        and (float(row.get("min_vram_gb") or 0) <= 0 or vram >= _REPORTED_SHARE * float(row["min_vram_gb"]))
     ]
     if not fitting:
         return None

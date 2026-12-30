@@ -237,10 +237,12 @@ def _extract(archive: Path, dest: Path) -> None:
             _extract_zip(blob, dest)
         return
     if name.endswith(".tar.zst") or name.endswith(".tzst"):
-        tar = shutil.which("tar")
-        if not tar:
-            raise ValueError("Unpacking this archive needs tar with zstd.")
-        subprocess.run([tar, "--zstd", "-xf", str(archive), "-C", str(dest)], check=True)
+        # Not the tar program: it needs a separate zstd one, which many Linux systems lack.
+        import zstandard
+
+        with archive.open("rb") as raw, zstandard.ZstdDecompressor().stream_reader(raw) as plain:
+            with tarfile.open(fileobj=plain, mode="r|") as blob:
+                blob.extractall(dest, filter="data")
         return
     with tarfile.open(archive, "r:*") as blob:
         blob.extractall(dest, filter="data")
@@ -333,6 +335,7 @@ def _run_fetch(kind: str, variant: str, gen: int) -> None:
         _publish(gen, {"state": "extracting"})
         if kind == "ollama":
             _extract(archive, folder)
+            archive.unlink(missing_ok=True)  # up to 2 GB that nobody needs again
         elif os.name != "nt":
             archive.chmod(archive.stat().st_mode | 0o755)
         manifest = read_manifest()

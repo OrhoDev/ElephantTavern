@@ -168,17 +168,18 @@ def run_smoke(
             return _post_ollama(base, model_id, prompt, schema=schema, num_ctx=num_ctx)
         return _post_openai(base, model_id, prompt, schema=schema)
 
-    phases = ["load"]
-    prose = _gen("Reply with the single word ready.", None, reported or 2048)
-    prose_ok = bool(prose.strip()) and not prose.strip().lower().startswith("api error")
-    phases.append("schema")
-    structured = _gen('Return {"ok": true} and nothing else.', SCHEMA, reported or 2048)
-    schema_ok = schema_hit(structured)
-    phases.append("recall")
+    # A model reports the most it could take, such as 131072. Loading that needs 16 GB and
+    # more even for a small model, and no story prompt here uses it.
     # OpenAI-compatible servers do not report a window. Start high and halve: a
     # guess of 2048 would be recorded as the limit, and the story prompt needs more.
-    window = reported if reported > 0 else SMOKE_RECALL_CAP
-    window = min(SMOKE_RECALL_CAP, max(512, window))
+    window = min(SMOKE_RECALL_CAP, max(512, reported)) if reported > 0 else SMOKE_RECALL_CAP
+    phases = ["load"]
+    prose = _gen("Reply with the single word ready.", None, window)
+    prose_ok = bool(prose.strip()) and not prose.strip().lower().startswith("api error")
+    phases.append("schema")
+    structured = _gen('Return {"ok": true} and nothing else.', SCHEMA, window)
+    schema_ok = schema_hit(structured)
+    phases.append("recall")
     survived = 0
     attempt = window
     while attempt >= 512:
