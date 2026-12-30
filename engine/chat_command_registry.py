@@ -626,14 +626,12 @@ def _cmd_time(command: str, rest: str, context: dict, state) -> CommandResult:
 
 def _cmd_pass(command: str, rest: str, context: dict, state) -> CommandResult:
     events: list[dict] = []
-    match = re.match(r"^(?:(\d+)h)?\s*(?:(\d+)m)?$", rest.strip())
+    match = re.match(r"^(?:(\d+)w)?\s*(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m)?$", rest.strip().lower())
     if not match or not rest.strip():
-        events.append(_sys("Usage: /pass 8h, /pass 30m, /pass 1h30m"))
+        events.append(_sys("Usage: /pass 8h, /pass 30m, /pass 1h30m, /pass 3d, /pass 2w"))
         return CommandResult(events=events)
-    h_str, m_str = match.groups()
-    h = int(h_str) if h_str else 0
-    m = int(m_str) if m_str else 0
-    total_mins = h * 60 + m
+    w, d, h, m = (int(part or 0) for part in match.groups())
+    total_mins = ((w * 7 + d) * 24 + h) * 60 + m
     if total_mins > 0:
         from engine.analyst import commit_time_skip
 
@@ -644,6 +642,10 @@ def _cmd_pass(command: str, rest: str, context: dict, state) -> CommandResult:
             source="slash_pass",
         )
         time_str = []
+        if w > 0:
+            time_str.append(f"{w} week{'s' if w > 1 else ''}")
+        if d > 0:
+            time_str.append(f"{d} day{'s' if d > 1 else ''}")
         if h > 0:
             time_str.append(f"{h} hour{'s' if h > 1 else ''}")
         if m > 0:

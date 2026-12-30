@@ -567,6 +567,9 @@ export default function SessionCustomization({
                         story model. A higher temperature there is on purpose, so the
                         lines vary. The default is every 12 of your turns. More often
                         than every 10 starts to feel like too much is happening.
+                        When a day or more of story time passes, people and
+                        factions who are elsewhere also get on with their goals.
+                        Nobody finishes one without you.
                     </p>
                     <label className="wing-custom-check">
                         <input
@@ -793,6 +796,9 @@ export default function SessionCustomization({
                     story model. A higher temperature there is on purpose, so the
                     lines vary. The default is every 12 of your turns. More often
                     than every 10 starts to feel like too much is happening.
+                    When a day or more of story time passes, people and
+                    factions who are elsewhere also get on with their goals.
+                    Nobody finishes one without you.
                 </p>
                 <label className="wing-custom-check">
                     <input

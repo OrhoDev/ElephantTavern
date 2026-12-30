@@ -61,6 +61,7 @@ class MockModel:
         self.changes: Callable[[str], list] = lambda _prompt: []  # what the analyst reports
         self.tells: Callable[[str], dict] = lambda _prompt: {"tell": 0, "who": ""}  # who tells a secret
         self.people: Callable[[str], list] = lambda _prompt: []  # which new names are people
+        self.moves: Callable[[str], list] = lambda _prompt: []  # what others got done meanwhile
         self.card: dict = {}  # what the character writer fills in
         self.release_stall = threading.Event()
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler_for(self))
@@ -90,6 +91,8 @@ class MockModel:
                 answer["changes"] = self.changes(prompt)
             if isinstance(answer, dict) and "tell" in answer:
                 answer = self.tells(prompt)
+            if isinstance(answer, dict) and "moves" in answer:
+                answer["moves"] = self.moves(prompt)
             if isinstance(answer, dict) and "people" in answer:
                 answer["people"] = self.people(prompt)
             if isinstance(answer, dict) and "speaking_style" in answer and self.card:

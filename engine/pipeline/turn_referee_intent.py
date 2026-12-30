@@ -209,11 +209,29 @@ class RefereeStages:
             await self._stage_llm_decision()
         else:
             llm_debug.record_stage_skip("intent", intent_reason)
+        await self._stage_goal_moves()
         await self._stage_secret_telling(ran_planner=not skip_intent, reason=intent_reason)
         llm_debug.record_stage_skip(
             "referee",
             (tc.diagnostics.get("referee_skip") or {}).get("reason", "narrator_enforced"),
         )
+
+    async def _stage_goal_moves(self) -> None:
+        """After ``/pass``: this reply should already know what others got done meanwhile.
+
+        Time that passes inside a reply is handled behind that turn, where nobody waits.
+        """
+        from engine.goal_moves import moves_due, move_goals
+
+        tc = self.tc
+        try:
+            if not moves_due(tc.context):
+                return
+            t0 = time.monotonic()
+            report = await asyncio.wait_for(asyncio.to_thread(move_goals, tc.context), 10.0)
+            tc.diagnostics["goal_moves"] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
+        except Exception as exc:  # the reply matters more
+            tc.diagnostics["goal_moves"] = {"moved": 0, "error": type(exc).__name__}
 
     async def _stage_secret_telling(self, *, ran_planner: bool, reason: str) -> None:
         """The planner can let somebody tell a secret. Where it does not run, ask that one question."""

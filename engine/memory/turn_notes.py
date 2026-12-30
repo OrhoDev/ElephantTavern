@@ -174,12 +174,13 @@ _running: set = set()
 
 
 def schedule_turn_notes(context: Any) -> bool:
-    """Work behind the finished turns: who is new, and missing notes.
+    """Work behind the finished turns: who is new, what others got done, and missing notes.
 
     The newest turn waits: it may be regenerated.
     """
     if not isinstance(context, dict):
         return False
+    from engine.goal_moves import move_goals
     from engine.memory.lasting_facts import sort_new_notes
     from engine.memory_store import resolve_memory_event_id
     from engine.story_people import sort_new_people
@@ -197,6 +198,8 @@ def schedule_turn_notes(context: Any) -> bool:
             def _still_this_turn() -> bool:
                 return int(context.get("turn_count") or 0) == turn
 
+            # First: the next reply should already know what the time that passed has changed.
+            move_goals(context, keep_going=_still_this_turn)
             sort_new_people(context, turn, keep_going=_still_this_turn)
             if notes_on and _still_this_turn():
                 write_missing_notes(int(sid), turn, config=config, keep_going=_still_this_turn)

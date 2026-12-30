@@ -475,7 +475,7 @@ _HELP_LINES = [
     "/gadd \"Item name\" - add a global item",
     "/guse \"Item name\" - consume a global item",
     "/time 14:30 - set the world clock",
-    "/pass 8h - advance the clock (30m, 8h, 1h30m)",
+    "/pass 8h - advance the clock (30m, 8h, 1h30m, 3d, 2w)",
     "/day 3 - set the in-world day",
     "/weekday fri - set the weekday anchor",
     "/location Market square - set the scene location (alias /scene, /loc)",

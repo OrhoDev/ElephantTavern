@@ -129,7 +129,7 @@ Type `/` at the start of your message to issue a system command. Press space aft
 | `/place "<Character>" <place>` | Set that character's place only (`location.current`). The scene label stays |
 | `/rel "<Subject>" "<Object>" <predicate> [memo]` | Record a stance. Valence stays neutral. Anything after the predicate is an optional memo (`/rel "Ren" "Mira" trusts shared the stall`) |
 | `/time <24hr>` | Set the HUD clock (e.g., `/time 14:30` or `/time 870`) |
-| `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 30m`, `/pass 1h30m`) |
+| `/pass <span>` | Advance time by a span (e.g., `/pass 8h`, `/pass 1h30m`, `/pass 3d`, `/pass 2w`) |
 | `/lock time` or `/lock location` | Pin the clock or scene against automatic narration/analyst updates |
 | `/unlock time` or `/unlock location` | Release a pin |
 | `/day <number>` | Set the in-world day number (`/day 3`) |
@@ -238,6 +238,7 @@ Open **Look** on the left Chat strip anytime. These controls change this session
 | **Chapter length** | How many turns before an auto-chapter-break. `/chapter 20` sets that length |
 | **World time** | Clock is frozen by default. Skip in narration, `/time`, `/pass`, **Advance phase** (chevron beside the time lock), or an opt-in minutes-per-turn rate |
 | **Off-screen beats** | People who are not with you can meet. A separate cheap model writes one or two sentences. You only hear it if you were there, or if someone who was there is with you. Look → Atmosphere turns it off and sets how often (default 12; more often than every 10 starts to feel like too much). The model is Settings → Models → Off-screen beats, not the story model. A higher temperature there is on purpose. |
+| **While time passes** | When about eight hours or more of story time pass (`/pass 3d`, "a week later", or an ordinary night), one to four people or factions who are elsewhere get a step closer to a goal, or run into trouble. You notice what a stranger could notice. What is behind it you hear only from those who did it. Nobody finishes a goal, dies, or turns up without you. Nothing moves while the app is closed. The off-screen beats switch turns this off too |
 | **Met in this story** | Cast panel. People the story made up, with what is known about them. **Keep as a character** writes a full character card from the scenes they were in. It goes to your library, and the narrator can bring them into this chat. It does not put them in the scene, and other chats in the same world do not get them. **Not a person** takes a wrong one off the list |
 | **Relationship labels** | A hostile tie can be renamed neutral once its strength is under the number in Look → Atmosphere. The default is 0.35. Zero keeps enemies, rivals, hate, and fear as those words. One lets almost any strength become neutral. A crush becoming lovers is not limited by that number. The card stays as written. The session keeps the new word. |
 | **Day of week** | Starting day; `/day` cycles it |
