@@ -161,6 +161,19 @@ def factions_of(context: Optional[dict], character: Optional[dict]) -> List[Dict
     return [f for f in factions_from_context(context) if is_member(f, character, context)]
 
 
+def factions_around(factions: List[Dict[str, Any]], character: Optional[dict]) -> List[Dict[str, Any]]:
+    """The groups of one person, then the ones those stand with or against, whoever says so."""
+    own = [f for f in factions if is_member(f, character, None)]
+    tied = [
+        f for f in factions
+        if f not in own and any(
+            _is_named(theirs, token) for mine in own for one, theirs in ((mine, f), (f, mine))
+            for key in ("allies", "enemies") for token in one.get(key) or []
+        )
+    ]
+    return own + tied
+
+
 def intent_faction_line(context: Optional[dict], character: Optional[dict]) -> str:
     """For the planner: the groups this one person answers to."""
     from engine.secrets import redact_secret_bodies

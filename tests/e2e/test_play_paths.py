@@ -50,7 +50,9 @@ def test_talk_remembers_after_a_restart(app):
     loaded = app.post("/load", {"session_id": sid})
     assert "Oona" in str(loaded)
     app.turn("What was my sister's name?")
-    assert "Oona" in app.mock.narrator_prompts()[-1]
+    prompt = app.mock.narrator_prompts()[-1]
+    assert "Oona" in prompt
+    assert "Ash Guild: " in prompt and "Rim Runners" in prompt, "whom Mira answers to"
 
 
 def test_switching_drafts_while_the_analyst_runs(app):

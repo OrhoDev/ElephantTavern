@@ -219,6 +219,41 @@ def _copy_character_lorebook(src_w: str, char_key: str, dest_w: str) -> bool:
     return True
 
 
+def _factions_of_character(source_world: str, char_key: str, card: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Whom this character answers to, and who those groups stand with and against.
+
+    No other group of the world comes along. Members are written by name, because the
+    sandbox has no card for them, and secrets stay behind in the source world.
+    """
+    from types import SimpleNamespace
+
+    from engine.factions import PLAYER_TOKEN, factions_around
+    from engine.secrets import redact_secret_bodies
+    from engine.studio.library_manager import load_character
+    from engine.studio.world_authoring import load_factions, load_secrets
+
+    def _name(token: str) -> str:
+        if token == PLAYER_TOKEN:
+            return token
+        try:
+            found = load_character(source_world, token)
+        except Exception:
+            found = None
+        return str((found or {}).get("name") or token).strip() or token
+
+    rows = factions_around(load_factions(source_world), {"character_id": char_key, **card})
+    source = {"state_manager": SimpleNamespace(secrets=load_secrets(source_world))} if rows else {}
+    return [
+        {
+            **row,
+            "description": redact_secret_bodies(row["description"], source),
+            "goals": redact_secret_bodies(row["goals"], source),
+            "members": [_name(token) for token in row["members"]],
+        }
+        for row in rows
+    ]
+
+
 def provision_dm_sandbox(
     source_world_id: str,
     target_char_id: str,
@@ -236,6 +271,7 @@ def provision_dm_sandbox(
             characters.json
             techniques.json
             items.json
+            factions.json
             meta.json
     """
     src_w = (source_world_id or "").strip().lower() or "standalone"
@@ -269,6 +305,7 @@ def provision_dm_sandbox(
     _write_json(char_dir / f"{char_key}.json", forked)
     _write_json(root / "techniques.json", techniques)
     _write_json(root / "items.json", items)
+    _write_json(root / "factions.json", {"factions": _factions_of_character(src_w, char_key, src_card)})
     _write_json(
         root / "meta.json",
         {

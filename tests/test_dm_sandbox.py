@@ -424,3 +424,35 @@ def test_character_dm_milestone_keeps_place_names():
     assert committed[0].get("type") == "milestone"
     assert "Crossing Gate" in str(committed[0].get("content") or "")
     assert committed[0].get("flag") != "firewalled"
+
+
+def test_a_talk_chat_knows_whom_the_character_answers_to(isolated_worlds):
+    from engine.factions import intent_faction_line, narrator_faction_block
+    from engine.state_manager import StateManager
+    from engine.studio.world_authoring import save_factions, save_secrets
+
+    body = "The Guild sank the convoy itself."
+    save_secrets("ashfall_crossing", [{"id": "convoy", "body": body, "audiences": ["Mira Ashford"]}])
+    save_factions("ashfall_crossing", [
+        {"name": "Ash Guild", "description": f"Runs the gate. {body}", "goals": "Keep every road under its seal",
+         "members": ["guild_officer_kesh", "Mira Ashford", "{{user}}"], "enemies": ["rim_runners"]},
+        {"id": "rim_runners", "name": "Rim Runners", "description": "They dodge the toll.", "members": ["Pell Dray"]},
+        {"name": "Cinder Church", "description": "Healers.", "enemies": ["Ash Guild"]},
+        {"name": "Salt Choir", "description": "Nobody here has heard of them.", "allies": ["Cinder Church"]},
+    ])
+    wid = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
+    sm = StateManager(wid)
+    kesh = {**sm.characters["guild_officer_kesh"], "character_id": "guild_officer_kesh"}
+    ctx = {"state_manager": sm, "chat_mode": "character_dm", "characters": [kesh]}
+    block = narrator_faction_block(ctx)
+    assert "Ash Guild: Runs the gate. Wants: Keep every road under its seal. Against Rim Runners." in block
+    assert "Cinder Church counts them an enemy." in block
+    assert "Here: Guild Officer Kesh. Not here: Mira Ashford." in block
+    assert "Against Rim Runners." in intent_faction_line(ctx, kesh)
+    assert [f["name"] for f in sm.factions] == ["Ash Guild", "Rim Runners", "Cinder Church"]
+    assert body not in json.dumps(sm.factions) and "secret" not in block.lower()
+
+    save_factions("ashfall_crossing", [])
+    assert narrator_faction_block(ctx) == block, "the chat has its own copy"
+    other = dm_sandbox.provision_dm_sandbox("ashfall_crossing", "guild_officer_kesh")["world_id"]
+    assert StateManager(other).factions == []

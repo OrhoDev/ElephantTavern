@@ -337,7 +337,7 @@ Add items with `/give "<Character>" "<Item>"` or by authoring the character's st
 ## 7. Character DM Mode
 
 1. On Home, click a character card (**Talk**) or finish Deploy if you still need a player name. Fresh installs already have **Crossing Gate** under Recent as the world example.
-2. A private sandbox world is created (named `dm_<id>`). The character card, kit, and lorebook are copied. Occupancy stays off so extra people cannot walk in; sandbox lore search, analyst, and memory stay on.
+2. A private sandbox world is created (named `dm_<id>`). The character card, kit, lorebook, and the factions they belong to (with who those stand with and against) are copied. Occupancy stays off so extra people cannot walk in; sandbox lore search, analyst, and memory stay on.
 3. Play as normal. Event-sourced memory for this chat (milestones, relations) is stored on the sandbox session. The analyst may mint scene places into the sandbox `locations.json`. Lore promotion writes the sandbox `world.json`.
 4. The sandbox is deleted when you delete the save.
 
