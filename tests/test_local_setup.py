@@ -178,3 +178,54 @@ def test_trying_a_model_out_never_loads_its_largest_window(monkeypatch):
     result = run_smoke({"kind": "ollama", "base_url": "http://127.0.0.1:1"}, "llama3.2:3b")
     assert result["ready"] and result["context_tokens"] == 8192
     assert set(asked) == {8192}, "one size, so the model is loaded only once"
+
+
+CHILD = "http://127.0.0.1:11435"
+
+
+@pytest.fixture
+def own_choice(monkeypatch, tmp_path):
+    monkeypatch.setattr("engine.local_state.data_root", lambda: tmp_path)
+
+
+def _chosen(**extra):
+    save_acceptance({"ready": True, "provider": "ollama", "model": "m", "base_url": CHILD, **extra})
+
+
+def test_the_server_from_setup_counts_as_available(own_choice, monkeypatch):
+    """It runs on port 11435, and only 11434 was asked, so every turn said "not configured"."""
+    from engine import llm_router
+    from engine.keys import get_ollama_base_url
+
+    asked = []
+
+    def get(url, **_kw):
+        asked.append(url)
+        if not url.startswith(CHILD):
+            raise OSError("nobody there")
+        return type("R", (), {"ok": True})()
+
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
+    monkeypatch.setattr("requests.get", get)
+    assert not llm_router._probe_ollama()
+    _chosen()
+    assert llm_router._probe_ollama() and asked[-1] == f"{CHILD}/api/tags"
+    assert get_ollama_base_url() == CHILD
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9999")
+    assert get_ollama_base_url().endswith(":9999") and llm_router._probe_ollama()
+
+
+def test_our_server_starts_again_with_the_app(own_choice, monkeypatch, tmp_path):
+    from engine import ollama_supervisor as sup
+    from engine.local_state import acceptance
+
+    started = []
+    monkeypatch.setattr(sup, "resolve_binary", lambda: (tmp_path / "ollama", "fetched"))
+    monkeypatch.setattr(sup, "_spawn", lambda *_a: started.append(1) or {"ok": True, "base_url": "http://127.0.0.1:11436"})
+    assert not sup.resume_child(), "no local model was chosen"
+    _chosen(base_url="http://127.0.0.1:11434")
+    assert not sup.resume_child() and not started, "somebody else's Ollama is left alone"
+    _chosen()
+    assert sup.resume_child() and acceptance()["base_url"] == "http://127.0.0.1:11436"
+    monkeypatch.setattr(sup, "resolve_binary", lambda: (None, ""))
+    assert not sup.resume_child() and len(started) == 1, "and nothing is downloaded at the start"

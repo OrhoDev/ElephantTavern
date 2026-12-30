@@ -74,6 +74,14 @@ def acceptance() -> dict[str, Any]:
     return _read("local_acceptance.json")
 
 
+def accepted_ollama_urls() -> list[str]:
+    """Where the model chosen in Setup answers. The server the app starts itself is not on the usual port."""
+    row = acceptance()
+    pairs = (("provider", "base_url"), ("utility_provider", "utility_base_url"))
+    urls = [str(row.get(url) or "").rstrip("/") for who, url in pairs if row.get(who) == "ollama"]
+    return list(dict.fromkeys(filter(None, urls))) if row.get("ready") else []
+
+
 def save_acceptance(payload: dict[str, Any]) -> None:
     _write("local_acceptance.json", payload)
 

@@ -79,9 +79,14 @@ def test_user_budget_never_exceeds_global_and_shrinks_on_4k():
     assert tight >= 2400
 
 
+def test_small_jobs_and_the_story_ask_for_the_same_window():
+    """Ollama loads the model again when the size changes, which took most of a turn without a graphics card."""
+    sizes = {ollama_num_ctx("llama3.1:8b", prompt="word " * n, max_tokens=900) for n in (10, 1000, 3000, 9000)}
+    assert sizes == {8192}
+
+
 def test_ollama_num_ctx_uses_window_buckets():
-    small = ollama_num_ctx("llama3.2:3b", prompt="hi", system="")
-    assert small == 2048
+    assert ollama_num_ctx("tinyllama", prompt="hi", system="") == 2048
     huge = ollama_num_ctx("phi3:mini", prompt="x" * 80_000, system="sys")
     assert huge == 4096
     grown = ollama_num_ctx("llama3.1:8b", prompt="word " * 3000, system="s" * 2000)

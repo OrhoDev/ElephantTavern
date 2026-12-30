@@ -81,7 +81,10 @@ def get_key(key_name: str) -> str | None:
 
 def get_ollama_base_url() -> str:
     """Normalized Ollama base URL (no trailing slash)."""
-    raw = get_key("OLLAMA_BASE_URL") or DEFAULT_VALUES["OLLAMA_BASE_URL"]
+    from engine.local_state import accepted_ollama_urls
+
+    chosen = accepted_ollama_urls()
+    raw = get_key("OLLAMA_BASE_URL") or (chosen[0] if chosen else DEFAULT_VALUES["OLLAMA_BASE_URL"])
     return str(raw).strip().rstrip("/")
 
 

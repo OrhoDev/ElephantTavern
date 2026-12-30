@@ -51,6 +51,7 @@ class App:
         self.port = _free_port()
         self.log = data / "server.log"
         self.proc: Optional[subprocess.Popen] = None
+        self.env: dict[str, str] = {}
         self.http = httpx.Client(base_url=f"http://127.0.0.1:{self.port}/api", timeout=40)
 
     def start(self) -> "App":
@@ -60,6 +61,7 @@ class App:
             OLLAMA_BASE_URL=self.mock.url,
             PYTHONUNBUFFERED="1",
         )
+        env.update(self.env)
         command = [sys.executable, "-m", "uvicorn", "api._app_main:app", "--port", str(self.port)]
         if self.packaged:
             command = [str(self.packaged), "--no-browser", "--port", str(self.port), "--tls-port", "0"]
