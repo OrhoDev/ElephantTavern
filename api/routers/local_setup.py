@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+import requests
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
@@ -182,6 +183,11 @@ def smoke(request: Request, payload: Optional[dict] = Body(None)):
         return JSONResponse({"error": "That model is not on this server."}, status_code=400)
     try:
         result = run_smoke(server, model)
+    except requests.exceptions.Timeout:
+        return JSONResponse(
+            {"error": "The model took too long to answer. Try again, or pick a smaller one."},
+            status_code=504,
+        )
     except Exception as exc:
         return JSONResponse({"error": str(exc)[:200]}, status_code=500)
     return result

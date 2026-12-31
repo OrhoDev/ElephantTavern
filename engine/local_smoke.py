@@ -161,12 +161,20 @@ def run_smoke(
     if cached and cached.get("model") == model_id:
         return dict(cached)
 
-    def _gen(prompt: str, schema: dict | None, num_ctx: int) -> str:
+    def _ask(prompt: str, schema: dict | None, num_ctx: int) -> str:
         if generate is not None:
             return generate(prompt, schema=schema, num_ctx=num_ctx)
         if kind == "ollama":
             return _post_ollama(base, model_id, prompt, schema=schema, num_ctx=num_ctx)
         return _post_openai(base, model_id, prompt, schema=schema)
+
+    def _gen(prompt: str, schema: dict | None, num_ctx: int) -> str:
+        try:
+            return _ask(prompt, schema, num_ctx)
+        except requests.exceptions.ReadTimeout:
+            # A weak graphics card needs minutes to read the long recall prompt. The server
+            # keeps what it has read so far, so the same question again goes on from there.
+            return _ask(prompt, schema, num_ctx)
 
     # A model reports the most it could take, such as 131072. Loading that needs 16 GB and
     # more even for a small model, and no story prompt here uses it.
@@ -174,11 +182,7 @@ def run_smoke(
     # guess of 2048 would be recorded as the limit, and the story prompt needs more.
     window = min(SMOKE_RECALL_CAP, max(512, reported)) if reported > 0 else SMOKE_RECALL_CAP
     phases = ["load"]
-    try:
-        prose = _gen("Reply with the single word ready.", None, window)
-    except requests.exceptions.ReadTimeout:
-        # The very first load on a computer can stall for minutes; the next one is quick.
-        prose = _gen("Reply with the single word ready.", None, window)
+    prose = _gen("Reply with the single word ready.", None, window)
     prose_ok = bool(prose.strip()) and not prose.strip().lower().startswith("api error")
     phases.append("schema")
     structured = _gen('Return {"ok": true} and nothing else.', SCHEMA, window)
@@ -187,7 +191,11 @@ def run_smoke(
     survived = 0
     attempt = window
     while attempt >= 512:
-        text = _gen(recall_prompt(attempt), None, attempt)
+        try:
+            text = _gen(recall_prompt(attempt), None, attempt)
+        except requests.exceptions.ReadTimeout:
+            # Too much for this computer. Less story per reply is better than no setup.
+            text = ""
         if recall_hit(text):
             survived = attempt
             break
