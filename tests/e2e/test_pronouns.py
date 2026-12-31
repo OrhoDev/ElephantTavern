@@ -9,7 +9,16 @@ def _card(prompt: str, name: str) -> str:
     return prompt.split(f'<character name="{name}">')[1].split("</character>")[0]
 
 
+def _set_ren(app, pronouns: str) -> None:
+    card = app.get("/studio/character", params={"world_id": "ashfall_crossing", "char_id": "ren_carver"})
+    app.post("/studio/character/save", {
+        "world_id": "ashfall_crossing", "char_key": "ren_carver",
+        "character": {**(card.get("character") or card), "pronouns": pronouns}, "is_override": False,
+    })
+
+
 def test_pronouns_on_stage_off_stage_and_changed_in_the_middle_of_a_story(app):
+    _set_ren(app, "")
     app.play_world()
     app.turn("I look for the officer.")
     app.settle()
@@ -19,12 +28,7 @@ def test_pronouns_on_stage_off_stage_and_changed_in_the_middle_of_a_story(app):
     now = prompt.split("<now>\n")[1].split("</now>")[0]
     assert "Pronouns: Guild Officer Kesh he/him." in now and "Ren Carver" not in now.split("Pronouns:")[1]
 
-    card = app.get("/studio/character", params={"world_id": "ashfall_crossing", "char_id": "ren_carver"})
-    card = card.get("character") or card
-    app.post("/studio/character/save", {
-        "world_id": "ashfall_crossing", "char_key": "ren_carver",
-        "character": {**card, "pronouns": "they/them"}, "is_override": False,
-    })
+    _set_ren(app, "they/them")
     app.mock.narrate = lambda _p: beat(
         "Ren Carver picks up the handcart, hands over the silver compass and walks off down the lane without a word. "
         "The queue shuffles up by one, and the scribes keep stamping chits behind the glass."

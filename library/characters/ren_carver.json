@@ -2,6 +2,7 @@
   "name": "Ren Carver",
   "type": "character",
   "appearance": "Market apron, ash-stained sleeves, brass scale always within reach.",
+  "pronouns": "they/them",
   "personality": "Haggler, cheerful under pressure. Survives on margins; loyal to repeat customers.",
   "speech_style": "Fast, joking, numbers mid-sentence.",
   "combat_behavior": "Runs; calls for Guild patrol.",
