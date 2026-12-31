@@ -5,6 +5,7 @@ import PrimaryButton from './ui/PrimaryButton';
 import { Icons } from './ui/Icons';
 import ProseMarkersFields from './play/ProseMarkersFields';
 import LookFields from './settings/LookFields';
+import BackupsPanel from './BackupsPanel';
 import PhoneAccess from './PhoneAccess';
 import PromptLibraryFields from './play/PromptLibraryFields';
 import PromptGuidePanel from './settings/PromptGuidePanel';
@@ -1262,6 +1263,7 @@ const SETTINGS_TABS = [
     { id: 'look', label: 'Look' },
     { id: 'writing', label: 'Writing' },
     { id: 'prompts', label: 'Tuning' },
+    { id: 'backups', label: 'Backups' },
     { id: 'phone', label: 'Phone' },
 ];
 
@@ -1402,6 +1404,8 @@ export default function ModelSettings({
             ) : null}
 
             {settingsTab === 'phone' ? <PhoneAccess apiBase={base} /> : null}
+
+            {settingsTab === 'backups' ? <BackupsPanel apiBase={base} /> : null}
 
             {settingsTab === 'writing' ? (
                 <div data-et-tour="settings-prose-markers">

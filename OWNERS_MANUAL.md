@@ -89,6 +89,8 @@ Back up `%APPDATA%\ElephantTavern` first if you play on that computer.
 | macOS | `~/Library/Application Support/ElephantTavern` |
 | From source | the repo folder, or `ELEPHANTTAVERN_DATA_DIR` |
 
+**Automatic:** the app makes a copy every day and before an update, in `backups/` in the data folder. Bring one back in **Settings → Backups**, then restart the app. Code: `engine/backups.py`. This does not help when the disk itself fails.
+
 **Back up:** quit the app, then copy the whole folder. From source, copy `saves/`, `worlds/`, `library/`, `.env` and the `*.json` files beside them.
 
 **Restore:** quit the app, rename the current folder, put the copy in its place, start the app.
@@ -112,7 +114,7 @@ Logs: `logs/desktop.log` in the data folder for an installed app, or the termina
 | A local model forgets everything | An old setup measured it wrongly | Run local setup again |
 | Replies stall | The model server hung. The app gives up after about 2 minutes | Press Stop, restart the model server, send again |
 | Port 8000 already in use | Another copy is running, or another program has the port | Close it. `ElephantTavern.exe` can linger in Task Manager |
-| The app starts but the saves list is an error | `saves/engine.db` is damaged | Quit, keep the damaged file, restore your backup |
+| The app starts but the saves list is an error | `saves/engine.db` is damaged | **Settings → Backups → Bring back stories**, then restart. The damaged file is kept |
 | The phone cannot connect | Different Wi-Fi, or the firewall blocks port 8443 | Same Wi-Fi, network set to Private, run `add-firewall-rule.bat`. Do not turn the firewall off |
 | CI says `frontend/dist is stale` | The built UI was not committed | `cd frontend && npm run build`, then commit `dist` |
 | A macOS build never starts in Actions | GitHub had no machine free | `python scripts/rerun_unacquired_jobs.py` |

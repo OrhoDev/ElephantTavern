@@ -360,10 +360,20 @@ Desktop installs keep sessions in the app data folder: `%APPDATA%\ElephantTavern
 
 > **Note:** Saves and session memory live in `saves/engine.db`. If you delete that file, the chats and their history are gone.
 
+### Automatic backups
+
+Once a day, the app copies your stories, worlds, characters, portraits, music and settings into `backups/` inside the data folder. It does the same before a new version first opens your data. The seven newest automatic copies are kept; the ones you make with **Back up now** stay until you delete them. API keys and phone pairings are not copied.
+
+**Settings → Backups** lists them. **Bring back stories** replaces only the stories. **Bring back everything** also replaces worlds, characters and settings. Then close the app and open it again: that is when it happens. What you had before is kept as a backup too, so you can go back.
+
+If the stories file is damaged or missing, Home says so and leads you there.
+
+These copies are on the same disk as your stories. If the disk fails, they are gone too, so also do this now and then:
+
 ### Back up everything
 
 1. Quit ElephantTavern. Closing its last browser page quits it after a few seconds. A copy made while it is running can miss the latest turns.
-2. Copy the whole data folder somewhere safe. It holds saves, worlds, characters, portraits, and settings. A copy of `engine.db` alone does not include worlds or characters.
+2. Copy the whole data folder somewhere safe. It holds saves, worlds, characters, portraits, settings, and the automatic backups. A copy of `engine.db` alone does not include worlds or characters.
 
 The folder also holds `.env`, which contains your API keys. Do not share a backup without removing that file.
 

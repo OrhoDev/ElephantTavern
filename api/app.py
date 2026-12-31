@@ -13,6 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from api.routers import (
     authoring,
+    backups,
     catalog,
     god,
     health,
@@ -55,6 +56,9 @@ def _check_key_configuration() -> None:
 def _run_startup() -> None:
     """Disk migrations + key probe — runs once when the API process starts."""
     ensure_data_layout()
+    from engine.backups import before_the_data_is_opened
+
+    before_the_data_is_opened()
     load_keys()
     try:
         from engine.db_migration import run_migration
@@ -120,6 +124,9 @@ async def lifespan(_app: FastAPI):
     from engine.ollama_supervisor import resume_child
 
     threading.Thread(target=resume_child, name="resume-local-model", daemon=True).start()
+    from engine.backups import start_daily_backups
+
+    start_daily_backups()
     yield
     try:
         from engine.ollama_supervisor import stop_child
@@ -238,6 +245,7 @@ def create_app() -> FastAPI:
     app.include_router(rules.router, prefix="/api")
     app.include_router(universe.router, prefix="/api")
     app.include_router(library.router, prefix="/api")
+    app.include_router(backups.router, prefix="/api")
     app.include_router(settings.router, prefix="/api")
     app.include_router(local_setup.router, prefix="/api")
     app.include_router(tts.router, prefix="/api")

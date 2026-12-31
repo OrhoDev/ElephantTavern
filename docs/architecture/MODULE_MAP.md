@@ -136,6 +136,7 @@ If you need “can this NPC walk in?” start in **presence**. If you need “wh
 | Replay | `engine/memory/replay.py` | |
 | Policy / tiers | `engine/memory/policy.py` | |
 | Save documents / turn search | `engine/session_store.py` | SQLite owner for saves |
+| Daily backups / restore | `engine/backups.py`, `api/routers/backups.py` | Hard-linked folders in `backups/`; a restore is applied at the next start |
 | Context save/load helpers | `engine/context/session_persist.py` | |
 | Session create / history | `engine/context/session_lifecycle.py` | |
 | World/catalog owner | `engine/state_manager.py` | |

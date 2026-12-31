@@ -22,6 +22,7 @@ build/
 
 # Local session / export artifacts (keep world JSON in git; keep saves private)
 saves/
+/backups/
 *.local
 
 # Runtime Character DM sandboxes (created per chat; do not commit)

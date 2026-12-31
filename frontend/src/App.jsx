@@ -1104,6 +1104,11 @@ function AppContent() {
         setTourPack(null);
     };
 
+    const openBackups = useCallback(async () => {
+        try { sessionStorage.setItem('et-settings-tab', 'backups'); } catch { /* ignore */ }
+        await navigateView('SETTINGS');
+    }, [navigateView]);
+
     /** Tour-aware navigation: switch screen, then optionally focus a Studio entry or Chat drawer. */
     const navigateTour = useCallback(async (view, step) => {
         await navigateView(view);
@@ -1320,6 +1325,7 @@ function AppContent() {
             renameSession={renameSession}
             hasAnyBackend={hasAnyBackend}
             onNeedBackend={openSetup}
+            onOpenBackups={openBackups}
             onStudioOpenWorld={(worldId) => openStudioFromHome({ type: 'world', worldId })}
             onStudioOpenCharacter={(worldId, charId) =>
                 openStudioFromHome({ type: 'character', worldId, charId })

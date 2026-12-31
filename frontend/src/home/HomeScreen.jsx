@@ -4,6 +4,7 @@ import { useNotifications } from '../context/NotificationContext';
 import HomeShelfRail from './HomeShelfRail';
 import HomeSessionCardShell from './HomeSessionCardMenu';
 import DeploymentPanel from './DeploymentPanel';
+import BackupNotice from '../components/BackupNotice';
 import CustomSelect from '../components/ui/CustomSelect';
 import GhostButton from '../components/ui/GhostButton';
 import HomeCardButton from '../components/ui/HomeCardButton';
@@ -344,6 +345,7 @@ function HomeScreen({
     onTalkAfterCardImportHandled,
     hasAnyBackend = true,
     onNeedBackend,
+    onOpenBackups,
 }) {
     const { notify, confirm: modalConfirm, prompt: modalPrompt } = useNotifications();
     const narrow = useNarrowLayout();
@@ -1077,6 +1079,8 @@ function HomeScreen({
                         API offline.
                     </div>
                 )}
+
+                <BackupNotice apiBase={apiBase} onOpen={onOpenBackups} />
 
                 {catalogError ? <div className="et-home-banner et-home-banner--warn">{catalogError}</div> : null}
 

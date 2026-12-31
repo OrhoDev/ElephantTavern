@@ -1,0 +1,74 @@
+.et-backups {
+    max-width: min(96rem, 100%);
+    width: 100%;
+    margin: 0 auto;
+    padding: 1rem 1.5rem 0.95rem;
+}
+
+.et-backups > .et-ms-panel {
+    margin-top: 0;
+    padding: 0;
+    border-top: none;
+    max-width: 46rem;
+}
+
+.et-backups__lead {
+    margin: 0 0 0.75rem;
+    font-size: 0.92rem;
+    color: var(--text-secondary, var(--text-muted));
+}
+
+.et-backups__bar,
+.et-backups__waiting,
+.et-backups__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.et-backups__waiting {
+    margin-bottom: 0.75rem;
+}
+
+.et-backups__waiting p {
+    margin: 0;
+}
+
+.et-backups__switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.et-backups__list {
+    list-style: none;
+    margin: 0.75rem 0;
+    padding: 0;
+}
+
+.et-backups__row {
+    padding: 0.55rem 0;
+    border-top: 1px solid var(--border-subtle, var(--border));
+}
+
+.et-backups__when small {
+    display: block;
+    color: var(--text-muted);
+}
+
+.et-backups__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.et-backups__actions .et-btn {
+    font-size: 0.78rem;
+    padding: 0.35rem 0.6rem;
+}
+
+.et-home-banner .et-backups__open {
+    margin-left: auto;
+}

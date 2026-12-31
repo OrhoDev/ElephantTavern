@@ -591,6 +591,22 @@ For durable releases:
 Do not base the architecture on WAL2 or `BEGIN CONCURRENT`; they remain nonstandard
 SQLite branches. Stable WAL plus application serialization fits this product.
 
+### Backups
+
+`engine/backups.py` copies `saves/engine.db`, `worlds/`, `library/` and the settings files
+into `backups/<date>_<time>/`: once a day (a thread started in `api/app.py`'s lifespan), and
+synchronously before another build first opens the data. `.env` and `pairings.json` are left out.
+
+- The database is copied with SQLite's backup API, so turns still in `-wal` are included,
+  and `PRAGMA quick_check` runs on the copy. A damaged file never becomes a backup, and
+  nothing is thinned out for it. Findings about search indexes are not damage.
+- A file whose size and time did not change is a hard link to the backup before. Live files
+  are never linked, because some code writes them in place.
+- A restore is written to `backups/state.json` and done by `before_the_data_is_opened`, the
+  first step after the folders exist. Nothing may open the database before it. The current
+  data moves to `<id>_before`; an error moves it back, a crash is finished at the next start.
+- A restore of `stories` leaves the worlds alone. Every read or change is localhost only.
+
 ## Database audit checklist
 
 - Identify one authority for every mutable field.
