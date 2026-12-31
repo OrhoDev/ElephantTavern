@@ -870,12 +870,7 @@ def _status_phrase(character: dict) -> str:
     return ", ".join(bits)
 
 
-_RECORD_WINS_LINE = (
-    "The place below is where this beat opened, not where it must end. "
-    "Time of day is live at that open. Who is present is the cast in <active_entities>. "
-    "When the action has already reached a different authored establishment, "
-    "the beat is that place. Open with the place tag, then write that place."
-)
+_RECORD_WINS_LINE = "The place and time below are where this beat opened, not where it must end."
 
 
 def _time_line(context: dict) -> str:
@@ -992,20 +987,14 @@ def build_now_read(
     uncommitted = ctx.get(NARRATOR_PLACE_COMMITTED_LAST_BEAT) is False
     if named and uncommitted:
         lines.append(
-            f"The previous beat did not move the place. It is still {held_name}. "
-            f"The line names {named}. Those words did not move the place. "
-            f"Open with the place tag for {named}, or this beat is written at {held_name}."
+            f"The previous beat did not move the place, and the line's own words do not either: it is still "
+            f"{held_name}. The line names {named}. Open with the place tag for {named}, or this beat is "
+            f"written at {held_name}."
         )
     elif named:
         lines.append(
-            f"The place is still {held_name}. The line names {named}. "
-            "Those words did not move the place. "
+            f"The place is still {held_name}. The line names {named}, which does not move the place by itself. "
             f"Open with the place tag for {named}, or this beat is written at {held_name}."
-        )
-    elif uncommitted:
-        lines.append(
-            f"The previous beat did not move the place. It is still {held_name}. "
-            "A different establishment has to open with its place tag, or this beat is written here."
         )
     if named:
         worker_line = _worker_sentence(_workers_at_the_named_place(ctx), named)

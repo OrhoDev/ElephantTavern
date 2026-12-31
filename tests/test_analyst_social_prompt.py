@@ -84,14 +84,15 @@ def test_ledger_miss_hint_is_after_the_message():
     assert "apartment" not in prompt
 
 
-def test_material_turn_forbids_empty_extract():
+def test_material_turn_asks_for_facts_and_still_allows_none():
     _system, prompt, _fit = build_extractor_prompt(
         "Ren snaps.",
         "{}",
         extraction_mode="social",
         extract_context={"_analyst_material": {"hit": True, "reason": "material_cue"}},
     )
-    assert "do not return empty" in prompt.lower()
+    assert "Emit up to 3 changes the text supports" in prompt
+    assert '{"changes":[]} if it did not' in prompt
 
 
 def test_travel_hint_when_scene_already_committed():

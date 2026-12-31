@@ -492,7 +492,7 @@ The prompt includes:
 - World lore and rules.
 - Character profiles and active deterministic state.
 - Active relations and social map.
-- One `<now>` block after `<history>`: place, the time-of-day band, weather, a bag or status line only for someone who has one, open agendas, and one line per attached bar. Who is present is `<active_entities>`. The band is Morning, Afternoon, and the rest of that list. The day number and the clock are not in the prompt. The time line says this beat stays in that light and does not pass hours. A sentence that says hours already passed, or that the clock is running, is dropped unless this turn already applied a time skip. A travel estimate stays. The line does not forbid a weekday or an hour when the scene itself named one. That bar line is the committed value, the band caption, and the band instruction. Python selects the time-of-day band from the stored minutes. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the stable world text. `<offscene_relations>` is only edges with an off-scene endpoint.
+- One `<now>` block after `<history>`: place, the time-of-day band, weather, a bag or status line only for someone who has one, open agendas, and one line per attached bar. Who is present is `<active_entities>`. The band is Morning, Afternoon, and the rest of that list. The day number and the clock are not in the prompt. The time line says it stays that time unless the player's own line lets time pass, and how the reply then notes the new time in its ledger. A sentence that says hours already passed, or that the clock is running, is dropped unless this turn already applied a time skip or the reply notes the new time. A travel estimate stays. The line does not forbid a weekday or an hour when the scene itself named one. That bar line is the committed value, the band caption, and the band instruction. Python selects the time-of-day band from the stored minutes. Stowed bags stay out of a social beat unless the player line or recent history already names an item. Combat still lists them. Character cards do not repeat inventory. `<canon>` is the world text picked for this turn. `<offscene_relations>` is only edges with an off-scene endpoint.
 - Permission-gated techniques (omitted from the narrator user prompt on social
   DPR when combat is inactive). The same gate drops combat vitals and technique
   lines on character cards, and drops fight-procedure world rules from `<canon>`:
@@ -1457,8 +1457,9 @@ omitted characters, estimated final tokens, truncation strategy, and reason.
 
 After `hard_cap_prompt`, `build_prompt` splits the narrator **user** message at
 `<history>` (or at `<turn_frame>` when that block is absent). The **stable prefix**
-is the world head: canon, relations, secrets, cast, logic constraints, and pins.
-The **volatile tail** is `<history>`, `<live_roster>` (HP, combat flags, scene
+is the head: relations, secrets, cast, logic constraints, and pins.
+The **volatile tail** is `<history>`, `<canon>` (picked anew each turn; ahead of
+the history it broke the byte prefix on four turns out of five), `<live_roster>` (HP, combat flags, scene
 stance), `<now>`, per-turn retrieval (referenced
 entities, memory, recall, immediate lore, story objects, the starting-scenario
 oil while still active, style steering), and `<turn_frame>` (regen nonce,

@@ -23,7 +23,9 @@ def test_format_continuation_user_action_includes_anchor():
     assert "<anchor_narration>" in block
     assert "Ren waits" in block
     assert "without taking a new turn" in block.lower()
-    assert "next moment" in block.lower()
+    assert "pick up where the anchor stops" in block.lower()
+    # Speech keeps its real tags; escaped ones get copied into the reply.
+    assert "<Ren Carver>Late.</Ren Carver>" in format_continuation_user_action("<Ren Carver>Late.</>")
 
 
 def test_commit_pending_skips_player_line_for_continuation():
@@ -151,7 +153,10 @@ def test_build_prompt_continuation_includes_engagement():
     blob = prompt.lower()
     assert "continuation" in blob
     assert "closing beat" not in blob
-    assert "did not speak aloud" in blob
+    assert "did not speak aloud" not in blob
+    assert "<user_action>, leaving uninvolved" not in blob
+    assert "yes/no choice" not in blob
+    assert blob.count("pulls the duvet up") == 1
     assert "listening" in blob
 
 

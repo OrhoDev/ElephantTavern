@@ -125,7 +125,7 @@
         "Contraband",
         "Gate"
       ],
-      "content": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
+      "content": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and what each person carries. Contraband ash-rite components confiscated at the Gate.",
       "enabled": true,
       "constant": false,
       "insertion_order": 150,
@@ -358,7 +358,7 @@
     {
       "chunk_id": "world:items_and_inventory::8186fc6141#0",
       "parent_entry_id": "world:items_and_inventory::8186fc6141",
-      "text": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and /inv. Contraband ash-rite components confiscated at the Gate.",
+      "text": "Tracked items: ember-salt vials, ash-filter masks, Guild toll chits. Gear in narration must match appearance and what each person carries. Contraband ash-rite components confiscated at the Gate.",
       "token_count": 43
     },
     {

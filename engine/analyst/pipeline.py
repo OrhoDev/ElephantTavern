@@ -202,13 +202,11 @@ def execute_analyst_pipeline(
             name = str(c.get("name") or "").strip().lower()
             if name:
                 scene_keys.add(name)
-        for key in getattr(sm, "characters", {}) or {}:
+        for key, record in (getattr(sm, "characters", {}) or {}).items():
             key_s = str(key).strip()
-            if not key_s:
-                continue
-            if key_s.lower() in scene_keys:
-                continue
-            world_roster.append(key_s)
+            shown = str((record.get("name") if isinstance(record, dict) else "") or key_s).strip()
+            if shown and key_s.lower() not in scene_keys and shown.lower() not in scene_keys:
+                world_roster.append(shown)
         world_roster.sort(key=str.lower)
 
     if target_entities:

@@ -789,14 +789,15 @@ def material_empty_retry_feedback(material: Optional[Dict[str, Any]]) -> str:
     reason = str((material or {}).get("reason") or "material").strip() or "material"
     return (
         f"MATERIAL TURN ({reason}): the prior extract returned no usable changes. "
-        "Do not return empty. Emit 1-3 durable facts from <narrator_response> this turn only "
+        "Look once more and emit up to 3 durable facts from <narrator_response> this turn only "
         "(inventory change, new/moved relation, "
         "location.current for a macro-site move, or time_skip with band). "
         "A newly spoken cipher, password, watchword, or secret is secret_invent: "
         "about is world or the NPC it concerns, body is the spoken fact, "
         "audiences are who heard it. secret_discover is only for a catalog token already listed. "
         "A spoken debt is a relation or a knowledge note. "
-        "No milestones for arrivals, parties, or mild tension."
+        "No milestones for arrivals, parties, or mild tension. "
+        "If nothing durable changed after all, return {\"changes\":[]}."
     )
 
 
@@ -950,7 +951,7 @@ def build_extractor_prompt(
 
     witness_line = ""
     if witnesses:
-        witness_line = f"\nWITNESSES: {', '.join(witnesses)}. Subjects must be witnesses.\n"
+        witness_line = f"\nWITNESSES: {', '.join(witnesses)}. They saw this turn. Anybody else learns nothing from it.\n"
 
     agenda_line = ""
     if active_agendas:
@@ -1012,8 +1013,8 @@ def build_extractor_prompt(
         )
         if isinstance(material, dict) and material.get("hit"):
             example_note = (
-                "Material turn -> emit 1-3 supported changes with real roster names; "
-                "do not return empty when narration clearly moved durable state."
+                "This turn looks like it changed something durable. Emit up to 3 changes the text supports, "
+                "with real roster names, or {\"changes\":[]} if it did not."
             )
         else:
             example_note = ""

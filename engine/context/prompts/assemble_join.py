@@ -60,7 +60,6 @@ def join_and_cap_prompt(
     opening_guidance_rule: str,
     regen_directive: str,
     regen_nonce: Any,
-    continuation_directive: str,
     pacing_directive: str,
     prose_variety_rule: str,
     kinetic_directive: str,
@@ -121,7 +120,7 @@ def join_and_cap_prompt(
         turn_frame_rules = (
             f"{tech_rejection_rule}{player_directive_rule}{encounter_rule}{site_move_rule}"
             f"{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
-            f"{regen_directive}{continuation_directive}{pacing_directive}"
+            f"{regen_directive}{pacing_directive}"
             f"{npc_dialogue_rule}{prose_variety_rule}{decision_rule}"
             f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"
             f"{kinetic_directive}"
@@ -174,12 +173,13 @@ def join_and_cap_prompt(
     offscene_block = prompt_xml_block("offscene_relations", active_relations, trailing_newlines=2)
     social_map_block = prompt_xml_block("scene_social_map", scene_social_map, trailing_newlines=1)
     canon_block = prompt_xml_block("canon", world_text, trailing_newlines=1)
-    # World head stays in front so a prefix cache can reuse it. History is
-    # append-only. Live vitals/combat sit after history so HP ticks do not
-    # bust that prefix. Retrieval, the clock, and the turn frame follow.
+    # The cards stay in front so a prefix cache can reuse them. History is
+    # append-only. <canon> is picked for the turn, and live vitals/combat tick,
+    # so both sit after history and do not bust that prefix. Retrieval, the
+    # clock, and the turn frame follow.
     # Ledger shape lives in <output_contract> (system). Closed ledgers also
     # stay on prior <narrator_response> rows so the model can copy them.
-    assembled_prompt = f"""{canon_block}{offscene_block}{known_secrets_block}{private_knowledge_block}
+    assembled_prompt = f"""{offscene_block}{known_secrets_block}{private_knowledge_block}
 <active_entities>
 {char_text}
 
@@ -189,13 +189,14 @@ def join_and_cap_prompt(
 {hist}
 </history>
 
-{live_roster_text}{now_block}{starting_scenario_block}{factions_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
+{canon_block}{live_roster_text}{now_block}{starting_scenario_block}{factions_block}{referenced_block}{memory_block}{recall_block}{immediate_lore_block}{story_objects_block}{feedback_block}<turn_frame>
 turn={turn_count}
 <user_action>
 {user_action_block}
 </user_action>
 {roll_block}{needed_block}{player_engagement_block}{author_block}{scene_plan_block}{extension_block}{player_directive_block}{hard_rules_narrator_block}{encounter_block}{social_stage_block}{resolved_block}
-{voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}</turn_frame>
+{voice_reference_block}{solo_scene_block}{turn_frame_header}{turn_frame_rules}The reply ends with its <ledger> block.
+</turn_frame>
 """
     from engine.prompt_budget import estimate_tokens, hard_cap_prompt, narrator_user_char_cap
 

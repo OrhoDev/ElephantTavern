@@ -160,12 +160,12 @@ def test_output_contract_requires_scene_update_when_unlocked():
     block = compose_tagged_prose_output_contract(
         ROSTER, allow_scene_update=True, player_name="Jordan Reed"
     )
-    assert "Site changes:" in block
+    assert "Place: <now> names the place where this beat opened." in block
     assert "<scene_update>Exact site name</scene_update>" in block
-    assert "sentence count is the prose" in block.lower()
-    assert "different named establishment" in block.lower()
+    assert "another named establishment" in block.lower()
     assert "street right outside" not in block.lower()
-    assert "updates location from that tag alone" in block.lower()
+    assert "moves the story by this tag alone" in block.lower()
+    assert "python" not in block.lower()
     locked = compose_tagged_prose_output_contract(ROSTER, player_name="Jordan Reed")
     assert "<scene_update>Exact site name</scene_update>" not in locked
 
@@ -209,11 +209,12 @@ def test_output_contract_requires_present_with_offscene_speech_tags():
         ROSTER, allow_scene_update=True, player_name="Jordan Reed"
     )
     assert "<present>" in block
-    assert "dialogue alone does not" in block.lower()
-    assert "asked to meet at the new site" in block.lower()
-    assert "sidewalk" in block.lower()
-    assert "stayed behind" in block.lower()
-    assert "excluding anyone who left" in block.lower()
+    assert "may be met there: list them in <present> too when this beat shows them" in block
+    assert "<present>none</present> only when nobody does and this beat shows nobody" in block
+    assert "for everybody who is in the scene from then on" in block
+    assert "stays behind, or has left, has no line and does not speak" in block
+    # Ids of secrets and goals are never shown to the narrator, so no line may ask for them.
+    assert "secret and agenda" not in block
 
 
 def test_final_roster_drops_a_removed_speakers_line_and_keeps_the_sentence():

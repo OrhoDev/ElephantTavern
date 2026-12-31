@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any, List
 
-from engine.user_input_segments import _escape_xml_text
-
 CONTINUATION_SENTINEL = "__continue_scene__"
 
 
@@ -54,31 +52,24 @@ def format_continuation_user_action(anchor: str = "", player_name: str = "") -> 
     anchor = str(anchor or "").strip()
     player = str(player_name or "the player character").strip()
     autonomy = (
-        f"{player} is still present and listening without taking a new turn. "
-        "Continue directly from the anchor with NPC speech, reactions, the room, or a quiet beat."
+        f"{player} is still present and listening without taking a new turn. Go on with the scene: "
+        "what people say or do next, the room, or a quiet beat."
     )
     if anchor:
+        from engine.turn_history import reveal_speech_tags_for_prompt
+
         return (
             "<continuation>\n"
             "<anchor_narration>\n"
-            f"{_escape_xml_text(anchor)}\n"
+            f"{reveal_speech_tags_for_prompt(anchor)}\n"
             "</anchor_narration>\n"
             f"{autonomy}\n"
-            "Carry forward any unfinished address, ongoing conversation, or tension into the next moment.\n"
+            "Pick up where the anchor stops and carry forward whatever is unfinished in it.\n"
             "</continuation>"
         )
     return (
         "<continuation>\n"
         f"{autonomy}\n"
-        "Continue directly from the last narrator beat in <history>, carrying forward any unfinished "
-        "address, reaction, or quiet moment.\n"
+        "Pick up where the last narrator beat in <history> stops and carry forward whatever is unfinished in it.\n"
         "</continuation>"
-    )
-
-
-def continuation_directive_block(player_name: str = "") -> str:
-    player = str(player_name or "the player character").strip()
-    return (
-        f"Continuation beat: {player} is listening without taking a new action; "
-        "carry forward the unfinished address, reaction, or quiet moment.\n"
     )

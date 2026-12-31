@@ -11,6 +11,7 @@ from engine.context.prompts.system import (
     _truncate_at_word_boundary,
 )
 from engine.message_format import neutralize_prompt_markup
+from engine.turn_history import speech_tags_as_quotes
 from engine.tuning import knob
 from engine.memory.campaign_facts import (
     build_subject_query,
@@ -393,7 +394,7 @@ def assemble_memory_recall(
         for turn_no in sorted(_injectable.keys()):
             _about = f"{_used_query} {_injectable[turn_no].get('note') or ''}".strip()
             cleaned = scrub_retrieved_quote(
-                str(_injectable[turn_no].get("content") or ""),
+                speech_tags_as_quotes(_injectable[turn_no].get("content") or ""),
                 context,
                 _about,
             )
@@ -635,7 +636,7 @@ def assemble_memory_recall(
                 snippet = str(r.get("snippet") or "").replace("\n", " ").strip()
                 if snippet:
                     recall_lines.append(
-                        f"- Turn {turn_no}: {neutralize_prompt_markup(snippet[:260])}"
+                        f"- Turn {turn_no}: {neutralize_prompt_markup(speech_tags_as_quotes(snippet)[:260])}"
                     )
             if recall_lines:
                 recall_block = (

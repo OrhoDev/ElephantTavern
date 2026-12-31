@@ -61,8 +61,9 @@ the compact social frame. Temperature steps up inside the regen ceiling
 `engine/narration_panels/pacing.py`) and the seed changes with the regen
 index. The nonce stays on context for sampling and occupancy; a social
 turn does not print it. On the fourth click (`REGEN_BEAT_THRESHOLD` in
-`engine/narration_panels/regen_variety.py`) a short alternate beat is
-appended inside `<turn_frame>`, after `</history>`. Later clicks rotate
-the other beats. Combat and other long frames still print the nonce
+`engine/narration_panels/regen_variety.py`) and after it, one line that
+asks for another turn of events is appended inside `<turn_frame>`, after
+`</history>`. It does not say which, and it stays out when the player's
+note, a decided roll, or a told secret already says how the beat goes. Combat and other long frames still print the nonce
 line in that same tail. `REGEN_BEAT_EXPERIMENT = False`, or context
 `_regen_beat_experiment: false`, turns the beat off.

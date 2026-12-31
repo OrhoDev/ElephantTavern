@@ -38,7 +38,9 @@ def _trim(text: str, limit: int) -> str:
     t = " ".join((text or "").split())
     if len(t) <= limit:
         return t
-    return t[: limit - 1].rstrip() + "…"
+    cut = t[: limit - 1]
+    # Whole words only. A script without spaces is cut where it is.
+    return (cut.rsplit(" ", 1)[0] if " " in cut[limit // 2 :] else cut).rstrip(" ,;:") + "…"
 
 
 def _character_blurb(data: dict) -> str:

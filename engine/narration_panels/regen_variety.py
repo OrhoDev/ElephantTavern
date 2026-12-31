@@ -2,9 +2,8 @@
 
 Index 0 is the original reply. Live Regenerate counts from 1. The next
 clicks stay on the same narrator instruction (a little warmer, new
-seed) so a swipe can reword the same result. The first alternate beat
-lands at ``REGEN_BEAT_THRESHOLD`` — the fourth click — and later swipes
-rotate the other beats.
+seed) so a swipe can reword the same result. From ``REGEN_BEAT_THRESHOLD``
+on, the fourth click, one open line asks for another turn of events.
 
 The beat is rendered inside ``<turn_frame>``, after ``</history>``, so
 the cacheable prefix stays put. A wording regen does not leave the
@@ -28,11 +27,10 @@ REGEN_BEAT_EXPERIMENT = True
 # are wording passes: same instruction, hotter draw, new seed.
 REGEN_BEAT_THRESHOLD = 4
 
-# Positive instructions. Each one changes what happens or how, not the wording.
-REGEN_BEAT_ALTERNATES: tuple[str, ...] = (
-    "Alternate beat: introduce a concrete complication or obstacle that interrupts the expected outcome.",
-    "Alternate beat: the addressed NPC refuses the request and holds their ground.",
-    "Alternate beat: the NPC takes a different tactic and acts in a fresh way.",
+# It does not say what: "the NPC refuses" broke every scene where nobody was asked anything.
+REGEN_BEAT_LINE = (
+    "The player asked for another version of this beat several times. Let it go another way than the most "
+    "obvious one: a different choice, reaction or turn that fits these people and this moment."
 )
 
 _SEED_MOD = 2_147_483_647
@@ -84,13 +82,18 @@ def select_regen_beat(regen_index: Any, *, enabled: bool = True) -> str:
     idx = _as_index(regen_index)
     if idx < REGEN_BEAT_THRESHOLD:
         return ""
-    slot = (idx - REGEN_BEAT_THRESHOLD) % len(REGEN_BEAT_ALTERNATES)
-    return REGEN_BEAT_ALTERNATES[slot] + "\n"
+    return REGEN_BEAT_LINE + "\n"
 
 
 def regen_beat_for_context(context: Mapping[str, Any] | None) -> str:
     """Beat line for assembly. Reads ``_regen_index``; does not infer it from the nonce."""
     if not isinstance(context, Mapping):
+        return ""
+    from engine.secrets import TELLING_NOW_KEY
+    from engine.skill_rolls import ROLL_KEY
+
+    # The player's note, a decided roll and a secret being told already say how it goes.
+    if any(context.get(key) for key in ("_player_ooc", ROLL_KEY, TELLING_NOW_KEY)):
         return ""
     return select_regen_beat(
         context.get("_regen_index"),

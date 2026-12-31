@@ -166,89 +166,6 @@ def _last_narrator_narration_string(history: list) -> str:
     return ""
 
 
-def _output_contract_narration(
-    markers=None,
-    *,
-    structured: bool = False,
-    allow_scene_update: bool = False,
-    light: bool = False,
-) -> str:
-    from engine.user_input_segments import normalize_prose_markers, wrap_pair
-
-    table = normalize_prose_markers(markers)
-    d_open, d_close = wrap_pair(table.get("dialogue") or "")
-    t_open, t_close = wrap_pair(table.get("thought") or "")
-    a_open, a_close = wrap_pair(table.get("action") or "")
-    thought = (
-        f"Internal thought uses {t_open}...{t_close}."
-        if t_open
-        else "Internal thought is unmarked when it appears in narration."
-    )
-    action = (
-        f"Physical action uses {a_open}...{a_close}."
-        if a_open
-        else "Physical action is unmarked prose."
-    )
-    scene_json = ""
-    if allow_scene_update:
-        scene_json = (
-            '- scene_update: authored place name when this beat is at a different named establishment '
-            'than <now>; empty string when the beat stays at the place in <now>. The curb and the '
-            'sidewalk of that place keep its name, and a generic kind (cafe, road) names that kind. '
-            'Python commits location strictly from this field.\n'
-            '- present: omit when company is unchanged. On a stay, list everyone still with the '
-            'player so omitted names leave. On a move, list who leaves with the player. A local of '
-            'the place in <now> stays off that list unless the player asked them to come. Someone '
-            'already at the new place may be met there and is listed too. Omitting '
-            'present on a move keeps the people already with the player. Use exact roster names only.\n'
-        )
-    scene_tag = ""
-    if allow_scene_update:
-        scene_tag = (
-            "The sentence count is the prose only. When this beat is at a different named "
-            "establishment than <now>, open with <scene_update>Exact site name</scene_update> "
-            "before any prose, using an authored place name. The curb and the sidewalk of the "
-            "place in <now> keep that place's name, and a generic kind names that kind. Python "
-            "updates location from that tag alone. Omit the tag while the beat stays there.\n"
-            "On a move, after the place tag, one <present>Roster Name</present> per person who "
-            "leaves with the player. A local of the place in <now> stays off that list unless "
-            "the player asked them to come. Someone already at the new place, such as a person last "
-            "left there, may be met there: list them too. Omitting <present> on a move keeps the people already "
-            "with the player. When the player goes without them, write <present>none</present>. "
-            "On a stay, list everyone still with the player. Dialogue alone does "
-            "not add a character to the cast. Use exact roster names only.\n"
-        )
-    if structured:
-        # One reply shape for every model: markers in narration, words in dialogue[].
-        # Craft lives in <style_constraints> on full models. Small models get a short
-        # contract so they are not also asked to satisfy a style essay.
-        staging = (
-            "Inside narration: staging and timing only; NPC physical action is unmarked prose "
-            "(not asterisk wrappers — those are for <player_prose> in <user_action>)."
-        )
-        if light:
-            craft = f"{staging}\n"
-        else:
-            craft = f"{staging} No labels, headers, or meta commentary.\n"
-        return f"""<output_contract>
-Reply with one JSON object only: {{"narration": "...", "dialogue": [...]}}. No code fences, no text outside it, no XML tags.
-- narration: staging and timing. Each spoken line is a marker [[D1:Name]], [[D2:Name]], counting from 1; Name must match the roster speaker string exactly (e.g. [[D1:Name]]). Spoken words do not go in narration.
-- dialogue: one row per marker, same order — {{"id": "D1", "speaker": "<roster name>", "text": "<spoken words only, no wrapping quotes, no Name: prefix>"}}.
-{scene_json}FORBIDDEN inside narration: screenplay lines (a name, a colon, then a quote) and standalone quoted speech.
-{craft}
-Clothing and body from Appearance stay true (look and worn clothes, not a mandate to keep held props in hand). A portrait pose is not an action this turn. Do not put an inventory item in someone's hands unless <user_action>, <history>, or combat already has it out.
-Speakers are NPCs from <active_entities> or Narrator, never the player.
-</output_contract>"""
-    if d_open:
-        speak = f"Wrap spoken dialogue as {d_open}...{d_close}."
-    else:
-        speak = "Spoken dialogue is unmarked prose."
-    return f"""<output_contract>
-{speak} {thought} {action}
-Inside the prose itself: no headers, labels, markup, or meta commentary.
-{scene_tag}</output_contract>"""
-
-
 def _narrator_brief_from_context(context: Optional[dict] = None) -> str:
     """Session world narrator orders (`system_directive` + legacy `narrator_style`)."""
     ctx = context or {}
@@ -451,7 +368,7 @@ def compile_system_prompt(
         ),
         tuple(scene_example_place_names(place_rows, current_scene=current_scene)),
         current_scene.lower(),
-        48,  # bump when narration output contract / library.yaml revision changes
+        49,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 

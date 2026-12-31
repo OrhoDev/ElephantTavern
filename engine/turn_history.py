@@ -183,6 +183,28 @@ def reveal_speech_tags_for_prompt(text: str) -> str:
     return shown
 
 
+_SPEECH_OPEN_RE = re.compile(r"<\s*([^<>/\n]{1,80}?)\s*>\s*")
+_SPEECH_CLOSE_RE = re.compile(r"\s*(?:</[^<>\n]{0,80}>|&?</\s*>)")
+
+
+def speech_tags_as_quotes(text: str) -> str:
+    """``<Name>words</>`` as ``Name: "words"``, for a scene that is quoted as something past.
+
+    Escaped, the tags read ``&lt;Name&gt;…&lt;/&gt;``, and a model copies that shape into its reply.
+    A quote cut out of a scene may hold only one half of the pair.
+    """
+
+    def _open(match: re.Match) -> str:
+        label = match.group(1)
+        known = label.lower() in _PROMPT_STRUCTURE_TAGS or not _SPEECH_LABEL_RE.match(label)
+        return match.group(0) if known else f'{label}: "'
+
+    return _SPEECH_CLOSE_RE.sub(
+        lambda m: '"' if m.group(0).strip().strip("&</>").strip().lower() not in _PROMPT_STRUCTURE_TAGS else m.group(0),
+        _SPEECH_OPEN_RE.sub(_open, _WIRE_HISTORY_RE.sub("", str(text or ""))),
+    )
+
+
 def _player_history_for_prompt(content: str, label: str) -> str:
     """Replay a player row in the same tags as the current <user_action>.
 

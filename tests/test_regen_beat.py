@@ -10,7 +10,7 @@ from engine.narration_panels.pacing import (
     NARRATION_TEMP_CEILING,
 )
 from engine.narration_panels.regen_variety import (
-    REGEN_BEAT_ALTERNATES,
+    REGEN_BEAT_LINE,
     REGEN_BEAT_THRESHOLD,
     apply_regen_draw,
     regen_draw_params,
@@ -81,8 +81,8 @@ def test_regen_past_threshold_changes_beat_temperature_and_seed():
     assert early["beat"] == ""
     assert under["beat"] == ""
     assert select_regen_beat(REGEN_BEAT_THRESHOLD - 1) == ""
-    assert late["beat"].strip() == REGEN_BEAT_ALTERNATES[0]
-    assert select_regen_beat(REGEN_BEAT_THRESHOLD + 1).strip() == REGEN_BEAT_ALTERNATES[1]
+    assert late["beat"].strip() == REGEN_BEAT_LINE
+    assert select_regen_beat(REGEN_BEAT_THRESHOLD + 1).strip() == REGEN_BEAT_LINE
     assert select_regen_beat(REGEN_BEAT_THRESHOLD, enabled=False) == ""
 
     wording = regen_draw_params(_BASE_TEMP, _BASE_SEED, 1)
@@ -131,17 +131,17 @@ def test_regen_past_threshold_changes_beat_temperature_and_seed():
     wording_prompt = build_prompt(wording_ctx, _USER)
     late_prompt = build_prompt(late_ctx, _USER)
 
-    chosen = REGEN_BEAT_ALTERNATES[0]
-    for line in REGEN_BEAT_ALTERNATES:
-        assert line not in early_prompt
-        assert line not in wording_prompt
+    chosen = REGEN_BEAT_LINE
+    assert chosen not in early_prompt
+    assert chosen not in wording_prompt
     # Same instruction. Temperature and seed differ, and they are not prompt text.
     assert wording_prompt == early_prompt
     assert "1c. CAST:" not in wording_prompt
     assert "2. DECISION" not in wording_prompt
     assert chosen in late_prompt
-    for other in REGEN_BEAT_ALTERNATES[1:]:
-        assert other not in late_prompt
+    # A note, a roll or a told secret already says how the beat goes.
+    for key, value in (("_player_ooc", "Kesh stays silent."), ("_skill_roll", {"result": "fail"})):
+        assert chosen not in build_prompt({**_clone_ctx(late_ctx), key: value}, _USER)
     assert "1c. CAST:" not in late_prompt
     assert "0b. REGENERATION" not in early_prompt
     assert "0b. REGENERATION" not in late_prompt
@@ -161,8 +161,7 @@ def test_regen_past_threshold_changes_beat_temperature_and_seed():
     off_ctx["_regen_index"] = REGEN_BEAT_THRESHOLD + 4
     off_ctx["_regen_nonce"] = "99-9"
     off_prompt = build_prompt(off_ctx, _USER)
-    for line in REGEN_BEAT_ALTERNATES:
-        assert line not in off_prompt
+    assert chosen not in off_prompt
     # Social wording stays one instruction. The nonce is sampling state, not prompt text.
     assert "nonce=99-9" not in off_prompt
     assert off_prompt == early_prompt

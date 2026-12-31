@@ -17,11 +17,12 @@ from engine.context.roster_labels import (
     is_session_player,
     user_character_label_for_prompt,
 )
-from engine.message_format import compose_prose_markers_prompt_block, load_prose_markers
+from engine.message_format import load_prose_markers
 from engine.prompt_overrides import resolve_section
 from engine.pronouns import pronoun_line
 from engine.turn_history import (
     ROLE_PLAYER,
+    speech_tags_as_quotes,
     format_role_tagged_history,
     normalize_history_entry,
 )
@@ -210,7 +211,7 @@ def _plain_narrator_content(content: Any) -> str:
 
 def player_perceivable_narration(text: Any, markers: Any = None) -> str:
     """Drop NPC thought wrappers so the suggester cannot mind-read the narrator."""
-    src = _plain_narrator_content(text)
+    src = speech_tags_as_quotes(_plain_narrator_content(text))
     if not src:
         return ""
     kept: List[str] = []
@@ -378,12 +379,12 @@ def opening_from_turn_log(turn_log: Any) -> str:
 
 _SUGGEST_EXAMPLES = """<examples>
 <example>
-Someone just asked how long the stall stays open.
-"Until the last chit is stamped. I'll know when the line thins."
+Someone just asked how long they mean to stay.
+"Until it stops raining. Maybe a little longer."
 </example>
 <example>
-They just said they are heading back to the stall, and the latest narration shows the empty street outside the Gate.
-I head back to Ren's stall, dump my bag by the counter, and run one slow count of the salt vials until my hands loosen up.
+They said they would head home, and the latest narration shows the empty street outside.
+I head home, drop my bag by the door, and sit on the step until my hands stop shaking.
 </example>
 <example>
 She walks off after naming a night later this week.
@@ -396,6 +397,17 @@ _SUGGEST_GUIDE = (
     "Write their natural next move or reply in the moment: answer someone who just spoke to them, "
     "or follow through on what they already set in motion."
 )
+
+
+def _marks_line(markers: Any) -> str:
+    """How this player marks a line. The narrator's reading rules do not belong here."""
+    from engine.user_input_segments import normalize_prose_markers, wrap_pair
+
+    table = normalize_prose_markers(markers)
+    pairs = [(wrap_pair(table.get(role) or ""), word) for role, word in
+             (("dialogue", "speech"), ("action", "actions"), ("thought", "thoughts"), ("narration", "narration"))]
+    marks = [f"{pair[0]}...{pair[1]} around {word}" for pair, word in pairs if pair[0]]
+    return f"Marks this player uses: {', '.join(marks) or 'none'}. Everything else stays unmarked."
 
 
 def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> str:
@@ -417,9 +429,7 @@ def build_suggest_system(snapshot: Dict[str, Any], *, choice_count: int = 0) -> 
         parts.append(
             "Write one to four natural sentences matching <voice> and <player_style>, returning only the composer text."
         )
-        markers_block = compose_prose_markers_prompt_block(markers)
-        if markers_block:
-            parts.append(markers_block)
+        parts.append(_marks_line(markers))
     examples = resolve_section("suggest_examples", _SUGGEST_EXAMPLES)
     if examples:
         parts.extend(["", "# Examples", examples])
@@ -469,12 +479,12 @@ def build_suggest_prompt(
         style_block = prompt_xml_block("player_style", style_body, trailing_newlines=0)
         if style_block:
             blocks.append(style_block)
+    history = str(snapshot.get("history") or "").strip()
     opening_text = neutralize_prompt_markup(snapshot.get("opening") or "")
-    if opening_text:
+    if opening_text and " ".join(opening_text.split())[:80] not in " ".join(history.split()):
         opening_block = prompt_xml_block("opening", opening_text, trailing_newlines=0)
         if opening_block:
             blocks.append(opening_block)
-    history = str(snapshot.get("history") or "").strip()
     blocks.append(f"<history>\n{history}\n</history>")
     pending_n = neutralize_prompt_markup(snapshot.get("pending_narration") or "")
     pending_u = neutralize_prompt_markup(snapshot.get("pending_user") or "")

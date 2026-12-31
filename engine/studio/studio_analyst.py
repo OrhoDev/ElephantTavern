@@ -1641,7 +1641,8 @@ Rules:
 - Do not invent a second culture, a surprise villain, or a place that exists only to fill a list.
 - Cover the source. Every named place, person, power, and object that matters should appear, with the fields an author would fill for it.
 - When writing system_directive or narrator_style, follow PROSE CRAFT above so the narrator brief uses direct, positive craft language.
-- lore_sections: ONLY these keys: {preset_keys}. No other keys. Never use locations, items, character traits, appearance, or title notes as section keys — those belong in locations, items, and characters. Each text is 1–2 dense paragraphs. Forbidden words are only clichés that would break THIS source.
+- lore_sections: ONLY these keys: {preset_keys}. No other keys. Never use locations, items, character traits, appearance, or title notes as section keys — those belong in locations, items, and characters. Each text is 1–2 dense paragraphs.
+- forbidden words: only clichés that would break THIS source.
 - Do NOT return lore_chunks.
 - suggested_locations: every distinct place the source names that someone could travel to. Fill the description from the source and from what that place must be, given the rest.
 - suggested_characters: the named people. Fill appearance, personality, speaking style, and a short background from the source and from what those traits imply.

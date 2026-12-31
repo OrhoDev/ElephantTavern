@@ -52,7 +52,6 @@ def test_now_read_omits_a_name_with_no_bag_or_status():
     assert "Ren Carver" not in text
     assert "Here:" not in text
     assert "Crossing Gate" in text
-    assert "active_entities" in text
 
 
 def test_now_read_names_an_uncommitted_place():
@@ -72,9 +71,9 @@ def test_now_read_names_an_uncommitted_place():
         },
         place_text="# WHERE THIS BEAT OPENED\nCinder Chapel",
     )
-    assert "The previous beat did not move the place. It is still Crossing Gate." in held
-    assert "open with its place tag" in held
-    assert "did not move the place" not in moved
+    # The block below already says where they are, and the output rules say how to move.
+    assert held.count("Crossing Gate") == 1 and moved.count("Cinder Chapel") == 1
+    assert "did not move" not in held + moved
 
 
 def test_now_read_names_the_place_in_the_line_when_the_last_beat_did_not_move():
@@ -91,9 +90,9 @@ def test_now_read_names_the_place_in_the_line_when_the_last_beat_did_not_move():
         },
         place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
     )
-    assert "It is still Crossing Gate." in held
+    assert "The previous beat did not move the place, and the line's own words do not either" in held
+    assert "it is still Crossing Gate." in held
     assert "The line names Ember Market." in held
-    assert "Those words did not move the place." in held
     assert "Open with the place tag for Ember Market" in held
 
 
@@ -130,7 +129,7 @@ def test_now_read_asks_for_the_place_tag_when_the_line_names_another_site():
         place_text="# WHERE THIS BEAT OPENED\nCrossing Gate",
     )
     assert "The place is still Crossing Gate." in held
-    assert "The line names Ember Market." in held
+    assert "The line names Ember Market, which does not move the place by itself." in held
     assert "Open with the place tag for Ember Market" in held
     assert "The previous beat did not move the place." not in held
     assert "Found at Ember Market as a rule, or last seen there: Mira Ashford." in held

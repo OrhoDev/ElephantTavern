@@ -92,7 +92,8 @@ def assemble_directives_and_state(
 
     cast_act_focus, _cast_variety = narration_cast_directives(context)
     cast_variety_suffix = prose_variety_cast_rule(context)
-    if int(turn_count or 0) > 0:
+    # Alone, or after "continue", there is nobody who answers <user_action>.
+    if int(turn_count or 0) > 0 and not solo_scene and not is_continuation_turn(context):
         if _use_dramatic_protocol(context):
             prose_variety_rule = (
                 f"Vary physical blocking with fresh stage business. {cast_act_focus} {cast_variety_suffix}\n"
@@ -114,23 +115,20 @@ def assemble_directives_and_state(
     if _regen_beat:
         regen_directive = f"{regen_directive}{_regen_beat}"
 
-    from engine.continuation import (
-        format_continuation_user_action,
-    )
+    from engine.continuation import format_continuation_user_action, last_narration_from_history
 
-    # Continuation instruction is self-contained inside <continuation>.
-    continuation_directive = ""
     anchor = str(context.get("_continuation_anchor") or "")
     if is_continuation_turn(context):
+        if anchor == last_narration_from_history(context.get("history") or []):
+            anchor = ""  # <history> already ends with it
         user_action_block = format_continuation_user_action(anchor, player_name=user_cn)
     else:
         user_action_block = format_user_action_for_prompt(user_cn, user_input)
 
     from engine.narration_panels.player_speech import player_engagement_prompt_block
 
-    engagement_input = "" if is_continuation_turn(context) else user_input
-    engagement = player_engagement_prompt_block(
-        engagement_input,
+    engagement = "" if is_continuation_turn(context) else player_engagement_prompt_block(
+        user_input,
         context.get("characters"),
         player_name=user_cn,
     ).strip()
@@ -254,7 +252,6 @@ def assemble_directives_and_state(
         "prose_variety_rule": prose_variety_rule,
         "regen_directive": regen_directive,
         "regen_nonce": regen_nonce,
-        "continuation_directive": continuation_directive,
         "user_action_block": user_action_block,
         "player_engagement_block": player_engagement_block,
         "author_block": author_block,

@@ -8,6 +8,7 @@ from engine.context.prompts.blocks import (
     _char_to_narrator_block,
     build_live_roster_block,
 )
+from engine.continuation import capture_pending_narration, is_continuation_turn
 from engine.context.roster_labels import (
     _defeated_npcs,
     _eligible_npcs,
@@ -31,7 +32,6 @@ from engine.message_format import neutralize_prompt_markup
 
 
 def _solo_scene_block(context: dict, player_name: str) -> str:
-    from engine.continuation import capture_pending_narration
     from engine.narration_panels.tagged_prose import _RESERVED_TAG_NAMES
     from engine.presence.occupancy import line_destination_workers, may_be_met_here
 
@@ -94,12 +94,12 @@ def assemble_profile_blocks(
         cast_act_focus, _ = narration_cast_directives(context)
         act_speak_line = f"Scene cast: {present_string}.{defeated_note}"
         _roster_focus = (
-            f" {cast_act_focus}" if int(turn_count or 0) == 0 else ""
+            f" {cast_act_focus}" if int(turn_count or 0) == 0 and not is_continuation_turn(context) else ""
         )
         decision_rule = (
             "Resolve any direct go/stay or yes/no choice in <user_action> during this beat "
             "and show the NPCs' decision on screen.\n"
-        )
+        ) if not is_continuation_turn(context) else ""
     else:
         act_speak_line = f"Active cast: {npc_string}.{defeated_note}"
         _roster_focus = ""

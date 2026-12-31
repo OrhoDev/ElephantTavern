@@ -942,32 +942,23 @@ def tagged_prose_to_segments(
 
 # Standing place/cast law. The copyable sample opens with the place tag.
 _SCENE_COMMIT_LAW = (
-    "Site changes: the place in <now> is where this beat opened. When the action has "
-    "already reached a different named establishment, open with "
+    "Place: <now> names the place where this beat opened. When the action has already "
+    "reached another named establishment, open with "
     "<scene_update>Named establishment</scene_update> before any prose, using an "
-    "authored place name, then write the beat at that place. The sentence count is "
-    "the prose only. The curb and the sidewalk of the place in <now> keep that "
-    "place's name. A generic kind like cafe or road names that kind. Python updates "
-    "location from that tag alone. Omit the tag while the beat stays at the place "
-    "in <now>, and start with the prose. Walking back to a place already left is "
-    "that same site change. Its door, counter, or wicket still opens with the "
-    "place tag.\n"
-    "Company changes: on a move, after the place tag and before the prose, append "
-    "one <present>Roster Name</present> per person who leaves with the player. A "
-    "local of the place in <now> stays off that list, and out of dialogue, unless "
-    "the player asked them to come. Who is present is <active_entities>. On a move "
-    "with no <present> tags, the people already with the player come along, and a "
-    "local of the place in <now> stays behind. When the player goes without them, "
-    "write <present>none</present>. Someone who is already at the new place, such as a "
-    "person who was last left there, may be met there: list them in <present> too when "
-    "this beat shows them. List who came when someone stays "
-    "behind or someone new joins, keeping people who stayed behind off the list "
-    "and out of dialogue, and honoring anyone the player asked to meet at the new "
-    "site. On a party split or stay where someone leaves or joins, omit "
-    "<scene_update>, open with <present> for everyone still with the player, "
-    "excluding anyone who left, then write the prose. Include any newly speaking "
-    "roster character in <present>, since dialogue alone does not add them to the "
-    "cast.\n"
+    "authored place name, then write the beat there. That holds for a place the player "
+    "was at before, and the doorstep of the other place counts as there. The curb, the "
+    "door and the counter of the place in <now> are still that place: no tag. A generic "
+    "kind like cafe or road names that kind. The app moves the story by this tag alone.\n"
+    "Company: <active_entities> is who is present. On a move, one "
+    "<present>Roster Name</present> line per person goes after the place tag and before "
+    "the prose for whoever comes along, and <present>none</present> only when nobody does "
+    "and this beat shows nobody from the roster there. With no such line, the people "
+    "already with the player come along and a local of the place in <now> stays behind. A "
+    "local comes along only when the player asked them to. Someone who is already at the "
+    "new place, such as a person who was last left there, may be met there: list them in "
+    "<present> too when this beat shows them. When somebody joins or leaves "
+    "without a move, open with one <present> line for everybody who is in the scene from "
+    "then on. Whoever stays behind, or has left, has no line and does not speak.\n"
 )
 
 
@@ -1034,8 +1025,7 @@ def _scene_tag_examples(
     if not names:
         return "<scene_update>Exact site name</scene_update>\n"
     lines = [
-        "Copy this opening when the beat reaches a different named establishment than <now>.",
-        "The place tag is the first line. The prose follows, and its name is the place this beat reached.",
+        "A beat that reaches a different named establishment than <now> opens like this, with the name of the place this beat reached:",
     ]
     for name in names:
         lines.append(f"<scene_update>{name}</scene_update>")
@@ -1096,7 +1086,7 @@ Write the scene in reading order as plain prose, wrapping each NPC's spoken line
 The element name is that NPC's exact display name from <active_entities>. The close tag repeats that same name, as {close_peers} do.
 {example}Keep one uninterrupted speech inside a single element. Open a new element after narration, or when someone else speaks.
 {scene_example}{scene_line}{player_rule}
-Every reply ends with one <ledger> after the prose. That block is this beat's lasting changes, at most six lines. A beat that only stages the room or continues talk ends with the single word none.
+Every reply ends with one <ledger> after the prose. That block is this beat's lasting changes, at most six lines, each in one of the forms below. A beat that only stages the room or continues talk ends with the single word none.
 Roster names are written exactly. Quoted words are words this beat already used.
 Hand-over — take for who receives it, drop for who gives it:
 item {receiver} "silver compass" take
@@ -1111,14 +1101,7 @@ fact "Old Tess" job "keeps the ferry"
 fact "Old Tess" alias "the ferrywoman"
 Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
 rel {receiver} {giver} trusts
-secret and agenda lines use only ids already in this prompt.
-<ledger>
-item {receiver} "silver compass" take
-item {giver} "silver compass" drop
-fact "spare key" material "bone"
-fact "spare key" alias "the bone key"
-</ledger>
-A beat with nothing lasting to record:
+A beat with nothing lasting to record, which is most of them:
 <ledger>
 none
 </ledger>

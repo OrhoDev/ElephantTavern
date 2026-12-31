@@ -407,7 +407,11 @@ def assemble_analyst_turn_message(
     if isinstance(diagnostics, dict) and diagnostics is not ctx:
         diagnostics["analyst_retrieval"] = dict(retrieval_dbg)
 
+    from engine.continuation import CONTINUATION_SENTINEL
+
     user = str(user_input or "").strip()
+    if user == CONTINUATION_SENTINEL:
+        user = ""  # nobody typed it
     narr = str(narration or "").strip()
     intent = str(intent_plan or "").strip()
     from engine.message_format import format_user_action_for_prompt

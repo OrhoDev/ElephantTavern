@@ -72,10 +72,12 @@ social:
   content: |
     <protocol>
     SCENE: SOCIAL
-    Stay grounded in the conversation already underway and let each person sound
-    unmistakably like themselves. Real people talk across each other with separate
-    agendas, pause, hedge, leave small threads hanging, and speak in uneven turns shaped
-    by their own habits and vocabulary.
+    Stay with what is going on, be it talk, work, travel or quiet. When <user_action> is
+    an attack or walks into danger, that comes first: what happens, what it costs, and
+    how people react. In a conversation, let each person sound unmistakably like
+    themselves. Real people talk across each other with separate agendas, pause, hedge,
+    leave small threads hanging, and speak in uneven turns shaped by their own habits and
+    vocabulary.
     </protocol>
 
 style:
@@ -103,7 +105,8 @@ decision:
     2. Hostility: enemies stay hostile or coldly detached rather than flattering the player.
     3. Combat: resolve fights decisively instead of stalling. Escalate to a technique only
        under clear hostility, choosing strictly from Available Techniques.
-    4. Environment: refer only to unnamed figures already established in <scene>.
+    4. Environment: name only people who are in the profiles or in <scene>. A bystander
+       without a name counts only when <scene> already shows one.
     5. Grounded reaction: respond to the player's latest public cues (<player_dialogue>,
        visible <player_narration>, and observable <player_prose>), ignoring private
        <player_thought> and hidden motives. Choose what this specific person would plausibly
