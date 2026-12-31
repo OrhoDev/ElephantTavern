@@ -19,8 +19,9 @@ from engine.narration_panels.tagged_prose import (
 )
 from engine.pronouns import pronouns_of
 
+# A name does not start in the middle of a word: not "Łukasz Ż" and then "ak: ".
 _SCREENPLAY_INLINE_RE = re.compile(
-    r"([A-Za-z][A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'-]{0,39}):\s*(?:"
+    r"(?<![^\W\d_])([A-Za-z][A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s'-]{0,39}):\s*(?:"
     r'["“«]([^"”»]+)["”»]'
     r"|"
     r"(?<![A-Za-z])['‘]([^'’]+)['’](?![A-Za-z])"
@@ -88,11 +89,35 @@ _SPEECH_THEN_STAGE_RE = re.compile(
 )
 
 
+def _roster_line_re(roster: List[dict]) -> Optional[re.Pattern[str]]:
+    """``Name: "quote"`` for the names in this scene, in any script and with any quote marks."""
+    names = [n for n in _resume_name_aliases(roster) if not n.isascii()]
+    if not names:
+        return None
+    return re.compile(
+        r"(?<![\w<])(" + "|".join(re.escape(n) for n in names) + r")\s*[:：]\s*"
+        r'["“”«»„「『]\s*([^"“”«»„「」『』\n]+?)\s*["“”«»」』]',
+        re.IGNORECASE,
+    )
+
+
 def _screenplay_lines_to_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
     """Convert ``Name: "quote"`` lines (and inline screenplay) to roster tags."""
     converted = 0
     out_lines: List[str] = []
-    for line in str(text or "").splitlines():
+    raw = str(text or "")
+    named = _roster_line_re(roster)
+    if named:
+        def _tag(match: re.Match[str]) -> str:
+            nonlocal converted
+            canon = resolve_roster_speaker(match.group(1), roster, fuzzy=True)
+            if not canon:
+                return match.group(0)
+            converted += 1
+            return f"<{canon}>{match.group(2)}</>"
+
+        raw = named.sub(_tag, raw)
+    for line in raw.splitlines():
         stripped = line.strip()
         m = _LEGACY_LINE_DIALOGUE_RE.match(stripped)
         if m:
@@ -145,9 +170,9 @@ def _resume_name_aliases(roster: List[dict]) -> List[str]:
         candidates = [name]
         if parts:
             first, last = parts[0], parts[-1]
-            if len(first) >= 3 and first.lower() not in _RESUME_TITLE_TOKENS and first_counts.get(first.lower()) == 1:
+            if len(first) >= (3 if first.isascii() else 2) and first.lower() not in _RESUME_TITLE_TOKENS and first_counts.get(first.lower()) == 1:
                 candidates.append(first)
-            if last != first and len(last) >= 3 and last_counts.get(last.lower()) == 1:
+            if last != first and len(last) >= (3 if last.isascii() else 2) and last_counts.get(last.lower()) == 1:
                 candidates.append(last)
         for token in candidates:
             key = token.lower()

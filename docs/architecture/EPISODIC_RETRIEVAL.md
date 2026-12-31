@@ -16,6 +16,10 @@ Live code: `engine/memory/` (barrel `engine/memory_store.py`),
 `engine/embedding_bundled.py`, `engine/ese/`, `engine/analyst/`,
 `engine/inventory.py`, `engine/context/prompts/assemble.py`.
 
+Keyword search uses the FTS5 index. It holds a whole Japanese, Chinese or Thai sentence as
+one word, so a question in such a script goes through `retrieval_unspaced` instead: it reads
+the scenes in scope and ranks them by the pairs of characters they share with the question.
+
 ## What “remember” means here
 
 The story model does not hold the campaign. Each turn it sees a **prompt**.

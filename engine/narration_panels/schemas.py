@@ -130,7 +130,8 @@ def allowed_speakers(active_roster: List[dict], *, include_player: bool = False)
 
 
 def _name_tokens(name: str) -> Set[str]:
-    return {t for t in re.split(r"[^\w']+", name.lower()) if len(t) >= 3}
+    # Two letters are a whole name in some scripts, such as Ян or 美咲.
+    return {t for t in re.split(r"[^\w']+", name.lower()) if len(t) >= (3 if t.isascii() else 2)}
 
 
 def resolve_roster_speaker(

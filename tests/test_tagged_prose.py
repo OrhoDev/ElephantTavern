@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from engine.narration_panels.tagged_prose import (
     compose_tagged_prose_output_contract,
     tagged_prose_to_segments,
@@ -584,3 +586,22 @@ def test_a_leading_the_is_the_same_catalog_site():
     assert "At the gate" not in dropped
     assert "Crossing Gate" not in dropped
     assert scene_label_from_raw_response(dropped) == "Ember Market"
+
+
+@pytest.mark.parametrize("line, tagged", [
+    ("Мира Орлова: «Пойдём.»", "<Мира Орлова>Пойдём.</>"),
+    ('Туман. Мира: "Пойдём." Они идут.', "Туман. <Мира Орлова>Пойдём.</> Они идут."),
+    ("田中 美咲：「行こう。」", "<田中 美咲>行こう。</>"),
+    ("美咲: 「行こう。」", "<田中 美咲>行こう。</>"),
+    ("Łukasz Żak: „Chodź.”", "<Łukasz Żak>Chodź.</>"),
+    ('Łukasz Żak: "Chodź."', "<Łukasz Żak>Chodź.</>"),
+    ("Élodie Brun : « Viens. »", "<Élodie Brun>Viens.</>"),
+    ('Ren Carver: "Come on."', "<Ren Carver>Come on.</>"),
+    ('Правила: "Не входить."', 'Правила: "Не входить."'),
+    ("<Мира Орлова>Пойдём.</>", "<Мира Орлова>Пойдём.</>"),
+])
+def test_a_speaker_without_tags_is_recognised_in_any_alphabet(line, tagged):
+    from engine.narration_panels.tagged_prose_repair import repair_tagged_narrator_raw
+
+    roster = [{"name": n} for n in ("Ren Carver", "Мира Орлова", "田中 美咲", "Łukasz Żak", "Élodie Brun")]
+    assert repair_tagged_narrator_raw(line, roster)[0] == tagged

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any, List, Optional, Sequence, Tuple
 
+from engine.memory.retrieval_unspaced import is_unspaced, rank_unspaced, search_terms
 from engine.memory.schema import get_db_connection
 
 logger = logging.getLogger("engine.memory.retrieval")
@@ -108,7 +109,7 @@ def _sanitize_fts_query(raw: str) -> str:
     import re as _re
     cleaned = _re.sub(r'[^\w\s]', ' ', raw.lower())
     reserved = {'and', 'or', 'not', 'near'}
-    tokens = [t for t in cleaned.split() if t not in reserved and len(t) > 2]
+    tokens = [t for t in cleaned.split() if t not in reserved and (len(t) > 2 or is_unspaced(t))]
     return ' '.join(tokens)
 
 
@@ -197,6 +198,36 @@ def _has_episodic_scope(
     return bool(normalize_session_scope(session_scope))
 
 
+def _search_unspaced(
+    conn: Any,
+    sanitized: str,
+    where_sql: str,
+    params: Sequence[Any],
+    *,
+    limit: int,
+    current_turn: Optional[int],
+    decay_rate: float,
+    any_word: bool = False,
+) -> List[dict]:
+    rows = conn.execute(
+        f"""
+        SELECT e.id, e.turn_number, e.type, e.content, e.session_id, e.memory_tier, e.witnesses_json
+        FROM events_fts JOIN events e ON events_fts.rowid = e.id
+        WHERE 1 = 1 {where_sql}
+        """,
+        tuple(params),
+    )
+    words = [t for t in sanitized.split() if t not in _FTS_STOPWORDS]
+    return rank_unspaced(
+        (dict(r) for r in rows),
+        search_terms(sanitized, words),
+        limit=limit,
+        current_turn=current_turn,
+        decay_rate=float(decay_rate),
+        any_word=any_word,
+    )
+
+
 def search_events_bm25(
     query: str,
     session_id: int | None = None,
@@ -222,6 +253,11 @@ def search_events_bm25(
     conn = get_db_connection()
     order_expr = _temporal_order_sql(current_turn, decay_rate)
     try:
+        if is_unspaced(sanitized):
+            return _search_unspaced(
+                conn, sanitized, f"{scope_sql} {cap_sql}", (*scope_params, *cap_params),
+                limit=limit, current_turn=current_turn, decay_rate=decay_rate, any_word=any_word,
+            )
         rows = conn.execute(
             f"""
             SELECT
@@ -283,6 +319,12 @@ def search_events_bm25_witnessed(
     conn = get_db_connection()
     order_expr = _temporal_order_sql(current_turn, decay_rate)
     try:
+        if is_unspaced(sanitized):
+            return _search_unspaced(
+                conn, sanitized, f"{scope_sql} {cap_sql} {_WITNESS_FILTER_SQL}",
+                (*scope_params, *cap_params, witness),
+                limit=limit, current_turn=current_turn, decay_rate=decay_rate,
+            )
         rows = conn.execute(
             f"""
             SELECT
