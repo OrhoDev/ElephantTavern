@@ -21,6 +21,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
 from engine.keys import get_key, ollama_url
+from engine.llm_router.thoughts import without_thoughts
 from engine.llm_router.cooldowns import (
     active_cooldowns,
     is_rate_limit_error,
@@ -390,6 +391,8 @@ def _split_stream_chunk(text: str) -> tuple[str, Optional[str]]:
             return prefix, err
         return "", err
     stripped = raw.strip()
+    if not stripped:
+        return raw, None  # a blank line can arrive on its own
     if _is_failed_response(stripped):
         return "", stripped
     return raw, None
@@ -617,6 +620,7 @@ def ask_sync(
                 content, p, c, status = _call_provider_sync(
                     assignment, hop_prompt, system, **call_kw
                 )
+                content = without_thoughts(content)
                 if (
                     transport_attempt < 2
                     and _is_failed_response(content)
@@ -803,6 +807,8 @@ async def ask_stream(
                 )
                 async for chunk in stream:
                     safe, failure = _split_stream_chunk(chunk)
+                    if safe and not yielded and not safe.strip():
+                        continue
                     if safe and not yielded and _is_failed_response(safe):
                         _record_provider_failure(assignment.provider, safe)
                         raise RuntimeError(safe[:240])
@@ -815,6 +821,10 @@ async def ask_stream(
                     if failure:
                         raise RuntimeError(failure)
 
+                answer = without_thoughts("".join(hop_buf))
+                if answer != "".join(hop_buf):
+                    hop_buf = [answer] if answer.strip() else []
+                    yielded = bool(hop_buf)
                 if not yielded:
                     raise RuntimeError(EMPTY_STREAM)
                 for piece in hop_buf:
@@ -904,7 +914,8 @@ async def ask_stream(
                 except Exception:
                     pass
                 if yielded:
-                    partial = "".join(hop_buf)
+                    partial = without_thoughts("".join(hop_buf))
+                    hop_buf = [partial]
                     has_more = any(
                         _provider_available(a.provider, kwargs)
                         for a in chain.assignments[i + 1 :]

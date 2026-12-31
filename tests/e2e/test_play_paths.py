@@ -94,3 +94,14 @@ def test_the_demo_techniques_work_on_a_fresh_install(app):
     sheets = {c["name"]: c["state"] for c in live["characters"]}
     assert sheets["Jordan Reed"]["cooldowns"] == {"caldera-sprint": 1}
     assert sheets["Ren Carver"]["stats"]["hp"] == 100, "running past somebody does not hurt them"
+
+
+def test_a_thinking_model_s_notes_never_reach_the_story(app):
+    app.play_world()
+    for opened in ("<think>\n", ""):
+        app.mock.narrate = lambda _p, o=opened: f"{o}The player wants rope. <Ren Carver> speaks.\n</think>\n\n{beat()}"
+        events = app.stream_turn("I look at the gate.")
+        assert events[-1]["type"] == "sync_complete", events[-1]
+        shown = "".join(e["text"] for e in events if e["type"] == "chunk")
+        for text in (shown, events[-1]["narration_text"], app.turn("I wait.")["narration_text"]):
+            assert text and "wants rope" not in text and "think>" not in text

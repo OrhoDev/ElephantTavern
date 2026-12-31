@@ -1131,6 +1131,7 @@ Primary code: `api/routers/play.py` (`/turn/suggest`), `engine/player_suggest.py
   retry works as soon as the player restarts it.
 - An error, not a blank prompt, when a model's window cannot hold any of the story.
 - Provider streams read off the event loop (`engine/providers/stream_lines.py`).
+- Thoughts a model writes into its answer are taken off for every task (`engine/llm_router/thoughts.py`).
 - Capability tiers.
 - Structured narration helpers.
 - Diagnostics and route reporting.
