@@ -1233,6 +1233,12 @@ is eligible when that person is on the live roster or the player line hits one o
 its keys. Another person's presence does not open the book. World entries stay
 world-scoped. The roster name list is not part of the NCE scan buffer.
 
+The keywords decide which lore is in: every entry whose key was named is a direct hit,
+in any alphabet, and one named in the player's own line comes first. BM25 only ranks
+them, newest text first. It must not filter, because it reads the first 64 words of the
+question and cannot split Japanese or see a two-letter name. Keys of up to three letters
+match whole words only ("Bo" is in "about").
+
 ### Techniques
 
 `engine/technique_retrieval.py` uses deterministic FTS/BM25 over the technique **catalog**

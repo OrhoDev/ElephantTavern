@@ -9,19 +9,19 @@ from __future__ import annotations
 import re
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+from engine.memory.retrieval_unspaced import is_unspaced
 from engine.nce.models import LoreEntry
 
 _LOREBOOK_PREFIX = "lorebook:"
 
 
-def build_scan_buffer(
+def scan_parts(
     history: List[str] | None,
     scan_depth: int,
     scene: str = "",
     extras: Iterable[str] | None = None,
-) -> str:
-    """
-    Compose a single lowercase string for keyword matching.
+) -> List[str]:
+    """The texts to look for keywords in, oldest first.
 
     `history` is the alternating user/narrator log (same shape used by the
     narrator prompt). We take the last `scan_depth` lines so that single-message
@@ -42,16 +42,29 @@ def build_scan_buffer(
         parts.append(scene)
     if extras:
         parts.extend([e for e in extras if e])
-    return "\n".join(p for p in parts if p).lower()
+    return [p for p in parts if p]
+
+
+def build_scan_buffer(
+    history: List[str] | None,
+    scan_depth: int,
+    scene: str = "",
+    extras: Iterable[str] | None = None,
+) -> str:
+    """Compose a single lowercase string for keyword matching."""
+    return "\n".join(scan_parts(history, scan_depth, scene=scene, extras=extras)).lower()
 
 
 def _key_hits(key: str, scan_buffer_lower: str, whole_word: bool) -> bool:
     if not key:
         return False
     needle = key.lower()
-    if not whole_word:
-        return needle in scan_buffer_lower
     esc = re.escape(needle)
+    if not whole_word:
+        if len(needle) > 3 or is_unspaced(needle):
+            return needle in scan_buffer_lower
+        # "Bo" is in "about" and "ash" is in "washed".
+        return re.search(rf"(?<!\w){esc}(?:e?s)?(?!\w)", scan_buffer_lower) is not None
     return re.search(rf"(?<!\w){esc}(?!\w)", scan_buffer_lower) is not None
 
 

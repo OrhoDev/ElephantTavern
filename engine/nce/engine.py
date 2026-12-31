@@ -25,6 +25,7 @@ from engine.nce.activation import (
     build_scan_buffer,
     filter_lorebook_entries,
     resolve_inclusion_groups,
+    scan_parts,
 )
 from engine.nce.compiler import (
     compile_world,
@@ -153,6 +154,8 @@ class NceEngine:
             forced_set -= muted_set
 
         scan = build_scan_buffer(history or [], cfg.scan_depth, scene=scene, extras=extras)
+        # Newest first: the index reads only the first words of a long question.
+        newest_first = scan_parts(history or [], cfg.scan_depth, scene=scene, extras=extras)[::-1]
 
         # 1. ST activation gate - constants always; others need primary key hit.
         constants, keyword_hits = activate(eligible_entries, scan, whole_word=cfg.match_whole_words)
@@ -189,10 +192,14 @@ class NceEngine:
                 next_active=survivors,
             )
 
-        query = scan if scan else (scene or "")
+        query = "\n".join(newest_first) or (scene or "")
 
-        # 2. Direct hits via BM25 (restricted to gated entries)
-        direct_hits = self._direct_hits(query, gated_ids, cfg)
+        # 2. The keyword gate decides. BM25 only says how well an entry fits, and it
+        #    cannot read every alphabet or the shortest names.
+        direct_hits = self._direct_hits(query, gated_ids)
+        for entry in keyword_hits:
+            if entry.id in gated_ids:
+                direct_hits.setdefault(entry.id, 0.0)
         for fid in intent_forced:
             direct_hits.setdefault(fid, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
 
@@ -214,6 +221,9 @@ class NceEngine:
             cfg=cfg,
             intent_forced=intent_forced,
             intent_boost_multiplier=float(intent_boost_multiplier or 1.0),
+            named_now={
+                e.id for e in activate(keyword_hits, str(mention_text or "").lower(), cfg.match_whole_words)[1]
+            },
         )
 
         # 6. Merge with prior session actives (decay ticked, salience refreshed)
@@ -269,13 +279,10 @@ class NceEngine:
         )
 
 
-    def _direct_hits(self, query: str, allowed: set, cfg: NceConfig) -> Dict[str, float]:
-        ranked = self.fts.query_entries(query, limit=max(8, len(allowed)))
-        out: Dict[str, float] = {}
-        for eid, score in ranked:
-            if eid in allowed:
-                out[eid] = score
-        return out
+    def _direct_hits(self, query: str, allowed: set) -> Dict[str, float]:
+        # Every entry, not the best few: other lore must not push out what was named.
+        ranked = self.fts.query_entries(query, limit=max(1, len(self.entries)))
+        return {eid: score for eid, score in ranked if eid in allowed}
 
     def _graph_expand(
         self, seed_ids: Iterable[str], exclude: set, muted: set | None = None
@@ -348,6 +355,7 @@ class NceEngine:
         cfg: NceConfig,
         intent_forced: Iterable[str] | None = None,
         intent_boost_multiplier: float = 1.25,
+        named_now: Iterable[str] = (),
     ) -> List[ActiveChunk]:
         active: List[ActiveChunk] = []
         all_ids = list(direct_ids | set(graph_factors))
@@ -375,9 +383,9 @@ class NceEngine:
             else:
                 base = cfg.graph_base_score * float(graph_factors.get(eid, 1.0))
                 hit_type = "graph"
-            if eid in forced_set:
+            if eid in forced_set or eid in named_now:
                 base = max(base, cfg.direct_base_score * float(intent_boost_multiplier or 1.0))
-                hit_type = "intent"
+                hit_type = "intent" if eid in forced_set else hit_type
             entry = self._entries_by_id.get(eid)
             if entry and entry.constant and eid in direct_ids and eid not in forced_set:
                 hit_type = "constant"
@@ -389,10 +397,9 @@ class NceEngine:
 
             picked = chunks_by_entry.get(eid) or []
             if not picked:
-                # Fallback: first paragraph of the entry.
+                # Fallback: the start of the entry, one paragraph for a mere neighbour.
                 fallback = self._chunks_by_entry.get(eid) or []
-                if fallback:
-                    first = fallback[0]
+                for first in fallback[: cfg.max_chunks_per_entry if eid in direct_ids else 1]:
                     active.append(ActiveChunk(
                         chunk_id=first.chunk_id,
                         parent_entry_id=eid,
