@@ -210,6 +210,9 @@ def _narration_resumes_after(inner: str, roster: Optional[List[dict]] = None) ->
     return min(starts)
 
 
+_BLOCK_TAG_OPEN_RE = re.compile(r"<\s*(?:present|scene_update)\b[^>]*>", re.IGNORECASE)
+
+
 def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
     names = _roster_tag_aliases(roster)
     open_re = _build_tag_open_re(names)
@@ -237,6 +240,10 @@ def _close_orphan_roster_tags(text: str, roster: List[dict]) -> Tuple[str, int]:
             pos = close_m.end()
             continue
         end = next_open.start() if next_open else length
+        # Nobody says the reply's own tags out loud.
+        block = _BLOCK_TAG_OPEN_RE.search(raw, open_end, end)
+        if block:
+            end = block.start()
         inner = raw[open_end:end]
         cut = _narration_resumes_after(inner, roster)
         if cut > 0:

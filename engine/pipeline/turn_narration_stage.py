@@ -165,7 +165,8 @@ class NarrationStages:
             pass
         self._note_narration_fallback()
         if not _is_provider_error_text(tc.response):
-            self._adopt_tagged_prose(str(tc.response or ""))
+            tc.response = self._with_angle_tags(str(tc.response or ""))
+            self._adopt_tagged_prose(tc.response)
         return tc.response, tc.status
 
     def _note_narration_fallback(self) -> None:
@@ -454,6 +455,25 @@ class NarrationStages:
         if isinstance(tc.context, dict):
             tc.context.pop("_narrator_scene_source", None)
 
+    def _with_angle_tags(self, raw: str) -> str:
+        """The reply with ``[Name]`` and ``[Present]`` read as tags, before anything looks for tags."""
+        from engine.narration_panels.square_tags import (
+            angle_block_tags,
+            angle_speaker_tags,
+            drop_place_heading,
+        )
+        from engine.presence import who_may_speak
+
+        context = self.tc.context if isinstance(self.tc.context, dict) else {}
+        text = angle_block_tags(raw)
+        if "[" in text:
+            # Whom the reply brings in is read from its own tags, so those come first.
+            text = angle_speaker_tags(text, who_may_speak(context, text))
+        text = drop_place_heading(text, context)
+        if text != raw:
+            self.tc.diagnostics["square_tags_read"] = True
+        return text
+
     def _apply_narration_extract_from_response(self) -> dict:
         """Set ``tc.final_output`` from response / structured document; return parse diag."""
         tc = self.tc
@@ -463,6 +483,7 @@ class NarrationStages:
             if narration_parse:
                 tc.diagnostics["narration_parse"] = narration_parse
             return narration_parse if isinstance(narration_parse, dict) else {}
+        raw = tc.response = self._with_angle_tags(raw)
         if not tc.narration_segments:
             self._adopt_tagged_prose(raw)
         harvested = self._harvest_social_take(raw)

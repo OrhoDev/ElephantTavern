@@ -181,6 +181,7 @@ Do not merge these casually.
 | Concern | Path | Notes |
 |--------|------|--------|
 | Panels / stream / schemas / repair | `engine/narration_panels/` | Parse and structure |
+| `[Name]` / `[Present]` read as tags | `engine/narration_panels/square_tags.py` | Runs first on every reply; other brackets are story text |
 | Ledger peel / commit / coverage / repair | `engine/narration_panels/ledger_tail.py`, `ledger_commit.py`, `ledger_coverage.py`, `ledger_repair.py` | Narrator proposes; Python applies a named change. A missing or cut close may ask the narrator for the ledger alone. Restated on-file repair rows are stripped; a repaired character fact stays only when this beat used its value words; an empty remainder closes as `none` |
 | Pacing / quality / checks | `engine/narration_panels/pacing.py`, `quality.py`, `checks.py` | Canonical |
 | Same-turn regen beat | `engine/narration_panels/regen_variety.py` | Experiment: alternate beat after repeated regens; hotter temperature and a new seed |
