@@ -106,6 +106,11 @@ turn bodies plus `turn_log_pagination` and lightweight `turn_index` rows from
 `session_turns`. Older bodies load via `POST /api/session/turn_slice` while the
 session stays active.
 
+The log is written whole on every turn, so it has to stay small: `api/turn_log_hygiene.py`
+drops debug-only diagnostics from turns older than `FULL_DIAGNOSTICS_TURNS`. Opening the
+file costs more than a lookup, so read-only views wrap their lookups in
+`one_read_connection()` (`engine/memory/schema.py`).
+
 Saving a session updates the document and normalized turn rows on one connection and
 commit. The mirrored `sessions` row and FTS repair logic exist for migration
 compatibility.

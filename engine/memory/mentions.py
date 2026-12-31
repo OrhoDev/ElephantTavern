@@ -174,6 +174,7 @@ def index_event_mentions(
     turn_number: int,
     content: str,
     context: Optional[dict] = None,
+    phrases: Optional[List[str]] = None,
 ) -> int:
     """Replace mention rows for one turn event. Returns how many phrases hit."""
     eid = int(event_id)
@@ -182,7 +183,8 @@ def index_event_mentions(
         conn.execute("DELETE FROM event_mentions WHERE event_id = ?", (eid,))
     except sqlite3.OperationalError:
         return 0
-    phrases = collect_known_phrases(sid, context, conn=conn)
+    if phrases is None:
+        phrases = collect_known_phrases(sid, context, conn=conn)
     written = 0
     for phrase in phrases:
         if not phrase_in_text(phrase, content):
@@ -279,6 +281,7 @@ def rebuild_session_mentions(
             """,
             (sid,),
         ).fetchall()
+        phrases = collect_known_phrases(sid, context, conn=db)
         for row in rows:
             written += index_event_mentions(
                 db,
@@ -287,6 +290,7 @@ def rebuild_session_mentions(
                 int(row["turn_number"] or 0),
                 str(row["content"] or ""),
                 context,
+                phrases,
             )
         if own:
             db.commit()
