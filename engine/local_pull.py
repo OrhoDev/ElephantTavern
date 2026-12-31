@@ -66,7 +66,9 @@ def start_pull(tag: str, *, base_url: str) -> dict[str, Any]:
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            text=True,
+            # The progress bar is UTF-8. Windows would read it as cp1252 and fail.
+            encoding="utf-8",
+            errors="replace",
         )
         _PROC = proc
         _STATUS.clear()

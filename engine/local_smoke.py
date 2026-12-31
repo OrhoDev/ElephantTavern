@@ -174,7 +174,11 @@ def run_smoke(
     # guess of 2048 would be recorded as the limit, and the story prompt needs more.
     window = min(SMOKE_RECALL_CAP, max(512, reported)) if reported > 0 else SMOKE_RECALL_CAP
     phases = ["load"]
-    prose = _gen("Reply with the single word ready.", None, window)
+    try:
+        prose = _gen("Reply with the single word ready.", None, window)
+    except requests.exceptions.ReadTimeout:
+        # The very first load on a computer can stall for minutes; the next one is quick.
+        prose = _gen("Reply with the single word ready.", None, window)
     prose_ok = bool(prose.strip()) and not prose.strip().lower().startswith("api error")
     phases.append("schema")
     structured = _gen('Return {"ok": true} and nothing else.', SCHEMA, window)
