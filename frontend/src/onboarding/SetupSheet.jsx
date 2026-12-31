@@ -437,7 +437,7 @@ export default function SetupSheet({
                         ) : (
                             <p className="et-setup-sheet__note">No certified local tier fits this PC. A key is the reliable path.</p>
                         )}
-                        {smokeSlow ? <p className="et-setup-sheet__note">This is taking long. A CPU load can take a minute.</p> : null}
+                        {smokeSlow ? <p className="et-setup-sheet__note">On a slower computer this takes a few minutes. Leave this window open.</p> : null}
                         {smoke?.prose_ok ? (
                             <div className="et-setup-sheet__actions">
                                 {smoke.schema_ok ? (
