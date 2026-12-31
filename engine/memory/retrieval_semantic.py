@@ -27,8 +27,8 @@ EMBEDDING_DIM = SQLITE_VEC_DIM
 OLLAMA_EMBED_MODEL = "nomic-embed-text"
 OLLAMA_EMBED_TIMEOUT = 5.0
 
-# sqlite-vec applies k globally before session/witness filters. Over-fetch so a
-# busy engine.db (many saves) does not starve the current playthrough.
+# Several vectors can belong to one turn, and an SQLite before 3.38 applies k to every
+# save before the session filter, so ask for more than needed.
 SEMANTIC_K_FLOOR = 64
 SEMANTIC_K_MULT = 16
 SEMANTIC_K_CAP = 512
@@ -238,6 +238,20 @@ def _search_events_semantic_rows(
     params.append(cap)
 
     conn = get_db_connection()
+    # The nearest scenes of *this* story, or other chats and branches fill the list.
+    own_sql = ""
+    if sqlite3.sqlite_version_info >= (3, 38):
+        own_sql = f"""
+              AND v.rowid IN (
+                SELECT m.id
+                FROM events m
+                JOIN events e ON e.session_id = m.session_id
+                             AND e.turn_number = m.turn_number
+                             AND e.type = 'turn'
+                WHERE 1 = 1 {scope_sql} {cap_sql} {witness_sql}
+              )"""
+        own = [*scope_params, *cap_params, *([witness] if witness else [])]
+        params[2:2] = own
     try:
         rows = conn.execute(
             f"""
@@ -256,6 +270,7 @@ def _search_events_semantic_rows(
                          AND e.type = 'turn'
             WHERE v.embedding MATCH ?
               AND k = ?
+              {own_sql}
               {scope_sql}
               {cap_sql}
               {witness_sql}
@@ -286,8 +301,8 @@ def search_events_semantic(
     Search event log by semantic similarity via sqlite-vec.
     Returns empty list if the embedder or sqlite-vec is unavailable.
 
-    sqlite-vec applies ``k`` before the session predicate. ``semantic_ann_k``
-    over-fetches so other saves in engine.db cannot starve this session.
+    sqlite-vec picks the ``k`` nearest among this story's own turns. An SQLite too old
+    for that picks among all saves; ``semantic_ann_k`` over-fetches to make up for it.
     """
     return _search_events_semantic_rows(
         query,
@@ -394,10 +409,14 @@ def backfill_embeddings(
     batch_size: int = 50, config: dict | None = None, session_id: int | None = None
 ) -> None:
     """
-    Generate embeddings for events that don't have one, in every save or just one.
+    Generate embeddings for events that don't have one, in every save or just one,
+    and put back the ones the index lost when the app closed during a rebuild.
     Safe to run multiple times.
     """
     from engine.memory.retrieval import _embed_and_store_event as _embed
+    from engine.memory.vec_index import fill_gaps
+
+    fill_gaps(session_id, config)
 
     conn = get_db_connection()
     try:
