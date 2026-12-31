@@ -1,4 +1,4 @@
-"""The first local model on a new computer: its download is seen to end, and a slow first load is forgiven."""
+"""The first local model on a new computer: its download is seen to end, and a slow computer is given time."""
 
 from __future__ import annotations
 
@@ -53,3 +53,21 @@ def test_a_first_load_that_stalls_is_tried_once_more(monkeypatch, stalls, ready)
         with pytest.raises(requests.exceptions.ReadTimeout):
             local_smoke.run_smoke(server, "m", generate=generate, context_tokens=512)
         assert len(asked) == 2
+
+
+@pytest.mark.parametrize("stalls,window", [(1, 1024), (2, 512)])
+def test_a_long_text_that_takes_too_long_does_not_end_setup(monkeypatch, stalls, window):
+    monkeypatch.setattr(local_smoke, "cached_smoke", lambda _key: None)
+    monkeypatch.setattr(local_smoke, "store_smoke", lambda *_a: None)
+    long_ones = []
+
+    def generate(prompt, **_kwargs):
+        if len(prompt) > 3000:
+            long_ones.append(prompt)
+            if len(long_ones) <= stalls:
+                raise requests.exceptions.ReadTimeout("still reading")
+        return local_smoke.PLANTED_FACT if "token" in prompt else "ready"
+
+    server = {"kind": "ollama", "base_url": "http://127.0.0.1:1", "id": "x"}
+    result = local_smoke.run_smoke(server, "m", generate=generate, context_tokens=1024)
+    assert result["ready"] and result["context_tokens"] == window
