@@ -1,0 +1,36 @@
+{
+  "storylines": [
+    {
+      "id": "unpaid_convoy",
+      "title": "The unpaid convoy",
+      "about": "Captain Roake's company lost eleven guards and a salt convoy on the rim, and the Guild will not pay the fee. It says her own guards robbed the crates. She wants the money and her company's name back, and her people are running out of patience.",
+      "stages": [
+        {
+          "happens": "The Guild has put off Roake's claim for the convoy fee for the third time.",
+          "signs": ""
+        },
+        {
+          "happens": "Company guards refuse new escort work under a Guild seal.",
+          "signs": "Caravans wait for an escort that does not come, and hired guards sit idle along the wall."
+        },
+        {
+          "happens": "The company has drawn its wagons across the road and lets nothing with a Guild seal through.",
+          "signs": "Wagons stand across the road at the Crossing Gate, and the carts behind them queue out of sight."
+        },
+        {
+          "happens": "The Guild gives the company until the night bell to clear the road, and both sides hand out weapons.",
+          "signs": "Gray sashes line the Crossing Gate, and stallholders pack up long before dark."
+        }
+      ],
+      "endings": [
+        "The Guild pays the fee to get the road open, and says in public that it admits nothing.",
+        "The company is driven off the road. It moves its camp up to the rim and sells its escorts to the runners."
+      ],
+      "starts": 3,
+      "days": 3,
+      "who": ["Free Companies"],
+      "against": ["Ash Guild"],
+      "places": ["Crossing Gate", "Company Camp", "Ember Market"]
+    }
+  ]
+}

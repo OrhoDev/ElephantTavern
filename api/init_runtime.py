@@ -202,11 +202,13 @@ _STATE_PROOF_EXTRACTION_KEYS = (
     "_milestone_content",
     "evidence",
     "label",
+    "effect",
+    "outcome",
     "weekday",
     "minutes_passed",
 )
 _STATE_PROOF_TEXT_KEYS = frozenset(
-    {"content", "evidence", "_milestone_content", "label"}
+    {"content", "evidence", "_milestone_content", "label", "outcome"}
 )
 _STATE_PROOF_TEXT_MAX = 240
 

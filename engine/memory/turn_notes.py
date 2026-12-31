@@ -185,7 +185,9 @@ def schedule_turn_notes(context: Any) -> bool:
     from engine.goal_moves import move_goals
     from engine.memory.lasting_facts import sort_new_notes
     from engine.memory_store import resolve_memory_event_id
+    from engine.memory.replay import history_version
     from engine.story_people import sort_new_people
+    from engine.storylines.moves import move_storylines
 
     notes_on = bool(context.get("memory_embeddings_enabled"))
 
@@ -195,13 +197,16 @@ def schedule_turn_notes(context: Any) -> bool:
         return False
     config = getattr(context.get("state_manager"), "config", None)
 
+    version = history_version(int(sid))
+
     def _run() -> None:
         try:
             def _still_this_turn() -> bool:
-                return int(context.get("turn_count") or 0) == turn
+                return int(context.get("turn_count") or 0) == turn and history_version(int(sid)) == version
 
             # First: the next reply should already know what the time that passed has changed.
             move_goals(context, keep_going=_still_this_turn)
+            move_storylines(context, keep_going=_still_this_turn)
             if knob("people.on"):
                 sort_new_people(context, turn, keep_going=_still_this_turn)
             if notes_on and knob("notes.on") and _still_this_turn():

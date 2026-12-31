@@ -101,6 +101,11 @@ class StudioWorldFactionsBody(BaseModel):
     factions: List[Dict[str, Any]] = []
 
 
+class StudioWorldStorylinesBody(BaseModel):
+    world_id: str
+    storylines: List[Dict[str, Any]] = []
+
+
 class StudioWorldScenariosBody(BaseModel):
     world_id: str
     scenarios: List[Dict[str, Any]] = []
@@ -1037,6 +1042,18 @@ def studio_world_save_factions(body: StudioWorldFactionsBody):
     rows = save_factions(w, list(body.factions or []))
     mark_studio_dirty_if_active(GAME_SESSION, w)
     return {"status": "saved", "factions": rows}
+
+
+@router.post("/world/storylines")
+def studio_world_save_storylines(body: StudioWorldStorylinesBody):
+    from engine.studio.world_authoring import mark_studio_dirty_if_active, save_storylines, world_exists
+
+    w = body.world_id.strip().lower()
+    if not world_exists(w):
+        raise HTTPException(status_code=404, detail=f"World '{w}' not found")
+    rows = save_storylines(w, list(body.storylines or []))
+    mark_studio_dirty_if_active(GAME_SESSION, w)
+    return {"status": "saved", "storylines": rows}
 
 
 @router.post("/world/scenarios")

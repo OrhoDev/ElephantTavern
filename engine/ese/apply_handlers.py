@@ -22,6 +22,7 @@ from engine.analyst.op_dispatch import (
     OP_SECRET_DISCOVER,
     OP_SECRET_INVENT,
     OP_SPAWN_ENTITY,
+    OP_STORYLINE,
     OP_TIME_SKIP,
     OP_VITALS_DELTA,
     OpRegistry,
@@ -437,6 +438,14 @@ def register_apply_handlers(registry: OpRegistry[Any]) -> None:
         change["_milestone_content"] = milestone
         change["committed"] = True
         applied_ops.append(change)
+
+    @registry.register(OP_STORYLINE)
+    def _apply_storyline(ctx: ApplyCtx) -> None:
+        from engine.goal_moves import story_minutes
+
+        # The clock is part of the row, so writing this take's ledger again gives the same row.
+        ctx.change.setdefault("clock", story_minutes(ctx.context))
+        ctx.applied_ops.append(ctx.change)
 
     @registry.register(OP_COMBAT_STATE)
     def _apply_combat_state(ctx: ApplyCtx) -> None:

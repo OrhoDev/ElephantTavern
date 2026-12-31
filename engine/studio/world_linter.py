@@ -91,6 +91,28 @@ def _faction_issues(wid: str) -> List[Dict[str, Any]]:
     return out
 
 
+def _storyline_issues(wid: str) -> List[Dict[str, Any]]:
+    from engine.location.tree import loose_location_key
+    from engine.studio.world_authoring import load_factions, load_locations, load_storylines
+
+    known = _people_tokens(wid) | {str(f[key]).casefold() for f in load_factions(wid) for key in ("id", "name")}
+    places = {loose_location_key(row[key]) for row in load_locations(wid) for key in ("id", "name")}
+    out: List[Dict[str, Any]] = []
+    for line in load_storylines(wid):
+        wrong = [(name, "a character or faction") for name in [*line["who"], *line["against"]] if name.casefold() not in known]
+        wrong += [(name, "a location") for name in line["places"] if loose_location_key(name) not in places]
+        for name, kind in wrong:
+            out.append(
+                _issue(
+                    "unknown_storyline_name",
+                    f"Storyline '{line['title']}' names '{name}', which is not {kind} in this world.",
+                    tab="world",
+                    severity="warning",
+                )
+            )
+    return out
+
+
 def lint_world(world_id: str) -> Dict[str, Any]:
     """Validate entity resolution, character alignment, and schema types."""
     wid = (world_id or "").strip().lower()
@@ -239,6 +261,7 @@ def lint_world(world_id: str) -> Dict[str, Any]:
 
     issues.extend(_faction_issues(wid))
     issues.extend(_place_issues(wid))
+    issues.extend(_storyline_issues(wid))
 
     errors = [i for i in issues if i.get("severity") == "error"]
     return {

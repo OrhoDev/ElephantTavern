@@ -27,6 +27,7 @@ from engine.analyst.op_dispatch import (
     OP_SECRET_DISCOVER,
     OP_SECRET_INVENT,
     OP_SPAWN_ENTITY,
+    OP_STORYLINE,
     OP_TIME_SKIP,
     OP_VITALS_DELTA,
     OpRegistry,
@@ -262,6 +263,22 @@ def _validate_complete_agenda(ctx: ValidateCtx) -> None:
     ext["_entity_id"] = eid
     ext["committed"] = True
     _sandbox_if_needed(ctx)
+    ctx.results.append(ext)
+
+
+@VALIDATE_REGISTRY.register(OP_STORYLINE)
+def _validate_storyline(ctx: ValidateCtx) -> None:
+    from engine.storylines.scene import refusal
+    from engine.storylines.telling import list_for_player
+
+    ext = ctx.ext
+    flag = "uncertain" if _confidence(ctx) < 0.65 else refusal(ctx.context, ext)
+    ext["committed"] = not flag
+    if flag:
+        ext["flag"] = flag
+    else:
+        ext["label"] = next((row["title"] for row in list_for_player(ctx.context)["storylines"] if row["id"] == ext.get("storyline")), "")
+        _sandbox_if_needed(ctx)
     ctx.results.append(ext)
 
 

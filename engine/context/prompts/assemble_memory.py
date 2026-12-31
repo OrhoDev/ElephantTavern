@@ -429,6 +429,7 @@ def assemble_memory_recall(
     if _mem_session:
         from engine.goal_moves import news_section
         from engine.ledger_view import known_facts_for_prompt
+        from engine.storylines.telling import storylines_section
         from engine.world_events.recall import witnessed_section
 
         _known = [
@@ -437,7 +438,9 @@ def assemble_memory_recall(
                 context, [*_fact_scene_names, *_fact_subjects], scene_names=_fact_scene_names
             )
         ]
-        _witness_block = "\n".join(filter(None, (witnessed_section(context, _fact_scene_names), news_section(context))))
+        _witness_block = "\n".join(filter(None, (
+            witnessed_section(context, _fact_scene_names), news_section(context), storylines_section(context, _fact_scene_names),
+        )))
 
     def _closest_facts(room: int) -> list[tuple[int, str]]:
         kept: list[tuple[int, str]] = []

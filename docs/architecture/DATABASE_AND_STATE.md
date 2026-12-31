@@ -470,6 +470,21 @@ turn log. Branch invariants:
 The runtime snapshot helper used by timeline operations should restore the selected
 active draft, not always draft zero.
 
+### Storylines and background work
+
+A storyline has no state of its own. It is the fold (`engine/storylines/record.py`) of the
+save's `events` rows of type `storyline`, whose text is empty, so search never finds them.
+Whatever removes, copies or exports events does the same to storylines. Two things need care:
+
+- **Drafts.** Rows of the last turn belong to one draft: its scene changes and the commands
+  given after it. Regenerate and draft select store them on the outgoing slot
+  (`_storyline_rows`) and put the incoming slot's rows back in the same order. A rewind keeps
+  the rows of the turn it lands on.
+- **Late writers.** Goal moves, storylines and turn notes run behind a turn. They read
+  `history_version(session)` (`engine/memory/replay.py`) before they start and write in one
+  transaction only if it is unchanged. Every purge raises it, so work about a past that is
+  gone is thrown away. New background writers must do the same.
+
 ## Retrieval storage
 
 Episodic retrieval in `engine/memory/retrieval.py` (RRF helpers in `retrieval_fuse.py`,

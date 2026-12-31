@@ -493,6 +493,39 @@ def dismiss_story_person(card_id: int):
     return _change_story_person(lambda ctx: dismiss_person(ctx, card_id) or {"status": "saved"})
 
 
+class StorylineChangeBody(BaseModel):
+    what: str
+    words: str = ""
+
+
+@router.get("/session/storylines")
+def session_storylines():
+    """What is building up in this chat. Quiet ones come without a title."""
+    from engine.storylines.telling import list_for_player
+
+    ctx, _sid = _memory_owner()
+    return list_for_player(ctx)
+
+
+@router.post("/session/storylines")
+def change_storyline(body: StorylineChangeBody):
+    """The same as ``/storyline <what> <words>``."""
+    from api.state import SessionBusyError, acquire_session_mutation, release_session_mutation
+    from engine.storylines.commands import change
+
+    ctx, _sid = _memory_owner()
+    try:
+        acquire_session_mutation("storyline")
+    except SessionBusyError as ex:
+        raise HTTPException(status_code=409, detail=str(ex)) from ex
+    try:
+        return {"said": change(ctx, body.what, body.words)}
+    except (LookupError, ValueError) as ex:
+        raise HTTPException(status_code=400, detail=str(ex)) from ex
+    finally:
+        release_session_mutation()
+
+
 class ReplyCheckBody(BaseModel):
     turn: int
 

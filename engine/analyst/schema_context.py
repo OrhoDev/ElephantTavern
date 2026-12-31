@@ -54,6 +54,7 @@ class AnalystSchemaContext:
     resource_bar_ids: List[str] = field(default_factory=list)
     mood_labels: List[str] = field(default_factory=list)
     secret_ids: List[str] = field(default_factory=list)
+    storyline_ids: List[str] = field(default_factory=list)
     include_lore_invalidate: bool = False
 
     @classmethod
@@ -104,14 +105,17 @@ class AnalystSchemaContext:
         )
 
         secret_ids: List[str] = []
+        storyline_ids: List[str] = []
         include_lore = False
         if isinstance(context, dict):
+            from engine.storylines.telling import open_for_analyst
             from engine.analyst.epistemic_context import (
                 nce_lore_catalog,
                 overheard_secret_rows,
             )
 
             secret_ids = [row["token"] for row in overheard_secret_rows(context)]
+            storyline_ids = [row["id"] for row in open_for_analyst(context)]
             include_lore = bool(nce_lore_catalog(context))
 
         return cls(
@@ -125,6 +129,7 @@ class AnalystSchemaContext:
             resource_bar_ids=bar_ids,
             mood_labels=mood_labels,
             secret_ids=secret_ids,
+            storyline_ids=storyline_ids,
             include_lore_invalidate=include_lore,
         )
 
@@ -136,6 +141,8 @@ class AnalystSchemaContext:
             types = [t for t in types if t != "lore_invalidate"]
         if not self.agenda_keys:
             types = [t for t in types if t != "complete_agenda"]
+        if not self.storyline_ids:
+            types = [t for t in types if t != "storyline"]
         return types
 
     def entity_names_for_attributes(self) -> List[str]:
@@ -200,6 +207,8 @@ def build_dynamic_extraction_schema(
             props["entity"] = _string_prop(entity_enum)
             if ctx.agenda_keys:
                 props["agenda_key"] = _string_prop(ctx.agenda_keys)
+        elif const == "storyline":
+            props["storyline"] = _string_prop(ctx.storyline_ids)
         elif const == "vitals_delta":
             props["entity"] = _string_prop(entity_enum)
         elif const == "secret_discover":

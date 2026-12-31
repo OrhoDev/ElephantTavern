@@ -139,6 +139,22 @@ class LineageSegment:
     save_session_id: str = ""
 
 
+# Work behind a turn reads the story, asks a model and writes much later. When the past was
+# rewritten in between (a rewind, another draft, a new take), its result belongs nowhere.
+_HISTORY_VERSION: Dict[int, int] = {}
+
+
+def history_version(session_event_id: int) -> int:
+    """Read it before the work. Compare inside the write transaction."""
+    return _HISTORY_VERSION.get(int(session_event_id), 0)
+
+
+def history_changed(session_event_id: int) -> None:
+    """Call inside the transaction that removes rows."""
+    sid = int(session_event_id)
+    _HISTORY_VERSION[sid] = _HISTORY_VERSION.get(sid, 0) + 1
+
+
 def materialize_checkpoint_state(context: Dict[str, Any]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key in CHECKPOINT_STATE_KEYS:
@@ -477,6 +493,7 @@ def purge_session_memory_after_turn(session_event_id: int, target_turn: int) -> 
 
 def purge_rows_after_turn(conn, session_event_id: int, target_turn: int) -> None:
     """The forward purge on the caller's transaction."""
+    history_changed(session_event_id)
     cur = conn.execute(
         """
         SELECT id FROM events WHERE session_id = ? AND COALESCE(turn_number, 0) > ?
@@ -609,6 +626,7 @@ def purge_session_memory_at_turn(
     turn_number = int(turn_number)
     episodic_sql = " AND type != 'turn' " if preserve_episodic else ""
     with memory_transaction() as conn:
+        history_changed(session_event_id)
         cur = conn.execute(
             f"""
             SELECT id FROM events

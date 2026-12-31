@@ -898,6 +898,11 @@ def persist_applied_ese_ops(
                     )
                     if event_id:
                         _queue_embed(event_id, content)
+            elif op_type == "storyline":
+                if not replay_mode:
+                    from engine.storylines.scene import write_change
+
+                    write_change(context, int(session_id), turn_no, change, witnesses or [], db)
             elif op_type == "complete_agenda":
                 from engine.agenda_manager import complete_session_agenda
 

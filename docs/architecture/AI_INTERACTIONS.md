@@ -1360,6 +1360,19 @@ checkpointed with the turn. Character DM, combat, and slash commands do not
 run it. Hit points and relation rows are not changed by the beat. The rolled
 place is written to `location.current` for the people who stepped.
 
+**Storylines.** `move_storylines` runs next to the goal moves: behind a finished turn, and
+before a reply when story time has passed. A reply waits for a pass that is already running.
+Python decides which storylines are due (`storylines.days`), rolls worse, hold or ease, and
+adds the pull: goal moves of the people in `who` and `against`, and what scenes did to it
+(`lean`). At most one `world_event` model call per pass writes one sentence of what happened
+(`did`) and one of what can be noticed (`signs`). Texts that lose a named character are
+dropped, and the author's own stage text or a plain sentence is used. A new storyline is
+seeded from broken promises, rival factions or secrets, at most `storylines.most` at once.
+The narrator gets `[STORYLINES]` in `<memory_context>`: signs near the scene, signs from
+elsewhere as something heard while they are fresh, and `about` only for people on stage who
+are part of it. The analyst can report `storyline` changes (worse, better, settled) with a
+quote; Python keeps one only when the quote stands in the narration, not in the player's words.
+
 **Short-term continuity (no session brief):** The narrator’s recent beats are the raw
 `<history>` block (player + narrator rows). `max_his_size = history_turns × 2` is a
 **compact trigger**, not a per-turn clip. Rows append until the list goes over that

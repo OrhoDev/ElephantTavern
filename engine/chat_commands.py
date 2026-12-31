@@ -480,6 +480,7 @@ _HELP_LINES = [
     "/time 14:30 - set the world clock",
     "/pass 8h - advance the clock (30m, 8h, 1h30m, 3d, 2w)",
     "/day 3 - set the in-world day",
+    "/storyline - what is building up; also start, push, calm, pause, resume or end, then its number or name",
     "/weekday fri - set the weekday anchor",
     "/location Market square - set the scene location (alias /scene, /loc)",
     "/place \"Character\" location - that character's place, not the scene",

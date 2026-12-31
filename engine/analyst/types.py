@@ -121,6 +121,7 @@ _TYPE_ALIASES = {
     "promise": "promise",
     "commitment": "promise",
     "oath": "promise",
+    "storyline": "storyline",
 }
 
 
@@ -496,6 +497,15 @@ class CompleteAgendaChange(BaseModel):
     confidence: float
 
 
+class StorylineChange(BaseModel):
+    type: Literal['storyline']
+    storyline: str
+    effect: Literal['worse', 'better', 'settled']
+    evidence: str
+    outcome: Optional[str] = None
+    confidence: float
+
+
 class LoreInvalidateChange(BaseModel):
     type: Literal['lore_invalidate']
     mentions: List[str] = Field(default_factory=list)
@@ -594,6 +604,7 @@ ExtractionChange = Union[
     TimeSkipChange,
     ItineraryChange,
     PromiseChange,
+    StorylineChange,
 ]
 
 class AnalystExtraction(BaseModel):
@@ -610,6 +621,8 @@ def _validate_change_item(norm: dict) -> Optional[ExtractionChange]:
             return MilestoneChange.model_validate(norm)
         if norm.get("type") == "complete_agenda":
             return CompleteAgendaChange.model_validate(norm)
+        if norm.get("type") == "storyline":
+            return StorylineChange.model_validate(norm)
         if norm.get("type") == "vitals_delta":
             return VitalsDeltaChange.model_validate(norm)
         if norm.get("type") == "combat_state":

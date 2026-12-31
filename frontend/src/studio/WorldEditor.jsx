@@ -7,6 +7,7 @@ import SchemaEditor from './components/SchemaEditor';
 import LoreSectionsEditor, { loreSectionsFromWorldRules } from './components/LoreSectionsEditor';
 import LocationsEditor, { normalizeLocationFormRows, serializeLocationsForSave } from './components/LocationsEditor';
 import FactionsEditor, { normalizeFactionRows, serializeFactionsForSave } from './components/FactionsEditor';
+import StorylinesEditor, { normalizeStorylineRows, serializeStorylinesForSave } from './components/StorylinesEditor';
 import SecretsEditor, { normalizeSecretFormRows, serializeSecretsForSave } from './components/SecretsEditor';
 import ScenariosEditor from './components/ScenariosEditor';
 import HardRulesEditor, { normalizeHardRuleFormRows } from './components/HardRulesEditor';
@@ -227,6 +228,7 @@ export default function WorldEditor({
     const [locationRows, setLocationRows] = useState([]);
     const [secretRows, setSecretRows] = useState([]);
     const [factionRows, setFactionRows] = useState([]);
+    const [storylineRows, setStorylineRows] = useState([]);
     const [scenarioRows, setScenarioRows] = useState([]);
     const [hardRuleRows, setHardRuleRows] = useState([]);
     const [lintIssues, setLintIssues] = useState([]);
@@ -323,6 +325,7 @@ export default function WorldEditor({
         setLocationRows(normalizeLocationFormRows(d.locations || []));
         setSecretRows(normalizeSecretFormRows(d.secrets));
         setFactionRows(normalizeFactionRows(d.factions));
+        setStorylineRows(normalizeStorylineRows(d.storylines));
         setScenarioRows(Array.isArray(d.starting_scenarios) ? d.starting_scenarios.map((row, i) => ({
             ...row,
             first_message: String(row?.first_message || row?.scenario || row?.opening || '').trim(),
@@ -714,6 +717,18 @@ export default function WorldEditor({
             if (!silent) notify?.(await factionRes.text() || 'Could not save factions', 'error');
             return false;
         }
+        const storylineRes = await fetch(`${base}/api/studio/world/storylines`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                world_id: wid,
+                storylines: serializeStorylinesForSave(storylineRows),
+            }),
+        });
+        if (!storylineRes.ok) {
+            if (!silent) notify?.(await storylineRes.text() || 'Could not save storylines', 'error');
+            return false;
+        }
         const scenarioRes = await fetch(`${base}/api/studio/world/scenarios`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1076,7 +1091,7 @@ export default function WorldEditor({
         return true;
     }, [
         base, worldId, isNewWorld, loadFailed, mechanics, lore, simulation, displayName, loreSections, introMessage,
-        locationRows, secretRows, factionRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
+        locationRows, secretRows, factionRows, storylineRows, scenarioRows, hardRuleRows, schemaRows, techniquePatches, itemPatches, worldLoreData,
         techniqueIds, itemIds, trackIds, worldCharIds, pendingTechniqueCatalog, pendingTechniqueProvision,
         pendingItemCatalog, pendingItemProvision, pendingCharacterProvision, onDirtyChange, notify, runLint, pendingArchitectSections,
         schemaSuggest, techniqueSuggest, itemSuggest, locationSuggest, characterSuggest, reloadCatalogFromServer, onSchemaSaved,
@@ -2316,6 +2331,13 @@ export default function WorldEditor({
                 <SecretsEditor
                     secrets={secretRows}
                     onChange={(rows) => { setSecretRows(rows); onDirtyChange?.(true); }}
+                />
+
+                <StorylinesEditor
+                    storylines={storylineRows}
+                    onChange={(rows) => { setStorylineRows(rows); onDirtyChange?.(true); }}
+                    names={[...factionRows, ...inWorldChars].map((row) => String(row.name || '').trim()).filter(Boolean)}
+                    places={locationRows.map((row) => String(row.name || '').trim()).filter(Boolean)}
                 />
 
                 <ScenariosEditor

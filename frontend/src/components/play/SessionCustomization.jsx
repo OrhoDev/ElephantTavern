@@ -569,7 +569,8 @@ export default function SessionCustomization({
                         than every 10 starts to feel like too much is happening.
                         When a day or more of story time passes, people and
                         factions who are elsewhere also get on with their goals.
-                        Nobody finishes one without you.
+                        Nobody finishes one without you. Storylines move at the
+                        same time. Their pace is in Settings → Tuning.
                     </p>
                     <label className="wing-custom-check">
                         <input

@@ -10,6 +10,7 @@ const STRIP_TYPES = new Set([
     'combat_state',
     'spawn_entity',
     'despawn_entity',
+    'storyline',
 ]);
 
 function displayName(value, fallback = 'Someone') {
@@ -128,6 +129,12 @@ export function formatProofExtraction(ext) {
         }
         const label = attr.replace(/[._]/g, ' ').trim() || 'state';
         return `${who}'s ${label} is now ${next}.`;
+    }
+    if (t === 'storyline') {
+        const title = String(ext.label || '').trim();
+        if (!title) return ''; // too quiet to be named yet
+        if (ext.effect === 'settled') return String(ext.outcome || '').trim() || `${title} is over.`;
+        return `${title}: this ${ext.effect === 'worse' ? 'made it worse' : 'helped'}.`;
     }
     if (t === 'combat_state') {
         return ext.combat_active ? 'Fighting has started.' : 'Fighting has stopped.';

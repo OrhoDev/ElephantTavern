@@ -72,7 +72,7 @@ def _copy_tree_if_missing(src: Path, dest: Path) -> None:
 
 
 # These add people and plots, so a world somebody already has never receives them.
-_NEW_WORLD_ONLY = frozenset({"characters", "factions.json", "secrets.json"})
+_NEW_WORLD_ONLY = frozenset({"characters", "factions.json", "secrets.json", "storylines.json"})
 
 
 def _copy_missing_files(src: Path, dest: Path, *, skip: frozenset[str] = frozenset()) -> None:

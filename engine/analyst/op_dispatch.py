@@ -31,6 +31,7 @@ OP_COMBAT_STATE = "combat_state"
 OP_SPAWN_ENTITY = "spawn_entity"
 OP_DESPAWN_ENTITY = "despawn_entity"
 OP_TIME_SKIP = "time_skip"
+OP_STORYLINE = "storyline"
 
 # An extraction with no ``type`` is an attribute change.
 DEFAULT_OP_TYPE = OP_ATTRIBUTE
@@ -50,6 +51,7 @@ KNOWN_OP_TYPES: frozenset[str] = frozenset(
         OP_SPAWN_ENTITY,
         OP_DESPAWN_ENTITY,
         OP_TIME_SKIP,
+        OP_STORYLINE,
     }
 )
 
@@ -64,6 +66,7 @@ NON_LLM_VALIDATED_OP_TYPES: frozenset[str] = frozenset(
         OP_COMBAT_STATE,
         OP_SPAWN_ENTITY,
         OP_DESPAWN_ENTITY,
+        OP_STORYLINE,
     }
 )
 

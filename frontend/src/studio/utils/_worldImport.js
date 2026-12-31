@@ -774,6 +774,22 @@ export const WORLD_JSON_EXAMPLES = {
     "enemies": ["Cinder Church"]
   }
 ]`,
+    storylines: `[
+  {
+    "title": "The unpaid convoy",
+    "about": "The company lost a convoy and the Guild will not pay the fee.",
+    "who": ["Free Companies"],
+    "against": ["Ash Guild"],
+    "places": ["Crossing Gate"],
+    "stages": [
+      { "happens": "The Guild puts off the claim again.", "signs": "" },
+      { "happens": "Company guards refuse Guild work.", "signs": "Caravans wait for an escort that does not come." }
+    ],
+    "endings": ["The Guild pays to get the road open."],
+    "starts": 3,
+    "days": 3
+  }
+]`,
     secrets: `[
   {
     "id": "mira_ash_lung",

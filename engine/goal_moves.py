@@ -15,7 +15,10 @@ from __future__ import annotations
 import json
 import logging
 import random
-from typing import Any, Callable, Dict, List, Optional
+import threading
+from collections import defaultdict
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from engine.memory.schema import get_db_connection
 from engine.prompt_overrides import resolve_section
@@ -101,11 +104,18 @@ def _last_moved(sid: int) -> Optional[int]:
 
 def _stamp(context: dict, sid: int, now: int, turn: int) -> None:
     from engine.ese.work import _resolve_session_entity_id
-    from engine.memory.attributes import set_attribute
 
-    owner = _resolve_session_entity_id(context, session_id=sid)
+    _stamp_owner(_resolve_session_entity_id(context, session_id=sid), sid, now, turn)
+
+
+def _stamp_owner(owner: Any, sid: int, now: int, turn: int, conn: Any = None) -> None:
+    from engine.memory.attributes import bulk_set_attributes
+
     if owner:
-        set_attribute(owner, CLOCK_KEY, now, "int", source="system", session_id=sid, turn_number=turn)
+        bulk_set_attributes([{
+            "entity_id": owner, "key": CLOCK_KEY, "value": now, "value_type": "int", "source": "system",
+            "session_id": sid, "turn_number": turn,
+        }], conn=conn)
 
 
 def past_moves(sid: int) -> List[Dict[str, Any]]:
@@ -263,7 +273,19 @@ def parse_moves(answer: str, chosen: List[Dict[str, Any]], off_limits: List[str]
     return [out[n] for n in sorted(out)]
 
 
-_busy: set = set()
+# One pass at a time per chat. Work behind a turn gives way to a pass that is running already.
+# A reply waits for it: it should know what that pass finds out.
+_passes: Dict[int, threading.Lock] = defaultdict(threading.Lock)
+
+
+@contextmanager
+def only_pass(locks: Dict[int, threading.Lock], sid: int, wait: float) -> Iterator[bool]:
+    got = locks[sid].acquire(timeout=wait) if wait > 0 else locks[sid].acquire(blocking=False)
+    try:
+        yield got
+    finally:
+        if got:
+            locks[sid].release()
 
 
 def _switched_on(context: Any) -> bool:
@@ -293,26 +315,28 @@ def move_goals(
     ask: Optional[Callable[[str], str]] = None,
     rng: Optional[random.Random] = None,
     keep_going: Callable[[], bool] = lambda: True,
+    wait: float = 0,
 ) -> Dict[str, Any]:
     """Give the world its moves for the story time since the last ones."""
     from engine.memory_store import resolve_memory_event_id
 
     sid = resolve_memory_event_id(context) if _switched_on(context) else None
-    if not sid or sid in _busy:
+    if not sid:
         return {"moved": 0}
-    _busy.add(sid)
-    try:
-        return _move(context, int(sid), ask or _ask, rng, keep_going)
-    finally:
-        _busy.discard(sid)
+    with only_pass(_passes, int(sid), wait) as mine:
+        return _move(context, int(sid), ask or _ask, rng, keep_going) if mine else {"moved": 0}
 
 
 def _move(
     context: dict, sid: int, ask: Callable[[str], str], rng: Optional[random.Random], keep_going: Callable[[], bool]
 ) -> Dict[str, Any]:
+    from engine.ese.work import _resolve_session_entity_id
     from engine.memory.events import log_event
+    from engine.memory.replay import history_version
+    from engine.memory.schema import memory_transaction
     from engine.world_events.run import _dead_names, _player_names, _scene_names
 
+    version = history_version(sid)
     turn, now = int(context.get("turn_count") or 0), story_minutes(context)
     before = _last_moved(sid)
     if before is None or now < before:  # a new chat, or the player set the clock back
@@ -333,18 +357,23 @@ def _move(
     prompt = _prompt(chosen, elapsed)
     named = pronoun_line(context, prompt)
     moves = parse_moves(ask(f"{prompt}\n{named}" if named else prompt), chosen, off_limits)
-    if moves is None or not keep_going():
+    if moves is None:
         return {"moved": 0, "failed": True}  # tried again after the next turn
-    for move in moves:
-        log_event(
-            sid, turn, "world_event", move["did"],
-            extractions={
-                "source": SOURCE, "who": move["who"], "key": move["key"], "result": move["result"],
-                "news": move["news"], "span": how_long(elapsed), "signature": f"{SOURCE}:{move['who']}:{move['key']}",
-            },
-            witnesses=move["witnesses"],
-        )
-    _stamp(context, sid, now, turn)
+    owner = _resolve_session_entity_id(context, session_id=sid)
+    with memory_transaction() as conn:
+        if history_version(sid) != version or not keep_going():
+            return {"moved": 0, "failed": True}  # a rewind or another draft took this past away
+        for move in moves:
+            log_event(
+                sid, turn, "world_event", move["did"],
+                extractions={
+                    "source": SOURCE, "who": move["who"], "key": move["key"], "result": move["result"],
+                    "news": move["news"], "span": how_long(elapsed), "signature": f"{SOURCE}:{move['who']}:{move['key']}",
+                },
+                witnesses=move["witnesses"],
+                conn=conn,
+            )
+        _stamp_owner(owner, sid, now, turn, conn)
     return {"moved": len(moves), "elapsed_minutes": elapsed, "who": [m["who"] for m in moves]}
 
 

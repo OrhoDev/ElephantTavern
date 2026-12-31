@@ -1024,6 +1024,10 @@ def build_extractor_prompt(
             mood_rule = f"{mood_rule}\n{addon.strip()}"
         example_note = ""
 
+    from engine.storylines.telling import analyst_block
+
+    storyline_block = analyst_block(extract_context)
+
     ledger_hint = ""
     if isinstance(extract_context, dict) and str(extract_context.get("_ledger_callback") or "").strip():
         ledger_hint = (
@@ -1064,7 +1068,7 @@ def build_extractor_prompt(
     # Types, keys, and time_skip shape live in the JSON schema, not here.
     prompt = f"""Extract durable world-state deltas as {{"changes":[...]}}.
 {mood_rule}
-{relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}
+{relations_block}{epistemic_block}{roster_line}{world_line}{object_line}{witness_line}{agenda_line}{storyline_block}
 Known Schema:
 {schema_info}
 Message: {message}

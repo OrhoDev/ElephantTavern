@@ -63,6 +63,8 @@ class MockModel:
         self.dice: Callable[[str], dict] = lambda _prompt: {"roll": False, "action": "", "difficulty": "easy"}
         self.people: Callable[[str], list] = lambda _prompt: []  # which new names are people
         self.moves: Callable[[str], list] = lambda _prompt: []  # what others got done meanwhile
+        self.storylines: Callable[[str], list] = lambda _prompt: []  # what became of storylines meanwhile
+        self.new_storyline: dict = {}  # one that begins by itself
         self.answer: Callable[[str], str] = lambda _prompt: "Nobody has said."  # a question outside the story
         self.card: dict = {}  # what the character writer fills in
         self.release_stall = threading.Event()
@@ -98,6 +100,10 @@ class MockModel:
                 answer = self.dice(prompt)
             if isinstance(answer, dict) and "moves" in answer:
                 answer["moves"] = self.moves(prompt)
+            if isinstance(answer, dict) and "storylines" in answer:
+                answer["storylines"] = self.storylines(prompt)
+            if isinstance(answer, dict) and "about" in answer and "did" in answer:
+                answer.update(self.new_storyline)
             if isinstance(answer, dict) and "people" in answer:
                 answer["people"] = self.people(prompt)
             if isinstance(answer, dict) and "speaking_style" in answer and self.card:

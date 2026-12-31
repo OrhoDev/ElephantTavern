@@ -120,6 +120,41 @@ it('keeps a faction as it was and saves a new one', async () => {
     await close();
 });
 
+it('keeps a storyline as it was and saves a new one', async () => {
+    const saved = [];
+    const convoy = {
+        id: 'unpaid_convoy', title: 'The unpaid convoy', about: 'The Guild will not pay.',
+        stages: [{ happens: 'The claim is put off, again.', signs: '' }, { happens: '', signs: 'Idle guards' }],
+        endings: ['It pays, late.', 'The company leaves.'], starts: 3, days: null,
+        who: ['Free Companies'], against: ['Ash Guild'], places: ['Gate'],
+    };
+    const byHand = { ...convoy, id: 'second', title: 'Second', starts: 'hand', days: 4 };
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+        const path = String(url);
+        if (path.endsWith('/world/storylines')) saved.push(JSON.parse(init.body).storylines);
+        const body = path.endsWith('/api/studio/world/w1')
+            ? { config: { world_name: 'W1' }, world_rules: {}, characters: ['mira'], storylines: [convoy, byHand] }
+            : {};
+        return new Response(JSON.stringify(body));
+    }));
+    const { click, buttons, save, close } = await open();
+    const type = (el, proto, text) => act(async () => {
+        Object.getOwnPropertyDescriptor(proto.prototype, 'value').set.call(el, text);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const labelled = (text) => [...document.querySelectorAll('label')].find((l) => l.textContent.startsWith(text));
+    await click(buttons().find((b) => /^Storylines/.test(b.textContent.trim())));
+    await click(buttons().find((b) => /Add storyline/.test(b.textContent)));
+    await type([...document.querySelectorAll('input[placeholder="The unpaid convoy"]')].at(-1), HTMLInputElement, 'Dry well');
+    await type(labelled('Signs: what people notice').querySelector('textarea'), HTMLTextAreaElement, 'Buckets come up muddy.');
+    await save();
+    expect(saved).toEqual([[convoy, byHand, {
+        title: 'Dry well', about: '', stages: [{ happens: '', signs: '' }, { happens: '', signs: 'Buckets come up muddy.' }],
+        endings: [], starts: 0, days: null, who: [], against: [], places: [],
+    }]]);
+    await close();
+});
+
 it('keeps the details of a place when the world is saved', async () => {
     const saved = [];
     const gate = {

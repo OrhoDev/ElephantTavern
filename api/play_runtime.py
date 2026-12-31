@@ -678,6 +678,7 @@ def replace_turn_analyst_ledger(
         _relation_ids_at_turn,
         _restore_superseded_attributes,
         _restore_superseded_relations,
+        history_changed,
         invalidate_cached_from_turn,
         purge_rows_after_turn,
     )
@@ -689,7 +690,11 @@ def replace_turn_analyst_ledger(
         persisted_sid = ensure_memory_event_id(live_ctx)
         session_event_id = int(persisted_sid)
         turn_number = int(turn_no)
+        # A rewind lands on the draft that was played, so what became of its storylines after
+        # the reply still holds. Between drafts, engine/storylines/record.py carries it.
+        kept_types = ("turn", "storyline") if drop_later_turns else ("turn", "turn")
         with memory_transaction() as conn:
+            history_changed(session_event_id)
             if drop_later_turns:
                 purge_rows_after_turn(conn, session_event_id, turn_number)
             # Analyst rows only. Canonical type=turn narration stays searchable.
@@ -698,9 +703,9 @@ def replace_turn_analyst_ledger(
                 """
                 SELECT id FROM events
                 WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
-                  AND type != 'turn'
+                  AND type NOT IN (?, ?)
                 """,
-                (session_event_id, turn_number),
+                (session_event_id, turn_number, *kept_types),
             )
             doomed_ids = [int(r["id"]) for r in cur.fetchall()]
             row_bounds = conn.execute(
@@ -726,9 +731,9 @@ def replace_turn_analyst_ledger(
                 """
                 DELETE FROM events
                 WHERE session_id = ? AND COALESCE(turn_number, 0) = ?
-                  AND type != 'turn'
+                  AND type NOT IN (?, ?)
                 """,
-                (session_event_id, turn_number),
+                (session_event_id, turn_number, *kept_types),
             )
             conn.execute(
                 "DELETE FROM checkpoints WHERE session_id = ? AND turn_number = ?",

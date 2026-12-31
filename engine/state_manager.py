@@ -95,6 +95,7 @@ class StateManager:
             load_hard_rules,
             load_locations,
             load_secrets,
+            load_storylines,
             sync_world_hard_rules_to_db,
             sync_world_locations_to_db,
         )
@@ -114,6 +115,7 @@ class StateManager:
                 print(f"[state] hard-rule sync failed for '{world_name}': {exc}")
         self.secrets = load_secrets(world_name)
         self.factions = load_factions(world_name)
+        self.storylines = load_storylines(world_name)
         if not get_entity_id_by_name(world_name, world_id=world_name):
             print(f"[state] Bootstrapping deterministic state for world '{world_name}'...")
             bootstrap_world_to_db(world_name, wr, self.characters)
@@ -358,6 +360,7 @@ class StateManager:
             load_hard_rules,
             load_locations,
             load_secrets,
+            load_storylines,
             sync_world_hard_rules_to_db,
             sync_world_locations_to_db,
         )
@@ -376,6 +379,7 @@ class StateManager:
                 print(f"[state] hard-rule sync failed for '{self.world_name}': {exc}")
         self.secrets = load_secrets(self.world_name)
         self.factions = load_factions(self.world_name)
+        self.storylines = load_storylines(self.world_name)
         try:
             from engine.memory_store import sync_world_rules_to_db
 

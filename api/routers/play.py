@@ -170,6 +170,40 @@ def _rollback_uncommitted_turn(committed: bool, rollback_ctx: Optional[Dict[str,
     set_game_session_context(rollback_ctx)
 
 
+def _draft_slots(holder: Any) -> list:
+    slots = holder.get("draft_contexts") if isinstance(holder, dict) else None
+    return slots if isinstance(slots, list) else []
+
+
+def _keep_storylines(latest_entry: Dict[str, Any], *runtimes: Any) -> Dict[str, Any]:
+    """This turn's storyline rows go with the draft that is about to be left."""
+    from engine.storylines.record import keep_take, session_of
+
+    turn_no = int(latest_entry.get("turn") or 0)
+    idx = int(latest_entry.get("active_draft_index") or 0)
+    kept: Dict[str, Any] = {}
+    keep_take(kept, session_of(GAME_SESSION.get("context")), turn_no)
+    # The same drafts are held in more than one place, and any of them may be read next.
+    for holder in (*runtimes, latest_entry.get("_runtime"), GAME_SESSION.get("latest_turn_runtime")):
+        slots = _draft_slots(holder)
+        if 0 <= idx < len(slots) and isinstance(slots[idx], dict):
+            slots[idx].update(copy.deepcopy(kept))
+    return kept
+
+
+def _return_storylines(live: Any, kept: Any, turn_no: int) -> None:
+    """After the ledger of the draft that is showing was written back."""
+    from engine.storylines.record import KEEP_KEY, return_take
+
+    if not isinstance(live, dict):
+        return
+    live.pop(KEEP_KEY, None)
+    try:
+        return_take(live, (kept or {}).get(KEEP_KEY) if isinstance(kept, dict) else None, turn_no)
+    except Exception as ex:
+        record_persist_failure("storylines_restore", turn_no, ex, live)
+
+
 def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
     """Failed regenerate: rewrite the still-active draft's rows purged before the run."""
     live = GAME_SESSION.get("context")
@@ -181,6 +215,8 @@ def _restore_active_draft_rows(latest_entry: Dict[str, Any]) -> None:
         ese_ledger=take_ledger((active or {}).get("diagnostics")) or {},
         turn_no=int(latest_entry.get("turn") or 0),
     )
+    slots, idx = _draft_slots(latest_entry.get("_runtime")), int(latest_entry.get("active_draft_index") or 0)
+    _return_storylines(live, slots[idx] if 0 <= idx < len(slots) else None, int(latest_entry.get("turn") or 0))
     from engine.context.session_lifecycle import commit_episodic_for_pending_turn
 
     commit_episodic_for_pending_turn(live)
@@ -1063,6 +1099,7 @@ async def _regenerate_turn_locked(req: TurnRegenerateRequest, http: Optional[Req
     user_input, base_ctx, sampling, runtime, latest_entry, regen_attempt = _prepare_regenerate(req)
     edited_input = user_input if req.user_input is not None else None
     # The rerun must neither retrieve nor replay the discarded take's rows for this turn.
+    _keep_storylines(latest_entry, runtime)
     _purge_turn_rows(
         GAME_SESSION.get("context"), int(latest_entry.get("turn") or 0), "regenerate_purge"
     )
@@ -1418,6 +1455,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
         if not isinstance(draft_contexts, list) or idx >= len(draft_contexts):
             raise HTTPException(status_code=400, detail="Draft runtime context unavailable")
 
+    outgoing_storylines = _keep_storylines(latest_entry, runtime)
     prior_entry = copy.deepcopy(latest_entry)
     prior_ctx = deepcopy_context(prefs_source) if isinstance(prefs_source, dict) else None
     did_replace = False
@@ -1472,6 +1510,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
         )
         _restore_take_lore(live, draft_diag, latest_turn_no)
         did_replace = True
+    _return_storylines(live, draft_contexts[idx], latest_turn_no)
     if isinstance(live, dict):
         try:
             client_chars = sanitize_characters_for_client(
@@ -1496,6 +1535,7 @@ def _select_turn_draft_locked(req: TurnDraftSelectRequest):
                 ese_ledger=_draft_restore_ledger(prior_entry),
                 turn_no=latest_turn_no,
             )
+        _return_storylines(prior_ctx, outgoing_storylines, latest_turn_no)
         turn_log[-1] = prior_entry
         GAME_SESSION["turn_log"] = turn_log
         if isinstance(prior_ctx, dict):

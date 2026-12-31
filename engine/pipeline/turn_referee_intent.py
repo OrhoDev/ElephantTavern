@@ -229,16 +229,25 @@ class RefereeStages:
         Time that passes inside a reply is handled behind that turn, where nobody waits.
         """
         from engine.goal_moves import moves_due, move_goals
+        from engine.storylines import moves as storylines
 
         tc = self.tc
-        try:
-            if not moves_due(tc.context):
-                return
-            t0 = time.monotonic()
-            report = await asyncio.wait_for(asyncio.to_thread(move_goals, tc.context), 10.0)
-            tc.diagnostics["goal_moves"] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
-        except Exception as exc:  # the reply matters more
-            tc.diagnostics["goal_moves"] = {"moved": 0, "error": type(exc).__name__}
+
+        async def _one(name: str, due: Any, move: Any) -> None:
+            try:
+                if not due(tc.context):
+                    return
+                t0 = time.monotonic()
+                report = await asyncio.wait_for(asyncio.to_thread(move, tc.context, wait=8.0), 10.0)
+                tc.diagnostics[name] = {**report, "ms": int((time.monotonic() - t0) * 1000)}
+            except Exception as exc:  # the reply matters more
+                tc.diagnostics[name] = {"moved": 0, "error": type(exc).__name__}
+
+        # Side by side: the reply waits for both.
+        await asyncio.gather(
+            _one("goal_moves", moves_due, move_goals),
+            _one("storylines", storylines.moves_due, storylines.move_storylines),
+        )
 
     async def _stage_skill_roll(self) -> None:
         from engine.continuation import is_continuation_turn

@@ -23,6 +23,7 @@ from api.turn_log_hygiene import _context_for_runtime_snapshot
 from engine.context import load_session
 from engine.memory.session_copy import carry_session_identity
 from engine.session_store import replace_session_turn_index
+from engine.storylines.record import KEEP_KEY
 from engine.timeline_ops import (
     find_anchor_entry,
     landing_turn,
@@ -286,6 +287,7 @@ def merge_snapshot_into_context(live: Dict[str, Any], snap: Optional[Dict[str, A
         merged["state_manager"] = live.get("state_manager")
     else:
         merged = deepcopy_context(live)
+    merged.pop(KEEP_KEY, None)  # only for switching drafts; the rows themselves are in place here
     settle_rewound_history(merged, truncated)
     keep_player_choices(live, merged, truncated)
     for keep in (

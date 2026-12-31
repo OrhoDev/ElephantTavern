@@ -33,6 +33,7 @@ export const SLASH_COMMANDS = [
     { command: '/chapter', description: 'Turns per chapter', syntax: '/chapter 20' },
     { command: '/stat', description: 'Adjust a secondary stat', syntax: '/stat energy +5 character' },
     { command: '/pass', description: 'Advance clock', syntax: '/pass 8h' },
+    { command: '/storyline', description: 'See or change what is building up', syntax: '/storyline  or  /storyline push 1' },
     { command: '/lock', description: 'Pin time or location', syntax: '/lock time' },
     { command: '/unlock', description: 'Release a pin', syntax: '/unlock time' },
 ];

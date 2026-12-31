@@ -31,7 +31,9 @@ ElephantTavern is a local-first AI roleplay simulation engine:
 creator storefront; do not scrape live Character.ai chats; do not run log-off
 world simulation (“the King moved while you were away”) until import and a
 durable clock exist. Story time is different: when it passes in play, people and
-factions elsewhere get moves (`engine/goal_moves.py`), and a goal is never completed there. Character **agendas** are authored goals on cards (`agendas`
+factions elsewhere get moves (`engine/goal_moves.py`), and a goal is never completed there.
+Storylines (`engine/storylines/`) move on the same clock and may end there, but no named
+character dies or leaves for good out of the player's sight. Character **agendas** are authored goals on cards (`agendas`
 templates in SQLite). Runtime completion is **session-scoped** (`agenda_session_state`)
 and committed by the Analyst via `complete_agenda` (entity + `agenda_key`), not
 background LLM ticks. Replay purge reverts `done` rows when `resolved_turn` is

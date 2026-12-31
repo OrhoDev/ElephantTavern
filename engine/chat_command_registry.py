@@ -658,6 +658,12 @@ def _cmd_pass(command: str, rest: str, context: dict, state) -> CommandResult:
     return CommandResult(events=events)
 
 
+def _cmd_storyline(command: str, rest: str, context: dict, state) -> CommandResult:
+    from engine.storylines.commands import run
+
+    return CommandResult(events=[_sys(run(context, rest))])
+
+
 def _cmd_day(command: str, rest: str, context: dict, state) -> CommandResult:
     events: list[dict] = []
     try:
@@ -880,6 +886,7 @@ COMMAND_REGISTRY["/guse"] = _cmd_guse
 COMMAND_REGISTRY.update(_alias(_cmd_time, "/time", "/clock"))
 COMMAND_REGISTRY["/pass"] = _cmd_pass
 COMMAND_REGISTRY["/roll"] = _cmd_roll
+COMMAND_REGISTRY.update(_alias(_cmd_storyline, "/storyline", "/storylines"))
 COMMAND_REGISTRY["/day"] = _cmd_day
 COMMAND_REGISTRY.update(_alias(_cmd_location, "/location", "/scene", "/loc"))
 COMMAND_REGISTRY["/weekday"] = _cmd_weekday

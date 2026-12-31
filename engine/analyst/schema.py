@@ -45,6 +45,7 @@ _CHANGE_TYPES: List[str] = [
     "time_skip",
     "promise",
     "cast",
+    "storyline",
 ]
 
 SOCIAL_EXTRACTION_TYPES: List[str] = [t for t in _CHANGE_TYPES if t != "vitals_delta"]
@@ -105,6 +106,20 @@ _COMPLETE_AGENDA_CHANGE: Dict[str, Any] = {
         "confidence": {"type": "number"},
     },
     "required": ["type", "entity", "agenda_key", "confidence"],
+    "additionalProperties": False,
+}
+
+_STORYLINE_CHANGE: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "const": "storyline"},
+        "storyline": {"type": "string"},
+        "effect": {"type": "string", "enum": ["worse", "better", "settled"]},
+        "evidence": {"type": "string"},
+        "outcome": {"type": ["string", "null"]},
+        "confidence": {"type": "number"},
+    },
+    "required": ["type", "storyline", "effect", "evidence", "confidence"],
     "additionalProperties": False,
 }
 
@@ -253,6 +268,7 @@ def _register_change_fragments() -> None:
         "time_skip": _TIME_SKIP_CHANGE,
         "promise": _PROMISE_CHANGE,
         "cast": _CAST_CHANGE,
+        "storyline": _STORYLINE_CHANGE,
     }
 
 

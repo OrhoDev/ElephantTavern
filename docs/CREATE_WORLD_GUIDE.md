@@ -487,8 +487,9 @@ The sample world uses all of this together. Open it in Studio to see how the par
 - Four **factions** that need each other and disagree about it.
 - Twelve **places** with holders, rules, a night side, and routes between them.
 - Eleven **secrets**, each a piece of the answer held by one or two people. One is a false trail. None has a `reveal` rule.
+- One **storyline**: the company was not paid for the convoy, and it will not wait forever.
 
-An app update never adds people, factions or secrets to a copy you already have. To get the new version in the desktop app, delete the world and restart. Export it first if you changed anything.
+An app update never adds people, factions, secrets or storylines to a copy you already have. To get the new version in the desktop app, delete the world and restart. Export it first if you changed anything.
 
 ### Factions (`factions.json`)
 
@@ -519,6 +520,44 @@ Optional groups that characters belong to. Studio: World editor → **Factions**
 - A character with the same name as a faction wins: a secret for that name goes to the character only. The world check in Studio warns about this, and about names that do not exist.
 
 A faction never brings anyone into a scene. The `factions` lore section in `world.json` still works for history and background.
+
+### Storylines (`storylines.json`)
+
+Optional trouble that builds up with or without the player. Studio: World editor → **Storylines**.
+
+**File:** `worlds/<id>/storylines.json`
+
+```json
+{
+  "storylines": [
+    {
+      "id": "unpaid_convoy",
+      "title": "The unpaid convoy",
+      "about": "The company lost a convoy and the Guild will not pay the fee.",
+      "who": ["Free Companies"],
+      "against": ["Ash Guild"],
+      "places": ["Crossing Gate"],
+      "stages": [
+        { "happens": "The Guild puts off the claim again.", "signs": "" },
+        { "happens": "Company guards refuse Guild work.", "signs": "Caravans wait for an escort that does not come." }
+      ],
+      "endings": ["The Guild pays to get the road open."],
+      "starts": 3,
+      "days": 3
+    }
+  ]
+}
+```
+
+- **Stages** are Quiet, Signs, Open and Breaking point, in that order. **happens** is what is going on, **signs** is what somebody nearby could notice. Leave a stage out or empty and it is written during play.
+- **Title** and **signs** can reach the player early, so keep who and what is behind it in **about**. The narrator gets `about` only for people in the scene who are in `who`, themselves or through their faction.
+- **who** drives it. When they get on with their own goals it tends to get worse. **against** is whoever tries to stop them.
+- **places** decide where the signs show. Further away the narrator gets them as something heard.
+- **endings** are ideas for how it could end without the player. The model takes one that fits what happened, or finds another. Nobody with a name dies out of sight.
+- **starts** is the number of story days before it begins by itself, or `"hand"` when only the player starts it. **days** is the time between moves; without it, the number in Settings → Tuning counts.
+- A chat keeps the version it began with. Changes reach chats that have not started it yet.
+
+A storyline never brings anyone into a scene.
 
 ### Starting scenarios (`scenarios.json`)
 

@@ -103,7 +103,12 @@ def store_live_on_draft_slot(
         runtime["draft_contexts"] = draft_contexts
     while len(draft_contexts) <= idx:
         draft_contexts.append({})
+    from engine.storylines.record import KEEP_KEY
+
+    kept = draft_contexts[idx].get(KEEP_KEY) if isinstance(draft_contexts[idx], dict) else None
     draft_contexts[idx] = _context_for_runtime_snapshot(live_ctx)
+    if kept is not None:  # the analyst may finish after the player left this draft
+        draft_contexts[idx].setdefault(KEEP_KEY, kept)
     latest["_runtime"] = _clone_runtime_dict(runtime)
     GAME_SESSION["latest_turn_runtime"] = runtime
     if int(latest.get("active_draft_index") or 0) == idx:
