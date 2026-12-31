@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from tests.helpers.mock_model import MODEL, beat
 
 TALK = {
@@ -96,3 +100,23 @@ def test_the_demo_techniques_work_on_a_fresh_install(app):
     sheets = {c["name"]: c["state"] for c in live["characters"]}
     assert sheets["Jordan Reed"]["cooldowns"] == {"caldera-sprint": 1}
     assert sheets["Ren Carver"]["stats"]["hp"] == 100, "running past somebody does not hurt them"
+
+
+@pytest.mark.parametrize("ollama", [True, False])
+def test_the_player_reads_along_while_the_model_still_writes(app, ollama):
+    if ollama:
+        app.use_ollama_mock()
+    app.play_world()
+    app.mock.fault = "stall"  # half a reply, then silence until released
+    seen = ""
+    with app.http.stream("POST", "/turn", json={"user_input": "I look at the gate.", "stream": True}) as r:
+        for line in r.iter_lines():
+            event = json.loads(line) if line.strip() else {}
+            if event.get("type") == "chunk":
+                seen += event["text"]
+                if len(seen.split()) > 5 and not app.mock.release_stall.is_set():
+                    app.mock.release_stall.set()
+                    early = seen
+        last = event
+    assert last["type"] == "sync_complete", last
+    assert early and len(early) < len(seen)

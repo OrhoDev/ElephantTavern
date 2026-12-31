@@ -1,4 +1,4 @@
-import { stripStreamingLedger } from './streamNarration';
+import { settleArrivingText } from './streamNarration';
 
 const LS_STREAM_NARRATION = 'et_stream_narration';
 
@@ -76,7 +76,7 @@ export async function consumeTurnNdjsonStream(reader, handlers = {}) {
 
     const publishText = () => {
         // Plain prose has no <narration> wrapper, so the fallback needs the cut too.
-        const fallback = stripStreamingLedger(rawStreamText).trim();
+        const fallback = settleArrivingText(rawStreamText).trim();
         const visible = extractStreamingNarration
             ? (extractStreamingNarration(rawStreamText) || fallback)
             : fallback;

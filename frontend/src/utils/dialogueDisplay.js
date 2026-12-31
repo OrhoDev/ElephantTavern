@@ -135,6 +135,7 @@ const LEAKED_ENGINE_TAGS = [
     'user_action',
     'turn_frame',
     'scene_update',
+    'present',
     'world_update',
     'analysis',
 ];

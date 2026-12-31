@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from api.state import GAME_SESSION, get_groq_api_key_override
@@ -1207,21 +1208,22 @@ def studio_export_world(world_id: str):
     cfg = load_config(w)
     label = str(cfg.get("world_name") or w).strip() or w
     safe_name = re.sub(r"[^a-zA-Z0-9._-]+", "_", label).strip("_") or w
+    with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
+        out = Path(tmp.name)
     try:
-        with tempfile.NamedTemporaryFile(suffix=".etw", delete=False) as tmp:
-            out = Path(tmp.name)
         export_world_bundle(w, out)
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="World not found") from None
-    except ValueError as ex:
-        out.unlink(missing_ok=True)
-        raise HTTPException(status_code=413, detail=str(ex)) from ex
     except Exception as ex:
+        out.unlink(missing_ok=True)
+        if isinstance(ex, FileNotFoundError):
+            raise HTTPException(status_code=404, detail="World not found") from None
+        if isinstance(ex, ValueError):
+            raise HTTPException(status_code=413, detail=str(ex)) from ex
         raise HTTPException(status_code=500, detail=f"Export failed: {ex}") from ex
     return FileResponse(
         str(out),
         media_type="application/zip",
         filename=f"{safe_name}.etw",
+        background=BackgroundTask(out.unlink, missing_ok=True),
     )
 
 

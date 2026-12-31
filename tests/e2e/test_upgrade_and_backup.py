@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -111,6 +113,10 @@ def describe_sessions(app) -> list[str]:
     return [row.get("session_id") or row["id"] for row in app.get("/sessions")["sessions"]]
 
 
+def _exports_on_disk() -> set[Path]:
+    return set(Path(tempfile.gettempdir()).glob("*.etw"))
+
+
 def test_one_chat_and_one_world_move_to_another_computer(old, fresh):
     sid = _story(old)
     exported = old.get(f"/export/{sid}")
@@ -123,8 +129,15 @@ def test_one_chat_and_one_world_move_to_another_computer(old, fresh):
     assert fresh.turn("I ask Ren for the vault code.")["turn_count"] == 5
     assert "heron" in fresh.mock.narrator_prompts()[-1]
 
+    before = _exports_on_disk()
     bundle = old.http.get(f"/studio/world/{WORLD}/export")
     assert bundle.status_code == 200
+    for _ in range(30):  # the app deletes its copy right after sending it
+        left = {p for p in _exports_on_disk() - before if p.exists() and p.stat().st_size == len(bundle.content)}
+        if not left:
+            break
+        time.sleep(0.1)
+    assert left == set(), "the export left a copy behind"
     imported = fresh.http.post("/studio/world/import", files={"file": ("harbor.etw", bundle.content)})
     assert imported.status_code == 200, imported.text
     assert "tide bell was cast" in json.dumps(fresh.get(f"/studio/world/{WORLD}"))

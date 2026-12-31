@@ -1,14 +1,31 @@
-"""Read a blocking ``requests`` stream without blocking the event loop.
+"""Read a provider's stream without blocking the event loop.
 
-``iter_lines`` waits between lines. Read on the loop, a model that stalls freezes
-every other request for as long as it stalls, Stop and the health check included.
+``iter_lines`` of a ``requests`` response waits between lines. Read on the loop, a model
+that stalls freezes every other request for as long as it stalls, Stop and the health
+check included.
 """
 
 from __future__ import annotations
 
 import asyncio
 import threading
-from typing import Any, AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Callable, Tuple
+
+import httpx
+
+
+@asynccontextmanager
+async def post_local(url: str, payload: dict, timeout: Tuple[float, float]) -> AsyncIterator[httpx.Response]:
+    """Open a reply from a model on the player's own machine. ``timeout`` is ``(connect, silence)``.
+
+    Leaving the block hangs up, also while the model still reads the prompt. That is how
+    it learns that nobody waits any more, and is free for the next question.
+    """
+    connect, silence = timeout
+    async with httpx.AsyncClient(timeout=httpx.Timeout(silence, connect=connect)) as client:
+        async with client.stream("POST", url, json=payload) as response:
+            yield response
 
 
 async def iter_lines_off_loop(open_response: Callable[[], Any]) -> AsyncIterator[bytes]:

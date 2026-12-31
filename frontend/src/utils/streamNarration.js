@@ -10,6 +10,46 @@ export function stripStreamingLedger(raw) {
     return 'ledger'.startsWith(tail) ? s.slice(0, open) : s;
 }
 
+// Notes for the engine, and a model's thinking when its server leaves that in the reply.
+const ENGINE_LINES = 'scene_update|present';
+const ENGINE_BLOCKS = 'think|thinking|analysis|resolved_npc_actions|user_action|turn_frame|world_update';
+
+/**
+ * What a reply that is still arriving may show. Tags come in pieces: half of one is held
+ * back, notes for the engine are dropped, and open speech is closed so it reads as speech.
+ */
+export function settleArrivingText(raw) {
+    let s = stripStreamingLedger(raw);
+    if (/^\s*\{/.test(s)) return '';
+    s = s
+        .replace(/<[^<>\n]{0,80}$/, '')
+        .replace(new RegExp(`<\\s*(${ENGINE_LINES}|${ENGINE_BLOCKS})\\b[^>]*>[\\s\\S]*?<\\s*/\\s*(?:\\1)?\\s*>`, 'gi'), '')
+        .replace(new RegExp(`<\\s*(?:${ENGINE_LINES})\\b[^>]*>[^\\n]*`, 'gi'), '')
+        .replace(new RegExp(`<\\s*(?:${ENGINE_BLOCKS})\\b[^>]*>[\\s\\S]*$`, 'gi'), '');
+    return closeSpeech(s);
+}
+
+/** Give each speech tag one closing tag, whatever the model wrote or has not written yet. */
+function closeSpeech(text) {
+    const parts = text.split(/(<[^<>]+>)/);
+    let out = '';
+    let open = false;
+    parts.forEach((part, i) => {
+        if (i % 2 === 0) {
+            const blank = part.search(/\n\s*\n/);
+            const forgotten = open && blank > 0 && part.slice(0, blank).trim() && !/^<\s*\//.test(parts[i + 1] || '');
+            out += forgotten ? `${part.slice(0, blank)}</>${part.slice(blank)}` : part;
+            open = open && !forgotten;
+            return;
+        }
+        const closes = /^<\s*\//.test(part);
+        if (open) out += '</>';
+        if (!closes) out += part;
+        open = !closes;
+    });
+    return open ? `${out}</>` : out;
+}
+
 // Visible prose from a partial streamed narrator response
 export function extractStreamingNarration(raw) {
     const s = stripStreamingLedger(raw);

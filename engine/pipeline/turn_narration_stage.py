@@ -14,7 +14,7 @@ from engine.combat_state import (
     suppress_defeated_dialogue,
 )
 from engine.context import build_prompt, sanitize_kinetic_narration
-from engine.llm_router import EMPTY_REPLY, EMPTY_STREAM, ask as llm_ask, ask_stream as llm_ask_stream
+from engine.llm_router import EMPTY_REPLY, EMPTY_STREAM, StreamRestart, ask as llm_ask, ask_stream as llm_ask_stream
 from engine.pipeline.narration import _extract_narration_from_response, _is_provider_error_text
 
 _NARRATION_QUALITY_MAX_ATTEMPTS = 3
@@ -94,6 +94,10 @@ class NarrationStages:
                 diagnostics=tc.diagnostics,
                 **nar_kw,
             ):
+                if isinstance(piece, StreamRestart):
+                    chunks.clear()
+                    await self._emit_stream_event("stream_clear")
+                    continue
                 text = str(piece or "")
                 if not text:
                     continue

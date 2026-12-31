@@ -66,6 +66,7 @@ class MockModel:
         self.answer: Callable[[str], str] = lambda _prompt: "Nobody has said."  # a question outside the story
         self.card: dict = {}  # what the character writer fills in
         self.release_stall = threading.Event()
+        self.pace_s = 0.0  # pause after each streamed word
         self._server = ThreadingHTTPServer(("127.0.0.1", port), _handler_for(self))
         self._server.daemon_threads = True
         self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
@@ -169,7 +170,7 @@ def _handler_for(mock: MockModel) -> type[BaseHTTPRequestHandler]:
                 return
             if fault == "malformed":
                 text = "<present>\n<ledger>\nitem ??? \"\n{\"narration\": \"<<<"
-            if openai or not body.get("stream"):
+            if not body.get("stream"):
                 if fault == "drop":
                     self.connection.close()
                     return
@@ -184,8 +185,14 @@ def _handler_for(mock: MockModel) -> type[BaseHTTPRequestHandler]:
                     self._json({"response": text, "done": True})
                 return
             self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Content-Type", "text/event-stream" if openai else "application/x-ndjson")
             self.end_headers()
+
+            def send(row: Any) -> None:
+                line = json.dumps(row)
+                self.wfile.write((f"data: {line}\n\n" if openai else line + "\n").encode())
+                self.wfile.flush()
+
             pieces = re.findall(r"\S+\s*", text)
             for i, piece in enumerate(pieces):
                 if i == len(pieces) // 2:
@@ -194,9 +201,13 @@ def _handler_for(mock: MockModel) -> type[BaseHTTPRequestHandler]:
                         return
                     if fault == "stall":
                         mock.release_stall.wait(120)
-                self.wfile.write((json.dumps({"response": piece, "done": False}) + "\n").encode())
-                self.wfile.flush()
-            self.wfile.write(b'{"response": "", "done": true}\n')
+                send({"choices": [{"delta": {"content": piece}}]} if openai else {"response": piece, "done": False})
+                time.sleep(mock.pace_s)
+            if openai:
+                send({"choices": [], "usage": {"prompt_tokens": 1, "completion_tokens": 1}})
+                self.wfile.write(b"data: [DONE]\n\n")
+            else:
+                send({"response": "", "done": True})
 
     return Handler
 

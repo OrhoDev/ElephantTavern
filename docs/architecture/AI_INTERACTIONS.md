@@ -620,6 +620,9 @@ The narrator receives a roster-aware JSON Schema built by
 6. Splices narration and dialogue into legacy display text (`narration_text` on each turn).
    The storybook **panel** layout and beat-panel stream events are **retired**; the play UI
    renders prose from `narration_text` (streaming uses `chunk` / `stream_clear` NDJSON only).
+   Each piece goes to the browser as it arrives. `settleArrivingText` in
+   `frontend/src/utils/streamNarration.js` holds back half a tag, notes for the engine
+   and a model's `<think>` block, and closes open speech so it reads as speech.
    Optional `scene_update` (JSON field or `<scene_update>` tag) commits a named or
    reused site at narration time. `<present>` is the company: who remains when the
    place stays, who came when it changes. Analyst `location.current` does not
@@ -646,10 +649,11 @@ forward the caller's tools/`format` schema (`engine/engine_anthropic.py`,
 `prompt_only`) on `diagnostics.llm_routes`. On the synchronous path, a
 schema-dropped answer is held while the router tries a later reachable hop that
 still enforces the schema (`json_schema_strict` / forced tool call); if that hop
-fails, the held answer is returned. Streaming never retries after output was
-yielded: a failure chunk or exception after the first yielded chunk ends the
-stream (no second provider is spliced on) and is recorded as
-`diagnostics.stream_interrupted`. OpenAI `ask_stream` streams Chat Completions deltas with the caller's
+fails, the held answer is returned. When a stream breaks off after its first
+piece, a usable narration is kept as the turn (`diagnostics.stream_partial_kept`).
+Otherwise the router yields `StreamRestart`, the screen is cleared, and the next
+provider starts over, so two answers are never spliced. With no provider left the
+turn ends as `diagnostics.stream_interrupted`. OpenAI `ask_stream` streams Chat Completions deltas with the caller's
 `json_schema` as `response_format` and reports usage via `set_last_stream_usage`
 (`engine/engine_openai.py`). OpenAI-compatible providers resolve as
 `json_object` (their adapters send the schema, but enforcement varies by model).
@@ -1159,7 +1163,8 @@ Primary code: `api/routers/play.py` (`/turn/suggest`), `engine/player_suggest.py
 - Per-provider cooldowns. A local server is never skipped for being unreachable, so a
   retry works as soon as the player restarts it.
 - An error, not a blank prompt, when a model's window cannot hold any of the story.
-- Provider streams read off the event loop (`engine/providers/stream_lines.py`).
+- Provider streams read off the event loop (`engine/providers/stream_lines.py`). The two
+  local providers use `post_local` there, which hangs up as soon as the turn is stopped.
 - Capability tiers.
 - Structured narration helpers.
 - Diagnostics and route reporting.
@@ -1550,8 +1555,6 @@ Gaps to audit:
 
 - Local validation is weaker than the provider schema in places.
 - Marker IDs are not proven unique or one-to-one with dialogue rows.
-- Truncated streaming output cannot safely restart on another provider after visible
-  chunks have been emitted.
 - Unknown fields and semantic state constraints need strict local validation.
 
 JSON-schema validity proves syntax, not domain correctness. Entity existence,

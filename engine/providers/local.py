@@ -1,5 +1,7 @@
+import json
 import logging
 
+import httpx
 import requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
@@ -71,7 +73,7 @@ def _do_ollama_request(json_payload, base_url: str = "", seconds=None):
 
 
 def _unavailable(exc: Exception) -> str:
-    if isinstance(exc, requests.exceptions.ReadTimeout):
+    if isinstance(exc, (requests.exceptions.ReadTimeout, httpx.ReadTimeout)):
         return f"API Error: {TOO_SLOW}"
     return f"API Error: Local engine unavailable ({type(exc).__name__})"
 
@@ -118,7 +120,6 @@ def ask(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **k
         return _unavailable(e), 0, 0, ""
 
 async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tokens=None, **kwargs):
-    import json
     global _OLLAMA_STATUS
     if few_shot:
         system += f"\n\nExample Output Pattern:\n{few_shot['output']}"
@@ -142,31 +143,25 @@ async def ask_stream(prompt, system="", few_shot=None, temperature=None, max_tok
         payload["format"] = ollama_format_payload(schema)
     base_url = str(kwargs.get("base_url") or "")
 
-    def _open():
-        response = requests.post(
-            _generate_url(base_url),
-            json=payload,
-            stream=True,
-            timeout=request_timeout(),
-        )
-        response.raise_for_status()
-        return response
-
-    from engine.providers.stream_lines import iter_lines_off_loop
+    from engine.llm_router import set_last_stream_usage
+    from engine.providers.stream_lines import post_local
 
     try:
-        async for line in iter_lines_off_loop(_open):
-            try:
-                data = json.loads(line.decode('utf-8'))
-            except json.JSONDecodeError:
-                continue
-            if data.get("error"):
-                raise RuntimeError(str(data["error"]))
-            chunk = data.get("response", "")
-            if chunk:
-                yield chunk
-            if data.get("done"):
-                return
+        async with post_local(_generate_url(base_url), payload, request_timeout()) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if data.get("error"):
+                    raise RuntimeError(str(data["error"]))
+                chunk = data.get("response", "")
+                if chunk:
+                    yield chunk
+                if data.get("done"):
+                    set_last_stream_usage(data.get("prompt_eval_count") or 0, data.get("eval_count") or 0)
+                    return
         raise requests.exceptions.ConnectionError("stream ended before the reply was done")
     except Exception as e:
         if _OLLAMA_STATUS is not False:

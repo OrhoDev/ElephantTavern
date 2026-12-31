@@ -162,6 +162,13 @@ _OLLAMA_PROBE_OK: bool = False
 EMPTY_REPLY = "(empty response)"
 EMPTY_STREAM = "empty stream response"
 
+
+class StreamRestart(str):
+    """Yielded by ``ask_stream`` when a provider broke off and the next one starts over.
+
+    Everything yielded before it belongs to the reply that was thrown away.
+    """
+
 _OLLAMA_PROBE_TTL_S = 15.0
 
 # Responses that mean "try the next provider in the chain".
@@ -375,10 +382,13 @@ def _narration_partial_acceptable(text: str) -> bool:
 _STREAM_ERROR_SUFFIX_RE = re.compile(r"\n?\[Stream Error:[^\]]*\]\s*$", re.IGNORECASE)
 
 
-def _split_stream_chunk(text: str) -> tuple[str, Optional[str]]:
+def _split_stream_chunk(text: str, *, started: bool = False) -> tuple[str, Optional[str]]:
     """
     Split a provider stream chunk into safe yieldable text and an optional failure marker.
     Failure markers trigger fallback when no content has been yielded yet.
+
+    A chunk can be a blank line and nothing else, which is part of the reply. Once the
+    reply has ``started``, only a marked error counts: a story may speak of a rate limit.
     """
     raw = str(text or "")
     if not raw:
@@ -391,7 +401,9 @@ def _split_stream_chunk(text: str) -> tuple[str, Optional[str]]:
             return prefix, err
         return "", err
     stripped = raw.strip()
-    if _is_failed_response(stripped):
+    if not stripped:
+        return raw, None
+    if stripped.startswith(_FAILURE_PREFIXES) if started else _is_failed_response(stripped):
         return "", stripped
     return raw, None
 
@@ -805,7 +817,9 @@ async def ask_stream(
                     assignment, hop_prompt, system, **call_kw
                 )
                 async for chunk in stream:
-                    safe, failure = _split_stream_chunk(chunk)
+                    safe, failure = _split_stream_chunk(chunk, started=yielded)
+                    if safe and not yielded and not safe.strip():
+                        continue
                     if safe and not yielded and _is_failed_response(safe):
                         _record_provider_failure(assignment.provider, safe)
                         raise RuntimeError(safe[:240])
@@ -815,13 +829,12 @@ async def ask_stream(
                     if safe:
                         hop_buf.append(safe)
                         yielded = True
+                        yield safe
                     if failure:
                         raise RuntimeError(failure)
 
                 if not yielded:
                     raise RuntimeError(EMPTY_STREAM)
-                for piece in hop_buf:
-                    yield piece
 
                 resolved_model = _resolved_model(assignment, kwargs)
                 schema_dropped = False
@@ -930,8 +943,6 @@ async def ask_stream(
                                 assignment.provider,
                                 resolved_model,
                             )
-                        for piece in hop_buf:
-                            yield piece
                         _set_last_llm_route(
                             assignment.provider,
                             resolved_model,
@@ -962,7 +973,7 @@ async def ask_stream(
                     )
                     if isinstance(diagnostics, dict):
                         diagnostics.setdefault("stream_partial_discarded", []).append(dict(entry))
-                    hop_buf.clear()
+                    yield StreamRestart()
                     next_hop = True
                     hop_finished = True
                     break

@@ -92,7 +92,7 @@ async def stream_structured_narration(
     Stream marker-spliced narrator JSON.
     Returns (document, raw_json_text).
     """
-    from engine.llm_router import ask_stream, ask_sync, get_routing_config
+    from engine.llm_router import StreamRestart, ask_stream, ask_sync, get_routing_config
 
     merged = {**kwargs, **narrator_structured_kwargs(active_roster)}
     if diagnostics is not None:
@@ -152,6 +152,10 @@ async def stream_structured_narration(
         routing_config=routing_config,
         **merged,
     ):
+        if isinstance(piece, StreamRestart):
+            parser = NarrationDialogueStreamParser(active_roster=active_roster)
+            chunks.clear()
+            continue
         text = str(piece or "")
         if not text or text.startswith("[All providers failed"):
             continue
