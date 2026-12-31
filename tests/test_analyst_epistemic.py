@@ -53,9 +53,28 @@ def test_authored_secret_catalog_is_token_only():
     rows = authored_secret_catalog(ctx)
     assert rows == [{"id": "kitchen-stash", "token": "s1"}]
     block = build_secrets_prompt_block(ctx)
-    assert "s1" in block
+    assert "s1" not in block
     assert "kitchen-stash" not in block
     assert body not in block
+
+
+def test_a_secret_the_player_knows_is_listed_with_its_text_until_everybody_here_knows_it():
+    from engine.analyst.epistemic_context import build_secrets_prompt_block
+
+    body = "The spare key hangs behind the flour bin."
+    ctx = {
+        "state_manager": type("SM", (), {"secrets": [
+            {"id": "other", "body": "Kesh keeps two sets of books.", "audiences": ["Guild Officer Kesh"]},
+            {"id": "kitchen-stash", "body": body, "audiences": ["Jordan Reed"]},
+        ]})(),
+        "characters": [{"name": "Jordan Reed", "character_id": "jordan"}, {"name": "Ren Carver", "character_id": "ren"}],
+        "user_character": "jordan",
+    }
+    block = build_secrets_prompt_block(ctx)
+    assert f"- s2: {body}" in block
+    assert "two sets of books" not in block
+    ctx["_secret_discoveries"] = {"kitchen-stash": ["Ren Carver"]}
+    assert body not in build_secrets_prompt_block(ctx)
 
 
 def test_knowledge_freeform_not_secret_slug():

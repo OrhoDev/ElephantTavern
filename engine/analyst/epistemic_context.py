@@ -48,6 +48,19 @@ def authored_secret_id_map(context: Optional[Dict[str, Any]]) -> Dict[str, str]:
     return mapping
 
 
+def overheard_secret_rows(context: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Token and text of the secrets somebody here could be told. The rest never reach a model."""
+    from engine.secrets import overheard_secrets
+
+    tokens = {row["id"].casefold(): row["token"] for row in authored_secret_catalog(context)}
+    rows = []
+    for secret in overheard_secrets(context):
+        token = tokens.get(str(secret.get("id") or "").casefold())
+        if token:
+            rows.append({"token": token, "body": " ".join(str(secret.get("body") or "").split())[:300]})
+    return rows
+
+
 def nce_lore_catalog(context: Optional[Dict[str, Any]]) -> List[Dict[str, str]]:
     from engine.nce.session_overrides import muted_entry_ids
 
@@ -74,17 +87,20 @@ def nce_enabled_entry_id_set(context: Optional[Dict[str, Any]]) -> Set[str]:
 def build_secrets_prompt_block(context: Optional[Dict[str, Any]]) -> str:
     if not isinstance(context, dict):
         return ""
-    rows = authored_secret_catalog(context)
-    lines = [
-        "\nAUTHORED SECRETS (use secret_discover when prose clearly reveals one; "
-        "secret_id is the token below, not a name).",
+    rows = overheard_secret_rows(context)
+    lines = [""]
+    if rows:
+        lines.append(
+            "SECRETS THE PLAYER KNOWS (secret_discover when somebody here is told one of these in this turn: "
+            "entity is who heard it, secret_id is the token)."
+        )
+        lines.extend(f"- {row['token']}: {row['body']}" for row in rows[:40])
+    lines.append(
         "secret_invent: a new fact about the world or an NPC. "
         "Keys: type secret_invent, about (world or that NPC's name), "
         "body (the spoken fact), audiences (roster names who heard it). "
-        "Never the player character's backstory or motives.",
-    ]
-    for row in rows[:120]:
-        lines.append(f"- {row['token']}")
+        "Never the player character's backstory or motives."
+    )
     return "\n".join(lines) + "\n"
 
 

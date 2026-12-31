@@ -21,6 +21,7 @@ _PLACEHOLDER_TAG_RE = re.compile(
 _INSTRUCTION_LEAK_MARKERS = (
     "did not speak aloud this turn",
     "keep their voice silent",
+    "line carries no quotation marks",
     "next scene beat",
     "output contract",
     "output_contract",

@@ -32,8 +32,7 @@ def test_now_read_states_the_clock_without_a_ban():
         assert "no in-world clock" not in text
         assert "in-world calendar" not in text
     assert "Time: Morning." in still
-    assert "This beat stays in that light." in still
-    assert "This beat does not pass hours." in still
+    assert "It stays that time through this beat, unless the player's own line lets time pass" in still
     assert "Time: Late Night." in moving
     assert "Day 1" not in still
     assert "Day 2" not in moving

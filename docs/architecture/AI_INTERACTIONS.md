@@ -677,8 +677,11 @@ from the narrator reply and applies lines that already pass the Analyst
 validators. The Play UI stays ledger-free. A closed grammar block is kept on
 the stored history row so the next reply can copy it. A bad line is wiped: it
 is not applied, stored, or quoted back. Mechanical line repair (case, repeated
-spaces, wrapping quotes) still runs on peel. Place, clock, techniques, and
-combat stay on `<scene_update>`, slash commands, and technique commit.
+spaces, wrapping quotes) still runs on peel. Place, techniques, and combat
+stay on `<scene_update>`, slash commands, and technique commit. The clock moves
+with a `time <band> [days]` line, which `<now>` asks for only when the player's
+line lets time pass. It is not replayed in history: copied, it would move the
+clock again.
 
 When the close is missing or cut, the request path asks the narrator for the
 ledger alone. The prose already shown is not rewritten. Python peels that
@@ -844,13 +847,12 @@ run through the analyst. The clock does **not** creep by a few minutes each turn
 `minutes_per_turn` defaults to `0`, and the old factory `5` is frozen on load
 unless the player opts into a rate (`chrono.tick_opt_in`). A starting scenario
 that names a time of day opens the clock on that band. `<now>` states the band
-and that this beat stays in that light. A sentence that claims the current
-light is a different band is dropped. A plan, deadline, or noun that only
+and that it stays that time unless the player waits, sleeps, travels, or names a
+later time. A sentence that claims the current light is a different band is
+dropped, unless the reply's `time` line moves the clock. A plan, deadline, or noun that only
 mentions another band stays. Players move time
 with skip language, `/time`, `/pass`, Advance phase, or that
-opt-in per-turn rate. The narrator prompt
-includes a TIME CUTS hint so prose does not linger after sleep or departure,
-and does not invent a clock skip. The same
+opt-in per-turn rate, or with the narrator's `time` line. The same
 marker prevents the deferred analyst from applying the skip twice. `maybe_inject_explicit_time_skip`
 scopes regex to the **current turn** only (not `<recent_history>`); it may inject a
 `time_skip` op for deferred ESE when inline sync did not commit but the gate would
@@ -1399,8 +1401,7 @@ to stuffing already-in-context details.
   non-public edge is left out of the shared narrator and planner prompts unless
   the session player is in that audience.
 - **Turn frame:** Social turns use a compact directive tail; combat / intent / regen /
-  continuation keep the full rule set. TIME CUTS inject only on sleep/leave/skip
-  language (always on continuation). `<now>` Open agendas list only the scene roster.
+  continuation keep the full rule set. `<now>` Open agendas list only the scene roster.
 - **Dynamic inject:** Default `<prose_markers>` are omitted. Shipped style is
   omitted when world orders exist. Planner `<social_map>` and its honor line
   inject only when edges exist. Empty `<canon>` (no authored world rules) is

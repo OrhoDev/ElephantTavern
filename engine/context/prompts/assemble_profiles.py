@@ -1,5 +1,6 @@
 """Scene roster, pins, and character profile blocks."""
 
+import re
 from typing import Any, Callable
 
 from engine.context.prompts.blocks import (
@@ -27,6 +28,32 @@ from engine.memory_store import (
     world_id_from_context,
 )
 from engine.message_format import neutralize_prompt_markup
+
+
+def _solo_scene_block(context: dict, player_name: str) -> str:
+    from engine.continuation import capture_pending_narration
+    from engine.narration_panels.tagged_prose import _RESERVED_TAG_NAMES
+    from engine.presence.occupancy import line_destination_workers, may_be_met_here
+
+    nearby = [] if context.get("combat_active") else [
+        name for _key, name in (*may_be_met_here(context), *line_destination_workers(context))
+    ]
+    # Without this the narrator goes on writing somebody the player took out or walked away from.
+    spoke_last = re.findall(r"<([^<>/\n]{1,80})>", capture_pending_narration(context))
+    gone = [
+        name for name in dict.fromkeys(spoke_last)
+        if name.lower() not in _RESERVED_TAG_NAMES and name not in (player_name, *nearby)
+    ]
+    # Not by name: named here, they walked in on almost every beat. <now> says who is around.
+    unless = ", unless they join with a <present> line first" if nearby else ""
+    left = f" {' and '.join(gone)} {'is' if len(gone) == 1 else 'are'} no longer here." if gone else ""
+    return (
+        "<solo_scene>\n"
+        f"Nobody else is in the scene.{left} It may stay that way: carry the beat through the room and what follows "
+        "from <user_action>. Something may happen when the story calls for it; nothing has to. "
+        f"Anybody you show stays in the prose, without a spoken tag{unless}.\n"
+        "</solo_scene>\n\n"
+    )
 
 
 def assemble_profile_blocks(
@@ -125,14 +152,7 @@ def assemble_profile_blocks(
 
     solo_scene_block = ""
     if solo_scene:
-        solo_scene_block = (
-            "<solo_scene>\n"
-            "No NPCs are on the scene roster yet. Carry the beat forward through the room "
-            "and what follows from <user_action>: a knock, a message, an arrival, a rumor, "
-            "a hazard, or a discovery. Describe any newly glimpsed person in third person; "
-            "spoken tags wait until they join the roster.\n"
-            "</solo_scene>\n\n"
-        )
+        solo_scene_block = _solo_scene_block(context, user_cn)
 
     # Example lines stay out of per-NPC profiles; gated <voice_reference> holds cadence.
     _omit_voice_in_profiles = True

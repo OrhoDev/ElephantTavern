@@ -245,15 +245,15 @@ def test_secret_discover_pipeline_records_discovery(monkeypatch):
 
     monkeypatch.setattr("engine.memory_store.get_entity_id_by_name", _fake_eid)
 
-    out = execute_analyst_pipeline(
-        "Jordan Reed finally learns what is in the kitchen.",
-        ctx,
-        ask_fn,
-        persist_changes=False,
-    )
-    assert out.get("status") == "success"
-    committed = [e for e in out.get("extractions") or [] if e.get("committed")]
-    assert any(e.get("type") == "secret_discover" for e in committed)
+    def learned(message):
+        out = execute_analyst_pipeline(message, ctx, ask_fn, persist_changes=False)
+        assert out.get("status") == "success"
+        return any(e.get("type") == "secret_discover" and e.get("committed") for e in out.get("extractions") or [])
+
+    # The narrator never had the text, so an answer without it can only be a guess.
+    assert not learned("Jordan Reed finally learns what is in the kitchen.")
+    assert discoveries_from_context(ctx).get("kitchen") in (None, [])
+    assert learned(f'Ren Carver sighs. "{KITCHEN_BODY}"')
     assert "Jordan Reed" in discoveries_from_context(ctx).get("kitchen", [])
 
 
@@ -441,7 +441,7 @@ def test_session_secret_stays_hidden_until_discover(monkeypatch):
             }
         ),
         monkeypatch,
-        message="Ren tells Jordan Reed the thing she had been keeping.",
+        message=f"Ren tells Jordan Reed the thing they had been keeping: {INVENTED_BODY}",
     )
     assert revealed.get("status") == "success"
     assert "Jordan Reed" in discoveries_from_context(ctx).get(sid, [])
@@ -667,6 +667,7 @@ def _validate_one(ctx, ext, *, persist_changes=False, char_entities=None):
 def test_secret_discover_validate_does_not_record_until_apply():
     sm = _sm_with_secret(["Ren Carver"])
     ctx, *_rest = _cast(sm)
+    ctx["_turn_narration"] = KITCHEN_BODY
     ext = {
         "type": "secret_discover",
         "entity": "Jordan Reed",
@@ -687,6 +688,7 @@ def test_secret_discover_validate_does_not_record_until_apply():
 def test_secret_discover_validate_only_does_not_stick():
     sm = _sm_with_secret(["Ren Carver"])
     ctx, *_rest = _cast(sm)
+    ctx["_turn_narration"] = KITCHEN_BODY
     ext = {
         "type": "secret_discover",
         "entity": "Jordan Reed",

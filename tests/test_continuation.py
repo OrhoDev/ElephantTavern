@@ -120,7 +120,7 @@ def test_prepare_regenerate_accepts_continuation_turn_without_user_input():
     GAME_SESSION.update(saved)
 
 
-def test_build_prompt_continuation_includes_engagement_and_time_cut():
+def test_build_prompt_continuation_includes_engagement():
     from engine.context import build_prompt, create_context
     from engine.state_manager import StateManager
 
@@ -150,20 +150,9 @@ def test_build_prompt_continuation_includes_engagement_and_time_cut():
     prompt = build_prompt(ctx, CONTINUATION_SENTINEL)
     blob = prompt.lower()
     assert "continuation" in blob
-    assert "closing beat" in blob
+    assert "closing beat" not in blob
     assert "did not speak aloud" in blob
     assert "listening" in blob
-
-
-def test_time_cut_directive_does_not_invent_a_skip():
-    from engine.continuation import time_cut_directive_block
-
-    block = time_cut_directive_block()
-    assert "Closing beat:" in block
-    assert "Python owns the clock" in block
-    assert "instead of lingering" in block.lower()
-    assert "explicitly requested a time skip" in block.lower()
-    assert "Morning/Dream" not in block
 
 
 def test_continuation_turn_still_builds_dialogue_panels():

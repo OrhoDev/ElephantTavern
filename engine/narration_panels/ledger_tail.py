@@ -21,8 +21,9 @@ _LEDGER_OPEN_RE = re.compile(
 )
 _TOKEN_RE = re.compile(r'"([^"]*)"|\'([^\']*)\'|(\S+)')
 _KEYWORDS = frozenset(
-    {"rel", "relation", "item", "promise", "fact", "secret", "agenda", "none"}
+    {"rel", "relation", "item", "promise", "fact", "secret", "agenda", "time", "none"}
 )
+_TIME_TAIL_RE = re.compile(r'(?i)^"?([a-z]+(?:[ _]night)?)"?(?:\s+\+?(\d{1,3})(?:\s+days?)?)?$')
 _SENTENCE_RE = re.compile(r"(?<=[.!?…。！？])\s*|\n+|(?=</?[A-Z])")
 _PREDICATE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _ID_RE = re.compile(r"^[A-Za-z0-9_.:-]+$")
@@ -254,6 +255,15 @@ def _parse_fact(repaired: str, names: List[str]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _parse_time(repaired: str) -> Optional[Dict[str, Any]]:
+    """``time evening``, or ``time morning 2`` for two days later."""
+    from engine.chrono.bands import lookup_chrono_band
+
+    tail = _TIME_TAIL_RE.match(repaired[len("time"):].strip())
+    band = lookup_chrono_band(tail.group(1)) if tail else None
+    return {"kind": "time", "band": band.id, "days": int(tail.group(2) or 0)} if band else None
+
+
 def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
     """Return a grammar row, or None when the line is not the grammar."""
     repaired = _repair_line(str(raw or "").translate(_CURLY_QUOTES))
@@ -283,6 +293,8 @@ def _parse_line(raw: str, names: Optional[List[str]] = None) -> Optional[Dict[st
         }
     if key == "promise":
         return _parse_promise(repaired, list(names or []))
+    if key == "time":
+        return _parse_time(repaired)
     if key == "fact":
         return _parse_fact(repaired, list(names or []))
     if key == "item":
@@ -449,11 +461,13 @@ def format_closed_ledger(ledger: Optional[Dict[str, Any]]) -> str:
     if not block.get("closed"):
         return ""
     lines: List[str] = []
-    for row in block.get("rows") or []:
+    rows = block.get("rows") or []
+    for row in rows:
         line = _format_ledger_row(row)
         if line:
             lines.append(line)
-    if not lines and block.get("explicit_none"):
+    # A time line is not replayed: copied into the next reply, it would move the clock again.
+    if not lines and (block.get("explicit_none") or any(row.get("kind") == "time" for row in rows)):
         lines.append("none")
     if not lines:
         return ""
@@ -550,6 +564,17 @@ def ledger_changes(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     "entity": row["entity"],
                     "secret_id": row["secret_id"],
                     "confidence": 1.0,
+                    "_ledger_asserted": True,
+                }
+            )
+        elif kind == "time":
+            changes.append(
+                {
+                    "type": "time_skip",
+                    "band": row["band"],
+                    "day_delta": row["days"],
+                    "confidence": 1.0,
+                    "source": "narrator_ledger",
                     "_ledger_asserted": True,
                 }
             )

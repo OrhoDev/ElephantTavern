@@ -260,7 +260,7 @@ These settings persist across saves for that world. **Sampling** (right rail) mi
 
 **Prompt bar** (under the message box): how full the last story prompt was. Click it to see what filled it. A full bar is normal in a long story: the oldest scenes stop being sent word for word and come back as memories.
 
-**Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. They apply to every chat on this engine, not one save, and take effect from the next line you send.
+**Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. You can leave the quotation marks out: the narrator then reads for itself what you said and what you did. They apply to every chat on this engine, not one save, and take effect from the next line you send.
 
 ## 4f. Tuning: prompts, numbers and switches
 
