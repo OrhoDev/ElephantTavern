@@ -82,36 +82,3 @@ def continuation_directive_block(player_name: str = "") -> str:
         f"Continuation beat: {player} is listening without taking a new action; "
         "carry forward the unfinished address, reaction, or quiet moment.\n"
     )
-
-
-_TIME_CUT_TRIGGERS = (
-    "sleep",
-    "go to bed",
-    "went to bed",
-    "/pass",
-    "/time",
-    "next morning",
-    "i leave",
-    "walk out",
-    "head home",
-    "pass out",
-)
-
-
-def time_cut_directive_block(user_input: str | None = None) -> str:
-    """Hint so the narrator closes the beat cleanly without inventing a clock jump.
-
-    With no ``user_input`` (continuation / tests), always emit. On a normal
-    turn, only emit when the line looks like a cut.
-    """
-    body = (
-        "Closing beat: when the player character goes to sleep, leaves, or ends the waking moment, "
-        "close the scene cleanly instead of lingering or skipping ahead to a dream or the next morning "
-        "(Python owns the clock unless the player explicitly requested a time skip).\n"
-    )
-    if user_input is None:
-        return body
-    text = str(user_input).lower()
-    if any(token in text for token in _TIME_CUT_TRIGGERS):
-        return body
-    return ""

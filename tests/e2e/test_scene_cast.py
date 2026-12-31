@@ -100,7 +100,7 @@ def test_somebody_the_player_removed_stays_out(app):
 def told(app) -> str:
     """What the narrator heard about people of this place who are not on stage."""
     say(app, "I look around.", LULL)
-    now = app.mock.narrator_prompts()[-1].split("<now>")[-1].split("</now>")[0]
+    now = app.mock.narrator_prompts()[-1].split("<now>\n")[-1].split("</now>")[0]
     return now.split("Not in the scene, but found at")[1].split("You decide")[0] if "Not in the scene, but" in now else ""
 
 
@@ -123,7 +123,7 @@ def test_only_the_people_the_player_chose_are_there_at_the_start(app):
     app.play_world()
     assert cast(say(app, "I look around.", LULL)) == {"Jordan Reed", "Ren Carver"}
     prompt = app.mock.narrator_prompts()[0]
-    assert "Guild Officer Kesh" in prompt.split("<now>")[-1].split("You decide")[0] and "Arrival already" not in prompt
+    assert "Guild Officer Kesh" in prompt.split("<now>\n")[-1].split("You decide")[0] and "Arrival already" not in prompt
 
 
 @pytest.mark.parametrize("listed", ["", ALONE, "<present>Mira Ashford</present>\n"])
@@ -152,7 +152,7 @@ def test_somebody_the_narration_shows_joins_the_scene(ren_walked_off):
     assert "Ren Carver" in cast(live)
     say(ren_walked_off, "I ask about the salt.", "The scale tips and settles. The answer comes slow, between two carts.")
     prompt = ren_walked_off.mock.narrator_prompts()[-1]
-    assert "Ren Carver" in prompt.split("<now>")[-1]
+    assert "Ren Carver" in prompt.split("<now>\n")[-1]
 
 
 def test_the_players_line_alone_brings_nobody(ren_walked_off):

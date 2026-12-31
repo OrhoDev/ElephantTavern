@@ -571,7 +571,11 @@ not witnesses. Session discoveries live on `context["_secret_discoveries"]` and
 rewind with checkpoints. `tick_secret_reveals` is a deterministic lane for
 authored flag/location/trust conditions; it records a discovery for the player
 without exposing the secret body to the shared combat-intent prompt. Analyst
-`secret_discover` (entity + authored `secret_id`) writes discoveries only; session
+`secret_discover` (entity + authored `secret_id`) writes discoveries only. The Analyst
+is offered only secrets the player already knows and somebody on stage does not, with
+their text (`overheard_secrets`). An answer about any other secret is refused as
+`secret_not_shown`, unless its words were used this turn: the narrator never had the
+text, so it can only be a guess. Session
 `knowledge.<slug>` attributes are wide durable facts (narrator `[knowledge]`) and do
 not unlock secret bodies. A `knowledge.<person>` note does not commit when that
 person is absent from the present cast and the value names the current scene. Legacy `knowledge.<secret_id>` extract rows normalize to

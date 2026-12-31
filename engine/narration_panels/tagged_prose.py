@@ -730,6 +730,15 @@ def _foreign_bands_asserted(sentence: str, current: str) -> List[str]:
     return [label for label in other if _sentence_claims_band(claimed_source, label)]
 
 
+def _reply_moves_the_clock(context: Optional[dict]) -> bool:
+    """The reply's ledger is peeled before its sentences are checked."""
+    from engine.session_locks import is_time_locked
+
+    ledger = (context or {}).get("_narrator_ledger")
+    rows = ledger.get("rows") if isinstance(ledger, dict) else None
+    return not is_time_locked(context) and any(row.get("kind") == "time" for row in rows or [])
+
+
 def drop_foreign_band_sentences(
     prose: str,
     context: Optional[dict] = None,
@@ -740,11 +749,12 @@ def drop_foreign_band_sentences(
     such as ``night's run`` stays. Place tags and the ledger stay. A sentence
     that names the current band stays. A sentence that says hours already
     passed, or that the clock is running, drops too, unless this turn already
-    applied a time skip. A travel estimate stays.
+    applied a time skip. A travel estimate stays. A reply whose ledger says what
+    time it has become keeps every sentence: its clock moves with it.
     """
     raw = str(prose or "")
     current = _clock_band_label(context)
-    if not raw or not current:
+    if not raw or not current or _reply_moves_the_clock(context):
         return raw, []
     drop_elapsed = not _time_skip_applied_this_turn(context)
     warnings: List[str] = []
@@ -1093,10 +1103,9 @@ item {receiver} "silver compass" take
 item {giver} "silver compass" drop
 Promise — first name does it, second is owed:
 promise {giver} {receiver} "bring back the brass lantern"
-Corrected or learned detail (kind is one word: material, colour, origin, condition, job, home, alias):
+Corrected or learned detail of a thing or a person (kind is one word: material, colour, origin, condition, job, home, alias):
 fact "spare key" material "bone"
 fact "spare key" alias "the bone key"
-fact Ren Carver alias "the locksmith"
 Bond the scene map does not show yet (one unquoted word: trusts, fears, owes):
 rel {receiver} {giver} trusts
 secret and agenda lines use only ids already in this prompt.
@@ -1105,7 +1114,6 @@ item {receiver} "silver compass" take
 item {giver} "silver compass" drop
 fact "spare key" material "bone"
 fact "spare key" alias "the bone key"
-fact Ren Carver alias "the locksmith"
 </ledger>
 A beat with nothing lasting to record:
 <ledger>

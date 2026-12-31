@@ -107,15 +107,11 @@ class AnalystSchemaContext:
         include_lore = False
         if isinstance(context, dict):
             from engine.analyst.epistemic_context import (
-                authored_secret_catalog,
                 nce_lore_catalog,
+                overheard_secret_rows,
             )
 
-            secret_ids = [
-                str(row.get("token") or "").strip()
-                for row in authored_secret_catalog(context)
-                if str(row.get("token") or "").strip()
-            ]
+            secret_ids = [row["token"] for row in overheard_secret_rows(context)]
             include_lore = bool(nce_lore_catalog(context))
 
         return cls(

@@ -60,7 +60,6 @@ def join_and_cap_prompt(
     regen_directive: str,
     regen_nonce: Any,
     continuation_directive: str,
-    time_cut_directive: str,
     pacing_directive: str,
     prose_variety_rule: str,
     kinetic_directive: str,
@@ -108,7 +107,7 @@ def join_and_cap_prompt(
         )
         turn_frame_rules = (
             f"{tech_rejection_rule}{player_directive_rule}{encounter_rule}{site_move_rule}"
-            f"{social_stage_rule_line}{opening_guidance_rule}{time_cut_directive}"
+            f"{social_stage_rule_line}{opening_guidance_rule}"
             f"{length_hint}\n"
             f"{compact_cast_line_fn(context)}\n"
             f"{_wording_beat}"
@@ -121,7 +120,7 @@ def join_and_cap_prompt(
         turn_frame_rules = (
             f"{tech_rejection_rule}{player_directive_rule}{encounter_rule}{site_move_rule}"
             f"{social_stage_rule_line}{critical_directive}{opening_guidance_rule}"
-            f"{regen_directive}{continuation_directive}{time_cut_directive}{pacing_directive}"
+            f"{regen_directive}{continuation_directive}{pacing_directive}"
             f"{npc_dialogue_rule}{prose_variety_rule}{decision_rule}"
             f"{intent_follow_rule if (npc_decisions and not solo_scene) else ''}"
             f"{kinetic_directive}"

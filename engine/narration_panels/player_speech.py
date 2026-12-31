@@ -37,10 +37,11 @@ def _norm_spoken(text: str) -> str:
 
 def player_spoken_lines(user_input: str) -> List[str]:
     """Quoted lines the player already said this turn, in order."""
+    from engine.message_format import load_prose_markers
     from engine.user_input_segments import parse_user_input_segments
 
     out: List[str] = []
-    for seg in parse_user_input_segments(user_input):
+    for seg in parse_user_input_segments(user_input, load_prose_markers()):
         if str(seg.get("type") or "") != "dialogue":
             continue
         text = str(seg.get("text") or "").strip()
@@ -108,7 +109,24 @@ def player_engagement_prompt_block(
             user_input, roster, player_name=player_name
         )
     who = str(player_name or "The player").strip() or "The player"
+    if _has_unmarked_words(user_input):
+        # Many people never type quotation marks. The narrator can tell a question from a step.
+        return (
+            f"{who}'s line carries no quotation marks. Whatever in it reads as said or asked was said aloud, "
+            f"and the people here can answer it. Whatever reads as done or thought was not. "
+            f"Write no further words for {who}."
+        )
     return f"{who} did not speak aloud this turn; keep their voice silent."
+
+
+def _has_unmarked_words(user_input: str) -> bool:
+    from engine.message_format import load_prose_markers
+    from engine.user_input_segments import parse_user_input_segments
+
+    return any(
+        str(seg.get("type") or "") == "narration" and str(seg.get("text") or "").strip()
+        for seg in parse_user_input_segments(user_input, load_prose_markers())
+    )
 
 
 def player_speech_prompt_block(

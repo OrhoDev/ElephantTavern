@@ -290,6 +290,13 @@ def _take_allowed(
     )
 
 
+def _band_now(context: Dict[str, Any]) -> str:
+    from engine.chrono.bands import CHRONO_BANDS, band_index_for_minutes
+
+    chrono = context.get("chrono") if isinstance(context.get("chrono"), dict) else {}
+    return CHRONO_BANDS[band_index_for_minutes(chrono.get("minutes") or 0)].id
+
+
 def _prepare_rows(
     context: Dict[str, Any],
     rows: List[Dict[str, Any]],
@@ -353,6 +360,8 @@ def _prepare_rows(
             else:
                 refused_other += 1
             continue
+        if kind == "time" and not row.get("days") and row.get("band") == _band_now(context):
+            continue  # it already is that part of the day
         if kind != "item":
             kept.append(row)
             continue

@@ -166,7 +166,6 @@ def build_prompt(context, user_input, npc_decisions="", tier=None):
         regen_directive=directives["regen_directive"],
         regen_nonce=directives["regen_nonce"],
         continuation_directive=directives["continuation_directive"],
-        time_cut_directive=directives["time_cut_directive"],
         pacing_directive=directives["pacing_directive"],
         prose_variety_rule=directives["prose_variety_rule"],
         kinetic_directive=directives["kinetic_directive"],

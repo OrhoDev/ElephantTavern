@@ -886,9 +886,17 @@ def _time_line(context: dict) -> str:
     band = str(get_fuzzy_time_string(minutes) or "").strip()
     if not band:
         return ""
+    from engine.chrono.bands import CHRONO_BANDS
+    from engine.session_locks import is_time_locked
+
+    now = f"Time: {band}. It stays that time through this beat"
+    if is_time_locked(context):
+        return f"{now}."
+    # No sample line here: a small model copies one, and the clock would jump.
     return (
-        f"Time: {band}. This beat stays in that light. "
-        "This beat does not pass hours."
+        f"{now}, unless the player's own line lets time pass by waiting, sleeping, a journey or naming a later time. "
+        "Then write up to that later time and no further, and add a line to the ledger: the word time, then which of these "
+        f"it has become ({', '.join(b.label.lower() for b in CHRONO_BANDS)}), then how many days later that is, 0 for the same day."
     )
 
 

@@ -114,16 +114,10 @@ def assemble_directives_and_state(
 
     from engine.continuation import (
         format_continuation_user_action,
-        time_cut_directive_block,
     )
 
     # Continuation instruction is self-contained inside <continuation>.
     continuation_directive = ""
-    time_cut_directive = (
-        time_cut_directive_block()
-        if is_continuation_turn(context)
-        else time_cut_directive_block(user_input)
-    )
     anchor = str(context.get("_continuation_anchor") or "")
     if is_continuation_turn(context):
         user_action_block = format_continuation_user_action(anchor, player_name=user_cn)
@@ -250,7 +244,6 @@ def assemble_directives_and_state(
         "regen_directive": regen_directive,
         "regen_nonce": regen_nonce,
         "continuation_directive": continuation_directive,
-        "time_cut_directive": time_cut_directive,
         "user_action_block": user_action_block,
         "player_engagement_block": player_engagement_block,
         "author_block": author_block,

@@ -587,3 +587,20 @@ def test_a_model_that_starts_over_shows_the_scene_once():
 def test_a_scene_that_goes_on_after_an_early_ledger_is_kept():
     prose, _ = peel_ledger_tail(SCENE + "\n\nThen the bell rang, and the whole queue turned to look at the gate.", roster=[{"name": "Ren Carver"}])
     assert "Six chits" in prose and "the bell rang" in prose
+
+
+def test_the_time_it_has_become():
+    from engine.narration_panels.ledger_tail import format_closed_ledger, ledger_changes, peel_ledger_tail
+
+    def rows(*lines):
+        return peel_ledger_tail("Prose.\n<ledger>\n" + "\n".join(lines) + "\n</ledger>", [{"name": "Ren Carver"}])[1]
+
+    assert rows("time evening")["rows"] == [{"kind": "time", "band": "evening", "days": 0}]
+    assert rows('time "late night" 3 days')["rows"] == [{"kind": "time", "band": "late_night", "days": 3}]
+    assert rows("time Morning +1")["rows"] == [{"kind": "time", "band": "morning", "days": 1}]
+    for wrong in ("time", "time soon", "time 14:00", "time evening and rain"):
+        assert rows(wrong)["rejected_form"] == 1, wrong
+    change = ledger_changes(rows("time dusk")["rows"])[0]
+    assert (change["type"], change["band"], change["day_delta"]) == ("time_skip", "dusk", 0)
+    # Replayed in <history>, the next reply would copy it.
+    assert format_closed_ledger(rows("time evening")) == "<ledger>\nnone\n</ledger>"

@@ -290,6 +290,16 @@ def _validate_secret_discover(ctx: ValidateCtx) -> None:
         ext["flag"] = "entity_not_found"
         ctx.results.append(ext)
         return
+    from engine.secrets import secret_was_shown
+
+    if not secret_was_shown(
+        ctx.context, canon_sid, ctx.message, ctx.context.get("_turn_user_input"), ctx.context.get("_turn_narration")
+    ):
+        # A guess: nobody in this scene could have said it, the narrator was never given it.
+        ext["committed"] = False
+        ext["flag"] = "secret_not_shown"
+        ctx.results.append(ext)
+        return
     ext["secret_id"] = canon_sid
     ext["_entity_id"] = eid
     ext["committed"] = True

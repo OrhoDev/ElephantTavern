@@ -451,7 +451,7 @@ def compile_system_prompt(
         ),
         tuple(scene_example_place_names(place_rows, current_scene=current_scene)),
         current_scene.lower(),
-        47,  # bump when narration output contract / library.yaml revision changes
+        48,  # bump when narration output contract / library.yaml revision changes
     )
     from engine.prompt_overrides import overrides_fingerprint
 

@@ -245,7 +245,7 @@ These settings persist across saves for that world. **Sampling** (right rail) mi
 
 ## 4e. Writing markers
 
-**Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. They apply to every chat on this engine, not one save, and take effect from the next line you send.
+**Settings → Writing** (on a phone, the Writing markers block on Settings). Four wrappers tell the narrator and the play log how you mark narration, action, speech, and thought. Empty means unmarked plain text. Defaults: unmarked narration, `*` action, `"` speech, `'` thought. You can leave the quotation marks out: the narrator then reads for itself what you said and what you did. They apply to every chat on this engine, not one save, and take effect from the next line you send.
 
 ## 4f. Prompts
 

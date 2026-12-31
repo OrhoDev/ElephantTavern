@@ -153,7 +153,7 @@ def compose_prose_markers_prompt_block(raw: Any = None, *, audience: str = "outp
     ]
     if is_simple_prose_markers(table):
         lines.append(
-            "- Plain prose (no wrapper) = narration (scene framing / description; not spoken)."
+            "- No wrapper = what the words say: scene framing or description, or a line said aloud without marks."
         )
         if player_only:
             lines.append(
@@ -175,7 +175,7 @@ def compose_prose_markers_prompt_block(raw: Any = None, *, audience: str = "outp
         n_open, _ = wrap_pair(table.get("narration") or "")
         if not n_open:
             lines.append(
-                "- Plain prose (no wrapper) = narration (scene framing / description; not spoken)."
+                "- No wrapper = what the words say: scene framing or description, or a line said aloud without marks."
             )
         for role in PROSE_MARKER_ROLES:
             open_s, close_s = wrap_pair(table.get(role) or "")
@@ -200,10 +200,10 @@ def compose_prose_markers_prompt_block(raw: Any = None, *, audience: str = "outp
         "punctuation or leftover asterisks."
     )
     lines.append(
-        "Only <player_dialogue> is heard. NPCs may react to visible content in "
+        "Only <player_dialogue>, and unwrapped words that read as said aloud, are heard. NPCs may react to visible content in "
         "<player_prose> or <player_narration>, but must not answer or quote private "
-        "motive or <player_thought> unless the same words appear in <player_dialogue>. "
-        "Do not invent or rephrase dialogue beyond player_dialogue. Do not re-stage "
+        "motive or <player_thought> unless the same words are said aloud. "
+        "Do not invent or rephrase the player's words. Do not re-stage "
         "player_prose or player_narration — those already happened."
     )
     if not player_only:

@@ -601,6 +601,45 @@ def match_secret_id_from_text(context: Optional[dict], text: str) -> Optional[st
     return None
 
 
+def overheard_secrets(context: Optional[dict]) -> List[Dict[str, Any]]:
+    """Secrets the player knows and somebody on stage does not: the only ones a reply can pass on.
+
+    The narrator is never shown the others, so nothing in its prose can reveal them.
+    ``apply_intent_discloses``, trust and flags open those before the reply is written.
+    """
+    from engine.context.runtime import is_session_player
+
+    player = session_player_character(context)
+    if not player or not isinstance(context, dict):
+        return []
+    discoveries = discoveries_from_context(context)
+    others = [c for c in context.get("characters") or [] if isinstance(c, dict) and not is_session_player(c, context)]
+    return [
+        secret
+        for secret in live_secrets(context)
+        if not is_world_audience(effective_audiences(secret, discoveries))
+        and character_is_audience(secret, player, discoveries=discoveries)
+        and any(not character_is_audience(secret, char, discoveries=discoveries) for char in others)
+    ]
+
+
+def secret_was_shown(context: Optional[dict], secret_id: str, *texts: str) -> bool:
+    """Whether this turn could have told somebody the secret: the player knows it, or its words were used."""
+    sid = str(secret_id or "").strip()
+    if not sid or not isinstance(context, dict):
+        return False
+    secret = next((row for row in live_secrets(context) if str(row.get("id") or "") == sid), None)
+    if secret is None:
+        return False
+    body = str(secret.get("body") or "").strip().casefold()
+    if len(body) >= _REDACT_MIN_BODY and body in "\n".join(str(t or "") for t in texts).casefold():
+        return True
+    discoveries = discoveries_from_context(context)
+    return is_world_audience(effective_audiences(secret, discoveries)) or character_is_audience(
+        secret, session_player_character(context), discoveries=discoveries
+    )
+
+
 def format_secret_lines(
     secrets: List[Dict[str, Any]],
     *,
