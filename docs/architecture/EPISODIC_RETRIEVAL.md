@@ -172,6 +172,11 @@ order with the plain one (`_keyword_rows`): weighted alone, an exact answer from
 hundreds of turns ago ranks below any recent turn that shares a common word. When
 a short question finds nothing with every word, any word will do.
 
+**Only this story.** One index holds the vectors of every chat, and a branch copies its
+parent's. The search by meaning therefore names this story's turns inside the query;
+filtering afterwards let other chats fill the list. An index rebuild that was cut short is
+finished the next time a story loads (`vec_index.fill_gaps`).
+
 **What is shown of a quote.** The closest turn note, if there is one, is added to the
 question for this. A turn longer than the snippet cap is cut around the
 sentence that answers the question (`excerpt_for_question`), not at the front. The

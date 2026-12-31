@@ -14,6 +14,7 @@ import sqlite3
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from engine.memory.retrieval_unspaced import is_unspaced
 from engine.paths import data_root
 
 logger = logging.getLogger(__name__)
@@ -476,6 +477,19 @@ def persist_session(session_pkg: Dict[str, Any], *, bump_updated_at: bool = True
     return session_id
 
 
+def load_session_metadata(session_id: str) -> Optional[Dict[str, Any]]:
+    """The save's metadata alone. A long story takes a second to read whole."""
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        row = conn.execute("SELECT metadata_json FROM save_sessions WHERE session_id = ?", (session_id,)).fetchone()
+        return dict(json.loads(row["metadata_json"] or "{}")) if row else None
+    except json.JSONDecodeError:
+        return {}
+    finally:
+        conn.close()
+
+
 def load_session(session_id: str) -> Optional[Dict[str, Any]]:
     conn = _connect()
     try:
@@ -916,11 +930,36 @@ def delete_session(session_id: str) -> bool:
         conn.close()
 
 
+def _search_unspaced_turns(query: str, limit: int, session_id: str = "") -> List[Dict[str, Any]]:
+    """The full-text index holds a whole Japanese sentence as one word, so read the turns."""
+    from engine.memory.retrieval_unspaced import rank_unspaced, search_terms
+
+    conn = _connect()
+    try:
+        _ensure_schema(conn)
+        rows = conn.execute(
+            """
+            SELECT session_id, turn_no, trim(coalesce(user_input, '') || char(10) || coalesce(narration_text, '')) AS content
+            FROM session_turns WHERE ? = '' OR session_id = ? ORDER BY id DESC
+            """,
+            (session_id, session_id),
+        )
+        words = [w.lower() for w in re.findall(r"\w+", query) if len(w) > 2]
+        best = rank_unspaced(
+            (dict(r) for r in rows), search_terms(query, words), limit=limit, current_turn=None, decay_rate=0.0
+        )
+    finally:
+        conn.close()
+    return [{**{k: r[k] for k in ("session_id", "turn_no", "rank")}, "snippet": r["content"][:240]} for r in best]
+
+
 def search_turns(query: str, limit: int = 25) -> List[Dict[str, Any]]:
     """FTS5 search across stored turn bodies; returns session_id, turn_no, snippet."""
     q = (query or "").strip()
     if not q:
         return []
+    if is_unspaced(q):
+        return _search_unspaced_turns(q, limit)
     # Token OR query; escape double-quotes in tokens
     tokens = [t for t in re.split(r"\s+", q) if len(t) > 0]
     if not tokens:
@@ -985,7 +1024,9 @@ def search_session_turns(
     session_id = (session_id or "").strip()
     if not q or not session_id:
         return []
-    tokens = [t for t in re.split(r"\s+", q) if len(t) > 2]  # skip very short tokens
+    words = re.split(r"\s+", q)
+    # Skip very short words, unless a name such as "Bo" is all there is.
+    tokens = [t for t in words if len(t) > 2] or [t for t in words if len(t) > 1]
     if not tokens:
         return []
     skip: set[int] = set()
@@ -1007,6 +1048,9 @@ def search_session_turns(
         from engine.memory.retrieval import enrich_session_recall_hits
 
         return enrich_session_recall_hits(session_id, rows)[: max(int(limit or 0), 0)]
+
+    if is_unspaced(q):
+        return _finish(_search_unspaced_turns(q, fetch_limit, session_id))
 
     fts_parts = []
     for t in tokens[:10]:  # cap token count to avoid overly complex FTS queries

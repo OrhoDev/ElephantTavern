@@ -323,6 +323,48 @@ def rebuild_index(model_key: str, width: int, config: Optional[dict] = None) -> 
     return True
 
 
+def fill_gaps(session_id: Optional[int], config: Optional[dict] = None) -> None:
+    """Index turns that have a vector but are missing from ``event_vec``.
+
+    A rebuild that the app did not live to finish leaves the rest of the turns out,
+    and nothing else looks for them because they do have a vector.
+    """
+    conn = _conn()
+    try:
+        owner = read_identity(conn)
+        if owner is None or table_width(conn) != owner[1]:
+            return
+        model, width = owner
+        missing = conn.execute(
+            """
+            SELECT e.id, e.content, (
+                SELECT n.embedding FROM event_embeddings n
+                WHERE n.event_id = e.id AND n.model = ? AND length(n.embedding) = ?
+            ) AS embedding
+            FROM events e
+            WHERE e.type = 'turn' AND trim(coalesce(e.content, '')) != ''
+              AND (? IS NULL OR e.session_id = ?)
+              AND EXISTS (SELECT 1 FROM event_embeddings n WHERE n.event_id = e.id)
+              AND e.id NOT IN (SELECT rowid FROM event_vec)
+            ORDER BY e.id DESC
+            """,
+            (model, width * 4, session_id, session_id),
+        ).fetchall()
+    except Exception as exc:  # sqlite-vec is optional
+        logger.debug("No index to complete: %s", exc)
+        return
+    finally:
+        conn.close()
+
+    from engine.memory.retrieval_semantic import _embed_and_store_event
+
+    for turn in missing:
+        if turn["embedding"]:
+            _insert_vec(int(turn["id"]), turn["embedding"])
+        elif _embed_and_store_event(int(turn["id"]), str(turn["content"]), config) is False:
+            return
+
+
 def _insert_vec(event_id: int, blob: bytes) -> None:
     conn = _conn()
     try:
