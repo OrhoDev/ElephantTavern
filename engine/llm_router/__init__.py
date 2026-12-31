@@ -21,6 +21,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Optional
 
 from engine.keys import get_key, ollama_url
+from engine.llm_router.thoughts import ThoughtFilter, without_thoughts
 from engine.llm_router.cooldowns import (
     is_local_provider,
     active_cooldowns,
@@ -632,6 +633,7 @@ def ask_sync(
                 content, p, c, status = _call_provider_sync(
                     assignment, hop_prompt, system, **call_kw
                 )
+                content = without_thoughts(content)
                 if (
                     transport_attempt < 2
                     and _is_failed_response(content)
@@ -816,8 +818,14 @@ async def ask_stream(
                 stream = await _call_provider_stream(
                     assignment, hop_prompt, system, **call_kw
                 )
+                thoughts = ThoughtFilter()
                 async for chunk in stream:
                     safe, failure = _split_stream_chunk(chunk, started=yielded)
+                    restart, safe = thoughts.feed(safe)
+                    if restart:
+                        hop_buf.clear()
+                        yielded = False
+                        yield StreamRestart()
                     if safe and not yielded and not safe.strip():
                         continue
                     if safe and not yielded and _is_failed_response(safe):
@@ -833,6 +841,10 @@ async def ask_stream(
                     if failure:
                         raise RuntimeError(failure)
 
+                tail = thoughts.rest()
+                if tail and yielded:
+                    hop_buf.append(tail)
+                    yield tail
                 if not yielded:
                     raise RuntimeError(EMPTY_STREAM)
 

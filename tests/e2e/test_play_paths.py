@@ -120,3 +120,16 @@ def test_the_player_reads_along_while_the_model_still_writes(app, ollama):
         last = event
     assert last["type"] == "sync_complete", last
     assert early and len(early) < len(seen)
+
+
+@pytest.mark.parametrize("opened", ["<think>\n", ""])
+def test_a_thinking_model_s_notes_never_reach_the_story(app, opened):
+    app.play_world()
+    app.mock.narrate = lambda _p: f"{opened}The player wants rope. <Ren Carver> speaks.\n</think>\n\n{beat()}"
+    events = app.stream_turn("I look at the gate.")
+    done = events[-1]
+    assert done["type"] == "sync_complete", done
+    cleared = [i for i, e in enumerate(events) if e["type"] == "stream_clear"]
+    shown = "".join(e["text"] for e in events[cleared[-1] if cleared else 0 :] if e["type"] == "chunk")
+    for text in (shown, done["narration_text"], app.turn("I wait.")["narration_text"]):
+        assert text and "wants rope" not in text and "think>" not in text

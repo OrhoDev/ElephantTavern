@@ -1068,6 +1068,8 @@ export function useChatState({
                                 _isStreaming: true,
                                 _streamPhase: 'retry',
                                 _streamStatus: 'Rewriting narration…',
+                                panels: [],
+                                narration_text: '',
                             };
                             return out;
                         });

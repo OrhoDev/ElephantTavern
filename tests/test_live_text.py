@@ -12,7 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
-from engine.llm_router import ask_stream, get_last_stream_usage
+from engine.llm_router import StreamRestart, ask_stream, get_last_stream_usage
+from engine.llm_router.thoughts import without_thoughts
 from engine.model_config import FallbackChain, ModelAssignment
 from engine.providers import local, local_openai
 
@@ -183,3 +184,48 @@ def test_a_story_may_speak_of_a_rate_limit():
             return [p async for p in ask_stream("narrator", "x", routing_config=chain)]
 
     assert "".join(asyncio.run(run())) == "The guild has a rate limit on salt."
+
+
+STORY = "Fog rolls in.\n\n<Ren>Hold < this.</Ren> A think piece."
+
+
+@pytest.mark.parametrize("size", [1, 3, 7, 500])
+@pytest.mark.parametrize("reply, restarts", [
+    ("<think>\nThe player wants <Ren> to speak.\n</think>\n\n" + STORY, 0),
+    ("The player wants rope. <Ren> speaks.\n</think>\n\n" + STORY, 1),  # the prompt opened the tag
+    (STORY, 0),
+])
+def test_a_model_s_thoughts_stay_out_of_the_story(reply, restarts, size):
+    pieces = [reply[i : i + size] for i in range(0, len(reply), size)]
+    chain, call = _pieces([pieces])
+
+    async def run():
+        kept, count = [], 0
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
+            "engine.llm_router._call_provider_stream", side_effect=call
+        ):
+            async for piece in ask_stream("narrator", "x", routing_config=chain):
+                if isinstance(piece, StreamRestart):
+                    kept.clear()
+                    count += 1
+                else:
+                    kept.append(piece)
+        return "".join(kept), count
+
+    text, count = asyncio.run(run())
+    assert text == STORY
+    assert count == (restarts if size < len(reply) else 0)
+    assert without_thoughts(reply) == STORY
+
+
+def test_thinking_without_an_answer_counts_as_no_reply():
+    assert without_thoughts("<think>Still thinking about the rope") == ""
+    chain, call = _pieces([["<think>Still", " thinking"], ["Rain falls."]])
+
+    async def run():
+        with patch("engine.llm_router._provider_skip_reason", return_value=None), patch(
+            "engine.llm_router._call_provider_stream", side_effect=call
+        ):
+            return [p async for p in ask_stream("narrator", "x", routing_config=chain)]
+
+    assert asyncio.run(run()) == ["Rain falls."]

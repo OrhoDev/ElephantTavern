@@ -621,8 +621,9 @@ The narrator receives a roster-aware JSON Schema built by
    The storybook **panel** layout and beat-panel stream events are **retired**; the play UI
    renders prose from `narration_text` (streaming uses `chunk` / `stream_clear` NDJSON only).
    Each piece goes to the browser as it arrives. `settleArrivingText` in
-   `frontend/src/utils/streamNarration.js` holds back half a tag, notes for the engine
-   and a model's `<think>` block, and closes open speech so it reads as speech.
+   `frontend/src/utils/streamNarration.js` holds back half a tag and notes for the engine,
+   and closes open speech so it reads as speech. Thoughts a model writes into its answer
+   are taken off in the router, for every task (`engine/llm_router/thoughts.py`).
    Optional `scene_update` (JSON field or `<scene_update>` tag) commits a named or
    reused site at narration time. `<present>` is the company: who remains when the
    place stays, who came when it changes. Analyst `location.current` does not
