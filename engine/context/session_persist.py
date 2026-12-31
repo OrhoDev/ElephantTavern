@@ -18,6 +18,7 @@ from engine.session_store import (
     list_sessions_meta,
     load_legacy_json_file,
     load_session as db_load_session,
+    load_session_metadata,
     persist_session,
 )
 
@@ -133,11 +134,12 @@ def save_session(context, session_id=None, label=None, turn_log=None):
         "turn_log": turn_log or []
     }
 
-    old = db_load_session(session_id) if session_id else None
-    if not old:
-        old = load_legacy_json_file(session_id) if session_id else None
-    if old and (old.get("metadata") or {}).get("created_at"):
-        session["metadata"]["created_at"] = old["metadata"]["created_at"]
+    old = load_session_metadata(session_id) if session_id else None
+    if old is None:
+        legacy = load_legacy_json_file(session_id) if session_id else None
+        old = (legacy or {}).get("metadata")
+    if old and old.get("created_at"):
+        session["metadata"]["created_at"] = old["created_at"]
 
     persist_session(session)
     return session_id

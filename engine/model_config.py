@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal, Optional
 
 logger = logging.getLogger(__name__)
@@ -861,8 +862,16 @@ def _get_db():
     return get_db_connection()
 
 
+_table_ready: set[str] = set()
+
+
 def _ensure_model_config_table() -> None:
     """Create model_config table if it doesn't exist yet (idempotent)."""
+    from engine.memory.schema import resolve_db_path
+
+    path = str(resolve_db_path())
+    if path in _table_ready and Path(path).is_file():
+        return
     conn = _get_db()
     try:
         conn.execute("""
@@ -874,6 +883,7 @@ def _ensure_model_config_table() -> None:
             )
         """)
         conn.commit()
+        _table_ready.add(path)
     finally:
         conn.close()
 

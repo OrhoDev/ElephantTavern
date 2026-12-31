@@ -982,6 +982,13 @@ def _visible_material(
 
 
 def load_cards(context: dict) -> List[Dict[str, Any]]:
+    from engine.memory.schema import one_read_connection
+
+    with one_read_connection():
+        return _load_cards(context)
+
+
+def _load_cards(context: dict) -> List[Dict[str, Any]]:
     sid = _session_id(context)
     if not sid:
         return []

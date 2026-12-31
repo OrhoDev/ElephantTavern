@@ -20,6 +20,27 @@ from api.validators import default_world_slug as _default_world_slug
 _PROMPT_DUMP_KEYS = ("narration_prompt", "decision_prompt", "prompt_blocks", "system_prompt")
 
 
+# Only the debug panels show these, and only for the newest turns. They were most of a
+# long story's save, which is written again on every turn.
+FULL_DIAGNOSTICS_TURNS = 10
+_DEBUG_ONLY_DIAGNOSTICS = (
+    "analyst_retrieval", "injected_state", "llm_raw_responses", "llm_routes", "narration_format_shadow",
+    "narrator_reasoning", "narrator_system", "nce", "player_turn_ingest", "prompt_budget", "prompt_build_ms",
+    "raw_response", "referenced_entities", "retrieval", "social_stage", "stage_timing_ms",
+    "tagged_narration_canonical", "token_economy", "waterfall",
+)
+_DEBUG_ONLY_CONTEXT = ("_narrator_prompt_parts", "_last_nce_debug", "_last_injected_state")
+
+
+def _drop_debug_diagnostics(entry: Dict[str, Any]) -> None:
+    drafts = entry.get("drafts")
+    for row in [entry, *(drafts if isinstance(drafts, list) else [])]:
+        diagnostics = row.get("diagnostics") if isinstance(row, dict) else None
+        if isinstance(diagnostics, dict):
+            for key in _DEBUG_ONLY_DIAGNOSTICS:
+                diagnostics.pop(key, None)
+
+
 def _strip_prompt_dumps(obj: Any) -> None:
     if not isinstance(obj, dict):
         return
@@ -45,7 +66,7 @@ def _context_for_runtime_snapshot(ctx: Dict[str, Any]) -> Dict[str, Any]:
         world_name = str(sm.world_name).strip()
     elif isinstance(ctx.get("_rehydrate_world"), str) and ctx["_rehydrate_world"].strip():
         world_name = ctx["_rehydrate_world"].strip()
-    stripped = {k: v for k, v in ctx.items() if k != "state_manager"}
+    stripped = {k: v for k, v in ctx.items() if k != "state_manager" and k not in _DEBUG_ONLY_CONTEXT}
     out = copy.deepcopy(stripped)
     out["_rehydrate_world"] = world_name
     return out
@@ -108,6 +129,8 @@ def prune_live_turn_log_runtime(turn_log: Any, *, keep_last: Optional[int] = Non
 
     The latest ``keep_last`` rows keep snapshots for regen; autosave persists those
     blobs on disk. Older rows rely on ``drafts[i]`` fields + coerce rebuild.
+    Turns further back than ``FULL_DIAGNOSTICS_TURNS`` also lose what only the debug
+    panels show.
     """
     if not isinstance(turn_log, list):
         return
@@ -121,6 +144,9 @@ def prune_live_turn_log_runtime(turn_log: Any, *, keep_last: Optional[int] = Non
         entry = turn_log[i]
         if isinstance(entry, dict):
             entry.pop("_runtime", None)
+    for entry in turn_log[: max(0, len(turn_log) - FULL_DIAGNOSTICS_TURNS)]:
+        if isinstance(entry, dict):
+            _drop_debug_diagnostics(entry)
 
 
 def _attach_state_proof(row: Dict[str, Any]) -> Dict[str, Any]:

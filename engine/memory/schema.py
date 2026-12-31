@@ -69,7 +69,51 @@ def spawn_db_thread(target: Callable[[], None], *, name: str = "db-worker") -> t
     return thread
 
 
+_kept = threading.local()
+
+
+class _KeptConnection:
+    """A connection that outlives ``close``, for a run of small lookups."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+    def close(self) -> None:
+        if self._conn.in_transaction:
+            self._conn.rollback()
+
+
+@contextmanager
+def one_read_connection() -> Iterator[None]:
+    """Lookups inside share one connection. Only for code that writes nothing.
+
+    Opening the file costs several times more than a lookup, and a view of a long
+    story does hundreds of them.
+    """
+    path = str(resolve_db_path())
+    if getattr(_kept, "path", None) == path:
+        yield
+        return
+    before = getattr(_kept, "path", None), getattr(_kept, "conn", None)
+    conn = _open()
+    _kept.path, _kept.conn = path, _KeptConnection(conn)
+    try:
+        yield
+    finally:
+        _kept.path, _kept.conn = before
+        conn.close()
+
+
 def _connect() -> sqlite3.Connection:
+    if getattr(_kept, "path", None) == str(resolve_db_path()):
+        return _kept.conn
+    return _open()
+
+
+def _open() -> sqlite3.Connection:
     from engine.sqlite_connect import connect_sqlite
 
     conn = connect_sqlite(resolve_db_path())
@@ -513,6 +557,16 @@ def ensure_schema() -> None:
             "CREATE INDEX IF NOT EXISTS idx_relations_current_session "
             "ON relations(session_id, subject_id) WHERE superseded_by IS NULL"
         )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_attributes_session "
+            "ON attributes(session_id, key) WHERE superseded_by IS NULL"
+        )
+        # Removing a fact makes SQLite look for facts that point to it.
+        for table, column in (("attributes", "superseded_by"), ("relations", "superseded_by")):
+            conn.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_{column} "
+                f"ON {table}({column}) WHERE {column} IS NOT NULL"
+            )
 
         conn.executescript(
             """

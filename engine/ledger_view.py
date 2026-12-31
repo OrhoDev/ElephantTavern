@@ -17,15 +17,18 @@ def project_play_ledger(context: Optional[dict]) -> Dict[str, Any]:
         for c in (ctx.get("characters") or [])
         if isinstance(c, dict) and str(c.get("name") or "").strip()
     ]
-    return {
-        "frozen": frozen,
-        "pending": bool(ctx.get("_ledger_pending")),
-        "cards": _cards(ctx, roster),
-        "relations": _relations(ctx),
-        "knowledge": _knowledge(ctx),
-        "secrets": _secrets(ctx),
-        "commitments": _commitments(ctx),
-    }
+    from engine.memory.schema import one_read_connection
+
+    with one_read_connection():
+        return {
+            "frozen": frozen,
+            "pending": bool(ctx.get("_ledger_pending")),
+            "cards": _cards(ctx, roster),
+            "relations": _relations(ctx),
+            "knowledge": _knowledge(ctx),
+            "secrets": _secrets(ctx),
+            "commitments": _commitments(ctx),
+        }
 
 
 def _cards(ctx: dict, roster: List[str]) -> List[Dict[str, Any]]:
