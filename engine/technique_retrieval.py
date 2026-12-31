@@ -266,7 +266,7 @@ class TechniqueRetriever:
         ranked: List[Dict[str, Any]] = []
         rejected_by_permission = 0
 
-        for doc_id, rank in self._match(query_text, source_type="technique", limit=max(k * 6, 12)):
+        for doc_id, rank in self._match(query_text, source_type="technique", limit=len(tech_docs)):
             doc = self._docs_by_id.get(doc_id)
             if not doc:
                 continue

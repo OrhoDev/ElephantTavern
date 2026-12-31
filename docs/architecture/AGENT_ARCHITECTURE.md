@@ -161,7 +161,7 @@ Ashfall ships none. Technique retrieval does not emit world-rule documents.
 - Deterministic memory/state: `engine/memory_store.py` is the public barrel over
   `engine/memory/` (`schema`, `identity`, `attributes`, `events`, `transfer`).
   Episodic retrieval (including RRF) is `engine/memory/retrieval.py` (barrel over
-  `retrieval_fuse`, `retrieval_bm25`, `retrieval_semantic`, `retrieval_witness`,
+  `retrieval_fuse`, `retrieval_bm25`, `retrieval_unspaced`, `retrieval_semantic`, `retrieval_witness`,
   `retrieval_graph`, `retrieval_prompt`, `mentions`, `entity_aliases`); replay is
   `engine/memory/replay.py`; event-sourced flags and extraction-tier settings are
   `engine/memory/policy.py`. Session export dump/apply is `engine/memory/transfer.py`.
