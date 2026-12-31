@@ -169,6 +169,49 @@ def test_new_ones_grow_from_what_the_world_holds(world):
     assert len(record.book_of(world)["lines"]) == 1, "one tension makes one storyline"
 
 
+def test_one_grown_from_a_secret_keeps_its_name_from_the_player(world):
+    state = world["state_manager"]
+    state.storylines, state.factions = [], []
+    state.secrets = [{"id": "heavy", "body": "The salt crates were a third too heavy.", "audiences": ["Kesh"]}]
+    places = [{"name": n} for n in ("Gate", "Rim", "Hall", "Camp", "Row")]
+    state.locations = places
+    model = Model()
+    model.new = {"title": "The weight that was not salt", "places": [p["name"] for p in places]}
+    go(world, model=model)
+    go(world, 4, model=model)
+    assert line(world, "grown_1")["places"] == ["Gate", "Rim", "Hall"], "the first few, not the whole world"
+    go(world, 2)
+    (row,) = list_for_player(world)["storylines"]
+    assert (row["title"], row["stage"], row["signs"]) == ("", "Signs", "Sign 1.1.")
+    assert commands.run(world, "") == "1. Something nobody has a name for (Signs): Sign 1.1."
+    assert "No storyline by that name" in commands.run(world, "pause the weight that was not salt")
+    state.secrets[0]["audiences"].append("Jordan")
+    assert list_for_player(world)["storylines"][0]["title"] == "The weight that was not salt", "now they know"
+
+
+def test_what_the_player_did_with_them_reaches_the_next_move(world):
+    from engine.memory.events import log_event
+    from engine.memory.schema import get_db_connection
+
+    go(world)
+    conn = get_db_connection()
+    for turn, who, text in (
+        (world["turn_count"], ["Jordan", "Roake"], "Jordan got Roake to hold the guards back until the night bell."),
+        (world["turn_count"], ["Jordan", "Roake"], "It rained all day."),
+        (world["turn_count"], ["Jordan", "Mira"], "Mira told Jordan that Roake is a thief."),
+        (world["turn_count"] - 1, ["Jordan", "Roake"], "Roake drank old coffee."),
+    ):
+        log_event(sid(world), turn, "turn", text, witnesses=who, conn=conn)
+        event = conn.execute("SELECT MAX(id) FROM events").fetchone()[0]
+        conn.execute("INSERT INTO event_notes (event_id, content, embedding, model) VALUES (?, ?, ?, ?)", (event, text, b"", ""))
+    conn.commit()
+    conn.close()
+    model = Model()
+    go(world, 2, model=model)
+    scene = [row.strip() for row in model.asked[0].splitlines() if "In a scene" in row]
+    assert scene == ["In a scene: somebody got Roake to hold the guards back until the night bell."]
+
+
 def test_a_weak_model_is_not_asked_again_and_again(world):
     world["state_manager"].storylines = []
     model = Model()
@@ -342,6 +385,16 @@ def test_the_narrator_gets_signs_and_only_insiders_get_the_reason(world):
     assert "- Roake is part of it and knows: The Company wants its fee. Latest: Deed 1.1." in told
 
 
+def test_an_ending_is_news_and_then_it_is_old(world):
+    go(world)
+    commands.run(world, "end 1 The Guild paid.")
+    assert "- Just over: The Guild paid." in storylines_section(world, ["Jordan"])
+    world["turn_count"] += 20
+    assert "- Over for a while now: The Guild paid." in storylines_section(world, ["Jordan"])
+    world["chrono"]["day"] += 31
+    assert storylines_section(world, ["Jordan"]) == ""
+
+
 def test_far_away_it_is_hearsay_and_then_nothing(world):
     go(world), go(world, 2)
     world["scene"] = "Yard"
@@ -374,6 +427,23 @@ def test_a_scene_changes_it_only_with_words_that_show_it(world):
     write_change(world, sid(world), 5, {**good, "outcome": "The Guild paid Roake.", "clock": 5}, ["Mira"], None)
     assert [d["did"] for d in line(world)["deeds"]] == ["The fee was refused.", "The Guild paid Roake."]
     assert line(world)["status"] == "over" and analyst_block(world) == ""
+
+
+@pytest.mark.parametrize("evidence, ok", [
+    ('Roake: "no assessor walked through that arch, not a boy with a folded note... Two walked out last night."', True),  # joined
+    ("Two of the guards walked out last night and no assessor walked through the arch", True),  # shortened
+    ("Kesh paid the whole fee and the captain signed the receipt for the strongbox", False),  # what the player wanted
+    ("the captain sees two guards", False),  # too little to go by
+])
+def test_a_model_may_shorten_its_quote_but_not_quote_the_player(world, evidence, ok):
+    go(world)
+    world["_turn_narration"] = (
+        "<Captain Roake>No assessor walked through that arch, not Brandt, not a boy with a folded note.</> The captain turns her cup. "
+        "<Captain Roake>Two of my guards walked out last night. Nobody paid a fee and I signed nothing.</>"
+    )
+    world["_turn_user_input"] = "(Kesh paid the whole fee and the captain signed the receipt for the strongbox.)"
+    change = {"storyline": "the_blocked_road", "effect": "worse", "evidence": evidence}
+    assert refusal(world, change) == ("" if ok else "storyline_not_shown")
 
 
 def test_the_list_does_not_give_away_what_is_quiet(world):

@@ -1365,13 +1365,16 @@ before a reply when story time has passed. A reply waits for a pass that is alre
 Python decides which storylines are due (`storylines.days`), rolls worse, hold or ease, and
 adds the pull: goal moves of the people in `who` and `against`, and what scenes did to it
 (`lean`). At most one `world_event` model call per pass writes one sentence of what happened
-(`did`) and one of what can be noticed (`signs`). Texts that lose a named character are
+(`did`) and one of what can be noticed (`signs`). The call also gets the memory notes of what
+the people involved did in front of the player since the last move, with the player as
+"somebody". Texts that lose a named character are
 dropped, and the author's own stage text or a plain sentence is used. A new storyline is
 seeded from broken promises, rival factions or secrets, at most `storylines.most` at once.
 The narrator gets `[STORYLINES]` in `<memory_context>`: signs near the scene, signs from
 elsewhere as something heard while they are fresh, and `about` only for people on stage who
 are part of it. The analyst can report `storyline` changes (worse, better, settled) with a
-quote; Python keeps one only when the quote stands in the narration, not in the player's words.
+quote. Models shorten and join quotes, so Python asks for the words, not the exact sentence:
+most of them must be in the narration, and more of them there than in the player's own line.
 
 **Short-term continuity (no session brief):** The narrator’s recent beats are the raw
 `<history>` block (player + narrator rows). `max_his_size = history_turns × 2` is a

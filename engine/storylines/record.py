@@ -137,7 +137,7 @@ def read_rows(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
             lines.pop(line_id, None)  # started again: it goes to the end of the list
             lines[line_id] = {
                 **base, "id": line_id, "step": 1, "status": "running", "lean": 0, "goal": None, "since": clock,
-                "born": clock, "by": str(data.get("by") or ""), "signs": "", "deeds": [], "moved_turn": turn,
+                "born": clock, "by": str(data.get("by") or ""), "seed": str(data.get("seed") or ""), "signs": "", "deeds": [], "moved_turn": turn,
             }
             if data.get("seed"):
                 book["seeds"].append(str(data["seed"]))

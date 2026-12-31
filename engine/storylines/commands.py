@@ -18,7 +18,7 @@ _ALIASES = {"worsen": "push", "ease": "calm", "stop": "pause", "continue": "resu
 
 
 def _shown(row: Dict[str, Any]) -> str:
-    return row["title"] or "Something still too quiet to notice"
+    return row["title"] or ("Something still too quiet to notice" if row["stage"] == STAGES[0] else "Something nobody has a name for")
 
 
 def _find(context: dict, words: str) -> tuple[Dict[str, Any], str]:

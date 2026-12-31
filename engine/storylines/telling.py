@@ -11,12 +11,13 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 
 from engine.storylines import record
 from engine.storylines.authored import BY_HAND, STAGES, authored_storylines, clean
-from engine.storylines.moves import switched_on
+from engine.storylines.moves import DAY, switched_on
 from engine.tuning import knob
 
 _MAX_SIGNS = 4
 _MAX_KNOWN = 3
 _MAX_OLD = 2
+_OLD_DAYS = 30
 
 
 def _near(context: dict) -> Set[str]:
@@ -73,6 +74,7 @@ def _part_of_it(context: dict, line: Dict[str, Any], scene_names: Sequence[str])
 
 
 def storylines_section(context: Optional[dict], scene_names: Sequence[str]) -> str:
+    from engine.goal_moves import story_minutes
     from engine.message_format import neutralize_prompt_markup
 
     if not switched_on(context):
@@ -80,16 +82,19 @@ def storylines_section(context: Optional[dict], scene_names: Sequence[str]) -> s
     lines = list(record.book_of(context)["lines"].values())
     if not lines:
         return ""
-    turn, near = int(context.get("turn_count") or 0), _near(context)
+    turn, near, now = int(context.get("turn_count") or 0), _near(context), story_minutes(context)
     signs: List[str] = []
     known: List[str] = []
     old = 0
     for line in reversed(lines):  # the newest first
         over, close = line["status"] == "over", _is_near(line, near)
         fresh = 0 <= turn - line["moved_turn"] <= knob("goals.news")
-        if line["signs"] and (close or fresh) and (not over or fresh or old < _MAX_OLD):
-            old += over and not fresh
-            where = "" if close else f"Heard from {' and '.join(line['places'][:2])}: "
+        gone_by = over and not fresh
+        if gone_by and (old >= _MAX_OLD or now - line["since"] > _OLD_DAYS * DAY):
+            continue
+        if line["signs"] and (close or fresh):
+            old += gone_by
+            where = ("Over for a while now: " if gone_by else "Just over: " if over else "") if close else f"Heard from {' and '.join(line['places'][:2])}: "
             signs.append(f"- {where}{line['signs']}")
         for name in _part_of_it(context, line, scene_names):
             if over and not fresh:
@@ -131,11 +136,21 @@ def analyst_block(context: Optional[dict]) -> str:
         return ""
     return (
         "\nOPEN STORYLINES (type storyline, only when the narration itself shows one getting worse, getting better, "
-        "or being settled for good; talk about it, plans and promises change nothing; evidence: copy the words from the narration; "
+        "or being settled for good; talk, plans and offers change nothing, but a deal that somebody behind it agrees to does; evidence: one sentence copied word for word from the narration; "
         "outcome: for settled, one sentence on how it ended):\n"
         + "\n".join(f"- {row['id']}: {row['text']}" for row in rows)
         + "\n"
     )
+
+
+def _gives_away(context: Optional[dict], line: Dict[str, Any]) -> bool:
+    """It grew from a secret the player's character does not know, and its title may tell it."""
+    from engine.secrets import session_player_character, visible_secrets_for_client
+
+    kind, _, secret_id = line["seed"].partition(":")
+    if kind != "secret":
+        return False
+    return secret_id not in {row["id"] for row in visible_secrets_for_client(context, session_player_character(context))}
 
 
 def list_for_player(context: Optional[dict]) -> Dict[str, Any]:
@@ -150,7 +165,7 @@ def list_for_player(context: Optional[dict]) -> Dict[str, Any]:
         out.append({
             "n": n,
             "id": line["id"],
-            "title": "" if hidden else line["title"],
+            "title": "" if hidden or _gives_away(context, line) else line["title"],
             "stage": "Over" if step >= record.OVER else STAGES[step - 1],
             "status": line["status"],
             "changing": bool(line["goal"]),

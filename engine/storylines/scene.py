@@ -1,6 +1,7 @@
 """When a played scene changes a storyline.
 
-The analyst reports it and has to copy the words of the narration that show it. The player's
+The analyst reports it and has to quote the narration that shows it. Models shorten and join
+their quotes, so the words have to be in the narration, not the exact sentence. The player's
 own line is no proof: saying that something is settled does not settle it.
 """
 
@@ -13,18 +14,30 @@ from engine.storylines import record
 from engine.storylines.authored import clean
 
 
-def refusal(context: Dict[str, Any], change: Dict[str, Any]) -> str:
-    """Why this change does not count, or nothing."""
+_MIN_SHARE = 0.7
+_MIN_WORDS = 4
+
+
+def _shown(evidence: str, narration: str, said: str) -> bool:
     from engine.presence.arrival import _MIN_QUOTE_WORDS, _TAG_RE, _words
 
+    quote, seen, own = (_words(_TAG_RE.sub(" ", text)) for text in (evidence, narration, said))
+    if len(quote.split()) >= _MIN_QUOTE_WORDS and quote in seen:
+        return True
+    words = {w for w in quote.split() if len(w) > 3}
+    if len(words) < _MIN_WORDS:
+        return False
+    in_reply = len(words & set(seen.split())) / len(words)
+    return in_reply >= _MIN_SHARE and in_reply > len(words & set(own.split())) / len(words)
+
+
+def refusal(context: Dict[str, Any], change: Dict[str, Any]) -> str:
+    """Why this change does not count, or nothing."""
     line = record.book_of(context)["lines"].get(str(change.get("storyline") or ""))
     if line is None or line["status"] != "running":
         return "unknown_storyline"
-    quote = _words(_TAG_RE.sub(" ", str(change.get("evidence") or "")))
-    seen = _words(_TAG_RE.sub(" ", str(context.get("_turn_narration") or "")))
-    if len(quote.split()) < _MIN_QUOTE_WORDS or quote not in seen:
-        return "storyline_not_shown"
-    return ""
+    texts = (change.get("evidence"), context.get("_turn_narration"), context.get("_turn_user_input"))
+    return "" if _shown(*(str(text or "") for text in texts)) else "storyline_not_shown"
 
 
 def write_change(

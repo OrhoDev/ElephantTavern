@@ -116,6 +116,32 @@ def _save_notes(event_id: int, notes: Sequence[str], config: Optional[dict]) -> 
         conn.close()
 
 
+def notes_since(session_id: Optional[int], turn: int, limit: int = 60) -> List[Dict[str, Any]]:
+    """Notes of the turns from ``turn`` on, oldest first, with who was there."""
+    if not session_id:
+        return []
+    conn = get_db_connection()
+    try:
+        rows = conn.execute(
+            """
+            SELECT n.content, e.witnesses_json FROM event_notes n JOIN events e ON e.id = n.event_id
+            WHERE e.session_id = ? AND e.type = 'turn' AND e.turn_number >= ? AND n.content != ''
+            ORDER BY e.turn_number DESC, n.id DESC LIMIT ?
+            """,
+            (int(session_id), int(turn), int(limit)),
+        ).fetchall()
+    finally:
+        conn.close()
+    out = []
+    for row in reversed(rows):
+        try:
+            who = json.loads(row["witnesses_json"] or "[]")
+        except ValueError:
+            who = []
+        out.append({"text": row["content"], "who": who if isinstance(who, list) else []})
+    return out
+
+
 def refresh_vectors(session_id: int, config: Optional[dict], limit: int = 100) -> None:
     """Notes without a vector of this embedder: another one was picked, or the story was imported."""
     from engine.embedding import resolve_embedding_settings

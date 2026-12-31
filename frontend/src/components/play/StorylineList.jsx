@@ -56,7 +56,7 @@ export default function StorylineList({ refreshKey }) {
             {lines.map((line) => (
                 <div key={line.id} className="diag-snippet">
                     <div className="diag-snippet__head">
-                        <strong className="diag-snippet__title">{line.title || 'Something still too quiet to notice'}</strong>
+                        <strong className="diag-snippet__title">{line.title || (line.stage === 'Quiet' ? 'Something still too quiet to notice' : 'Something nobody has a name for')}</strong>
                         <span className="diag-snippet__meta">{line.status === 'paused' ? 'Paused' : line.stage}</span>
                     </div>
                     {line.signs ? <p className="diag-snippet__body">{line.signs}</p> : null}

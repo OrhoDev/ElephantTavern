@@ -7,9 +7,14 @@ import WorldEditor from './WorldEditor';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** A save is many requests in a row: done when no new one has been sent for a while. */
 const flush = async () => {
-    for (let i = 0; i < 12; i += 1) {
+    let sent = -1;
+    for (let quiet = 0; quiet < 12; quiet += 1) {
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+        const now = globalThis.fetch.mock.calls.length;
+        if (now !== sent) quiet = 0;
+        sent = now;
     }
 };
 
@@ -68,7 +73,9 @@ it('a suggested character gets its own card, once, even when the first save fail
         box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await click(buttons(seed).find((b) => /generate/i.test(b.textContent) && !b.classList.contains('et-studio-seed__toggle')));
-    await click(buttons().find((b) => /Stage character/.test(b.textContent + b.title + b.getAttribute('aria-label'))));
+    const stage = () => buttons().find((b) => /Stage character/.test(b.textContent + b.title + b.getAttribute('aria-label')));
+    for (let i = 0; i < 40 && !stage(); i += 1) await flush(); // the answer comes in as a stream
+    await click(stage());
     await save();
     linkOk = true;
     await save();
