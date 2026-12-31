@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+import sqlite3
+
 import pytest
 
 from tests.helpers.mock_model import beat
@@ -45,3 +48,23 @@ def test_a_phone_cannot_see_or_restore_backups(app):
     away = {"x-forwarded-for": "192.168.1.9"}
     assert app.http.get("/backups", headers=away).status_code == 403
     assert app.http.post("/backups/restore", json={"id": "x"}, headers=away).status_code == 403
+
+
+def test_a_finished_turn_is_in_the_stories_file_itself(app, tmp_path):
+    """One connection stays open for speed. The file alone must still hold every finished turn."""
+    saves = app.data / "saves"
+    app.play_world()
+    for n in (2, 3):
+        text = beat(f"Bell number {n} rings over the gate. " * 6)
+        app.mock.narrate = lambda _p, text=text: text
+        app.turn("I listen.")
+        assert (saves / "engine.db-wal").exists(), "it is held open between turns"
+        alone = tmp_path / f"alone{n}.db"
+        shutil.copyfile(saves / "engine.db", alone)
+        conn = sqlite3.connect(alone)
+        logs = "".join(row[0] for row in conn.execute("SELECT turn_log_json FROM save_sessions"))
+        conn.close()
+        assert f"Bell number {n}" in logs
+        app.settle()
+    app.stop()
+    assert not (saves / "engine.db-wal").exists(), "a normal exit leaves one tidy file"

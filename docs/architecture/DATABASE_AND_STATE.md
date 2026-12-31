@@ -612,6 +612,9 @@ SQLite branches. Stable WAL plus application serialization fits this product.
 into `backups/<date>_<time>/`: once a day (a thread started in `api/app.py`'s lifespan), and
 synchronously before another build first opens the data. `.env` and `pairings.json` are left out.
 
+- While the app runs, `hold_open` (`engine/sqlite_connect.py`) keeps one idle connection to
+  `engine.db`, because clearing up `-wal` after every last close is slow on Windows. `write_back`
+  copies the log into the file after each saved turn, and a normal exit closes the connection.
 - The database is copied with SQLite's backup API, so turns still in `-wal` are included,
   and `PRAGMA quick_check` runs on the copy. A damaged file never becomes a backup, and
   nothing is thinned out for it. Findings about search indexes are not damage.

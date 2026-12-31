@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -39,3 +40,49 @@ def connect_sqlite(path: Any, *, timeout: float = 5.0) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
     return conn
+
+
+_held: sqlite3.Connection | None = None
+_held_lock = threading.Lock()
+
+
+def hold_open(path: Any) -> None:
+    """Keep one idle connection to the stories file while the app runs.
+
+    Whenever the last connection closes, SQLite copies its log back and deletes its
+    side files. A turn opens the file far over a hundred times, and on Windows that
+    clearing up costs about half a second per reply. A missing or damaged file is
+    left alone: backups report it, and the app has to start.
+    """
+    global _held
+    let_go()
+    if not Path(str(path)).is_file():
+        return
+    conn = None
+    try:
+        conn = connect_sqlite(path)
+        conn.execute("SELECT count(*) FROM sqlite_master").fetchone()  # it counts as open from the first read
+    except sqlite3.Error:
+        if conn is not None:
+            conn.close()
+        return
+    with _held_lock:
+        _held = conn
+
+
+def write_back() -> None:
+    """Copy the log into the stories file, so that a power cut costs no finished turn."""
+    with _held_lock:
+        if _held is not None:
+            try:
+                _held.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+            except sqlite3.Error:
+                pass  # Something else is busy with it. The next turn does it.
+
+
+def let_go() -> None:
+    global _held
+    with _held_lock:
+        if _held is not None:
+            _held.close()
+            _held = None

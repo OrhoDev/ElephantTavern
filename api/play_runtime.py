@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from engine.context import save_session
+from engine.sqlite_connect import write_back
 
 from api.context_validators import context_has_valid_state_manager as _context_has_valid_state_manager
 from api.init_runtime import (
@@ -396,6 +397,7 @@ def autosave_game_session_turn_log() -> Optional[str]:
             GAME_SESSION["session_id"] = sid
         if sid and isinstance(ctx, dict):
             ctx["session_id"] = sid
+        write_back()
         return sid
     except Exception as ex:
         record_persist_failure("autosave", ctx.get("turn_count") if isinstance(ctx, dict) else 0, ex, ctx)

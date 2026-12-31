@@ -204,8 +204,9 @@ function AppContent() {
     useEffect(() => {
         if (!catalogHydrated || !sessionsLoaded || isTourDone() || setupOpen || tourPack) return;
         if (!isHostBrowser()) return;
+        if (!health || health.has_any_backend) return; // another browser, and the app is set up
         setSetupOpen(true);
-    }, [catalogHydrated, sessionsLoaded, setupOpen, tourPack]);
+    }, [catalogHydrated, sessionsLoaded, setupOpen, tourPack, health]);
 
     useEffect(() => {
         if (!catalogHydrated || !sessionsLoaded || !isTourDone() || isChatTourDone() || tourPack) return;

@@ -127,7 +127,12 @@ async def lifespan(_app: FastAPI):
     from engine.backups import start_daily_backups
 
     start_daily_backups()
+    from engine import session_store
+    from engine.sqlite_connect import hold_open, let_go
+
+    hold_open(session_store.DB_PATH)
     yield
+    let_go()
     try:
         from engine.ollama_supervisor import stop_child
 
