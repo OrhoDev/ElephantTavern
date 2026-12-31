@@ -89,7 +89,8 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
         narration_length_hint,
         narration_cast_directives,
     )
-    from engine.context.prompts.system import _output_contract_narration, compose_narrator_brief
+    from engine.context.prompts.system import compose_narrator_brief
+    from engine.narration_panels.tagged_prose import compose_tagged_prose_output_contract
     from engine.paths import resource_root
 
     root = resource_root()
@@ -138,14 +139,7 @@ def _write_claude_editable_extras(out_dir: Path) -> None:
     # Assembly surfaces not in library.yaml
     a_out = out_dir / "assembly"
     a_out.mkdir(parents=True, exist_ok=True)
-    (a_out / "output_contract_structured.txt").write_text(
-        _output_contract_narration(None, structured=True, allow_scene_update=False),
-        encoding="utf-8",
-    )
-    (a_out / "output_contract_legacy.txt").write_text(
-        _output_contract_narration(None, structured=False, allow_scene_update=False),
-        encoding="utf-8",
-    )
+    (a_out / "output_contract.txt").write_text(compose_tagged_prose_output_contract([]), encoding="utf-8")
 
     length_lines = ["# narration_pacing length hints\n"]
     for tier in sorted(PROSE_TIERS):
